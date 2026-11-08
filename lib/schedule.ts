@@ -34,7 +34,8 @@ export function weekday(date: string) { const [y, m, d] = date.split('-').map(Nu
 export const daysBetween = (a: string, b: string) => Math.round((msFromVN(b) - msFromVN(a)) / 86400_000);
 
 /** One scheduled draw. key is the pick/ticket key; expectedId is the draw id we expect it to get. */
-export type Slot = { game: GameCode; date: string; ti: number; drawAt: number; closeAt: number; key: string; expectedId?: number | null; estimated?: boolean };
+/** released: planned, then dropped by the minJackpot rule (not bought, not "không chơi"); split: ticket on a Lotto 5/35 split draw (extras keyed `${date}T21#n`). */
+export type Slot = { game: GameCode; date: string; ti: number; drawAt: number; closeAt: number; key: string; expectedId?: number | null; estimated?: boolean; released?: boolean; split?: boolean };
 type NonBingo = Exclude<GameCode, 'bingo18'>;
 
 export function slotKey(game: NonBingo, date: string, ti: number) { const t = GAMES[game].times; return t.length > 1 ? `${date}T${pad(t[ti][0])}` : date; }

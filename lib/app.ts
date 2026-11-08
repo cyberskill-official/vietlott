@@ -2,7 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
-import { plannedSlots, settingsFor, type PlanSettings, type SettingsHistory } from './planner.ts';
+import { plannedSlots, settingsFor, type Jackpots, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -13,7 +13,9 @@ export type LastDraw = { draw_id: number; draw_date: string };
 export type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
 export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'];
 
-export type Ctx = { settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal };
+export type Ctx = { settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
+/** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
+export type JackpotRun = { at: number; jackpots: Jackpots };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
 export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null } | null>;
 
@@ -26,13 +28,15 @@ export async function loadCtx(): Promise<Ctx> {
   const { data: { user } } = await supabase.auth.getUser();
   let srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
   if (!srow) srow = await q(supabase.from('vietlott_settings').insert({ email: user?.email, start_date: vnDate(Date.now()) }).select().single());
-  const [tickets, settlements, conflicts, runs, sig, history, ...lasts] = await Promise.all([
+  const [tickets, settlements, conflicts, runs, sig, history, jruns, ...lasts] = await Promise.all([
     q(supabase.from('vietlott_tickets').select('*').order('draw_at', { ascending: false })),
     q(supabase.from('vietlott_settlements').select('*')),
     q(supabase.from('vietlott_draws').select('game').eq('status', 'conflict')),
     q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_settings_history').select('effective_from,settings').order('effective_from')),
+    // ponytail: last 1000 crawls with jackpots (≈ 11 months at 3/day); older released draws would show as "không chơi" again.
+    q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
     ...DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1))),
   ]);
   const s = srow as unknown as Record<string, any>;
@@ -47,12 +51,15 @@ export async function loadCtx(): Promise<Ctx> {
     conflicts: (conflicts as { game: string }[]).reduce<Record<string, number>>((a, r) => ((a[r.game] = (a[r.game] ?? 0) + 1), a), {}),
     lastSync: (runs as any[])[0]?.ran_at ?? null,
     signal: (sig as any[])[0]?.signal ?? { max3d: null, max3dpro: null },
+    jackpotRuns: (jruns as any[]).map((r) => ({ at: Date.parse(r.ran_at), jackpots: r.jackpots as Jackpots })).reverse(),
   };
 }
 
 const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
+/** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
+export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at }; return null; };
 /** Record the plan settings as in force from a date (upsert: one row per day). */
 export async function saveHistory(s: PlanSettings, from: string) {
   const { error } = await supabase.from('vietlott_settings_history').upsert({ effective_from: from, settings: planPart(s) }, { onConflict: 'owner,effective_from' });
@@ -61,20 +68,23 @@ export async function saveHistory(s: PlanSettings, from: string) {
 
 /** Next planned slot per game with its fixed pick, sorted by sale close (the Today list). */
 export function todayRows(ctx: Ctx, now: number) {
-  const rows: { game: GameCode; slot: Slot; pick: Pick; method: string; ticket: Ticket | null }[] = [];
+  const rows: { game: GameCode; slot: Slot; pick: Pick; method: string; ticket: Ticket | null; jackpots: Jackpots | null }[] = [];
+  const jk = jackpotsAt(ctx);
   for (const g of GAME_ORDER) {
-    const all = plannedSlots(g, vnDate(now), vnDate(now + 45 * 86400_000), planFor(ctx));
+    const all = plannedSlots(g, vnDate(now), vnDate(now + 45 * 86400_000), planFor(ctx), jk);
     // Keep a slot bought today on screen until its draw, so the purchase (and Hoàn tác before close) stays visible.
-    const slot = all.find((s) => s.drawAt > now && (s.closeAt > now || ticketFor(ctx, g, s.key)));
-    if (!slot) continue;
-    if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
-    const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
-    const sg = fam ? ctx.signal[g === 'max3dpro' ? 'max3dpro' : 'max3d'] : null;
-    const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null });
-    const method = sg ? `Đuôi ${sg.unit} theo tín hiệu chữ số hàng đơn vị${sg.weak ? ' (tín hiệu yếu)' : ''}`
-      : g === 'bingo18' ? 'Cược “1 số” (hoàn trả cao nhất)'
-      : 'Ngẫu nhiên có mã kiểm tra' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
-    rows.push({ game: g, slot, pick, method, ticket: ticketFor(ctx, g, slot.key) });
+    const first = all.find((s) => s.drawAt > now && (s.closeAt > now || ticketFor(ctx, g, s.key)));
+    if (!first) continue;
+    for (const slot of all.filter((s) => s.drawAt === first.drawAt)) { // one row per ticket: a split draw has several
+      if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
+      const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
+      const sg = fam ? ctx.signal[g === 'max3dpro' ? 'max3dpro' : 'max3d'] : null;
+      const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null });
+      const method = sg ? `Đuôi ${sg.unit} theo tín hiệu chữ số hàng đơn vị${sg.weak ? ' (tín hiệu yếu)' : ''}`
+        : g === 'bingo18' ? 'Cược “1 số” (hoàn trả cao nhất)'
+        : 'Ngẫu nhiên có mã kiểm tra' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
+      rows.push({ game: g, slot, pick, method, ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) });
+    }
   }
   return rows.sort((a, b) => a.slot.closeAt - b.slot.closeAt);
 }
@@ -113,8 +123,8 @@ export function ledger(ctx: Ctx, now: number) {
   }
   const first = ctx.tickets.map((t) => t.confirmed_at).sort()[0];
   const from = ctx.settings.startDate ?? (first ? vnDate(Date.parse(first)) : vnDate(now));
-  for (const g of GAME_ORDER) for (const slot of plannedSlots(g, from, vnDate(now), planFor(ctx))) {
-    if (slot.closeAt > now || ticketFor(ctx, g, slot.key)) continue;
+  for (const g of GAME_ORDER) for (const slot of plannedSlots(g, from, vnDate(now), planFor(ctx), jackpotsAt(ctx))) {
+    if (slot.closeAt > now || slot.released || ticketFor(ctx, g, slot.key)) continue;
     if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
     n.skipped++; rows.push({ kind: 'skipped', at: slot.drawAt, game: g, slot });
   }
@@ -139,6 +149,14 @@ export const fmtVN = (ms: number, sec = false) => { const p = vnParts(ms); retur
 export const fmtTime = (ms: number) => fmtVN(ms).slice(11);
 export const fmtMoney = (v: number | null) => (v == null ? '—' : (v < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('vi-VN') + ' đ');
 export const fmtId = (g: GameCode, id: number | null | undefined) => (id == null ? '?' : '#' + (g === 'bingo18' ? id : String(id).padStart(5, '0')));
+export const fmtTy = (v: number) => (v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tỷ';
+export const fmtPct = (r: number) => (r * 100).toFixed(1).replace('.', ',') + '%';
+/** "Jackpot 45 tỷ" / "Jackpot 1 45 tỷ, Jackpot 2 3,2 tỷ", or null when no jackpot of the game is known. */
+export function jackpotText(g: GameCode, jk: Jackpots | null | undefined) {
+  if (g === 'power655' && jk?.power655) { const { jackpot1: a, jackpot2: b } = jk.power655; return a == null ? null : `Jackpot 1 ${fmtTy(a)}` + (b == null ? '' : `, Jackpot 2 ${fmtTy(b)}`); }
+  const j = g === 'mega645' ? jk?.mega645?.jackpot : g === 'lotto535' ? jk?.lotto535?.jackpot : null;
+  return j == null ? null : `Jackpot ${fmtTy(j)}`;
+}
 export function countdown(ms: number) {
   if (ms <= 0) return 'hết hạn';
   const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
