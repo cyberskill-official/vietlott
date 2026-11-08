@@ -10,9 +10,9 @@ import { Icon } from './icons';
 const RTP = 'kỳ vọng 13% đến 57%';
 export const linesOf = (c: Community) => Object.values(c.lines_today).reduce((a, x) => a + (x?.lines ?? 0), 0);
 
-/** The three Cả nhà cells. Below 2 players the return ratio would be one person's, so the text says so instead. */
+/** The three Cả nhà cells. Below 3 players the return ratio would reveal one person's money, so the text says so instead. */
 export function communityCells(c: Community) {
-  const ret = c.players < 2 ? { v: c.players ? 'Mới có 1 người chơi' : 'Chưa có ai chơi', l: `tỷ lệ nhận lại hiện khi có từ 2 người; ${RTP}` }
+  const ret = c.players < 3 ? { v: c.players ? `Mới có ${c.players} người chơi` : 'Chưa có ai chơi', l: `tỷ lệ nhận lại hiện khi có từ 3 người; ${RTP}` }
     : !c.spent_settled ? { v: 'Chưa có vé quyết toán', l: `nhận lại so với số đã chi; ${RTP}` }
     : { v: `Nhận lại ${fmtPct((c.returned_total ?? 0) / c.spent_settled)}`, l: `số đã chi cho vé đã quyết toán (${RTP})` };
   return [

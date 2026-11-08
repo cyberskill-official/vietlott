@@ -18,7 +18,7 @@ export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d
 export type User = { id: string; email: string };
 export type Profile = { nickname: string | null; share_wins: boolean };
 export type Pool = { id: string; name: string; invite_code: string; owner: string; tickets: PoolTicket[]; roster: { nickname: string; mine: boolean; joined_at: string }[] };
-/** vietlott_community(date): aggregates only. Money fields are null until 2 people have bought. */
+/** vietlott_community(date): aggregates only. Money fields are null until 3 people have bought. */
 export type Covered = number[] | { nums: number[]; special: number[] };
 export type Community = {
   members: number; players: number; active_today: number; tickets_today: number;
@@ -203,7 +203,7 @@ export function syncState(ctx: Ctx, now: number) {
 // ---- formatting
 export const fmtVN = (ms: number, sec = false) => { const p = vnParts(ms); return `${pad(p.d)}/${pad(p.m)}/${p.y} ${pad(p.h)}:${pad(p.mi)}${sec ? ':' + pad(p.s) : ''}`; };
 export const fmtTime = (ms: number) => fmtVN(ms).slice(11);
-export const fmtMoney = (v: number | null) => (v == null ? '—' : (v < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('vi-VN') + ' đ');
+export const fmtMoney = (v: number | null) => (v == null ? '—' : (v < 0 ? '−' : '') + Math.round(Math.abs(v)).toLocaleString('vi-VN') + '\u00a0đ'); // no-break space: "đ" never wraps alone
 export const fmtId = (g: GameCode, id: number | null | undefined) => (id == null ? '?' : '#' + (g === 'bingo18' ? id : String(id).padStart(5, '0')));
 export const fmtTy = (v: number) => (v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tỷ';
 export const fmtPct = (r: number) => (r * 100).toFixed(1).replace('.', ',') + '%';

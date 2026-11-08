@@ -2,7 +2,7 @@ name: vietlott-maintenance
 on:
   schedule:
     - cron: '41 1 * * *'   # 08:41 ICT daily: watchdog (fails, so GitHub emails you, when the last crawl is > 36 h old)
-    - cron: '53 1 * * 1'   # 08:53 ICT Monday: backup of tickets/settlements/settings/manual results to the "backups" branch
+    - cron: '53 1 * * 1'   # 08:53 ICT Monday: backup of settings, tickets, settlements, pools, profiles and manual results to the "backups" branch
   workflow_dispatch:
 permissions:
   contents: write
