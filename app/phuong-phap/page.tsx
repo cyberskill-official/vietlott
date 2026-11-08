@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
 import { fmtVN, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
+import { Icon } from '../icons';
 
 const ORDER = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'] as const;
 const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
@@ -14,36 +15,36 @@ export default function Methods() {
     supabase.from('vietlott_sync_runs').select('methods:summary->methods').not('summary->methods', 'is', null).order('id', { ascending: false }).limit(1)
       .then(({ data, error }) => (error ? setErr(error.message) : setM((data?.[0] as any)?.methods ?? null)));
   }, []);
-  if (err) return <p className="error">Không tải được dữ liệu: {err}</p>;
+  if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   if (m === undefined) return <p className="meta">Đang tải bảng kiểm định…</p>;
-  if (m === null) return <p className="meta">Chưa có lần tính nào. Bảng được tính lại sau mỗi lần đồng bộ.</p>;
+  if (m === null) return <><h1>Phương pháp</h1><p className="meta lede">Chưa có lần tính nào. Bảng được tính lại sau mỗi lần đồng bộ.</p></>;
 
   return (
     <>
       <h1>Phương pháp</h1>
-      <p className="meta">Tính lại lúc {fmtVN(Date.parse(m.computedAt))} trên các kỳ đã có kết quả (không tính kỳ nguồn mâu thuẫn). Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p>
+      <p className="meta lede">Tính lại lúc {fmtVN(Date.parse(m.computedAt))} trên các kỳ đã có kết quả (không tính kỳ nguồn mâu thuẫn). Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p>
       {ORDER.map((g) => {
         const e = m[g]; if (!e) return null; const fv = (v: number) => (e.kind === 'lotto' ? dec(v, 3) : pct(v)); const fh = (v: number) => (v > 0 ? '+' : '') + fv(v);
         return (
-          <section key={g}>
-            <h2>{GAMES[g].name}{g === 'max3d' ? ' (dùng chung cho Max 3D+)' : ''}</h2>
+          <section key={g} data-game={g}>
+            <h2><span className="game lg">{GAMES[g].name}</span>{g === 'max3d' && <span className="meta"> dùng chung cho Max 3D+</span>}</h2>
             <p className="meta" style={{ margin: 'var(--space-xs) 0' }}>
               {e.tested.toLocaleString('vi-VN')} kỳ ngoài mẫu. Mốc: {e.baselineText}.{' '}
               {e.active ? `Đang dùng: ${e.active.name}${e.unitsHot != null ? ` (đuôi ${e.unitsHot})` : ''}${e.active.weak ? ', yếu: đạt ngưỡng nhờ gộp Max 3D và 3D Pro' : ''}.`
                 : g === 'bingo18' ? 'Không tín hiệu nào đạt ngưỡng; chỉ loại cược quyết định mức lỗ.' : 'Không tín hiệu nào đạt ngưỡng; dùng ngẫu nhiên.'}
               {e.pooled && ` Gộp hai sản phẩm: chữ số hàng đơn vị nóng ra ${pct(e.pooled.mean)} (z ${dec(e.pooled.z)}, ${e.pooled.n.toLocaleString('vi-VN')} số).`}
             </p>
-            <div className="scroll">
+            <div className="scroll fold">
               <table>
-                <thead><tr><th>Chiến lược</th><th className="num">n</th><th className="num">Kết quả</th><th className="num">Mốc</th><th className="num">z</th><th>Nửa đầu, nửa sau</th>{e.kind === 'bingo' && <th className="num">Hoàn trả thực, lý thuyết</th>}<th>Kết luận</th></tr></thead>
+                <thead><tr><th>Chiến lược</th><th className="num">n</th><th className="num">Kết quả</th><th className="num">Mốc</th><th className="num">z</th><th className="num">Nửa đầu, nửa sau</th>{e.kind === 'bingo' && <th className="num">Hoàn trả thực, lý thuyết</th>}<th>Kết luận</th></tr></thead>
                 <tbody>
                   {e.table.map((r) => (
                     <tr key={r.key}>
-                      <td>{r.name}{r.pooledZ != null && <><br /><span className="meta">gộp 2 sản phẩm: z {dec(r.pooledZ)}</span></>}</td>
-                      <td className="num">{r.n.toLocaleString('vi-VN')}</td><td className="num">{fv(r.mean)}</td><td className="num">{fv(r.baseline)}</td><td className="num">{dec(r.z)}</td>
-                      <td className="num">{fh(r.halves[0])}, {fh(r.halves[1])}</td>
-                      {e.kind === 'bingo' && <td className="num">{pct(r.rtp ?? 0)}, {pct(r.rtpExp ?? 0)}</td>}
-                      <td>{r.key.includes('random') ? 'mốc so sánh' : r.pass ? <><span className="tag ok">đạt ngưỡng</span>{r.weak && <> <span className="tag wait">yếu</span></>}</> : r.z >= 2 ? <span className="tag wait">chưa đủ bằng chứng</span> : 'không khác ngẫu nhiên'}</td>
+                      <td className="full"><strong>{r.name}</strong>{r.pooledZ != null && <><br /><span className="meta">gộp 2 sản phẩm: z {dec(r.pooledZ)}</span></>}</td>
+                      <td className="num" data-l="n">{r.n.toLocaleString('vi-VN')}</td><td className="num" data-l="Kết quả">{fv(r.mean)}</td><td className="num" data-l="Mốc">{fv(r.baseline)}</td><td className="num" data-l="z">{dec(r.z)}</td>
+                      <td className="num" data-l="Nửa đầu, nửa sau">{fh(r.halves[0])}, {fh(r.halves[1])}</td>
+                      {e.kind === 'bingo' && <td className="num" data-l="Hoàn trả thực, lý thuyết">{pct(r.rtp ?? 0)}, {pct(r.rtpExp ?? 0)}</td>}
+                      <td data-l="Kết luận">{r.key.includes('random') ? 'mốc so sánh' : r.pass ? <span><span className="tag ok">đạt ngưỡng</span>{r.weak && <> <span className="tag wait">yếu</span></>}</span> : r.z >= 2 ? <span className="tag wait">chưa đủ bằng chứng</span> : 'không khác ngẫu nhiên'}</td>
                     </tr>
                   ))}
                 </tbody>
