@@ -45,7 +45,7 @@ export default function SettingsPage() {
           <datalist id="buy-presets"><option value="08:00" /><option value="12:00" /><option value="17:30" /><option value="20:00" /></datalist>
         </label>
         <label className="field"><span>Bắt đầu tính từ ngày</span><input className="input" type="date" value={d.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value || null })} /></label>
-        <label className="field"><span>Email nhắc</span><input className="input" type="email" value={d.email ?? ''} onChange={(e) => set({ email: e.target.value || null })} /></label>
+        <label className="field"><span>Email nhận thông báo (trúng thưởng, thiếu kết quả) và nhắc lịch .ics</span><input className="input" type="email" value={d.email ?? ''} onChange={(e) => set({ email: e.target.value || null })} /></label>
         <label className="field"><span>Nhắc trước (phút)</span><input className="input num" type="number" min={0} value={d.reminderMin} onChange={(e) => set({ reminderMin: Math.max(0, Number(e.target.value) || 0) })} /></label>
       </div>
       <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>
@@ -89,6 +89,9 @@ export default function SettingsPage() {
       <p className="meta" style={{ margin: 'var(--space-xs) 0 var(--space-sm)' }}>Sự kiện lặp hằng ngày lúc {d.buyTime} với nhắc trước {d.reminderMin} phút. Mở tệp để thêm vào Lịch Google, Apple hoặc Outlook.</p>
       <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}>Tải tệp .ics</button>
 
+      <h2>Đổi email đăng nhập</h2>
+      <ChangeLoginEmail />
+
       <h2>Sao lưu</h2>
       <p className="meta" style={{ margin: 'var(--space-xs) 0 var(--space-sm)' }}>Xuất vé, kết quả nhập tay và thiết lập ra .json. Nhập nhận cả tệp sao lưu của artifact cũ. Vé của kỳ đã qua giờ khóa không nhập lại được (quy tắc khóa bán).</p>
       <div className="done">
@@ -96,6 +99,25 @@ export default function SettingsPage() {
         <label className="btn ghost" style={{ display: 'inline-flex', alignItems: 'center' }}>Nhập .json<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
       </div>
     </>
+  );
+}
+
+/** Auth email only; the alert email above is a separate setting. Auth is shared with other apps in the Supabase project. */
+function ChangeLoginEmail() {
+  const [email, setEmail] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+  async function change() {
+    setBusy(true); const { error } = await supabase.auth.updateUser({ email }); setBusy(false);
+    setMsg(error ? error.message : `Đã gửi liên kết xác nhận tới ${email}. Liên kết sẽ mở trang của một ứng dụng khác (hệ thống đăng nhập dùng chung); bỏ qua trang đó, việc đổi email vẫn có hiệu lực.`);
+  }
+  return (
+    <form className="form" style={{ marginTop: 'var(--space-sm)' }} onSubmit={(e) => { e.preventDefault(); change(); }}>
+      <label className="field"><span>Email đăng nhập mới</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      <div className="done">
+        <button className="btn ghost" type="submit" disabled={busy || !email}>Gửi liên kết xác nhận</button>
+        {msg && <p className="meta" role="status">{msg}</p>}
+      </div>
+      <p className="meta">Chỉ đổi email dùng để đăng nhập; email nhận thông báo ở trên là thiết lập riêng. Liên kết xác nhận mở trang của một ứng dụng khác vì hệ thống đăng nhập dùng chung; việc đổi email vẫn có hiệu lực.</p>
+    </form>
   );
 }
 

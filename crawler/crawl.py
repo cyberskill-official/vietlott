@@ -9,7 +9,7 @@ Sources (vietlott.vn blocks non-Vietnamese IPs and bots, so CI reads independent
   gh:Cyndaquil322 https://github.com/Cyndaquil322/vietlott-data  (independent crawl, may lag by days/weeks)
   html:*          add a parser for a results site (xskt.com.vn / minhchinh.com) as a third independent source if wanted.
 
-Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY + NOTIFY_EMAIL.
+Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY (+ RESEND_FROM): alerts go to each user's settings.email.
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
 """
 import os, sys, json, datetime, hashlib, collections, argparse, re
@@ -297,35 +297,45 @@ def due_missing(last_at, now):
     return out
 
 
+def per_user(wins, shared, emails):
+    """Pure: {owner: {key: text}} for every owner in `emails` — that owner's wins plus every shared alert (missing/conflict/split)."""
+    return {o: {**shared, **wins.get(o, {})} for o in emails}
+
+
 def notify(db, jp=None):
-    """Alert keys now true; email only the ones the previous run did not already have. Returns all current keys."""
-    now = datetime.datetime.now(VN); alerts = {}
-    for t in db.get('tickets', {'select': 'id,game,draw_date,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
+    """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
+    now = datetime.datetime.now(VN); wins, shared = collections.defaultdict(dict), {}
+    for t in db.get('tickets', {'select': 'id,game,draw_date,owner,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
             amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
-            alerts[f"win:{t['id']}"] = f"Trúng: {t['game']} ngày {t['draw_date']}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính, mới 1 nguồn)')
+            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {t['game']} ngày {t['draw_date']}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính, mới 1 nguồn)')
     last_at = {}
     for game in DRAW_TIME | {'lotto535': ''}:
         r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
         if r: last_at[game] = datetime.datetime.fromisoformat(r[0]['draw_at'])
-    for k in due_missing(last_at, now): alerts[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
+    for k in due_missing(last_at, now): shared[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
     # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely).
     if (jp or 0) > 12_000_000_000:  # above 12 tỷ the Lotto 5/35 jackpot is shared out ("kỳ chia giải"), lower tiers pay far more
-        alerts['lotto_split'] = f'Lotto 5/35 jackpot hiện {jp:,} đ (> 12 tỷ): kỳ tới có thể là kỳ chia giải.'.replace(',', '.')
+        shared['lotto_split'] = f'Lotto 5/35 jackpot hiện {jp:,} đ (> 12 tỷ): kỳ tới có thể là kỳ chia giải.'.replace(',', '.')
     for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
-        alerts[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
+        shared[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
+    emails = {r['owner']: r['email'] for r in db.get('settings', {'select': 'owner,email'})}
+    alerts = per_user(wins, shared, emails)
     prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
-    new = sorted(set(alerts) - set((prev[0].get('alerts') if prev else None) or []))
-    key, to = os.environ.get('RESEND_API_KEY'), os.environ.get('NOTIFY_EMAIL')
-    print(f'alerts: {len(alerts)} current, {len(new)} new')
-    if new and key and to:
-        body = '\n'.join(alerts[k] for k in new) + '\n\nMở Vietlott Fortune: https://cyberskill-vietlott.vercel.app'
-        r = requests.post('https://api.resend.com/emails', timeout=30, headers={'Authorization': f'Bearer {key}'}, json={
-            'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [to],
-            'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
-        print(f'email {r.status_code} {r.text[:200]}')
-    return sorted(alerts)
+    prev = (prev[0].get('alerts') if prev else None) or {}
+    if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
+    key, out = os.environ.get('RESEND_API_KEY'), {}
+    for o, a in alerts.items():
+        new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a)
+        print(f'alerts {emails[o] or o}: {len(a)} current, {len(new)} new')
+        if new and key and emails[o]:
+            body = '\n'.join(a[k] for k in new) + '\n\nMở Vietlott Fortune: https://cyberskill-vietlott.vercel.app'
+            r = requests.post('https://api.resend.com/emails', timeout=30, headers={'Authorization': f'Bearer {key}'}, json={
+                'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [emails[o]],
+                'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
+            print(f'email {r.status_code} {r.text[:200]}')
+    return out
 
 
 def selftest():
@@ -347,6 +357,7 @@ def selftest():
     assert after_tax(50_000_000) == 46_000_000
     m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
     assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
+    assert per_user({'a': {'win:1': 'x'}}, {'missing:k': 'm'}, {'a': 'a@x', 'b': None}) == {'a': {'missing:k': 'm', 'win:1': 'x'}, 'b': {'missing:k': 'm'}}  # wins stay per owner, shared alerts reach everyone
     fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
     lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
     assert lt[993]['numbers'] == [6, 10, 23, 25, 33, 5] and lt[994]['date'] == datetime.date(2026, 11, 7) and lt[994]['jackpot'] == 7_025_242_500 and cur == 6_929_145_000, (lt, cur)
