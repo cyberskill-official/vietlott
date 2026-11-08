@@ -1,8 +1,9 @@
 # Vietlott Fortune
 
 Plan Vietlott tickets on a fixed monthly budget, one fixed pick per draw, with the real expected return printed everywhere
-(13% to 57%: there is no basis to expect a profit). Live at https://cyberskill-vietlott.vercel.app (Vercel project
-CyberSkill/vietlott, auto-deploys on push to `main`).
+(13% to 57%: there is no basis to expect a profit). Live at https://vietlott.cyberskill.world (Vercel team
+cyberskill-world, project vietlott; auto-deploys on push to `main`). Its `*.vercel.app` URLs are behind Vercel
+Authentication; the old `cyberskill-vietlott.vercel.app` alias no longer points anywhere.
 
 Specs: [handoff.md](handoff.md) (the app) and [handoff-2.md](handoff-2.md) (public dashboard, Cả nhà, Hội). Design system:
 [design/notes.md](design/notes.md). This README describes the app as built; where it differs from the specs, the
