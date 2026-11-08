@@ -2,9 +2,9 @@
 import { useState } from 'react';
 import { useCtx, useNow } from './hooks';
 import { GAMES, pad, vnParts } from '@/lib/schedule';
-import { monthPlan } from '@/lib/planner';
+import { expectedReturn, mainJackpot, monthPlan } from '@/lib/planner';
 import type { Pick } from '@/lib/picks';
-import { buy, countdown, fmtId, fmtMoney, fmtTime, fmtVN, ledger, planFor, syncState, todayRows, undo } from '@/lib/app';
+import { buy, countdown, fmtId, fmtMoney, fmtPct, fmtTime, fmtTy, fmtVN, jackpotText, jackpotsAt, ledger, planFor, syncState, todayRows, undo } from '@/lib/app';
 
 function Balls({ pick }: { pick: Pick }) {
   if ('nums' in pick) return <div className="balls">{pick.nums.map((n) => <span key={n} className="ball">{pad(n)}</span>)}{pick.special != null && <span className="ball special">ĐB {pad(pick.special)}</span>}</div>;
@@ -20,7 +20,7 @@ export default function Today() {
   if (!ctx) return <p className="meta">Đang tính bộ số…</p>;
 
   const rows = todayRows(ctx, now); const L = ledger(ctx, now);
-  const p = vnParts(now); const mp = monthPlan(p.y, p.m, planFor(ctx)(p.y, p.m));
+  const p = vnParts(now); const mp = monthPlan(p.y, p.m, planFor(ctx)(p.y, p.m), jackpotsAt(ctx));
   const monthKey = `${p.y}-${pad(p.m)}`; const bought = ctx.tickets.filter((t) => t.draw_date.startsWith(monthKey)).length;
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');
@@ -35,12 +35,15 @@ export default function Today() {
       <div className="glass" style={{ marginTop: 'var(--space-md)' }}>
         <ul className="ticketlist">
           {rows.length === 0 && <li className="row"><p className="meta">Không có kỳ nào trong kế hoạch. Bật trò chơi hoặc tăng ngân sách ở Thiết lập.</p></li>}
-          {rows.map(({ game, slot, pick, method, ticket }) => {
+          {rows.map(({ game, slot, pick, method, ticket, jackpots }) => {
             const closed = now >= slot.closeAt; const cfg = GAMES[game] as { name: string; rtp: number; jackpot?: boolean };
+            const jt = jackpotText(game, jackpots); const min = planFor(ctx)(p.y, p.m).plan[game]?.minJackpot; const nth = Number(slot.key.split('#')[1] ?? 1);
+            const ret = jt ? `${jt} → hoàn trả kỳ vọng ${fmtPct(expectedReturn(game, jackpots))}, vẫn không có cơ sở để kỳ vọng có lãi.`
+              : `Hoàn trả kỳ vọng ${fmtPct(cfg.rtp)}${cfg.jackpot ? ' chưa kể jackpot' : ''}.`;
             return (
-              <li className="row" key={game}>
-                <div><h3>{cfg.name}</h3><p className="meta">Kỳ {fmtId(game, slot.expectedId)}{slot.estimated ? ' (ước tính)' : ''}, quay {fmtVN(slot.drawAt)}</p></div>
-                <div><Balls pick={pick} /><p className="meta">{method}. Hoàn trả kỳ vọng {(cfg.rtp * 100).toFixed(1).replace('.', ',')}%{cfg.jackpot ? ' chưa kể jackpot' : ''}.</p></div>
+              <li className="row" key={`${game}_${slot.key}`}>
+                <div><h3>{cfg.name}{slot.split && <span className="tag wait" style={{ marginLeft: 8 }}>Kỳ chia giải, vé {nth}</span>}</h3><p className="meta">Kỳ {fmtId(game, slot.expectedId)}{slot.estimated ? ' (ước tính)' : ''}, quay {fmtVN(slot.drawAt)}</p></div>
+                <div><Balls pick={pick} /><p className="meta">{method}. {ret}</p></div>
                 <div><p className="meta">Khóa bán {fmtTime(slot.closeAt)}</p><p className={`count${closed ? ' is-closed' : ''}`}>{countdown(slot.closeAt - now)}</p></div>
                 <div>
                   {ticket ? (
@@ -48,7 +51,8 @@ export default function Today() {
                       <span className="tag ok">Đã mua {fmtTime(Date.parse(ticket.confirmed_at))}</span>
                       {!closed && <button className="btn ghost" type="button" disabled={!!busy} onClick={() => act(ticket.id, () => undo(ticket.id))}>Hoàn tác</button>}
                     </div>
-                  ) : closed ? <span className="tag open">Hết hạn, không chơi kỳ này</span>
+                  ) : slot.released ? <span className="tag">Không mua: jackpot {fmtTy(mainJackpot(game, jackpots) ?? 0)} dưới ngưỡng {fmtTy(min ?? 0)} đã đặt, ngân sách dồn cho trò sau trong tháng</span>
+                  : closed ? <span className="tag open">Hết hạn, không chơi kỳ này</span>
                     : <button className="btn" type="button" disabled={!!busy} onClick={() => act(game, () => buy(game, slot, pick, method))}>Đã mua vé này</button>}
                 </div>
               </li>

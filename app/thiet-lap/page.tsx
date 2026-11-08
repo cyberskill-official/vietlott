@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
-import { eligibleSlots, monthPlan } from '@/lib/planner';
+import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, type GamePlan } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, download, fmtMoney, icsText, saveHistory, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, download, fmtMoney, fmtPct, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -16,9 +16,9 @@ export default function SettingsPage() {
   if (err) return <p className="error">Không tải được dữ liệu: {err}</p>;
   if (!ctx || !d) return <p className="meta">Đang tải thiết lập…</p>;
 
-  const p = vnParts(Date.now()); const mp = monthPlan(p.y, p.m, d);
+  const now = Date.now(), p = vnParts(now), jk = jackpotsAt(ctx), mp = monthPlan(p.y, p.m, d, jk), cur = jk(now);
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
-  const setPlan = (g: GameCode, patch: { on?: boolean; target?: number | null }) => set({ plan: { ...d.plan, [g]: { on: false, target: null, ...d.plan[g], ...patch } } });
+  const setPlan = (g: GameCode, patch: Partial<GamePlan>) => set({ plan: { ...d.plan, [g]: { on: false, target: null, ...d.plan[g], ...patch } } });
   const say = (m: string, isBad = false) => { setMsg(m); setBad(isBad); };
 
   async function save() {
@@ -56,7 +56,7 @@ export default function SettingsPage() {
       <h2>Kế hoạch tháng {p.m}</h2>
       <div className="scroll" style={{ marginTop: 'var(--space-sm)' }}>
         <table>
-          <thead><tr><th>Trò</th><th>Chơi</th><th className="num">Kỳ mua được</th><th className="num">Số vé tối đa</th><th className="num">Theo ngân sách</th><th className="num">Hoàn trả kỳ vọng</th><th>Ghi chú</th></tr></thead>
+          <thead><tr><th>Trò</th><th>Chơi</th><th className="num">Kỳ mua được</th><th className="num">Số vé tối đa</th><th className="num">Jackpot tối thiểu (tỷ)</th><th className="num">Vé kỳ chia giải</th><th className="num">Theo ngân sách</th><th className="num">Hoàn trả kỳ vọng</th><th>Ghi chú</th></tr></thead>
           <tbody>
             {PLAN_ORDER.map((g) => {
               const ps = d.plan[g] ?? { on: false, target: null }; const E = eligibleSlots(g, p.y, p.m, d.buyTime).length; const cfg = GAMES[g] as { name: string; rtp: number; jackpot?: boolean };
@@ -67,8 +67,12 @@ export default function SettingsPage() {
                   <td className="num">{E}</td>
                   <td className="num"><input className="input num" style={{ width: 90 }} type="number" min={0} max={E} value={ps.target ?? ''} placeholder="tất cả" aria-label={`Số vé tối đa ${cfg.name}`}
                     onChange={(e) => setPlan(g, { target: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} /></td>
-                  <td className="num">{mp.games[g]?.n ?? 0}</td>
-                  <td className="num">{(cfg.rtp * 100).toFixed(1).replace('.', ',')}%{cfg.jackpot ? ' + jackpot' : ''}</td>
+                  <td className="num">{cfg.jackpot ? <input className="input num" style={{ width: 80 }} type="number" min={0} step={0.5} value={ps.minJackpot == null ? '' : ps.minJackpot / 1e9} placeholder="luôn chơi" aria-label={`Jackpot tối thiểu ${cfg.name}`}
+                    onChange={(e) => setPlan(g, { minJackpot: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) * 1e9 })} /> : ''}</td>
+                  <td className="num">{g === 'lotto535' ? <input className="input num" style={{ width: 70 }} type="number" min={1} max={100} value={ps.splitTickets ?? ''} placeholder="10" aria-label="Số vé trên kỳ chia giải Lotto 5/35"
+                    onChange={(e) => setPlan(g, { splitTickets: e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value))) })} /> : ''}</td>
+                  <td className="num">{mp.games[g]?.n ?? 0}{mp.games[g]?.released ? ` (−${mp.games[g]!.released})` : ''}</td>
+                  <td className="num">{jackpotText(g, cur) ? `${fmtPct(expectedReturn(g, cur))} (${jackpotText(g, cur)!.toLowerCase()})` : `${fmtPct(cfg.rtp)}${cfg.jackpot ? ' + jackpot' : ''}`}</td>
                   <td className="meta">{NOTE[g] ?? ''}</td>
                 </tr>
               );
@@ -79,6 +83,9 @@ export default function SettingsPage() {
       <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>
         Tháng {p.m}: {mp.total} vé = {fmtMoney(mp.cost)} trong ngân sách {fmtMoney(d.budget)}; kỳ vọng mất ≈ {fmtMoney(mp.loss)} chưa kể jackpot. Không có cơ sở để kỳ vọng có lãi.
         Để trống “số vé tối đa” = mọi kỳ mua được, theo thứ tự ưu tiên hoàn trả; hết ngân sách thì trò xếp sau được chia đều các kỳ còn lại.
+        Jackpot tối thiểu: khi jackpot hiện tại thấp hơn ngưỡng, các kỳ còn lại trong tháng của trò đó không mua và ngân sách đó dồn cho trò xếp sau (kỳ đã qua giữ nguyên).
+        Kỳ chia giải Lotto 5/35 (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia toàn bộ quỹ cho giải Nhất đến Năm): mua số vé đã đặt cho kỳ đó, lấy từ ngân sách còn trống rồi từ các kỳ Lotto cuối tháng.
+        {cur ? ` Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtMoney(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : ' Chưa có dữ liệu jackpot từ crawler: hai quy tắc này chưa tác động.'}
       </p>
       <div className="done" style={{ marginTop: 'var(--space-md)' }}>
         <button className="btn" type="button" onClick={save}>Lưu thiết lập</button>
