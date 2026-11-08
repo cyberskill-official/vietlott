@@ -33,7 +33,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
         </nav>
       )}
-      <main className="panel">{session === undefined ? <p className="meta">Đang tải…</p> : session ? children : <Login />}</main>
+      <main className="panel">{session === undefined ? <p className="meta">Đang tải…</p> : !session ? <Login /> : session.user.user_metadata?.app === APP ? children : <Register email={session.user.email ?? ''} />}</main>
     </div>
   );
 }
@@ -46,14 +46,18 @@ const AUTH_VI: Record<string, string> = {
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
 };
 
+/** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
+const APP = 'vietlott';
+
 function Login() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   async function run(kind: 'in' | 'up') {
     setBusy(true); setMsg('');
-    const { data, error } = kind === 'in' ? await supabase.auth.signInWithPassword({ email, password }) : await supabase.auth.signUp({ email, password });
+    const { data, error } = kind === 'in' ? await supabase.auth.signInWithPassword({ email, password }) : await supabase.auth.signUp({ email, password, options: { data: { app: APP } } });
     setBusy(false);
     if (error) setMsg(error.message);
+    else if (kind === 'up' && data.user?.identities?.length === 0) setMsg('Email này đã có tài khoản (hệ thống đăng nhập dùng chung với ứng dụng khác). Đăng nhập bằng mật khẩu của nó rồi bấm “Đăng ký tài khoản này”.');
     else if (kind === 'up' && !data.session) setMsg('Đã tạo tài khoản. Mở email xác nhận (bỏ qua trang mà liên kết mở ra), rồi quay lại đây đăng nhập.');
   }
   const bad = !!msg && !msg.startsWith('Đã tạo');
@@ -70,5 +74,24 @@ function Login() {
         <button className="btn ghost" type="button" disabled={busy} onClick={() => run('up')}>Tạo tài khoản</button>
       </div>
     </form>
+  );
+}
+
+function Register({ email }: { email: string }) {
+  const [msg, setMsg] = useState('');
+  async function register() {
+    const { error } = await supabase.auth.updateUser({ data: { app: APP } });
+    if (error) setMsg(error.message); else await supabase.auth.refreshSession();
+  }
+  return (
+    <div className="auth">
+      <h1>Chưa đăng ký</h1>
+      <p className="meta">Tài khoản {email} đăng nhập được vì hệ thống đăng nhập dùng chung với ứng dụng khác, nhưng chưa đăng ký Vietlott Fortune.</p>
+      <div className="done">
+        <button className="btn" type="button" onClick={register}>Đăng ký tài khoản này</button>
+        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+      </div>
+      {msg && <p className="notice is-error" role="status"><Icon name="alert" /><span>{msg}</span></p>}
+    </div>
   );
 }
