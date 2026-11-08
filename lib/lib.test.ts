@@ -42,7 +42,9 @@ test('schedule: expected ids and Bingo18 mapping', () => {
   assert.equal(expectedIdForSlot('lotto535', '2026-11-08', 0, { id: 994, date: '2026-11-07' }), 995);
   assert.equal(expectedIdForSlot('lotto535', '2026-11-08', 1, { id: 994, date: '2026-11-07' }), 996);
   assert.equal(expectedIdForSlot('max3dplus', '2026-11-09', 0, { id: 1155, date: '2026-11-06' }), 1156);
-  assert.equal(expectedIdForSlot('power655', '2026-11-07', 0, { id: 1421, date: '2026-11-07' }), null);
+  assert.equal(expectedIdForSlot('power655', '2026-11-07', 0, { id: 1421, date: '2026-11-07' }), 1421); // the last known draw itself
+  assert.equal(expectedIdForSlot('power655', '2026-11-03', 0, { id: 1421, date: '2026-11-07' }), 1419); // past "không chơi" slot: count back
+  assert.equal(expectedIdForSlot('lotto535', '2026-11-07', 0, { id: 994, date: '2026-11-07' }), 993);
   assert.equal(bingoIdToTime(194944), msFromVN('2026-11-07', 6, 0));
   const b = bingoSlotFor('2026-11-08', '17:30');
   assert.equal(b.drawAt, msFromVN('2026-11-08', 17, 36));

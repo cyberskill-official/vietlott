@@ -57,11 +57,11 @@ export default function Results() {
         <table>
           <thead><tr><th>Kỳ</th><th>Quay</th><th>Kết quả</th><th>Trạng thái</th><th>Nguồn</th></tr></thead>
           <tbody>
-            {missing.map((m) => <tr key={m.key} className="dim"><td className="num" data-l="Kỳ">{fmtId(game, m.expectedId)} dự kiến</td><td className="num" data-l="Quay">{fmtVN(m.drawAt)}</td><td data-l="Kết quả">chưa có kết quả</td><td data-l="Trạng thái"><span className="tag open">chưa có kết quả</span></td><td /></tr>)}
+            {missing.map((m) => <tr key={m.key} className="dim"><td className="num nowrap" data-l="Kỳ">{fmtId(game, m.expectedId)} dự kiến</td><td className="num nowrap" data-l="Quay">{fmtVN(m.drawAt)}</td><td data-l="Kết quả">chưa có kết quả</td><td data-l="Trạng thái"><span className="tag open">chưa có kết quả</span></td><td /></tr>)}
             {draws === null ? <tr><td colSpan={5} className="meta">Đang tải…</td></tr> : draws.length === 0 ? <tr><td colSpan={5} className="meta">Chưa có kỳ nào của {GAMES[game].name} trong kho.</td></tr> : draws.map((d) => (
               <tr key={d.draw_id}>
-                <td className="num" data-l="Kỳ"><strong>{fmtId(game, d.draw_id)}</strong></td>
-                <td className="num" data-l="Quay">{fmtVN(Date.parse(d.draw_at))}</td>
+                <td className="num nowrap" data-l="Kỳ"><strong>{fmtId(game, d.draw_id)}</strong></td>
+                <td className="num nowrap" data-l="Quay">{fmtVN(Date.parse(d.draw_at))}</td>
                 <td className="num" data-l="Kết quả"><span className="result">{resText(game, d.numbers)}</span></td>
                 <td data-l="Trạng thái"><span><span className={`tag ${STATUS_CLS[d.status]}`}>{STATUS_WORD[d.status]}</span>{d.note && <><br /><span className="meta">{d.note}</span></>}</span></td>
                 <td className="meta" data-l="Nguồn">{(srcs[d.draw_id] ?? []).join(', ') || '—'}</td>

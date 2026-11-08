@@ -164,7 +164,7 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .tally__v.is-text { font-family: var(--font-body); font-weight: 600; font-size: var(--text-md); }
 .tally__l { color: var(--color-muted); font-size: var(--text-sm); }
 .neg { color: var(--color-error); } .pos { color: var(--color-success); }
-.sync { list-style: none; padding: 0; margin: var(--space-sm) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-xs) var(--space-lg); }
+.sync { list-style: none; padding: 0; margin: var(--space-sm) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-xs) var(--space-lg); }
 .sync li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); font-size: var(--text-sm); }
 .sync li > span:last-child { flex: 1 1 12ch; min-width: 0; }
 
@@ -180,7 +180,9 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); }
 th, td { text-align: left; padding: var(--space-xs); border-bottom: 1px solid var(--color-rule); vertical-align: top; }
 th { font-weight: 600; color: var(--color-muted); white-space: nowrap; }
-th:last-child:not(.num) { min-width: 16em; } /* trailing note column: scroll sideways rather than wrap one word per line */
+th:last-child:not(.num) { min-width: 12em; }
+.nowrap, .tag { white-space: nowrap; }
+td .result { display: inline-block; min-width: 15em; } /* 6–7 numbers stay on one line; Max 3D's four tiers wrap as usual */ /* trailing note column: scroll sideways rather than wrap one word per line */
 th.num, td.num { text-align: right; }
 th:first-child, td:first-child { padding-left: 0; } th:last-child, td:last-child { padding-right: 0; }
 tr.dim td { color: var(--color-muted); }

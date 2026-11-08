@@ -51,12 +51,12 @@ export function slotsBetween(game: NonBingo, from: string, to: string): Slot[] {
 /** Lotto 5/35: odd ids draw at 13:00, even at 21:00 (observed). */
 export const slotIndexOfDraw = (game: GameCode, id: number) => (game === 'lotto535' ? (id % 2 === 1 ? 0 : 1) : 0);
 
-/** Expected id of a future slot, counting scheduled slots after the last known draw. Callers check for an actual draw first. */
+/** Estimated id of a slot, counting scheduled slots forward (future) or backward (past, e.g. "không chơi" rows) from the last known draw. Callers check for an actual draw first. */
 export function expectedIdForSlot(game: NonBingo, date: string, ti: number, last: { id: number; date: string } | null): number | null {
   if (!last) return null;
   const g = dataGameOf(game) as NonBingo;
   const lastAt = slotOf(g, last.date, slotIndexOfDraw(g, last.id)).drawAt; const target = slotOf(g, date, ti).drawAt;
-  if (target <= lastAt) return null;
+  if (target <= lastAt) return last.id - slotsBetween(g, date, last.date).filter((s) => s.drawAt >= target && s.drawAt < lastAt).length;
   return last.id + slotsBetween(g, last.date, date).filter((s) => s.drawAt > lastAt && s.drawAt <= target).length;
 }
 
