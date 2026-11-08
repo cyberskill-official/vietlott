@@ -59,3 +59,17 @@ test('planner: default 1,000,000 đ in Nov 2026 = 100 tickets', () => {
   const next = nextPlanned('power655', msFromVN('2026-11-08', 10, 0), { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN });
   assert.equal(next?.key, '2026-11-10');
 });
+
+test('methods: units-digit signal turns on only for a real, stable bias', async () => {
+  const { evalMax3dFamily, signalOf } = await import('./methods.ts');
+  const { mulberry32 } = await import('./picks.ts');
+  const make = (n: number, seed: number, bias: number) => {
+    const r = mulberry32(seed);
+    return Array.from({ length: n }, (_, i) => ({ id: i + 1, res: Array.from({ length: 20 }, () => {
+      const u = r() < bias ? 6 : Math.floor(r() * 10); return `${Math.floor(r() * 10)}${Math.floor(r() * 10)}${u}`; }) }));
+  };
+  const fair = signalOf(evalMax3dFamily({ max3d: make(800, 1, 0), max3dpro: make(800, 2, 0) }));
+  assert.deepEqual(fair, { max3d: null, max3dpro: null });
+  const biased = signalOf(evalMax3dFamily({ max3d: make(800, 3, 0.03), max3dpro: make(800, 4, 0.03) }));
+  assert.equal(biased.max3d?.unit, 6); assert.equal(biased.max3dpro?.unit, 6);
+});

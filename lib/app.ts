@@ -13,7 +13,9 @@ export type LastDraw = { draw_id: number; draw_date: string };
 export type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
 export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'];
 
-export type Ctx = { settings: Settings; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; hotUnit: number | null };
+export type Ctx = { settings: Settings; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal };
+/** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
+export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null } | null>;
 
 async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p; if (error) throw new Error(error.message); return data as T;
@@ -24,15 +26,15 @@ export async function loadCtx(): Promise<Ctx> {
   const { data: { user } } = await supabase.auth.getUser();
   let srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
   if (!srow) srow = await q(supabase.from('vietlott_settings').insert({ email: user?.email, start_date: vnDate(Date.now()) }).select().single());
-  const [tickets, settlements, conflicts, runs, ...lasts] = await Promise.all([
+  const [tickets, settlements, conflicts, runs, sig, ...lasts] = await Promise.all([
     q(supabase.from('vietlott_tickets').select('*').order('draw_at', { ascending: false })),
     q(supabase.from('vietlott_settlements').select('*')),
     q(supabase.from('vietlott_draws').select('game').eq('status', 'conflict')),
-    q(supabase.from('vietlott_sync_runs').select('ran_at,summary').order('id', { ascending: false }).limit(1)),
+    q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
+    q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
     ...DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1))),
   ]);
   const s = srow as unknown as Record<string, any>;
-  const signal = (runs as any[])[0]?.summary?.signal;
   return {
     settings: { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan },
     tickets: tickets as Ticket[],
@@ -40,8 +42,7 @@ export async function loadCtx(): Promise<Ctx> {
     last: Object.fromEntries(DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(([, v]) => v)),
     conflicts: (conflicts as { game: string }[]).reduce<Record<string, number>>((a, r) => ((a[r.game] = (a[r.game] ?? 0) + 1), a), {}),
     lastSync: (runs as any[])[0]?.ran_at ?? null,
-    // ponytail: until the crawler publishes summary.signal (M4), use the 2026-11-07 backtest result: units digit 6 is active for the Max 3D family.
-    hotUnit: signal ? (signal.max3d_units ?? null) : 6,
+    signal: (sig as any[])[0]?.signal ?? { max3d: null, max3dpro: null },
   };
 }
 
@@ -55,8 +56,9 @@ export function todayRows(ctx: Ctx, now: number) {
     if (!slot) continue;
     if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
     const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
-    const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: fam ? ctx.hotUnit : null });
-    const method = fam && ctx.hotUnit != null ? `Đuôi ${ctx.hotUnit} theo tín hiệu chữ số hàng đơn vị${g === 'max3dpro' ? '' : ' (tín hiệu yếu)'}`
+    const sg = fam ? ctx.signal[g === 'max3dpro' ? 'max3dpro' : 'max3d'] : null;
+    const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null });
+    const method = sg ? `Đuôi ${sg.unit} theo tín hiệu chữ số hàng đơn vị${sg.weak ? ' (tín hiệu yếu)' : ''}`
       : g === 'bingo18' ? 'Cược “1 số” (hoàn trả cao nhất)'
       : 'Ngẫu nhiên có mã kiểm tra' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
     rows.push({ game: g, slot, pick, method, ticket: ticketFor(ctx, g, slot.key) });

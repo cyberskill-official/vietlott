@@ -18,5 +18,12 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}     # optional: dynamic email (split draw, result summary)
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}     # optional: emails new alerts (win, result still missing, source conflict)
+          RESEND_FROM: ${{ secrets.RESEND_FROM }}           # optional: verified sender; default onboarding@resend.dev
           NOTIFY_EMAIL: anh.trinh@phoenix-dx.com
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/methods.ts   # strategy table + active signal -> latest sync_runs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

@@ -201,7 +201,7 @@ def run(db):
         if db:
             db.upsert('draw_sources', sources, 'game,draw_id,source'); db.upsert('draws', draws, 'game,draw_id')
     if db:
-        settle_tickets(db); db.upsert('sync_runs', [{'summary': summary}], 'id')
+        settle_tickets(db); summary['alerts'] = notify(db); db.upsert('sync_runs', [{'summary': summary}], 'id')
     return summary
 
 
@@ -225,6 +225,50 @@ def settle_tickets(db):
     db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
 
 
+# ----------------------------------------------------------------------------- email alerts (Resend, optional)
+def due_missing(last_at, now):
+    """Scheduled draws (non-Bingo) drawn more than 3 h ago, i.e. still without a result after the next crawl, newest last."""
+    out = []
+    for game, at0 in last_at.items():
+        d = at0.astimezone(VN).date()
+        while d <= now.astimezone(VN).date():
+            if d.weekday() in WEEKDAYS[game]:
+                for t in (('13:00', '21:00') if game == 'lotto535' else (DRAW_TIME[game],)):
+                    at = datetime.datetime.combine(d, datetime.time.fromisoformat(t), VN)
+                    if at0 < at <= now - datetime.timedelta(hours=3): out.append(f'{game} {d.isoformat()} {t}')
+            d += datetime.timedelta(days=1)
+    return out
+
+
+def notify(db):
+    """Alert keys now true; email only the ones the previous run did not already have. Returns all current keys."""
+    now = datetime.datetime.now(VN); alerts = {}
+    for t in db.get('tickets', {'select': 'id,game,draw_date,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
+        s = t.get('settlements') or {}
+        if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
+            amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
+            alerts[f"win:{t['id']}"] = f"Trúng: {t['game']} ngày {t['draw_date']}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính, mới 1 nguồn)')
+    last_at = {}
+    for game in DRAW_TIME | {'lotto535': ''}:
+        r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
+        if r: last_at[game] = datetime.datetime.fromisoformat(r[0]['draw_at'])
+    for k in due_missing(last_at, now): alerts[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
+    # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely); the Lotto split-jackpot alert needs a jackpot source (handoff §6d).
+    for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
+        alerts[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
+    prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
+    new = sorted(set(alerts) - set((prev[0].get('alerts') if prev else None) or []))
+    key, to = os.environ.get('RESEND_API_KEY'), os.environ.get('NOTIFY_EMAIL')
+    print(f'alerts: {len(alerts)} current, {len(new)} new')
+    if new and key and to:
+        body = '\n'.join(alerts[k] for k in new) + '\n\nMở Vietlott Fortune: https://cyberskill-vietlott.vercel.app'
+        r = requests.post('https://api.resend.com/emails', timeout=30, headers={'Authorization': f'Bearer {key}'}, json={
+            'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [to],
+            'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
+        print(f'email {r.status_code} {r.text[:200]}')
+    return sorted(alerts)
+
+
 def selftest():
     assert normalise('power655', {'result': [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
     assert normalise('power655', {'result': [1, 12, 21, 28, 30, 44]}) is None          # the known 6-number mis-crawl
@@ -242,6 +286,8 @@ def selftest():
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
     assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:00'
     assert after_tax(50_000_000) == 46_000_000
+    m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
+    assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
     print('selftest OK')
 
 
