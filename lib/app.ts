@@ -173,7 +173,7 @@ export function pickText(p: Pick) {
   return `1 số: ${p.bet.num}`;
 }
 export const STATUS_WORD: Record<string, string> = {
-  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính (1 nguồn)', settled: 'đã quyết toán', conflict: 'nguồn mâu thuẫn', skipped: 'không chơi',
+  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính (chưa có nguồn web xác nhận)', settled: 'đã quyết toán', conflict: 'nguồn mâu thuẫn', skipped: 'không chơi',
 };
 
 // ---- results (Kết quả) and manual entry

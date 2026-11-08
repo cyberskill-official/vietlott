@@ -385,7 +385,7 @@ def notify(db, jp=None):
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
             amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
-            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {t['game']} ngày {t['draw_date']}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính, mới 1 nguồn)')
+            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {t['game']} ngày {t['draw_date']}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính, chưa có nguồn web xác nhận)')
     last_at = {}
     for game in DRAW_TIME | {'lotto535': ''}:
         r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
