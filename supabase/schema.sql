@@ -153,10 +153,11 @@ create policy "vietlott anon read runs" on vietlott_sync_runs for select to anon
 -- Nickname + opt-in for the feed. Own row only; others' nicknames are read only through the functions below.
 create table vietlott_profiles (
   owner      uuid primary key default auth.uid() references auth.users on delete cascade,
-  nickname   text unique check (length(nickname) between 2 and 24),
+  nickname   text check (length(nickname) between 2 and 24),
   share_wins boolean not null default false,
   created_at timestamptz not null default now()
 );
+create unique index vietlott_profiles_nickname_ci on vietlott_profiles (lower(nickname));  -- "An" and "an" are the same nickname
 alter table vietlott_profiles enable row level security;
 create policy "vietlott own profile" on vietlott_profiles for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
@@ -193,6 +194,14 @@ $$ select pool_id from public.vietlott_pool_members where owner = auth.uid() $$;
 create policy "vietlott pools read" on vietlott_pools for select to authenticated using (id in (select vietlott_my_pool_ids()));
 create policy "vietlott pool members read" on vietlott_pool_members for select to authenticated using (pool_id in (select vietlott_my_pool_ids()));
 create policy "vietlott pool members leave" on vietlott_pool_members for delete to authenticated using (owner = (select auth.uid()));
+-- Leaving takes back my contributions to tickets still on sale (I could no longer see the pool to undo them); closed ones stay in its ledger.
+create function vietlott_pool_left() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.vietlott_tickets set pool_id = null
+  where owner = old.owner and pool_id = old.pool_id and now() < public.vietlott_close_at(game, draw_at);
+  return old;
+end $$;
+create trigger vietlott_pool_left after delete on vietlott_pool_members for each row execute function vietlott_pool_left();
 -- No insert policies: creating (pool + creator's membership) and joining (by invite code) go through these functions.
 create function vietlott_create_pool(p_name text) returns uuid language plpgsql security definer set search_path = '' as $$
 declare v uuid;
@@ -250,7 +259,8 @@ create function vietlott_pool_tickets(p_pool uuid) returns table (
   order by t.draw_at desc
 $$;
 
--- Cả nhà: aggregates for one VN date. Money totals are withheld until at least 2 people have bought (else they are one person's).
+-- Cả nhà: aggregates for one VN date. Money totals are withheld until at least 3 people have bought: with 1 they are one person's,
+-- with 2 each could subtract their own and read the other's.
 -- lines/covered: tickets for that date's draws not yet drawn; numbers never come with a person.
 create function vietlott_community(p_date date) returns jsonb language sql stable security definer set search_path = '' as $$
   with t as (select * from public.vietlott_tickets),
@@ -275,10 +285,10 @@ create function vietlott_community(p_date date) returns jsonb language sql stabl
            when g.game = 'bingo18' then (select jsonb_agg((select count(*) from open_t o where o.game = 'bingo18' and (o.pick->'bet'->>'num')::int = k)) from generate_series(1, 6) k)
            else (select jsonb_agg((select count(*) from d3 where d3.game = g.game and d3.b = k)) from generate_series(0, 9) k) end) x
        from open_t g group by g.game) z), '{}'),
-    'spent_total', case when (select n from players) >= 2 then (select coalesce(sum(stake), 0) from t) end,
-    'spent_settled', case when (select n from players) >= 2 then (select coalesce(sum(t.stake), 0) from t join public.vietlott_settlements s on s.ticket_id = t.id where s.status in ('settled','provisional')) end,
-    'returned_total', case when (select n from players) >= 2 then (select coalesce(sum(coalesce(t.actual_won, s.prize_after_tax, 0)), 0) from t join public.vietlott_settlements s on s.ticket_id = t.id where s.status in ('settled','provisional')) end,
-    'on_budget', case when (select n from players) >= 2 then (select jsonb_build_object('n', count(*) filter (where m.spent <= coalesce(st.budget, 0)), 'of', count(*))
+    'spent_total', case when (select n from players) >= 3 then (select coalesce(sum(stake), 0) from t) end,
+    'spent_settled', case when (select n from players) >= 3 then (select coalesce(sum(t.stake), 0) from t join public.vietlott_settlements s on s.ticket_id = t.id where s.status in ('settled','provisional')) end,
+    'returned_total', case when (select n from players) >= 3 then (select coalesce(sum(public.vietlott_got(s, t)), 0) from t join public.vietlott_settlements s on s.ticket_id = t.id where s.status in ('settled','provisional')) end,
+    'on_budget', case when (select n from players) >= 3 then (select jsonb_build_object('n', count(*) filter (where m.spent <= coalesce(st.budget, 0)), 'of', count(*))
        from month_t m left join public.vietlott_settings st on st.owner = m.owner) end
   )
 $$;

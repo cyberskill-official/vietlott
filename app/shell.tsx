@@ -27,7 +27,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="container">
       <header className="topbar">
-        <Link className="wordmark" href="/"><Icon name="ticket" />Vietlott Fortune</Link>
+        <Link className="wordmark" href="/"><Icon name="ticket" /><span className="wordmark__t">Vietlott Fortune</span></Link>
         <div className="topbar__user">
           {session && <span className="topbar__email" title={session.user.email}>{session.user.email}</span>}
           {session ? <button className="linkish" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
