@@ -13,7 +13,7 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
     'settings': ('settings', {}, 'owner', 'owner'),
     'tickets': ('tickets', {}, 'id', 'id'),
     'settlements': ('settlements', {}, 'ticket_id', 'ticket_id'),
-    'manual_sources': ('draw_sources', {'source': 'not.like.gh:*'}, 'game,draw_id,source', 'game,draw_id,source'),
+    'manual_sources': ('draw_sources', {'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual,press)'}, 'game,draw_id,source', 'game,draw_id,source'),  # html:* rows are re-crawlable (backfill.py)
 }
 
 

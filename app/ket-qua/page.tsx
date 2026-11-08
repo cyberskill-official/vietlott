@@ -5,8 +5,8 @@ import { DATA_GAMES, MANUAL_SOURCES, RESULT_HINT, fmtId, fmtVN, missingDraws, pa
 import { useCtx, useNow } from '../hooks';
 
 type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string; note: string | null };
-const STATUS_WORD: Record<string, string> = { official: 'chính thức', verified: 'khớp 2 nguồn', single: 'mới 1 nguồn', conflict: 'nguồn mâu thuẫn' };
-const STATUS_CLS: Record<string, string> = { official: 'ok', verified: 'ok', single: 'wait', conflict: 'open' };
+const STATUS_WORD: Record<string, string> = { official: 'chính thức', verified: 'khớp 2 nguồn', mirror: 'khớp kho GitHub, chưa có web', single: 'mới 1 nguồn', conflict: 'nguồn mâu thuẫn' };
+const STATUS_CLS: Record<string, string> = { official: 'ok', verified: 'ok', mirror: 'wait', single: 'wait', conflict: 'open' };
 
 export default function Results() {
   const { ctx, err } = useCtx(); const now = useNow();
@@ -38,7 +38,7 @@ export default function Results() {
   return (
     <>
       <h1>Kết quả</h1>
-      <p className="meta">Một kỳ chỉ có trong kho khi có nguồn. Khớp từ 2 nguồn độc lập mới là “khớp 2 nguồn”; nguồn mâu thuẫn thì không dùng để tính vé.</p>
+      <p className="meta">Một kỳ chỉ có trong kho khi có nguồn. “Khớp 2 nguồn” cần 2 nguồn độc lập khớp nhau, trong đó ít nhất một trang web (xskt.com.vn, ketquadientoan.com, nhập tay); chỉ các kho GitHub khớp nhau là “khớp kho GitHub, chưa có web” (tạm tính như 1 nguồn). Nguồn mâu thuẫn thì không dùng để tính vé.</p>
       <div className="form" style={{ margin: 'var(--space-md) 0' }}>
         <label className="field"><span>Trò chơi</span>
           <select className="input" value={game} onChange={(e) => setGame(e.target.value as DataGame)}>
@@ -50,7 +50,7 @@ export default function Results() {
         </label>
       </div>
       <p className="meta">
-        {total.toLocaleString('vi-VN')} kỳ trong kho: {counts.official ?? 0} chính thức, {(counts.verified ?? 0).toLocaleString('vi-VN')} khớp 2 nguồn, {(counts.single ?? 0).toLocaleString('vi-VN')} mới 1 nguồn, {counts.conflict ?? 0} mâu thuẫn.
+        {total.toLocaleString('vi-VN')} kỳ trong kho: {counts.official ?? 0} chính thức, {(counts.verified ?? 0).toLocaleString('vi-VN')} khớp 2 nguồn, {(counts.mirror ?? 0).toLocaleString('vi-VN')} khớp kho GitHub chưa có web, {(counts.single ?? 0).toLocaleString('vi-VN')} mới 1 nguồn, {counts.conflict ?? 0} mâu thuẫn.
         {missing.length > 0 && ` Còn ${missing.length} kỳ đã quay chưa có kết quả.`}
       </p>
       <div className="scroll" style={{ marginTop: 'var(--space-sm)' }}>
