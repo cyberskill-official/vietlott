@@ -102,8 +102,18 @@ alter table vietlott_sync_runs enable row level security;
 create policy "vietlott read draws" on vietlott_draws for select to authenticated using (vietlott_is_owner());
 create policy "vietlott read sources" on vietlott_draw_sources for select to authenticated using (vietlott_is_owner());
 create policy "vietlott read runs" on vietlott_sync_runs for select to authenticated using (vietlott_is_owner());
-create policy "vietlott own tickets" on vietlott_tickets for all to authenticated
+-- Tickets: buy/undo only before sale closes; afterwards only actual_won/note are editable (handoff §7).
+create or replace function vietlott_close_at(g text, at timestamptz) returns timestamptz language sql immutable as
+$$ select at - case g when 'lotto535' then interval '30 minutes' when 'bingo18' then interval '1 minute' else interval '15 minutes' end $$;
+create policy "vietlott tickets read" on vietlott_tickets for select to authenticated using (vietlott_is_owner() and owner = auth.uid());
+create policy "vietlott tickets buy" on vietlott_tickets for insert to authenticated
+  with check (vietlott_is_owner() and owner = auth.uid() and now() < vietlott_close_at(game, draw_at));
+create policy "vietlott tickets undo" on vietlott_tickets for delete to authenticated
+  using (vietlott_is_owner() and owner = auth.uid() and now() < vietlott_close_at(game, draw_at));
+create policy "vietlott tickets edit" on vietlott_tickets for update to authenticated
   using (vietlott_is_owner() and owner = auth.uid()) with check (vietlott_is_owner() and owner = auth.uid());
+revoke update on vietlott_tickets from authenticated, anon;
+grant update (actual_won, note) on vietlott_tickets to authenticated;
 create policy "vietlott own settlements" on vietlott_settlements for select to authenticated
   using (exists (select 1 from vietlott_tickets t where t.id = ticket_id and t.owner = auth.uid()));
 create policy "vietlott own settings" on vietlott_settings for all to authenticated

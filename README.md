@@ -14,10 +14,13 @@ python3 crawler/crawl.py --selftest      # offline checks
 python3 crawler/seed.py                  # CSV -> vietlott_draws/draw_sources (idempotent)
 python3 crawler/crawl.py --dry-run       # fetch mirrors only
 python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, log sync_runs
-node --test lib/*.test.ts                # TS picks/schedule/planner vs test_vectors + reference JS
+npm test                                 # TS picks/schedule/planner/ledger vs test_vectors + reference JS
+npm run dev                              # web app on http://localhost:3000
 ```
 CI: `.github/workflows/crawl.yml` runs the crawler 3x/day with repo secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` (optional `RESEND_API_KEY`).
 
 `lib/` holds the TypeScript core the web app uses: `picks.ts` (deterministic picks, bit-exact with `reference/`), `schedule.ts` (VN-time calendar, expected ids, Bingo18 mapping), `planner.ts` (monthly budget plan).
+
+Web app (`app/`): client-only Next.js with the anon key; RLS is the security boundary. Tickets can be bought/undone only before sale closes and afterwards only `actual_won`/`note` change (enforced in Postgres). Sign-in is email + password; the first sign-in creates the settings row.
 
 Crawler note: stored `draw_sources` rows vote in the consensus together with freshly fetched ones, so re-reading the last 60 draws never downgrades a draw verified by an older source.
