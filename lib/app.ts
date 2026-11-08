@@ -26,6 +26,7 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 /** Everything a page needs, in one round of parallel requests. Creates the settings row on first sign-in. */
 export async function loadCtx(): Promise<Ctx> {
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user) { await supabase.auth.signOut(); throw new Error('Tài khoản không còn hoặc phiên đăng nhập hết hạn; hãy đăng nhập lại.'); } // cached session of a deleted/revoked account
   let srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
   if (!srow) { // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
     await q(supabase.from('vietlott_settings').upsert({ owner: user!.id, email: user?.email, start_date: vnDate(Date.now()) }, { onConflict: 'owner', ignoreDuplicates: true }));

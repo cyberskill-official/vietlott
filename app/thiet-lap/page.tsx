@@ -105,6 +105,11 @@ export default function SettingsPage() {
       </section>
 
       <section className="section">
+        <h2>Đổi mật khẩu</h2>
+        <ChangePassword />
+      </section>
+
+      <section className="section">
         <h2>Đổi email đăng nhập</h2>
         <ChangeLoginEmail />
       </section>
@@ -118,6 +123,30 @@ export default function SettingsPage() {
         </div>
       </section>
     </>
+  );
+}
+
+/** Old password proves identity (re-sign-in), then the new one is set. No email round-trip. */
+function ChangePassword() {
+  const [old, setOld] = useState(''); const [next, setNext] = useState(''); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState(false);
+  async function change() {
+    setBusy(true); setMsg(null);
+    const { data: { user } } = await supabase.auth.getUser();
+    const check = await supabase.auth.signInWithPassword({ email: user!.email!, password: old });
+    if (check.error) { setBusy(false); return setMsg({ ok: false, text: 'Mật khẩu hiện tại không đúng.' }); }
+    const { error } = await supabase.auth.updateUser({ password: next }); setBusy(false);
+    if (error) return setMsg({ ok: false, text: error.message });
+    setOld(''); setNext(''); setMsg({ ok: true, text: 'Đã đổi mật khẩu.' });
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); change(); }}>
+      <div className="form">
+        <label className="field"><span>Mật khẩu hiện tại</span><input className="input" type="password" autoComplete="current-password" required value={old} onChange={(e) => setOld(e.target.value)} /></label>
+        <label className="field"><span>Mật khẩu mới (từ 6 ký tự)</span><input className="input" type="password" autoComplete="new-password" required minLength={6} value={next} onChange={(e) => setNext(e.target.value)} /></label>
+        <div className="done"><button className="btn ghost" type="submit" disabled={busy || !old || next.length < 6}>Đổi mật khẩu</button></div>
+      </div>
+      {msg && <p className={`notice${msg.ok ? '' : ' is-error'}`} role={msg.ok ? 'status' : 'alert'}><Icon name={msg.ok ? 'check' : 'alert'} /><span>{msg.text}</span></p>}
+    </form>
   );
 }
 
