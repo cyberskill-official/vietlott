@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""
+Vietlott Fortune crawler (GitHub Actions). Never invents results: a draw exists in `draws` only if at least one
+source reported it; status is 'verified' only when >= 2 sources agree, 'conflict' when they disagree.
+
+Sources (vietlott.vn blocks non-Vietnamese IPs and bots, so CI reads independent public crawls instead):
+  gh:vietvudanh   https://github.com/vietvudanh/vietlott-data   (daily ~12:00 and 00:00 UTC; all 6 data games)
+  gh:thanhnhu     https://github.com/thanhnhu/vietlott           (power655, power645 only; independent crawl)
+  gh:Cyndaquil322 https://github.com/Cyndaquil322/vietlott-data  (independent crawl, may lag by days/weeks)
+  html:*          add a parser for a results site (xskt.com.vn / minhchinh.com) as a third independent source if wanted.
+
+Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY + NOTIFY_EMAIL.
+Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
+"""
+import os, sys, json, datetime, hashlib, collections, argparse
+import requests
+
+VN = datetime.timezone(datetime.timedelta(hours=7))
+MIRRORS = {
+    'gh:vietvudanh': 'https://raw.githubusercontent.com/vietvudanh/vietlott-data/main/data/{f}',
+    'gh:thanhnhu': 'https://raw.githubusercontent.com/thanhnhu/vietlott/master/data/{f}',
+    'gh:Cyndaquil322': 'https://raw.githubusercontent.com/Cyndaquil322/vietlott-data/main/data/{f}',
+}
+FILES = {'power655': 'power655.jsonl', 'mega645': 'power645.jsonl', 'lotto535': 'power535.jsonl', 'max3d': '3d.jsonl', 'max3dpro': '3d_pro.jsonl', 'bingo18': 'bingo18.jsonl'}
+WEEKDAYS = {'power655': {1, 3, 5}, 'mega645': {2, 4, 6}, 'max3d': {0, 2, 4}, 'max3dpro': {1, 3, 5}, 'lotto535': {0, 1, 2, 3, 4, 5, 6}}  # Monday = 0
+DRAW_TIME = {'power655': '18:00', 'mega645': '18:00', 'max3d': '18:00', 'max3dpro': '18:00'}
+BINGO_REF = (datetime.date(2026, 11, 7), 194944, 159)  # (date, first id of that day, draws per day); id -> time mapping is an estimate
+
+
+# ----------------------------------------------------------------------------- validation / normalisation
+def normalise(game, raw):
+    """Return canonical numbers for a mirror row, or None if the row is malformed (malformed rows are dropped, never fixed)."""
+    res = raw.get('result')
+    if game in ('max3d', 'max3dpro'):
+        keys = ('Giải Đặc biệt', 'Giải Nhất', 'Giải Nhì', 'Giải ba')
+        if not isinstance(res, dict) or not all(k in res for k in keys): return None
+        nums = [x for k in keys for x in res[k]]
+        return nums if len(nums) == 20 and all(len(x) == 3 and x.isdigit() for x in nums) else None
+    if not isinstance(res, list): return None
+    if game == 'power655':
+        return sorted(res[:6]) + [res[6]] if len(res) == 7 and len(set(res[:6])) == 6 and all(1 <= x <= 55 for x in res) and res[6] not in res[:6] else None
+    if game == 'mega645':
+        return sorted(res) if len(res) == 6 and len(set(res)) == 6 and all(1 <= x <= 45 for x in res) else None
+    if game == 'lotto535':
+        return sorted(res[:5]) + [res[5]] if len(res) == 6 and len(set(res[:5])) == 5 and all(1 <= x <= 35 for x in res[:5]) and 1 <= res[5] <= 12 else None
+    if game == 'bingo18':
+        return list(res) if len(res) == 3 and all(1 <= x <= 6 for x in res) else None
+
+
+def draw_time(game, draw_id, date):
+    if game == 'lotto535': return '13:00' if draw_id % 2 == 1 else '21:00'   # observed pattern; override from an official source when available
+    if game == 'bingo18':
+        ref_date, ref_first, per_day = BINGO_REF
+        off = draw_id - (ref_first + per_day * (date - ref_date).days); k = max(0, min(per_day - 1, off))
+        m = 6 * 60 + 6 * k; return f'{m // 60:02d}:{m % 60:02d}'
+    return DRAW_TIME[game]
+
+
+def fetch_source(src, game, since_id=0):
+    url = MIRRORS[src].format(f=FILES[game]); out = {}
+    try:
+        r = requests.get(url, timeout=120); r.raise_for_status()
+    except Exception as e:
+        print(f'  {src} {game}: fetch failed ({e})'); return out
+    for line in r.text.splitlines():
+        try: raw = json.loads(line)
+        except Exception: continue
+        try: did = int(raw['id']); date = datetime.date.fromisoformat(raw['date'])
+        except Exception: continue
+        if did <= since_id: continue
+        if game in WEEKDAYS and date.weekday() not in WEEKDAYS[game]: continue
+        nums = normalise(game, raw)
+        if nums is None: continue
+        out[did] = {'date': date, 'numbers': nums}
+    return out
+
+
+def consensus(observations):
+    """observations: {source: {'date','numbers'}} -> (status, winning_obs, note)."""
+    votes = collections.defaultdict(list)
+    for src, o in observations.items(): votes[(json.dumps(o['numbers']), o['date'].isoformat())].append(src)
+    best_key = max(votes, key=lambda k: len(votes[k])); best = observations[votes[best_key][0]]
+    if len(votes) > 1:
+        return 'conflict', best, 'Nguồn mâu thuẫn: ' + ' | '.join(f'{v}: {k[0]} {k[1]}' for k, v in votes.items())
+    official = any(s.startswith('official:') for s in votes[best_key])
+    return ('official' if official else 'verified' if len(votes[best_key]) >= 2 else 'single'), best, None
+
+
+# ----------------------------------------------------------------------------- Supabase (PostgREST)
+PREFIX = 'vietlott_'  # tables live in the shared 'playground' project
+
+
+class Supa:
+    def __init__(self, url, key):
+        self.url = url.rstrip('/') + '/rest/v1'; self.h = {'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
+
+    def get(self, table, params):
+        r = requests.get(f'{self.url}/{PREFIX}{table}', headers=self.h, params=params, timeout=60); r.raise_for_status(); return r.json()
+
+    def get_all(self, table, params):  # PostgREST caps a response at 1000 rows
+        out = []
+        while True:
+            page = self.get(table, {**params, 'order': 'draw_id,source', 'offset': len(out), 'limit': 1000}); out += page
+            if len(page) < 1000: return out
+
+    def upsert(self, table, rows, on_conflict):
+        if not rows: return
+        h = dict(self.h); h['Prefer'] = 'resolution=merge-duplicates,return=minimal'
+        for i in range(0, len(rows), 500):
+            r = requests.post(f'{self.url}/{PREFIX}{table}?on_conflict={on_conflict}', headers=h, data=json.dumps(rows[i:i + 500], default=str), timeout=120)
+            if r.status_code >= 300: raise RuntimeError(f'{table} upsert failed {r.status_code}: {r.text[:300]}')
+
+    def max_id(self, game):
+        rows = self.get('draws', {'select': 'draw_id', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 1}); return rows[0]['draw_id'] if rows else 0
+
+
+# ----------------------------------------------------------------------------- settlement (same rules as the app)
+PRIZES = {
+    'power655': {5: 40_000_000, 4: 500_000, 3: 50_000}, 'mega645': {5: 10_000_000, 4: 300_000, 3: 30_000},
+    'lotto535': {'5': 10_000_000, '4s': 5_000_000, '4': 500_000, '3s': 100_000, '3': 30_000, 'kk': 10_000},
+    'max3d': {'DB': 1_000_000, 'G1': 350_000, 'G2': 210_000, 'G3': 100_000},
+    'max3dplus': {'DB': 1_000_000_000, 'G1': 40_000_000, 'G2': 10_000_000, 'G3': 5_000_000, 'G4': 1_000_000, 'G5': 150_000, 'G6': 40_000},
+    'max3dpro': {'DB': 2_000_000_000, 'PDB': 400_000_000, 'G1': 30_000_000, 'G2': 10_000_000, 'G3': 4_000_000, 'G4': 1_000_000, 'G5': 100_000, 'G6': 40_000},
+}
+
+
+def settle(game, pick, numbers, stake=10000):
+    """-> (label, amount or None for jackpot-type prizes). Highest tier only, except Max 3D+/Pro single-number tiers which add per number."""
+    if game in ('power655', 'mega645'):
+        main = numbers[:6]; m = len([x for x in pick['nums'] if x in main])
+        if game == 'power655' and m == 6: return 'Jackpot 1', None
+        if game == 'power655' and m == 5 and numbers[6] in pick['nums']: return 'Jackpot 2', None
+        if game == 'mega645' and m == 6: return 'Jackpot', None
+        return (f'Trúng {m}/6', PRIZES[game][m]) if m in PRIZES[game] else ('Không trúng', 0)
+    if game == 'lotto535':
+        main = numbers[:5]; m = len([x for x in pick['nums'] if x in main]); sp = pick['special'] == numbers[5]; P = PRIZES[game]
+        if m == 5 and sp: return 'Độc đắc', None
+        if m == 5: return 'Giải Nhất', P['5']
+        if m == 4: return ('Giải Nhì', P['4s']) if sp else ('Giải Ba', P['4'])
+        if m == 3: return ('Giải Tư', P['3s']) if sp else ('Giải Năm', P['3'])
+        return ('Khuyến khích', P['kk']) if sp else ('Không trúng', 0)
+    DB, G1, G2, G3 = numbers[:2], numbers[2:6], numbers[6:12], numbers[12:20]
+    if game == 'max3d':
+        for grp, lab, key in ((DB, 'Giải Đặc biệt', 'DB'), (G1, 'Giải Nhất', 'G1'), (G2, 'Giải Nhì', 'G2'), (G3, 'Giải Ba', 'G3')):
+            if pick['num'] in grp: return lab, PRIZES[game][key]
+        return 'Không trúng', 0
+    a, b = pick['a'], pick['b']; P = PRIZES[game]
+    def both(grp): return a in grp and b in grp and (a != b or grp.count(a) >= 2)
+    if game == 'max3dpro':
+        if a == DB[0] and b == DB[1]: return 'Giải Đặc biệt', P['DB']
+        if a == DB[1] and b == DB[0]: return 'Giải Phụ Đặc biệt', P['PDB']
+    else:
+        if both(DB): return 'Giải Đặc biệt', P['DB']
+    for grp, lab, key in ((G1, 'Giải Nhất', 'G1'), (G2, 'Giải Nhì', 'G2'), (G3, 'Giải Ba', 'G3')):
+        if both(grp): return lab, P[key]
+    if both(DB + G1 + G2 + G3): return 'Giải Tư', P['G4']
+    amt = 0
+    for x in (a, b):
+        if x in DB: amt += P['G5']
+        elif x in G1 + G2 + G3: amt += P['G6']
+    return ('Giải Năm/Sáu' if amt else 'Không trúng'), amt
+
+
+def settle_bingo(bet, numbers, stake):
+    if bet['type'] != 'one': raise ValueError('only the "1 số" bet is implemented')
+    c = numbers.count(bet['num']); mult = [0, 1.2, 2.0, 3.0][c]; return (f'Trúng x{mult}' if mult else 'Không trúng'), round(mult * stake)
+
+
+def after_tax(amount):
+    return amount if amount is None or amount <= 10_000_000 else round(amount - 0.1 * (amount - 10_000_000))
+
+
+# ----------------------------------------------------------------------------- main
+def run(db):
+    summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {}}
+    for game in FILES:
+        since = db.max_id(game) if db else 0
+        # Re-read the last 60 ids too, so second sources arriving later can upgrade 'single' -> 'verified'.
+        window = max(0, since - 60)
+        obs = collections.defaultdict(dict)
+        if db:  # stored observations still vote, so a re-read never downgrades a draw verified by an older source
+            for r in db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f'gt.{window}'}):
+                obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
+        for src in MIRRORS:
+            if game not in ('power655', 'mega645') and src == 'gh:thanhnhu': continue
+            for did, o in fetch_source(src, game, window).items(): obs[did][src] = o
+        draws, sources = [], []; st = collections.Counter()
+        for did in sorted(obs):
+            status, best, note = consensus(obs[did]); st[status] += 1
+            t = draw_time(game, did, best['date']); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
+            draws.append({'game': game, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': draw_at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': datetime.datetime.now(VN).isoformat()})
+            for src, o in obs[did].items():
+                sources.append({'game': game, 'draw_id': did, 'source': src, 'numbers': o['numbers'], 'draw_date': o['date'].isoformat(), 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
+        summary['games'][game] = {'since': since, 'rows': len(draws), 'status': dict(st)}
+        print(f'{game}: {len(draws)} rows from id>{window} {dict(st)}')
+        if db:
+            db.upsert('draw_sources', sources, 'game,draw_id,source'); db.upsert('draws', draws, 'game,draw_id')
+    if db:
+        settle_tickets(db); db.upsert('sync_runs', [{'summary': summary}], 'id')
+    return summary
+
+
+def settle_tickets(db):
+    tickets = db.get('tickets', {'select': '*'}); out = []
+    for t in tickets:
+        game = t['game']; data_game = 'max3d' if game == 'max3dplus' else game
+        if game == 'bingo18':
+            rows = db.get('draws', {'select': '*', 'game': 'eq.bingo18', 'draw_id': f"eq.{t['draw_id']}"})
+        else:
+            rows = db.get('draws', {'select': '*', 'game': f'eq.{data_game}', 'draw_date': f"eq.{t['draw_date']}"})
+            if game == 'lotto535': rows = [r for r in rows if r['draw_time'] == ('13:00:00' if t['draw_ti'] == 0 else '21:00:00')]
+        if not rows:
+            status = 'open' if datetime.datetime.fromisoformat(t['draw_at']) > datetime.datetime.now(VN) else 'unverified'
+            out.append({'ticket_id': t['id'], 'status': status}); continue
+        d = rows[0]
+        if d['status'] == 'conflict': out.append({'ticket_id': t['id'], 'status': 'conflict', 'draw_status': 'conflict'}); continue
+        if game == 'bingo18': label, amt = settle_bingo(t['pick']['bet'], d['numbers'], t['stake'])
+        else: label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
+        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] == 'single' else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt), 'draw_status': d['status']})
+    db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
+
+
+def selftest():
+    assert normalise('power655', {'result': [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
+    assert normalise('power655', {'result': [1, 12, 21, 28, 30, 44]}) is None          # the known 6-number mis-crawl
+    assert normalise('lotto535', {'result': [7, 9, 10, 16, 19, 9]}) == [7, 9, 10, 16, 19, 9]
+    s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}}); assert s == 'verified'
+    s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 4]}}); assert s == 'conflict'
+    n = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
+    assert settle('max3dpro', {'a': '478', 'b': '131'}, n) == ('Giải Đặc biệt', 2_000_000_000)
+    assert settle('max3dpro', {'a': '131', 'b': '478'}, n) == ('Giải Phụ Đặc biệt', 400_000_000)
+    assert settle('max3dplus', {'a': '131', 'b': '478'}, n) == ('Giải Đặc biệt', 1_000_000_000)
+    assert settle('max3dplus', {'a': '478', 'b': '000'}, n) == ('Giải Năm/Sáu', 150_000)
+    assert settle('max3dpro', {'a': '000', 'b': '959'}, n) == ('Giải Sáu', 40_000) or settle('max3dpro', {'a': '000', 'b': '959'}, n)[1] == 40_000
+    assert settle('lotto535', {'nums': [6, 10, 23, 25, 34], 'special': 5}, [6, 10, 23, 25, 33, 5]) == ('Giải Nhì', 5_000_000)
+    assert settle('lotto535', {'nums': [1, 2, 3, 4, 5], 'special': 5}, [6, 10, 23, 25, 33, 5]) == ('Khuyến khích', 10_000)
+    assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
+    assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:00'
+    assert after_tax(50_000_000) == 46_000_000
+    print('selftest OK')
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--dry-run', action='store_true'); a = ap.parse_args()
+    if a.selftest: selftest(); sys.exit(0)
+    url, key = os.environ.get('SUPABASE_URL'), os.environ.get('SUPABASE_SERVICE_KEY')
+    db = None if (a.dry_run or not url or not key) else Supa(url, key)
+    if db is None: print('dry run: no Supabase credentials, fetching only')
+    print(json.dumps(run(db), ensure_ascii=False)[:2000])

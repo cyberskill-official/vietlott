@@ -1,0 +1,7 @@
+# Thiết kế (artifact v3, dùng lại cho web app)
+- Material: theme "Dusk" của hallmark (github.com/Nutlope/hallmark, skill chống "AI slop"): slate tối, periwinkle cho hành động duy nhất, apricot cho đếm ngược/cảnh báo, mặt kính cho danh sách vé. tokens.css + base.css ở đây là bản scaffold `--scope app`.
+- Font: Wix Madefor Display (tiêu đề) + Wix Madefor Text (nội dung), tabular-nums cho mọi con số.
+- Màn hình chính "Hôm nay": danh sách các kỳ TRONG KẾ HOẠCH xếp theo giờ khóa; mỗi dòng = trò, kỳ + giờ quay, bộ số (bóng), đếm ngược tới giờ khóa, một nút "Đã mua vé này" (hoặc "Đã mua hh:mm" + Hoàn tác trước giờ khóa; "Hết hạn, không chơi kỳ này" sau giờ khóa). Dưới đó: tổng tháng (đã mua/kế hoạch, chi, thực nhận, lãi/lỗ, số chờ/chưa xác minh/không chơi), bảng "Gần đây", trạng thái đồng bộ từng trò (chữ, không chấm màu).
+- Tab khác: Sổ vé (lọc), Kết quả (danh sách kỳ + trạng thái + nguồn; nhập tay nguồn chính thức), Phương pháp (bảng z), Thiết lập và cập nhật (ngân sách, giờ mua, email, kế hoạch theo trò, .ics, nhập/xuất), Luật.
+- Quy tắc Floor của hallmark cần giữ: chỉ dùng token màu; không chấm trạng thái trang trí; không chuỗi ngăn bằng dấu chấm giữa; không nhãn tracked-caps; focus-visible; prefers-reduced-motion; overflow-x: clip; một nút filled duy nhất mỗi màn.
+- Tham chiếu đầy đủ: reference/template.html (CSS + khung HTML) và reference/artifact-index.html (bản đã build, 1,1 MB vì nhúng dữ liệu).

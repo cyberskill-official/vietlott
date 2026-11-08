@@ -1,0 +1,20 @@
+# Vietlott Fortune
+
+Spec: [handoff.md](handoff.md). This file only records how this repo differs from it and how to run things.
+
+## Supabase
+- Project **playground** (`lvnzcwjxreamelewdwql`), shared with other apps: every table, enum and function is prefixed `vietlott_`.
+- Because Auth is shared too, RLS lets only the owner email in (`vietlott_is_owner()` in [supabase/schema.sql](supabase/schema.sql)), not every authenticated user.
+- Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `NEXT_PUBLIC_SUPABASE_*`.
+
+## Commands
+```bash
+set -a; . ./.env.local; set +a
+python3 crawler/crawl.py --selftest      # offline checks
+python3 crawler/seed.py                  # CSV -> vietlott_draws/draw_sources (idempotent)
+python3 crawler/crawl.py --dry-run       # fetch mirrors only
+python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, log sync_runs
+```
+CI: `.github/workflows/crawl.yml` runs the crawler 3x/day with repo secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` (optional `RESEND_API_KEY`).
+
+Crawler note: stored `draw_sources` rows vote in the consensus together with freshly fetched ones, so re-reading the last 60 draws never downgrades a draw verified by an older source.

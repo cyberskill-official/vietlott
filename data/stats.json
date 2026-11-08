@@ -1,0 +1,102 @@
+{
+ "power655": {
+  "n": 1420,
+  "first": [
+   1,
+   "2017-08-01"
+  ],
+  "last": [
+   1420,
+   "2026-11-05"
+  ],
+  "status": {
+   "verified": 1420
+  },
+  "conflicts": [],
+  "n_conflicts": 0
+ },
+ "mega645": {
+  "n": 1585,
+  "first": [
+   1,
+   "2016-07-20"
+  ],
+  "last": [
+   1585,
+   "2026-11-06"
+  ],
+  "status": {
+   "verified": 1585
+  },
+  "conflicts": [],
+  "n_conflicts": 0
+ },
+ "max3d": {
+  "n": 1155,
+  "first": [
+   1,
+   "2019-04-22"
+  ],
+  "last": [
+   1155,
+   "2026-11-06"
+  ],
+  "status": {
+   "verified": 1130,
+   "single": 25
+  },
+  "conflicts": [],
+  "n_conflicts": 0
+ },
+ "max3dpro": {
+  "n": 801,
+  "first": [
+   1,
+   "2021-09-14"
+  ],
+  "last": [
+   801,
+   "2026-11-05"
+  ],
+  "status": {
+   "verified": 777,
+   "single": 24
+  },
+  "conflicts": [],
+  "n_conflicts": 0
+ },
+ "bingo18": {
+  "n": 99117,
+  "first": [
+   83123,
+   "2024-12-03"
+  ],
+  "last": [
+   194953,
+   "2026-11-07"
+  ],
+  "status": {
+   "verified": 62124,
+   "single": 36993
+  },
+  "conflicts": [],
+  "n_conflicts": 0
+ },
+ "lotto535": {
+  "n": 993,
+  "first": [
+   1,
+   "2025-06-29"
+  ],
+  "last": [
+   993,
+   "2026-11-07"
+  ],
+  "status": {
+   "verified": 795,
+   "single": 198
+  },
+  "conflicts": [],
+  "n_conflicts": 0
+ }
+}
