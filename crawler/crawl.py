@@ -410,7 +410,7 @@ def notify(db, jp=None):
         new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a)
         print(f'alerts {emails[o] or o}: {len(a)} current, {len(new)} new')
         if new and key and emails[o]:
-            body = '\n'.join(a[k] for k in new) + '\n\nMở Vietlott Fortune: https://cyberskill-vietlott.vercel.app'
+            body = '\n'.join(a[k] for k in new) + '\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world'
             r = requests.post('https://api.resend.com/emails', timeout=30, headers={'Authorization': f'Bearer {key}'}, json={
                 'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [emails[o]],
                 'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
