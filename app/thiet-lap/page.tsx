@@ -38,15 +38,18 @@ export default function SettingsPage() {
       <h1>Thiết lập</h1>
       <div className="form" style={{ marginTop: 'var(--space-md)' }}>
         <label className="field"><span>Ngân sách mỗi tháng (đ)</span><input className="input num" type="number" min={0} step={10000} value={d.budget} onChange={(e) => set({ budget: Math.max(0, Number(e.target.value) || 0) })} /></label>
-        <label className="field"><span>Giờ mua hằng ngày</span><input className="input num" type="time" value={d.buyTime} onChange={(e) => e.target.value && set({ buyTime: e.target.value })} /></label>
+        <label className="field"><span>Giờ mua hằng ngày</span>
+          <input className="input num" type="time" list="buy-presets" value={d.buyTime} onChange={(e) => e.target.value && set({ buyTime: e.target.value })} />
+          <datalist id="buy-presets"><option value="08:00" /><option value="12:00" /><option value="17:30" /><option value="20:00" /></datalist>
+        </label>
         <label className="field"><span>Bắt đầu tính từ ngày</span><input className="input" type="date" value={d.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value || null })} /></label>
         <label className="field"><span>Email nhắc</span><input className="input" type="email" value={d.email ?? ''} onChange={(e) => set({ email: e.target.value || null })} /></label>
         <label className="field"><span>Nhắc trước (phút)</span><input className="input num" type="number" min={0} value={d.reminderMin} onChange={(e) => set({ reminderMin: Math.max(0, Number(e.target.value) || 0) })} /></label>
-        <label className="field"><span>Power và Mega</span>
-          <select className="input" value={d.avoidPopular ? '1' : '0'} onChange={(e) => set({ avoidPopular: e.target.value === '1' })}><option value="1">Tránh bộ số phổ biến</option><option value="0">Hoàn toàn ngẫu nhiên</option></select>
-        </label>
       </div>
-      <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Mã sinh bộ số: {d.salt} (cố định để email, trang web và crawler cho cùng bộ số).</p>
+      <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>
+        Giờ mua quyết định kỳ nào mua được trong phiên duy nhất mỗi ngày: trước 12:28 mua được cả Lotto 13:00; từ 12:30 đến 17:43 mua được mọi kỳ 18:00 và Lotto 21:00; sau 17:45 chỉ còn Lotto 21:00 và Bingo18. Bảng kế hoạch bên dưới cập nhật theo giờ này.
+        Power và Mega luôn tránh bộ số phổ biến (toàn số ≤ 31, dãy liên tiếp, cấp số cộng): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn. Mã sinh bộ số: {d.salt}.
+      </p>
 
       <h2>Kế hoạch tháng {p.m}</h2>
       <div className="scroll" style={{ marginTop: 'var(--space-sm)' }}>
