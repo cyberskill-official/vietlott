@@ -4,7 +4,7 @@ import { useCtx, useNow } from './hooks';
 import { GAMES, pad, vnParts } from '@/lib/schedule';
 import { monthPlan } from '@/lib/planner';
 import type { Pick } from '@/lib/picks';
-import { buy, countdown, fmtId, fmtMoney, fmtTime, fmtVN, ledger, syncState, todayRows, undo } from '@/lib/app';
+import { buy, countdown, fmtId, fmtMoney, fmtTime, fmtVN, ledger, planFor, syncState, todayRows, undo } from '@/lib/app';
 
 function Balls({ pick }: { pick: Pick }) {
   if ('nums' in pick) return <div className="balls">{pick.nums.map((n) => <span key={n} className="ball">{pad(n)}</span>)}{pick.special != null && <span className="ball special">ĐB {pad(pick.special)}</span>}</div>;
@@ -20,7 +20,7 @@ export default function Today() {
   if (!ctx) return <p className="meta">Đang tính bộ số…</p>;
 
   const rows = todayRows(ctx, now); const L = ledger(ctx, now);
-  const p = vnParts(now); const mp = monthPlan(p.y, p.m, ctx.settings);
+  const p = vnParts(now); const mp = monthPlan(p.y, p.m, planFor(ctx)(p.y, p.m));
   const monthKey = `${p.y}-${pad(p.m)}`; const bought = ctx.tickets.filter((t) => t.draw_date.startsWith(monthKey)).length;
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');

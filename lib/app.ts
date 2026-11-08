@@ -2,7 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
-import { plannedSlots, type PlanSettings } from './planner.ts';
+import { plannedSlots, settingsFor, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -13,7 +13,7 @@ export type LastDraw = { draw_id: number; draw_date: string };
 export type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
 export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'];
 
-export type Ctx = { settings: Settings; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal };
+export type Ctx = { settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
 export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null } | null>;
 
@@ -26,17 +26,21 @@ export async function loadCtx(): Promise<Ctx> {
   const { data: { user } } = await supabase.auth.getUser();
   let srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
   if (!srow) srow = await q(supabase.from('vietlott_settings').insert({ email: user?.email, start_date: vnDate(Date.now()) }).select().single());
-  const [tickets, settlements, conflicts, runs, sig, ...lasts] = await Promise.all([
+  const [tickets, settlements, conflicts, runs, sig, history, ...lasts] = await Promise.all([
     q(supabase.from('vietlott_tickets').select('*').order('draw_at', { ascending: false })),
     q(supabase.from('vietlott_settlements').select('*')),
     q(supabase.from('vietlott_draws').select('game').eq('status', 'conflict')),
     q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
+    q(supabase.from('vietlott_settings_history').select('effective_from,settings').order('effective_from')),
     ...DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1))),
   ]);
   const s = srow as unknown as Record<string, any>;
+  const settings = { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan };
+  let hist = history as SettingsHistory;
+  if (!hist.length) { await saveHistory(settings, settings.startDate ?? vnDate(Date.now())); hist = [{ effective_from: settings.startDate ?? vnDate(Date.now()), settings: planPart(settings) }]; }
   return {
-    settings: { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan },
+    settings, history: hist,
     tickets: tickets as Ticket[],
     settlements: Object.fromEntries((settlements as Settlement[]).map((x) => [x.ticket_id, x])),
     last: Object.fromEntries(DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(([, v]) => v)),
@@ -46,11 +50,20 @@ export async function loadCtx(): Promise<Ctx> {
   };
 }
 
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan });
+/** Month -> plan settings in force, from the saved history (past months never re-plan). */
+export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
+/** Record the plan settings as in force from a date (upsert: one row per day). */
+export async function saveHistory(s: PlanSettings, from: string) {
+  const { error } = await supabase.from('vietlott_settings_history').upsert({ effective_from: from, settings: planPart(s) }, { onConflict: 'owner,effective_from' });
+  if (error) throw new Error(error.message);
+}
+
 /** Next planned slot per game with its fixed pick, sorted by sale close (the Today list). */
 export function todayRows(ctx: Ctx, now: number) {
   const rows: { game: GameCode; slot: Slot; pick: Pick; method: string; ticket: Ticket | null }[] = [];
   for (const g of GAME_ORDER) {
-    const all = plannedSlots(g, vnDate(now), vnDate(now + 45 * 86400_000), ctx.settings);
+    const all = plannedSlots(g, vnDate(now), vnDate(now + 45 * 86400_000), planFor(ctx));
     // Keep a slot bought today on screen until its draw, so the purchase (and Hoàn tác before close) stays visible.
     const slot = all.find((s) => s.drawAt > now && (s.closeAt > now || ticketFor(ctx, g, s.key)));
     if (!slot) continue;
@@ -100,7 +113,7 @@ export function ledger(ctx: Ctx, now: number) {
   }
   const first = ctx.tickets.map((t) => t.confirmed_at).sort()[0];
   const from = ctx.settings.startDate ?? (first ? vnDate(Date.parse(first)) : vnDate(now));
-  for (const g of GAME_ORDER) for (const slot of plannedSlots(g, from, vnDate(now), ctx.settings)) {
+  for (const g of GAME_ORDER) for (const slot of plannedSlots(g, from, vnDate(now), planFor(ctx))) {
     if (slot.closeAt > now || ticketFor(ctx, g, slot.key)) continue;
     if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
     n.skipped++; rows.push({ kind: 'skipped', at: slot.drawAt, game: g, slot });

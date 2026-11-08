@@ -121,3 +121,16 @@ create policy "vietlott own settings" on vietlott_settings for all to authentica
 -- Manual results entered in the UI go through draw_sources (insert only; the crawler re-derives status on its next run):
 create policy "vietlott manual sources" on vietlott_draw_sources for insert to authenticated
   with check ((select vietlott_is_owner()) and source in ('official:vietlott.vn','official:vietlott-sms','manual','press'));
+
+-- Plan settings as they were in force per month, so a budget/plan change never re-plans a past month.
+-- One row per save (effective from that VN date); the planner uses, for month M, the latest row dated on or before M's last day.
+create table vietlott_settings_history (
+  owner          uuid not null default auth.uid(),
+  effective_from date not null,
+  settings       jsonb not null,            -- {budget, buyTime, plan}
+  saved_at       timestamptz not null default now(),
+  primary key (owner, effective_from)
+);
+alter table vietlott_settings_history enable row level security;
+create policy "vietlott own settings history" on vietlott_settings_history for all to authenticated
+  using ((select vietlott_is_owner()) and owner = (select auth.uid())) with check ((select vietlott_is_owner()) and owner = (select auth.uid()));

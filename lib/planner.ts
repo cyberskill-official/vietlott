@@ -40,11 +40,20 @@ export function monthPlan(y: number, m: number, s: PlanSettings): MonthPlan {
   return plan;
 }
 
-/** Planned slots of one game between two dates (inclusive), across month boundaries. */
-export function plannedSlots(game: GameCode, from: string, to: string, s: PlanSettings): Slot[] {
+/** Settings in force per month: the latest history entry dated on or before the month's last day; before any entry, the earliest one. */
+export type SettingsHistory = { effective_from: string; settings: PlanSettings }[];
+export function settingsFor(history: SettingsHistory, y: number, m: number, fallback: PlanSettings): PlanSettings {
+  if (!history.length) return fallback;
+  const end = `${y}-${pad(m)}-${pad(lastDay(y, m))}`;
+  const inForce = history.filter((h) => h.effective_from <= end).sort((a, b) => (a.effective_from < b.effective_from ? 1 : -1))[0];
+  return inForce?.settings ?? history.slice().sort((a, b) => (a.effective_from < b.effective_from ? -1 : 1))[0].settings;
+}
+
+/** Planned slots of one game between two dates (inclusive), across month boundaries; s may resolve settings per month. */
+export function plannedSlots(game: GameCode, from: string, to: string, s: PlanSettings | ((y: number, m: number) => PlanSettings)): Slot[] {
   const out: Slot[] = []; let [y, m] = from.split('-').map(Number); const [ey, em] = to.split('-').map(Number);
   while (y < ey || (y === ey && m <= em)) {
-    for (const sl of monthPlan(y, m, s).games[game]?.slots ?? []) if (sl.date >= from && sl.date <= to) out.push(sl);
+    for (const sl of monthPlan(y, m, typeof s === 'function' ? s(y, m) : s).games[game]?.slots ?? []) if (sl.date >= from && sl.date <= to) out.push(sl);
     if (++m > 12) { m = 1; y++; }
   }
   return out;

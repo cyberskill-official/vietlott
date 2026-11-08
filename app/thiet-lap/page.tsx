@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { GAMES, vnParts } from '@/lib/schedule';
+import { GAMES, vnDate, vnParts } from '@/lib/schedule';
 import { eligibleSlots, monthPlan } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, download, fmtMoney, icsText, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, download, fmtMoney, icsText, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -23,7 +23,9 @@ export default function SettingsPage() {
 
   async function save() {
     const { error } = await saveSettings(d!);
-    if (error) say(error.message, true); else { say('Đã lưu thiết lập. Kế hoạch và màn Hôm nay dùng giá trị mới.'); reload(); }
+    if (error) return say(error.message, true);
+    try { await saveHistory(d!, vnDate(Date.now())); } catch (e) { return say((e as Error).message, true); }
+    say('Đã lưu thiết lập. Kế hoạch tháng này và màn Hôm nay dùng giá trị mới; các tháng trước giữ nguyên kế hoạch cũ.'); reload();
   }
   async function exportJson() {
     const { data: manual } = await supabase.from('vietlott_draw_sources').select('*').in('source', [...MANUAL_SOURCES]);

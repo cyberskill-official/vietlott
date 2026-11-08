@@ -73,3 +73,14 @@ test('methods: units-digit signal turns on only for a real, stable bias', async 
   const biased = signalOf(evalMax3dFamily({ max3d: make(800, 3, 0.03), max3dpro: make(800, 4, 0.03) }));
   assert.equal(biased.max3d?.unit, 6); assert.equal(biased.max3dpro?.unit, 6);
 });
+
+test('settings history: a change in December never re-plans November', async () => {
+  const { settingsFor, plannedSlots } = await import('./planner.ts');
+  const nov = { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN }; const dec = { ...nov, budget: 200_000 };
+  const hist = [{ effective_from: '2026-11-01', settings: nov }, { effective_from: '2026-12-03', settings: dec }];
+  assert.equal(settingsFor(hist, 2026, 11, dec).budget, 1_000_000);
+  assert.equal(settingsFor(hist, 2026, 12, nov).budget, 200_000);
+  assert.equal(settingsFor(hist, 2026, 10, dec).budget, 1_000_000); // before the first entry: earliest one
+  const slots = plannedSlots('power655', '2026-11-01', '2026-12-31', (y, m) => settingsFor(hist, y, m, dec));
+  assert.equal(slots.filter((s) => s.date < '2026-12-01').length, 12); // November keeps its 12 Power tickets
+});

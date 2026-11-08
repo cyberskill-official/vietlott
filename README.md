@@ -31,4 +31,6 @@ Maintenance (`.github/workflows/maintenance.yml`): daily watchdog fails the job 
 
 Third source `html:xskt` (xskt.com.vn 30-day pages) for Lotto 5/35, Max 3D, Max 3D Pro; it also fills `draws.prizes`/`jackpot` for Lotto 5/35 and the current jackpot drives the split-draw alert (> 12 tỷ). One-off backfill: `XSKT_DAYS=200 REREAD=220 python3 crawler/crawl.py`. Bingo18 has no public results page (only the Vietlott SMS app), so it stays on the GitHub mirrors.
 
+Plan settings history (`vietlott_settings_history`): every save records {budget, buyTime, plan} effective from that day; the planner uses, for each month, the entry in force on its last day, so changing settings never re-plans a past month (the current month does re-plan).
+
 Crawler note: stored `draw_sources` rows vote in the consensus together with freshly fetched ones, so re-reading the last 60 draws never downgrades a draw verified by an older source.
