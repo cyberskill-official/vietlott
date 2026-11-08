@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/app';
+import { Icon } from './icons';
+import ThemeToggle from './theme';
 
-const TABS = [['/', 'Hôm nay'], ['/so-ve', 'Sổ vé'], ['/ket-qua', 'Kết quả'], ['/phuong-phap', 'Phương pháp'], ['/thiet-lap', 'Thiết lập']] as const;
+const TABS = [['/', 'Hôm nay', 'today'], ['/so-ve', 'Sổ vé', 'book'], ['/ket-qua', 'Kết quả', 'results'], ['/phuong-phap', 'Phương pháp', 'method'], ['/thiet-lap', 'Thiết lập', 'settings']] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -19,23 +21,30 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="container">
       <header className="topbar">
-        <span className="wordmark">Vietlott Fortune</span>
-        {session && (
-          <span className="meta">
-            {session.user.email}{' '}
-            <button className="linkish" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
-          </span>
-        )}
+        <Link className="wordmark" href="/"><Icon name="ticket" />Vietlott Fortune</Link>
+        <div className="topbar__user">
+          {session && <span className="topbar__email" title={session.user.email}>{session.user.email}</span>}
+          {session && <button className="linkish" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>}
+          <ThemeToggle />
+        </div>
       </header>
       {session && (
         <nav className="tabs" aria-label="Khu vực">
-          {TABS.map(([href, label]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}>{label}</Link>)}
+          {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
         </nav>
       )}
       <main className="panel">{session === undefined ? <p className="meta">Đang tải…</p> : session ? children : <Login />}</main>
     </div>
   );
 }
+
+/** Supabase's English auth messages, in the user's words. Anything unlisted is shown as received. */
+const AUTH_VI: Record<string, string> = {
+  'Invalid login credentials': 'Email hoặc mật khẩu không đúng.',
+  'Email not confirmed': 'Email chưa được xác nhận: mở email xác nhận rồi đăng nhập lại.',
+  'User already registered': 'Email này đã có tài khoản: hãy đăng nhập.',
+  'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
+};
 
 function Login() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
@@ -47,16 +56,19 @@ function Login() {
     if (error) setMsg(error.message);
     else if (kind === 'up' && !data.session) setMsg('Đã tạo tài khoản. Mở email xác nhận (bỏ qua trang mà liên kết mở ra), rồi quay lại đây đăng nhập.');
   }
+  const bad = !!msg && !msg.startsWith('Đã tạo');
   return (
-    <form className="stack" style={{ maxWidth: 360 }} onSubmit={(e) => { e.preventDefault(); run('in'); }}>
+    <form className="auth" onSubmit={(e) => { e.preventDefault(); run('in'); }}>
+      <div className="balls" aria-hidden="true"><span className="ball" data-game="power655">6</span><span className="ball" data-game="mega645">4</span><span className="ball" data-game="lotto535">5</span><span className="ball" data-game="max3d">3</span><span className="ball" data-game="bingo18">18</span></div>
       <h1>Đăng nhập</h1>
+      <p className="meta">Một tài khoản riêng cho sổ vé và thiết lập của bạn. Chưa có? Điền email và mật khẩu (từ 6 ký tự) rồi bấm “Tạo tài khoản”.</p>
       <label className="field"><span>Email</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label className="field"><span>Mật khẩu</span><input className="input" type="password" autoComplete="current-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      {msg && <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status"><Icon name={bad ? 'alert' : 'check'} /><span>{AUTH_VI[msg] ?? msg}</span></p>}
       <div className="done">
         <button className="btn" type="submit" disabled={busy}>Đăng nhập</button>
         <button className="btn ghost" type="button" disabled={busy} onClick={() => run('up')}>Tạo tài khoản</button>
       </div>
-      {msg && <p className="meta" role="status">{msg}</p>}
     </form>
   );
 }
