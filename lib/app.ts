@@ -27,7 +27,10 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 export async function loadCtx(): Promise<Ctx> {
   const { data: { user } } = await supabase.auth.getUser();
   let srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
-  if (!srow) srow = await q(supabase.from('vietlott_settings').insert({ email: user?.email, start_date: vnDate(Date.now()) }).select().single());
+  if (!srow) { // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
+    await q(supabase.from('vietlott_settings').upsert({ owner: user!.id, email: user?.email, start_date: vnDate(Date.now()) }, { onConflict: 'owner', ignoreDuplicates: true }));
+    srow = await q(supabase.from('vietlott_settings').select('*').single());
+  }
   const [tickets, settlements, conflicts, runs, sig, history, jruns, ...lasts] = await Promise.all([
     q(supabase.from('vietlott_tickets').select('*').order('draw_at', { ascending: false })),
     q(supabase.from('vietlott_settlements').select('*')),
