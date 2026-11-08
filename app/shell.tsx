@@ -1,9 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from '@/lib/app';
+import { APP, supabase } from '@/lib/app';
+import { openAuth } from './hooks';
 import { Icon } from './icons';
 import ThemeToggle from './theme';
 
@@ -11,12 +12,17 @@ const TABS = [['/', 'Hôm nay', 'today'], ['/so-ve', 'Sổ vé', 'book'], ['/ket
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const path = usePathname();
+  const path = usePathname(); const dlg = useRef<HTMLDialogElement>(null);
+  const registered = session?.user.user_metadata?.app === APP;
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    const open = () => dlg.current?.showModal();
+    window.addEventListener('vf-auth', open);
+    return () => { data.subscription.unsubscribe(); window.removeEventListener('vf-auth', open); };
   }, []);
+  // Signed in and registered: the modal has done its job. Signed in elsewhere but not registered here: ask in the modal.
+  useEffect(() => { if (registered) dlg.current?.close(); else if (session) dlg.current?.showModal(); }, [session, registered]);
 
   return (
     <div className="container">
@@ -24,17 +30,30 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className="wordmark" href="/"><Icon name="ticket" />Vietlott Fortune</Link>
         <div className="topbar__user">
           {session && <span className="topbar__email" title={session.user.email}>{session.user.email}</span>}
-          {session && <button className="linkish" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>}
+          {session ? <button className="linkish" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+            : session === null && <button className="btn ghost sm" type="button" onClick={openAuth}>Đăng nhập</button>}
           <ThemeToggle />
         </div>
       </header>
-      {session && (
-        <nav className="tabs" aria-label="Khu vực">
-          {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
-        </nav>
-      )}
-      <main className="panel">{session === undefined ? <p className="meta">Đang tải…</p> : !session ? <Login /> : session.user.user_metadata?.app === APP ? children : <Register email={session.user.email ?? ''} />}</main>
+      <nav className="tabs" aria-label="Khu vực">
+        {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
+      </nav>
+      <main className="panel">{children}</main>
+      <dialog ref={dlg} className="modal" aria-label={session && !registered ? 'Chưa đăng ký' : 'Đăng nhập'}>
+        <button className="iconbtn modal__x" type="button" aria-label="Đóng" onClick={() => dlg.current?.close()}><Icon name="close" /></button>
+        {session && !registered ? <Register email={session.user.email ?? ''} /> : <Login />}
+      </dialog>
     </div>
+  );
+}
+
+/** A guest's empty state on pages that need an account: says what is there and opens the modal. */
+export function NeedsLogin({ title, text }: { title: string; text: string }) {
+  return (
+    <>
+      <h1>{title}</h1>
+      <div className="section empty"><p className="meta">{text}</p><div className="done"><button className="btn" type="button" onClick={openAuth}>Đăng nhập hoặc tạo tài khoản</button></div></div>
+    </>
   );
 }
 
@@ -46,8 +65,6 @@ const AUTH_VI: Record<string, string> = {
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
 };
 
-/** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
-const APP = 'vietlott';
 
 function Login() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');

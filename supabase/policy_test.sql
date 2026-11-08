@@ -33,7 +33,7 @@ begin
   delete from vietlott_tickets where id = 't_future'; get diagnostics n = row_count;
   rep := rep || E'\n7 owner undo before close: ' || case when n = 1 then 'OK' else 'FAIL' end;
   -- act as a stranger (signed in, not a member)
-  perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'zintaen@gmail.com', 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
   select count(*) > 0 into ok from vietlott_draws; rep := rep || E'\n8 stranger sees draws: ' || case when ok then 'OK' else 'FAIL' end;
   select count(*) > 0 into ok from vietlott_sync_runs; rep := rep || E'\n9 stranger sees sync_runs: ' || case when ok then 'OK' else 'FAIL' end;
   select count(*) into n from vietlott_tickets; rep := rep || E'\n10 stranger sees owner tickets: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;

@@ -70,7 +70,7 @@ export default function Results() {
           </tbody>
         </table>
       </div>
-      <ManualEntry game={game} onSaved={() => setV((x) => x + 1)} />
+      {ctx?.user && <ManualEntry game={game} onSaved={() => setV((x) => x + 1)} />}
     </div>
   );
 }
