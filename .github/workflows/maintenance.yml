@@ -1,0 +1,37 @@
+name: vietlott-maintenance
+on:
+  schedule:
+    - cron: '41 1 * * *'   # 08:41 ICT daily: watchdog (fails, so GitHub emails you, when the last crawl is > 36 h old)
+    - cron: '53 1 * * 1'   # 08:53 ICT Monday: backup of tickets/settlements/settings/manual results to the "backups" branch
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      RESEND_FROM: ${{ secrets.RESEND_FROM }}
+      NOTIFY_EMAIL: anh.trinh@phoenix-dx.com
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r crawler/requirements.txt
+      - name: Watchdog
+        if: github.event.schedule != '53 1 * * 1'
+        run: python crawler/maintain.py watchdog
+      - name: Backup
+        if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
+        # ponytail: backups live on an orphan branch of this private repo, not a separate repo; git history keeps every week.
+        run: |
+          python crawler/maintain.py backup "$RUNNER_TEMP/backup"
+          git config user.name "vietlott-backup"; git config user.email "zintaen@gmail.com"
+          if git ls-remote --exit-code origin backups >/dev/null; then git switch backups; else git switch --orphan backups; git rm -rfq . || true; fi
+          mkdir -p backup && cp "$RUNNER_TEMP"/backup/*.json backup/
+          git add backup
+          git diff --cached --quiet && echo "no changes" || { git commit -qm "backup $(date -u +%F)"; git push origin backups; }

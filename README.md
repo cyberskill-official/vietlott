@@ -16,6 +16,7 @@ python3 crawler/crawl.py --dry-run       # fetch mirrors only
 python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, log sync_runs
 npm test                                 # TS picks/schedule/planner/ledger vs test_vectors + reference JS
 npm run dev                              # web app on http://localhost:3000
+python3 crawler/maintain.py watchdog|backup DIR|restore DIR   # see docstring
 node scripts/methods.ts [--dry-run]      # strategy table + signal -> latest vietlott_sync_runs (CI runs it after each crawl)
 ```
 CI: `.github/workflows/crawl.yml` runs the crawler 3x/day with repo secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` (optional `RESEND_API_KEY`).
@@ -25,5 +26,7 @@ CI: `.github/workflows/crawl.yml` runs the crawler 3x/day with repo secrets `SUP
 Web app (`app/`, live at https://cyberskill-vietlott.vercel.app, Vercel project CyberSkill/vietlott, auto-deploys on push to main): client-only Next.js with the anon key; RLS is the security boundary. Tickets can be bought/undone only before sale closes and afterwards only `actual_won`/`note` change (enforced in Postgres). Sign-in is email + password; the first sign-in creates the settings row. Tabs: Hôm nay, Sổ vé (with actual-received entry), Kết quả (manual official results go to `vietlott_draw_sources`; the next crawl reconciles them, old draws included), Thiết lập (plan, .ics, JSON export/import incl. the artifact's format).
 
 Methods (`lib/methods.ts`, port of engine.js evals): CI recomputes after every crawl and stores `summary.methods` / `summary.signal`; the app derives Max 3D picks from `signal` and shows the table in Phương pháp. Alerts: the crawler emails (Resend, optional secrets `RESEND_API_KEY`, `RESEND_FROM`) only alerts that are new since the previous run: wins, results still missing after 3 h, source conflicts. Reminder: daily 17:30 Google Calendar event on anh.trinh@phoenix-dx.com (email + popup 15 min before).
+
+Maintenance (`.github/workflows/maintenance.yml`): daily watchdog fails the job (GitHub emails the repo owner; plus Resend if configured) when the last crawl is > 36 h old; the app shows the same warning. Weekly (Mon 08:53 ICT) backup of tickets, settlements, settings and manual results to the `backups` branch; restore with `maintain.py restore`. Draws are not backed up: CSV seed + crawler rebuild them.
 
 Crawler note: stored `draw_sources` rows vote in the consensus together with freshly fetched ones, so re-reading the last 60 draws never downgrades a draw verified by an older source.

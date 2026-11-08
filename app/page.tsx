@@ -76,6 +76,9 @@ export default function Today() {
         ))}
       </ul>
       <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Lần đồng bộ gần nhất: {ctx.lastSync ? fmtVN(Date.parse(ctx.lastSync)) : 'chưa có'}.</p>
+      {(!ctx.lastSync || now - Date.parse(ctx.lastSync) > 36 * 3600_000) && (
+        <p className="error" role="alert">Crawler đã không chạy hơn 36 giờ: kết quả và quyết toán vé đang dừng. Xem GitHub Actions của repo vietlott.</p>
+      )}
     </>
   );
 }

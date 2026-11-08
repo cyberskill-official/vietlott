@@ -97,10 +97,10 @@ class Supa:
     def get(self, table, params):
         r = requests.get(f'{self.url}/{PREFIX}{table}', headers=self.h, params=params, timeout=60); r.raise_for_status(); return r.json()
 
-    def get_all(self, table, params):  # PostgREST caps a response at 1000 rows
+    def get_all(self, table, params, order='draw_id,source'):  # PostgREST caps a response at 1000 rows
         out = []
         while True:
-            page = self.get(table, {**params, 'order': 'draw_id,source', 'offset': len(out), 'limit': 1000}); out += page
+            page = self.get(table, {**params, 'order': order, 'offset': len(out), 'limit': 1000}); out += page
             if len(page) < 1000: return out
 
     def upsert(self, table, rows, on_conflict):
