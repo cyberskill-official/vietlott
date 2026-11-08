@@ -93,11 +93,15 @@ def consensus(observations, game=None):
     observations = {s: {**o, 'numbers': canon(game, o['numbers'])} for s, o in observations.items()}
     for src, o in observations.items(): votes[(json.dumps(o['numbers']), o['date'].isoformat())].append(src)
     best_key = max(votes, key=lambda k: len(votes[k])); best = observations[votes[best_key][0]]
+    official = [s for s in observations if s.startswith('official:')]
+    if official:  # vietlott.vn is the issuer: it settles any disagreement among scrapers (that is what manual entry is for)
+        others = [f'{v}: {k[0]} {k[1]}' for k, v in votes.items() if official[0] not in v]
+        return 'official', observations[official[0]], ('Nguồn khác lệch, lấy theo vietlott.vn: ' + ' | '.join(others)) if others else None
     if len(votes) > 1:
         return 'conflict', best, 'Nguồn mâu thuẫn: ' + ' | '.join(f'{v}: {k[0]} {k[1]}' for k, v in votes.items())
-    srcs = votes[best_key]; web = [s for s in srcs if not s.startswith('gh:')]
-    if any(s.startswith('official:') for s in srcs): return 'official', best, None
+    srcs = votes[best_key]
     if len(srcs) < 2: return 'single', best, None
+    web = [s for s in srcs if not s.startswith('gh:')]
     return ('verified' if web else 'mirror'), best, None
 
 
@@ -423,6 +427,8 @@ def selftest():
     assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'gh:b': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'mirror'       # mirrors only: not verified
     assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
     assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'single' and consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'manual': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
+    off = consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'html:xskt': {'date': d, 'numbers': [4, 5, 6]}, 'official:vietlott.vn': {'date': d, 'numbers': [1, 2, 3]}})
+    assert off[0] == 'official' and off[1]['numbers'] == [1, 2, 3] and 'html:xskt' in (off[2] or ''), off  # the issuer settles a scraper disagreement
     assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'gh:b': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 4]}})[0] == 'conflict'  # no primary source
     s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 4]}}); assert s == 'conflict'
     n = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
