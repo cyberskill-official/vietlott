@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
-import { GAMES, pad, vnParts } from '@/lib/schedule';
+import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
 import { expectedReturn, mainJackpot, monthPlan } from '@/lib/planner';
 import type { Pick } from '@/lib/picks';
 import { buy, countdown, fmtId, fmtMoney, fmtPct, fmtTime, fmtTy, fmtVN, jackpotText, jackpotsAt, ledger, planFor, syncState, todayRows, undo } from '@/lib/app';
@@ -29,6 +29,7 @@ export default function Today() {
   const monthKey = `${p.y}-${pad(p.m)}`; const bought = ctx.tickets.filter((t) => t.draw_date.startsWith(monthKey)).length;
   const open = rows.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt); const next = open[0];
   const doneNow = rows.filter((r) => r.ticket).length;
+  const todayOpen = open.filter((r) => vnDate(r.slot.closeAt) === vnDate(now)).length; const laterOpen = open.length - todayOpen;
   const stale = !ctx.lastSync || now - Date.parse(ctx.lastSync) > 36 * 3600_000;
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');
@@ -46,7 +47,7 @@ export default function Today() {
         <div className="next" data-game={next.game}>
           <span className="next__count">{countdown(next.slot.closeAt - now)}</span>
           <span className="next__t">Tiếp theo: {GAMES[next.game].name}, khóa bán {fmtTime(next.slot.closeAt)}</span>
-          <span className="next__s">{open.length} vé cần mua{doneNow ? `, ${doneNow} đã mua` : ''}. Mua trong ứng dụng Vietlott rồi bấm “Đã mua vé này”.</span>
+          <span className="next__s">{todayOpen ? `Hôm nay còn ${todayOpen} vé cần mua` : 'Hôm nay không còn vé cần mua'}{laterOpen ? `, ${laterOpen} vé các ngày tới` : ''}{doneNow ? `, ${doneNow} đã mua` : ''}. Mua trong ứng dụng Vietlott rồi bấm “Đã mua vé này”.</span>
         </div>
       ) : rows.length > 0 && (
         <div className="next">
@@ -60,11 +61,11 @@ export default function Today() {
         {rows.length === 0 && (
           <li className="ticket is-off"><div className="ticket__main"><h3>Không có kỳ nào trong kế hoạch</h3><p className="meta">Bật trò chơi hoặc tăng ngân sách ở <Link href="/thiet-lap">Thiết lập</Link>.</p></div></li>
         )}
-        {rows.map(({ game, slot, pick, method, ticket, jackpots }) => {
+        {rows.map(({ game, slot, pick, method, rtp, ticket, jackpots }) => {
           const closed = now >= slot.closeAt; const cfg = GAMES[game] as { name: string; rtp: number; jackpot?: boolean };
           const jt = jackpotText(game, jackpots); const min = planFor(ctx)(p.y, p.m).plan[game]?.minJackpot; const nth = Number(slot.key.split('#')[1] ?? 1);
           const ret = jt ? `${jt} → hoàn trả kỳ vọng ${fmtPct(expectedReturn(game, jackpots))}, vẫn không có cơ sở để kỳ vọng có lãi.`
-            : `Hoàn trả kỳ vọng ${fmtPct(cfg.rtp)}${cfg.jackpot ? ' chưa kể jackpot' : ''}.`;
+            : `Hoàn trả kỳ vọng ${fmtPct(rtp)}${rtp !== cfg.rtp ? ' với tín hiệu' : ''}${cfg.jackpot ? ' chưa kể jackpot' : ''}.`;
           const isNext = next?.game === game && next.slot.key === slot.key; const soon = !closed && slot.closeAt - now < 15 * 60_000;
           const cls = `ticket${ticket ? ' is-done' : isNext ? ' is-next' : slot.released ? ' is-off' : closed ? ' is-closed' : ''}`;
           return (

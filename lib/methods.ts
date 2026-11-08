@@ -142,6 +142,6 @@ export function evalBingo(rows: Draw[]): Result {
 
 /** What the pick derivation reads: the units digit to use per Max 3D product, or null for random. Max 3D+ follows Max 3D. */
 export function signalOf(fam: { max3d: Result; max3dpro: Result }) {
-  const one = (r: Result) => (r.active ? { unit: r.unitsHot!, weak: !!r.active.weak, z: r.active.z, pooledZ: r.active.pooledZ ?? null } : null);
+  const one = (r: Result) => (r.active ? { unit: r.unitsHot!, weak: !!r.active.weak, z: r.active.z, pooledZ: r.active.pooledZ ?? null, mean: r.active.mean } : null);
   return { max3d: one(fam.max3d), max3dpro: one(fam.max3dpro) };
 }

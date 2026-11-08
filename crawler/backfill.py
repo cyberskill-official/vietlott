@@ -62,7 +62,7 @@ def reconcile(db, game, extras, rep):
         obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
     draws = collections.defaultdict(list); after = collections.Counter(); rep['conflicts'] = []
     for did in sorted(obs):
-        status, best, note = consensus(obs[did]); after[status] += 1
+        status, best, note = consensus(obs[did], game); after[status] += 1
         t = draw_time(game, did, best['date']); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
         row = {'game': game, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': draw_at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': datetime.datetime.now(VN).isoformat(), **extras.get(did, {})}
         draws[tuple(sorted(row))].append(row)  # PostgREST bulk upsert needs identical keys per batch

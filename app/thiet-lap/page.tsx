@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
 import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, type GamePlan } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, download, fmtMoney, fmtPct, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
 import { Icon } from '../icons';
 
@@ -90,7 +90,7 @@ export default function SettingsPage() {
           <li>Để trống “số vé tối đa” = mọi kỳ mua được, theo thứ tự ưu tiên hoàn trả; hết ngân sách thì trò xếp sau được chia đều các kỳ còn lại.</li>
           <li>Jackpot tối thiểu: khi jackpot hiện tại thấp hơn ngưỡng, các kỳ còn lại trong tháng của trò đó không mua và ngân sách đó dồn cho trò xếp sau (kỳ đã qua giữ nguyên).</li>
           <li>Kỳ chia giải Lotto 5/35 (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia toàn bộ quỹ cho giải Nhất đến Năm): mua số vé đã đặt cho kỳ đó, lấy từ ngân sách còn trống rồi từ các kỳ Lotto cuối tháng.</li>
-          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtMoney(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có dữ liệu jackpot từ crawler: hai quy tắc này chưa tác động.'}</li>
+          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có dữ liệu jackpot từ crawler: hai quy tắc này chưa tác động.'}</li>
         </ul>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn" type="button" onClick={save}>Lưu thiết lập</button>

@@ -17,7 +17,7 @@ export type Ctx = { settings: Settings; history: SettingsHistory; tickets: Ticke
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = { at: number; jackpots: Jackpots };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
-export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null } | null>;
+export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null; mean?: number } | null>;
 
 async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p; if (error) throw new Error(error.message); return data as T;
@@ -68,7 +68,7 @@ export async function saveHistory(s: PlanSettings, from: string) {
 
 /** Next planned slot per game with its fixed pick, sorted by sale close (the Today list). */
 export function todayRows(ctx: Ctx, now: number) {
-  const rows: { game: GameCode; slot: Slot; pick: Pick; method: string; ticket: Ticket | null; jackpots: Jackpots | null }[] = [];
+  const rows: { game: GameCode; slot: Slot; pick: Pick; method: string; rtp: number; ticket: Ticket | null; jackpots: Jackpots | null }[] = [];
   const jk = jackpotsAt(ctx);
   for (const g of GAME_ORDER) {
     const all = plannedSlots(g, vnDate(now), vnDate(now + 45 * 86400_000), planFor(ctx), jk);
@@ -83,7 +83,9 @@ export function todayRows(ctx: Ctx, now: number) {
       const method = sg ? `Đuôi ${sg.unit} theo tín hiệu chữ số hàng đơn vị${sg.weak ? ' (tín hiệu yếu)' : ''}`
         : g === 'bingo18' ? 'Cược “1 số” (hoàn trả cao nhất)'
         : 'Ngẫu nhiên có mã kiểm tra' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
-      rows.push({ game: g, slot, pick, method, ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) });
+      // With the units-digit signal on, the 3rd digit hits at the observed rate instead of 10% (handoff §4.4: ≈54% → ≈58%).
+      const rtp = sg?.mean ? GAMES[g].rtp * (sg.mean / 0.1) : GAMES[g].rtp;
+      rows.push({ game: g, slot, pick, method, rtp, ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) });
     }
   }
   return rows.sort((a, b) => a.slot.closeAt - b.slot.closeAt);
@@ -151,9 +153,9 @@ export const fmtMoney = (v: number | null) => (v == null ? '—' : (v < 0 ? '−
 export const fmtId = (g: GameCode, id: number | null | undefined) => (id == null ? '?' : '#' + (g === 'bingo18' ? id : String(id).padStart(5, '0')));
 export const fmtTy = (v: number) => (v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tỷ';
 export const fmtPct = (r: number) => (r * 100).toFixed(1).replace('.', ',') + '%';
-/** "Jackpot 45 tỷ" / "Jackpot 1 45 tỷ, Jackpot 2 3,2 tỷ", or null when no jackpot of the game is known. */
+/** "Jackpot 45 tỷ" / "Jackpot 1: 45 tỷ, Jackpot 2: 3,2 tỷ", or null when no jackpot of the game is known. */
 export function jackpotText(g: GameCode, jk: Jackpots | null | undefined) {
-  if (g === 'power655' && jk?.power655) { const { jackpot1: a, jackpot2: b } = jk.power655; return a == null ? null : `Jackpot 1 ${fmtTy(a)}` + (b == null ? '' : `, Jackpot 2 ${fmtTy(b)}`); }
+  if (g === 'power655' && jk?.power655) { const { jackpot1: a, jackpot2: b } = jk.power655; return a == null ? null : `Jackpot 1: ${fmtTy(a)}` + (b == null ? '' : `, Jackpot 2: ${fmtTy(b)}`); }
   const j = g === 'mega645' ? jk?.mega645?.jackpot : g === 'lotto535' ? jk?.lotto535?.jackpot : null;
   return j == null ? null : `Jackpot ${fmtTy(j)}`;
 }

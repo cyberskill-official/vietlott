@@ -166,6 +166,7 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .neg { color: var(--color-error); } .pos { color: var(--color-success); }
 .sync { list-style: none; padding: 0; margin: var(--space-sm) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-xs) var(--space-lg); }
 .sync li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); font-size: var(--text-sm); }
+.sync li > span:last-child { flex: 1 1 12ch; min-width: 0; }
 
 /* ---- chips (game selector) */
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }

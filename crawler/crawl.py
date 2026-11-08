@@ -77,11 +77,20 @@ def fetch_source(src, game, since_id=0):
     return out
 
 
-def consensus(observations):
+def canon(game, nums):
+    """Order-insensitive form where order carries no prize meaning: within each Max 3D tier (and the ĐB pair of Max 3D, not of Pro,
+    whose ĐB order is the giải phụ). Sources list a tier's numbers in different orders; that must not count as a conflict."""
+    if game not in ('max3d', 'max3dpro') or len(nums) != 20: return nums
+    db = sorted(nums[:2]) if game == 'max3d' else nums[:2]
+    return db + sorted(nums[2:6]) + sorted(nums[6:12]) + sorted(nums[12:20])
+
+
+def consensus(observations, game=None):
     """observations: {source: {'date','numbers'}} -> (status, winning_obs, note).
     'verified' needs >= 2 agreeing sources of which at least one is not a GitHub mirror (the mirrors share crawl bugs);
     mirrors agreeing among themselves only give 'mirror' (usable like 'single': provisional)."""
     votes = collections.defaultdict(list)
+    observations = {s: {**o, 'numbers': canon(game, o['numbers'])} for s, o in observations.items()}
     for src, o in observations.items(): votes[(json.dumps(o['numbers']), o['date'].isoformat())].append(src)
     best_key = max(votes, key=lambda k: len(votes[k])); best = observations[votes[best_key][0]]
     if len(votes) > 1:
@@ -312,7 +321,7 @@ def run(db):
                     elif game == 'lotto535': summary['jackpots'][game] = {'jackpot': cur, 'split_next': cur > 12_000_000_000}; summary['lotto_jackpot'] = cur
         draws, sources = [], []; st = collections.Counter()
         for did in sorted(obs):
-            status, best, note = consensus(obs[did]); st[status] += 1
+            status, best, note = consensus(obs[did], game); st[status] += 1
             t = draw_time(game, did, best['date']); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
             draws.append({'game': game, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': draw_at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': datetime.datetime.now(VN).isoformat()})
             for src, o in obs[did].items():
@@ -427,6 +436,11 @@ def selftest():
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
     assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:00'
     assert after_tax(50_000_000) == 46_000_000
+    p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
+    q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order
+    assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': q}}, 'max3dpro')[0] == 'verified'
+    assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3dpro')[0] == 'conflict'  # Pro ĐB order matters
+    assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3d')[0] == 'verified'
     m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
     assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
     assert per_user({'a': {'win:1': 'x'}}, {'missing:k': 'm'}, {'a': 'a@x', 'b': None}) == {'a': {'missing:k': 'm', 'win:1': 'x'}, 'b': {'missing:k': 'm'}}  # wins stay per owner, shared alerts reach everyone
