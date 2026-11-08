@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
 Vietlott Fortune crawler (GitHub Actions). Never invents results: a draw exists in `draws` only if at least one
-source reported it; status is 'verified' only when >= 2 sources agree, 'conflict' when they disagree.
+source reported it. Status: 'conflict' when sources disagree; 'verified' when >= 2 sources agree and at least one of them
+is a web source (html:*, official:*, press, manual); 'mirror' when only GitHub mirrors agree; 'single' otherwise.
 
 Sources (vietlott.vn blocks non-Vietnamese IPs and bots, so CI reads independent public crawls instead):
   gh:vietvudanh   https://github.com/vietvudanh/vietlott-data   (daily ~12:00 and 00:00 UTC; all 6 data games)
   gh:thanhnhu     https://github.com/thanhnhu/vietlott           (power655, power645 only; independent crawl)
   gh:Cyndaquil322 https://github.com/Cyndaquil322/vietlott-data  (independent crawl, may lag by days/weeks)
-  html:*          add a parser for a results site (xskt.com.vn / minhchinh.com) as a third independent source if wanted.
+  html:xskt       https://xskt.com.vn      30-day pages (regular runs) and per-date pages back to draw #1 (backfill.py)
+  html:kqdt       https://www.ketquadientoan.com  per-date pages (5 latest draws up to that date) back to draw #1
 
 Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY (+ RESEND_FROM): alerts go to each user's settings.email.
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
@@ -76,59 +78,117 @@ def fetch_source(src, game, since_id=0):
 
 
 def consensus(observations):
-    """observations: {source: {'date','numbers'}} -> (status, winning_obs, note)."""
+    """observations: {source: {'date','numbers'}} -> (status, winning_obs, note).
+    'verified' needs >= 2 agreeing sources of which at least one is not a GitHub mirror (the mirrors share crawl bugs);
+    mirrors agreeing among themselves only give 'mirror' (usable like 'single': provisional)."""
     votes = collections.defaultdict(list)
     for src, o in observations.items(): votes[(json.dumps(o['numbers']), o['date'].isoformat())].append(src)
     best_key = max(votes, key=lambda k: len(votes[k])); best = observations[votes[best_key][0]]
     if len(votes) > 1:
         return 'conflict', best, 'Nguồn mâu thuẫn: ' + ' | '.join(f'{v}: {k[0]} {k[1]}' for k, v in votes.items())
-    official = any(s.startswith('official:') for s in votes[best_key])
-    return ('official' if official else 'verified' if len(votes[best_key]) >= 2 else 'single'), best, None
+    srcs = votes[best_key]; web = [s for s in srcs if not s.startswith('gh:')]
+    if any(s.startswith('official:') for s in srcs): return 'official', best, None
+    if len(srcs) < 2: return 'single', best, None
+    return ('verified' if web else 'mirror'), best, None
 
 
-# ----------------------------------------------------------------------------- html:xskt (third, independent source)
-# xskt.com.vn publishes Lotto 5/35, Max 3D and Max 3D Pro with 30-day history pages. Bingo18 has no public results page
-# (only the Vietlott SMS app), so it stays at the GitHub mirrors.
+# ----------------------------------------------------------------------------- web sources (independent of the GitHub mirrors)
+# html:xskt  xskt.com.vn: 30-day pages for regular runs, per-date pages (/{slug}/ngay-D-M-YYYY, no zero padding) for backfill.py.
+# html:kqdt  ketquadientoan.com: per-date pages /ket-qua-xo-so-dien-toan-{slug}/DD-MM-YYYY.html, each listing the 5 latest draws
+#            up to that date (Lotto: both 13:00 and 21:00). Bingo18 has no public results page (only the Vietlott SMS app).
 XSKT_DAYS = os.environ.get('XSKT_DAYS', '30')  # 30 | 90 | 100 | 200; larger only for a one-off backfill (with REREAD)
-XSKT = {g: f'https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay' for g, p in {'lotto535': 'xslotto-5-35', 'max3d': 'xsmax3d', 'max3dpro': 'xsmax3dpro'}.items()}
-XSKT_UA = 'Mozilla/5.0 (compatible; vietlott-fortune/1.0; personal results checker)'
+XSKT_SLUG = {'power655': 'xspower', 'mega645': 'xsmega645', 'lotto535': 'xslotto-5-35', 'max3d': 'xsmax3d', 'max3dpro': 'xsmax3dpro'}
+XSKT = {g: f'https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay' for g, p in XSKT_SLUG.items()}
+KQDT_SLUG = {'power655': 'power-655', 'mega645': 'mega-6-45', 'lotto535': 'lotto-535', 'max3d': 'max-3d', 'max3dpro': 'max3d-pro'}
+WEB_UA = 'Mozilla/5.0 (compatible; vietlott-fortune/1.0; personal results checker)'
+FIRST_DRAW = {'power655': datetime.date(2017, 8, 1), 'mega645': datetime.date(2016, 7, 20), 'lotto535': datetime.date(2025, 6, 29), 'max3d': datetime.date(2019, 4, 22), 'max3dpro': datetime.date(2021, 9, 14)}
+KQDT_TIERS = {'Độc đắc': 'J.pot', 'Giải nhất': 'G.1', 'Giải nhì': 'G.2', 'Giải ba': 'G.3', 'Giải tư': 'G.4', 'Giải năm': 'G.5', 'Giải KK': 'KK'}
+
+
+def xskt_url(game, date): return f'https://xskt.com.vn/{XSKT_SLUG[game]}/ngay-{date.day}-{date.month}-{date.year}'
+def kqdt_url(game, date): return f'https://www.ketquadientoan.com/ket-qua-xo-so-dien-toan-{KQDT_SLUG[game]}/{date:%d-%m-%Y}.html'
+
+
+def _vnd(x): return int(re.sub(r'[.,]', '', x))
 
 
 def parse_xskt(game, page):
-    """-> ({draw_id: {'date','numbers','prizes'?, 'jackpot'?}}, current_jackpot or None). Malformed blocks are dropped, never fixed."""
+    """-> ({draw_id: {'date','numbers','prizes'?, 'jackpot'?}}, current_jackpot or None). Malformed blocks are dropped, never fixed.
+    Works for the 30-day pages and the per-date pages (one 'Kỳ mở thưởng' block per draw; a Lotto date holds two)."""
     out = {}
-    for block in page.split('<div class="box-ketqua">')[1:]:
-        m = re.search(r'/ngay-(\d{1,2})-(\d{1,2})-(\d{4})"', block); i = re.search(r'#0*(\d+)', block)
-        if not (m and i): continue
-        date = datetime.date(int(m[3]), int(m[2]), int(m[1])); did = int(i[1])
-        if game == 'lotto535':
-            r = re.search(r'<em>([\d ]+)<span>(\d+)</span></em>', block)
-            raw = {'result': [int(x) for x in r[1].split()] + [int(r[2])]} if r else {}
-            nums = normalise(game, raw)
-            if nums is None or draw_time(game, did, date) != (r'%s:00' % re.search(r'\((\d+)h\)', block)[1]).zfill(5): continue
-            tiers = re.findall(r'<tr><td>([^<]+)</td><td>.*?</td><td><b>([\d,]+)</b></td><td>([\d,]+)</td></tr>', block)
-            prizes = [{'tier': t, 'winners': int(w.replace(',', '')), 'value': int(v.replace(',', ''))} for t, w, v in tiers]
-            out[did] = {'date': date, 'numbers': nums, 'prizes': prizes or None, 'jackpot': prizes[0]['value'] if prizes and prizes[0]['tier'] == 'J.pot' else None}
-        else:
+    for block in page.split('class="kmt"')[1:]:
+        m = re.match(r'[^#]*?/ngay-(\d{1,2})-(\d{1,2})-(\d{4})"[^#]*#0*(\d+)', block)
+        if not m: continue
+        date = datetime.date(int(m[3]), int(m[2]), int(m[1])); did = int(m[4])
+        if game in ('max3d', 'max3dpro'):
             pairs = re.findall(r'<b(?: class="red")?>(\d{3}) (\d{3})</b>', block)
             if game == 'max3dpro':
                 if len(pairs) != 11 or pairs[1] != pairs[0][::-1]: continue  # 2nd row is the reversed ĐB (giải phụ), not a result
                 pairs = pairs[:1] + pairs[2:]
             nums = [x for p in pairs for x in p]
             if len(nums) != 20: continue
-            out[did] = {'date': date, 'numbers': nums}
-    cur = re.search(r'Jackpot Lotto 5/35 hiện tại: <strong>([\d,]+)', page)
-    return out, (int(cur[1].replace(',', '')) if cur else None)
+            out[did] = {'date': date, 'numbers': nums}; continue
+        r = re.search(r'<em>([\d ]+?)(?: ?<span>(\d+)</span>)?</em>', block)
+        if not r: continue
+        main = [int(x) for x in r[1].split()]
+        if game == 'lotto535':
+            raw = {'result': main + [int(r[2])]} if r[2] else {}
+            hm = re.search(r'\((\d+)h\)', block[:300])   # '#00983 (13h)': the hour must match the id parity (odd = 13:00)
+            if not hm or draw_time(game, did, date) != f'{hm[1]}:00': continue
+        elif game == 'power655':
+            jp2 = re.search(r'Số JP2</td><td class="megaresult">(\d+)<', block)
+            raw = {'result': main + [int(jp2[1])]} if jp2 else {}
+        else: raw = {'result': main}
+        nums = normalise(game, raw)
+        if nums is None: continue
+        tiers = re.findall(r'<tr><td>([^<]+)</td><td>.*?</td><td><(?:b|em)>([\d,]+)</(?:b|em)></td><td>(?:<em>)?([\d,]+)', block)
+        prizes = [{'tier': t, 'winners': _vnd(w), 'value': _vnd(v)} for t, w, v in tiers]
+        # the J.pot cell is the pot only when nobody won it (otherwise the per-winner share); kqdt states the pot explicitly
+        out[did] = {'date': date, 'numbers': nums, 'prizes': prizes or None, 'jackpot': prizes[0]['value'] if prizes and prizes[0]['tier'] == 'J.pot' and prizes[0]['winners'] == 0 else None}
+    cur = re.search(r'Jackpot [^<]*? hiện tại: <strong>([\d,]+)', page)
+    return out, (_vnd(cur[1]) if cur else None)
 
 
-def fetch_xskt(game):
+def parse_kqdt(game, page):
+    """-> {draw_id: {'date','numbers','prizes'?, 'jackpot'?}} for every 'Kỳ vé' block on a ketquadientoan.com page. Malformed blocks are dropped."""
+    out = {}
+    for block in page.split('Kỳ vé #')[1:]:
+        h = re.match(r'0*(\d+) \|[^<]*?(\d{2})/(\d{2})/(\d{4})(?: - (\d{2})H)?', block)
+        if not h: continue
+        did = int(h[1]); date = datetime.date(int(h[4]), int(h[3]), int(h[2]))
+        if game in ('max3d', 'max3dpro'):
+            tds = [re.findall(r'<span>(\d)</span>', td) for td in re.findall(r'class="max3d_number[^"]*">(.*?)</td>', block, re.S)]
+            groups = [[''.join(d[i:i + 3]) for i in range(0, len(d), 3)] for d in tds]
+            if game == 'max3dpro':
+                if len(groups) != 5 or groups[1] != groups[0][::-1]: continue  # "ĐB Phụ" row = reversed ĐB, not a result
+                groups = groups[:1] + groups[2:]
+            nums = [x for g in groups for x in g]
+            if len(groups) != 4 or len(nums) != 20 or not all(len(x) == 3 for x in nums): continue
+            out[did] = {'date': date, 'numbers': nums}; continue
+        balls = [int(x) for x in re.findall(r'<span class="ball [^"]*">(\d+)</span>', block)]
+        if len(balls) != {'power655': 7, 'mega645': 6, 'lotto535': 6}[game]: continue
+        if game == 'lotto535' and draw_time(game, did, date) != f'{h[5]}:00': continue
+        nums = normalise(game, {'result': balls})
+        if nums is None: continue
+        jp = re.search(r'(?:Độc đắc|Jackpot|Jackpot 1): (?:</td>\s*<td[^>]*><span[^>]*>)?([\d.,]+) đồng', block)  # the pot for this draw
+        o = {'date': date, 'numbers': nums, 'jackpot': _vnd(jp[1]) if jp else None}
+        if game == 'lotto535':
+            rows = [re.match(r'\s*<td align="left"[^>]*>([^<]+)</td>.*<td align="center">([\d.,]+)</td>\s*<td align="right">(?:<span>)?([\d.,]+)đ', tr, re.S) for tr in re.findall(r'<tr>(.*?)</tr>', block, re.S)]
+            o['prizes'] = [{'tier': KQDT_TIERS[m[1]], 'winners': _vnd(m[2]), 'value': _vnd(m[3])} for m in rows if m and m[1] in KQDT_TIERS] or None  # row-scoped: a malformed row is dropped, never merged into the next
+        out[did] = o
+    return out
+
+
+def fetch_web(src, game, date=None):
+    """One page -> ({draw_id: obs}, current_jackpot). src 'html:xskt' (30-day page, or per-date page when date is given) or 'html:kqdt' (per-date page, default today)."""
+    url = (XSKT[game] if date is None else xskt_url(game, date)) if src == 'html:xskt' else kqdt_url(game, date or datetime.datetime.now(VN).date())
     try:
-        r = requests.get(XSKT[game], timeout=60, headers={'User-Agent': XSKT_UA}); r.raise_for_status()
+        r = requests.get(url, timeout=60, headers={'User-Agent': WEB_UA}); r.raise_for_status()
     except Exception as e:
-        print(f'  html:xskt {game}: fetch failed ({e})'); return {}, None
-    out, cur = parse_xskt(game, r.text)
+        print(f'  {src} {game}: fetch failed ({e})'); return {}, None
+    out, cur = parse_xskt(game, r.text) if src == 'html:xskt' else (parse_kqdt(game, r.text), None)
     if game in WEEKDAYS: out = {k: v for k, v in out.items() if v['date'].weekday() in WEEKDAYS[game]}
-    print(f'  html:xskt {game}: {len(out)} draws'); return out, cur
+    print(f'  {src} {game}: {len(out)} draws'); return out, cur
 
 
 # ----------------------------------------------------------------------------- Supabase (PostgREST)
@@ -221,7 +281,8 @@ def after_tax(amount):
 
 # ----------------------------------------------------------------------------- main
 def run(db):
-    summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {}}
+    summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {},
+               'jackpots': {'power655': {'jackpot1': None, 'jackpot2': None}, 'mega645': {'jackpot': None}, 'lotto535': {'jackpot': None, 'split_next': False}}}
     for game in FILES:
         since = db.max_id(game) if db else 0
         # Re-read the last 60 ids too, so second sources arriving later can upgrade 'single' -> 'verified'.
@@ -240,10 +301,15 @@ def run(db):
             for did, o in fetch_source(src, game, window).items(): obs[did][src] = o
         extra = {}
         if game in XSKT:
-            extra, cur = fetch_xskt(game)
-            if cur: summary['lotto_jackpot'] = cur
-            for did, o in extra.items():
-                if did > window: obs[did]['html:xskt'] = {'date': o['date'], 'numbers': o['numbers']}
+            for src in ('html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins in `extra`
+                got, cur = fetch_web(src, game)
+                for did, o in got.items():
+                    if did > window: obs[did][src] = {'date': o['date'], 'numbers': o['numbers']}
+                    extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
+                if src == 'html:xskt' and cur:  # "Jackpot ... hiện tại" = pot for the next draw (contract read by the planner)
+                    if game == 'power655': summary['jackpots'][game]['jackpot1'] = cur   # ponytail: xskt shows no current Jackpot 2 -> stays null
+                    elif game == 'mega645': summary['jackpots'][game]['jackpot'] = cur
+                    elif game == 'lotto535': summary['jackpots'][game] = {'jackpot': cur, 'split_next': cur > 12_000_000_000}; summary['lotto_jackpot'] = cur
         draws, sources = [], []; st = collections.Counter()
         for did in sorted(obs):
             status, best, note = consensus(obs[did]); st[status] += 1
@@ -255,8 +321,9 @@ def run(db):
         print(f'{game}: {len(draws)} rows from id>{window} {dict(st)}')
         if db:
             db.upsert('draw_sources', sources, 'game,draw_id,source'); db.upsert('draws', draws, 'game,draw_id')
-            for did, o in extra.items():  # actual Lotto 5/35 prize table (jackpot, split draws), informational
-                if o.get('prizes') and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, {'prizes': o['prizes'], 'jackpot': o['jackpot']})
+            for did, o in extra.items():  # actual prize table / jackpot (Lotto split draws, Power/Mega pots), informational
+                ex = {k: o[k] for k in ('prizes', 'jackpot') if o.get(k)}
+                if ex and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, ex)
     if db:
         settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot')); db.upsert('sync_runs', [{'summary': summary}], 'id')
     return summary
@@ -278,7 +345,7 @@ def settle_tickets(db):
         if d['status'] == 'conflict': out.append({'ticket_id': t['id'], 'status': 'conflict', 'draw_status': 'conflict'}); continue
         if game == 'bingo18': label, amt = settle_bingo(t['pick']['bet'], d['numbers'], t['stake'])
         else: label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
-        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] == 'single' else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt), 'draw_status': d['status']})
+        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt), 'draw_status': d['status']})
     db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
 
 
@@ -342,7 +409,12 @@ def selftest():
     assert normalise('power655', {'result': [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
     assert normalise('power655', {'result': [1, 12, 21, 28, 30, 44]}) is None          # the known 6-number mis-crawl
     assert normalise('lotto535', {'result': [7, 9, 10, 16, 19, 9]}) == [7, 9, 10, 16, 19, 9]
-    s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}}); assert s == 'verified'
+    d = datetime.date(2026, 11, 7)
+    assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
+    assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'gh:b': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'mirror'       # mirrors only: not verified
+    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
+    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'single' and consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'manual': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
+    assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'gh:b': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 4]}})[0] == 'conflict'  # no primary source
     s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 4]}}); assert s == 'conflict'
     n = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     assert settle('max3dpro', {'a': '478', 'b': '131'}, n) == ('Giải Đặc biệt', 2_000_000_000)
@@ -365,7 +437,26 @@ def selftest():
     assert pro[801]['numbers'] == ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523'], pro[801]
     m3, _ = parse_xskt('max3d', open(f'{fx}/xskt_max3d.html', encoding='utf-8').read())
     assert m3[1155]['numbers'][:2] == ['962', '391'] and len(m3[1155]['numbers']) == 20
-    assert parse_xskt('max3dpro', '<div class="box-ketqua">/ngay-7-11-2026" #00802 <b class="red">810 193</b><b class="red">810 193</b>')[0] == {}  # malformed -> dropped
+    assert parse_xskt('max3dpro', 'class="kmt">/ngay-7-11-2026" #00802 <b class="red">810 193</b><b class="red">810 193</b>')[0] == {}  # malformed -> dropped
+    pw, cur = parse_xskt('power655', open(f'{fx}/xskt_power655.html', encoding='utf-8').read())
+    assert pw[1421] == {'date': datetime.date(2026, 11, 7), 'numbers': [5, 19, 20, 26, 44, 53, 39], 'prizes': pw[1421]['prizes'], 'jackpot': None} and cur == 30_000_000_000 and pw[1421]['prizes'][0] == {'tier': 'J.pot', 'winners': 2, 'value': 22_636_747_050}, (pw, cur)  # won: cell = share, pot unknown
+    mg, cur = parse_xskt('mega645', open(f'{fx}/xskt_mega645.html', encoding='utf-8').read())
+    assert mg[1585]['numbers'] == [1, 10, 37, 38, 39, 45] and mg[1585]['jackpot'] == 13_783_788_500 and cur == 13_783_788_500, (mg, cur)
+    lt2, _ = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535_ngay.html', encoding='utf-8').read())   # per-date page: 13:00 and 21:00 in one box
+    assert sorted(lt2) == [983, 984] and lt2[983]['numbers'] == [2, 8, 10, 13, 30, 6] and lt2[984]['numbers'] == [4, 19, 25, 33, 35, 5] and len(lt2[983]['prizes']) == 7 and lt2[984]['jackpot'] == 9_849_543_500, lt2
+    kq = parse_kqdt('power655', open(f'{fx}/kqdt_power655.html', encoding='utf-8').read())
+    assert kq[1421] == {'date': datetime.date(2026, 11, 7), 'numbers': [5, 19, 20, 26, 44, 53, 39], 'jackpot': 45_273_494_100} and 1420 in kq, kq
+    kq = parse_kqdt('mega645', open(f'{fx}/kqdt_mega645.html', encoding='utf-8').read())
+    assert kq[1585] == {'date': datetime.date(2026, 11, 6), 'numbers': [1, 10, 37, 38, 39, 45], 'jackpot': 13_783_788_500}, kq
+    kq = parse_kqdt('lotto535', open(f'{fx}/kqdt_lotto535.html', encoding='utf-8').read())
+    assert kq[984]['numbers'] == [4, 19, 25, 33, 35, 5] and kq[984]['date'] == datetime.date(2026, 11, 2) and kq[983]['numbers'] == [2, 8, 10, 13, 30, 6], kq
+    assert kq[984]['jackpot'] == 9_849_543_500 and kq[984]['prizes'][0] == {'tier': 'J.pot', 'winners': 0, 'value': 9_849_543_500} and kq[984]['prizes'][2] == {'tier': 'G.2', 'winners': 11, 'value': 5_000_000} and len(kq[984]['prizes']) == 7, kq[984]
+    kq = parse_kqdt('max3d', open(f'{fx}/kqdt_max3d.html', encoding='utf-8').read())
+    assert kq[1155]['numbers'] == ['962', '391', '752', '667', '631', '564', '559', '207', '819', '866', '222', '900', '238', '068', '874', '470', '884', '246', '338', '909'], kq
+    kq = parse_kqdt('max3dpro', open(f'{fx}/kqdt_max3dpro.html', encoding='utf-8').read())
+    assert kq[802]['numbers'] == ['810', '193', '654', '602', '266', '197', '174', '755', '427', '978', '155', '865', '582', '633', '766', '263', '626', '744', '479', '274'], kq
+    assert parse_kqdt('lotto535', 'Kỳ vé #00984 | Thứ hai, 02/11/2026 - 13H<span class="ball ball_lotto">04</span>') == {}   # wrong time for an even id -> dropped
+    assert parse_kqdt('max3dpro', 'Kỳ vé #00802 | Thứ bảy, Ngày 07/11/2026' + '<td class="max3d_number"><span>8</span><span>1</span><span>0</span></td>' * 5) == {}  # not the reversed ĐB -> dropped
     print('selftest OK')
 
 

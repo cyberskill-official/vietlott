@@ -3,7 +3,8 @@
 -- Games: power655, mega645, lotto535, max3d, max3dpro, bingo18. Max 3D+ has NO rows of its own: it settles on max3d draws.
 
 create type vietlott_game_code as enum ('power655','mega645','lotto535','max3d','max3dpro','bingo18');
-create type vietlott_verify_status as enum ('official','verified','single','conflict');
+create type vietlott_verify_status as enum ('official','verified','single','conflict','mirror');
+-- 'mirror' (added later with: alter type vietlott_verify_status add value 'mirror'): only GitHub mirrors agree, no web source yet; provisional like 'single'.
 create type vietlott_ticket_status as enum ('open','unverified','provisional','settled','conflict');
 
 -- One row per draw. "numbers" is the canonical result:
