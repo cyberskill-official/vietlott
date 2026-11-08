@@ -5,6 +5,7 @@ import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, type GamePlan } 
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
+import { NeedsLogin } from '../shell';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -15,6 +16,7 @@ export default function SettingsPage() {
   const [d, setD] = useState<Settings | null>(null); const [msg, setMsg] = useState(''); const [bad, setBad] = useState(false);
   useEffect(() => { if (ctx) setD(structuredClone(ctx.settings)); }, [ctx]);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
+  if (ctx && !ctx.user) return <NeedsLogin title="Thiết lập" text="Thiết lập ngân sách tháng, giờ mua, trò chơi, nhắc lịch và biệt danh cộng đồng của bạn. Đăng nhập để lập kế hoạch." />;
   if (!ctx || !d) return <p className="meta">Đang tải thiết lập…</p>;
 
   const now = Date.now(), p = vnParts(now), jk = jackpotsAt(ctx), mp = monthPlan(p.y, p.m, d, jk), cur = jk(now);
@@ -99,6 +101,11 @@ export default function SettingsPage() {
       </section>
 
       <section className="section">
+        <h2>Cộng đồng</h2>
+        <Community profile={ctx.profile} onSaved={reload} />
+      </section>
+
+      <section className="section">
         <h2>Nhắc lịch</h2>
         <p className="meta">Sự kiện lặp hằng ngày lúc {d.buyTime} với nhắc trước {d.reminderMin} phút. Mở tệp để thêm vào Lịch Google, Apple hoặc Outlook.</p>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}><button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Tải tệp .ics</button></div>
@@ -123,6 +130,30 @@ export default function SettingsPage() {
         </div>
       </section>
     </>
+  );
+}
+
+/** Nickname (shown in Hội and, if opted in, the feed) and "Chia sẻ khi trúng". No leaderboard: only wins people choose to share. */
+function Community({ profile, onSaved }: { profile: { nickname: string | null; share_wins: boolean }; onSaved: () => void }) {
+  const [nick, setNick] = useState(profile.nickname ?? ''); const [share, setShare] = useState(profile.share_wins);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function save() {
+    const nickname = nick.trim() || null;
+    if (share && !nickname) return setMsg({ ok: false, text: 'Cần đặt biệt danh để chia sẻ khi trúng.' });
+    const { error } = await supabase.from('vietlott_profiles').upsert({ nickname, share_wins: share }, { onConflict: 'owner' });
+    if (error) return setMsg({ ok: false, text: error.code === '23505' ? 'Biệt danh này đã có người dùng.' : error.code === '23514' ? 'Biệt danh dài từ 2 đến 24 ký tự.' : error.message });
+    setMsg({ ok: true, text: 'Đã lưu.' }); onSaved();
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <p className="meta">Biệt danh hiện trong hội của bạn và, nếu bật, trên Bảng tin khi bạn trúng. Không có bảng xếp hạng; số tiền và vé của bạn không hiện ở đâu khác.</p>
+      <div className="form">
+        <label className="field"><span>Biệt danh (2 đến 24 ký tự)</span><input className="input" minLength={2} maxLength={24} value={nick} onChange={(e) => setNick(e.target.value)} /></label>
+        <label className="done"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /><span>Chia sẻ khi trúng</span></label>
+        <div className="done"><button className="btn ghost" type="submit">Lưu mục cộng đồng</button></div>
+      </div>
+      {msg && <p className={`notice ${msg.ok ? 'is-ok' : 'is-error'}`} role="status"><Icon name={msg.ok ? 'check' : 'alert'} /><span>{msg.text}</span></p>}
+    </form>
   );
 }
 

@@ -2,18 +2,31 @@
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
-import { plannedSlots, settingsFor, type Jackpots, type PlanSettings, type SettingsHistory } from './planner.ts';
+import type { PoolTicket } from './pool.ts';
+import { DEFAULT_PLAN, plannedSlots, settingsFor, type Jackpots, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 export type Settings = PlanSettings & { salt: string; avoidPopular: boolean; startDate: string | null; email: string | null; reminderMin: number };
-export type Ticket = { id: string; game: GameCode; draw_key: string; draw_date: string; draw_ti: number; draw_id: number | null; draw_at: string; pick: Pick; method: string; stake: number; confirmed_at: string; actual_won: number | null };
+export type Ticket = { id: string; game: GameCode; draw_key: string; draw_date: string; draw_ti: number; draw_id: number | null; draw_at: string; pick: Pick; method: string; stake: number; confirmed_at: string; actual_won: number | null; pool_id: string | null };
 export type Settlement = { ticket_id: string; status: 'open' | 'unverified' | 'provisional' | 'settled' | 'conflict'; prize_label: string | null; prize_rule: number | null; prize_after_tax: number | null };
 export type LastDraw = { draw_id: number; draw_date: string };
 export type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
 export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'];
 
-export type Ctx = { settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
+/** Signed-in, registered account; null for a guest (public dashboard only). */
+export type User = { id: string; email: string };
+export type Profile = { nickname: string | null; share_wins: boolean };
+export type Pool = { id: string; name: string; invite_code: string; owner: string; tickets: PoolTicket[]; roster: { nickname: string; mine: boolean; joined_at: string }[] };
+/** vietlott_community(date): aggregates only. Money fields are null until 2 people have bought. */
+export type Covered = number[] | { nums: number[]; special: number[] };
+export type Community = {
+  members: number; players: number; active_today: number; tickets_today: number;
+  lines_today: Partial<Record<GameCode, { lines: number; tickets: number; covered: Covered }>>;
+  spent_total: number | null; spent_settled: number | null; returned_total: number | null; on_budget: { n: number; of: number } | null;
+};
+export type FeedItem = { key: string; kind: 'win' | 'draw'; nickname: string | null; game: GameCode; draw_id: number | null; prize_label: string | null; amount: number | null; at: string; numbers: any[] | null; cheers: number; mine: boolean };
+export type Ctx = { user: User | null; profile: Profile; pools: Pool[]; community: Community; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = { at: number; jackpots: Jackpots };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
@@ -23,31 +36,58 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
   const { data, error } = await p; if (error) throw new Error(error.message); return data as T;
 }
 
-/** Everything a page needs, in one round of parallel requests. Creates the settings row on first sign-in. */
+/** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
+export const APP = 'vietlott';
+const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, plan: DEFAULT_PLAN };
+
+/** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
 export async function loadCtx(): Promise<Ctx> {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) { await supabase.auth.signOut(); throw new Error('Tài khoản không còn hoặc phiên đăng nhập hết hạn; hãy đăng nhập lại.'); } // cached session of a deleted/revoked account
-  let srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
-  if (!srow) { // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
-    await q(supabase.from('vietlott_settings').upsert({ owner: user!.id, email: user?.email, start_date: vnDate(Date.now()) }, { onConflict: 'owner', ignoreDuplicates: true }));
-    srow = await q(supabase.from('vietlott_settings').select('*').single());
+  const { data: { session } } = await supabase.auth.getSession();
+  let user = null as null | { id: string; email?: string; user_metadata?: Record<string, unknown> };
+  if (session) {
+    ({ data: { user } } = await supabase.auth.getUser());
+    if (!user) await supabase.auth.signOut(); // cached session of a deleted/revoked account: continue as a guest
   }
-  const [tickets, settlements, conflicts, runs, sig, history, jruns, ...lasts] = await Promise.all([
-    q(supabase.from('vietlott_tickets').select('*').order('draw_at', { ascending: false })),
-    q(supabase.from('vietlott_settlements').select('*')),
+  const me = user?.user_metadata?.app === APP ? user : null;
+  const today = vnDate(Date.now());
+  const pub = Promise.all([
     q(supabase.from('vietlott_draws').select('game').eq('status', 'conflict')),
     q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
-    q(supabase.from('vietlott_settings_history').select('effective_from,settings').order('effective_from')),
     // ponytail: last 1000 crawls with jackpots (≈ 11 months at 3/day); older released draws would show as "không chơi" again.
     q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
-    ...DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1))),
+    q(supabase.rpc('vietlott_community', { p_date: today })),
+    q(supabase.rpc('vietlott_feed', { p_limit: 6 })),
+    Promise.all(DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1)))),
   ]);
-  const s = srow as unknown as Record<string, any>;
-  const settings = { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan };
+  let srow: any = null;
+  if (me) {
+    srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
+    if (!srow) { // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
+      await q(supabase.from('vietlott_settings').upsert({ owner: me.id, email: me.email, start_date: today }, { onConflict: 'owner', ignoreDuplicates: true }));
+      srow = await q(supabase.from('vietlott_settings').select('*').single());
+    }
+  }
+  const mine = me ? Promise.all([
+    q(supabase.from('vietlott_tickets').select('*').order('draw_at', { ascending: false })),
+    q(supabase.from('vietlott_settlements').select('*')),
+    q(supabase.from('vietlott_settings_history').select('effective_from,settings').order('effective_from')),
+    q(supabase.from('vietlott_profiles').select('nickname,share_wins').maybeSingle()),
+    // Pools with their contributed tickets and members (usually 0 or 1 pool: one rpc pair each).
+    q(supabase.from('vietlott_pools').select('id,name,invite_code,owner').order('created_at')).then((ps) => Promise.all((ps as Pool[]).map(async (x) => ({
+      ...x, tickets: await q(supabase.rpc('vietlott_pool_tickets', { p_pool: x.id })) as PoolTicket[],
+      roster: await q(supabase.rpc('vietlott_pool_roster', { p_pool: x.id })) as Pool['roster'],
+    })))),
+  ]) : Promise.resolve([[], [], [], null, []] as const);
+  const [[conflicts, runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
+  const s = srow as Record<string, any> | null;
+  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
-  if (!hist.length) { await saveHistory(settings, settings.startDate ?? vnDate(Date.now())); hist = [{ effective_from: settings.startDate ?? vnDate(Date.now()), settings: planPart(settings) }]; }
+  if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {
+    user: me ? { id: me.id, email: me.email ?? '' } : null,
+    profile: (profile as Profile | null) ?? { nickname: null, share_wins: false },
+    pools: pools as Pool[], community: community as Community, feed: feed as FeedItem[],
     settings, history: hist,
     tickets: tickets as Ticket[],
     settlements: Object.fromEntries((settlements as Settlement[]).map((x) => [x.ticket_id, x])),
@@ -98,11 +138,21 @@ export function todayRows(ctx: Ctx, now: number) {
 const lastOf = (ctx: Ctx, g: GameCode) => { const l = ctx.last[dataGameOf(g) as DataGame]; return l ? { id: l.draw_id, date: l.draw_date } : null; };
 export const ticketFor = (ctx: Ctx, game: GameCode, key: string) => ctx.tickets.find((t) => t.game === game && t.draw_key === key) ?? null;
 
-export async function buy(game: GameCode, slot: Slot, pick: Pick, method: string) {
+/** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
+export async function buy(owner: string, game: GameCode, slot: Slot, pick: Pick, method: string) {
   const { error } = await supabase.from('vietlott_tickets').insert({
-    id: `${game}_${slot.key}`, game, draw_key: slot.key, draw_date: slot.date, draw_ti: slot.ti, draw_id: slot.expectedId ?? null,
+    id: `${game}_${slot.key}_${owner}`, game, draw_key: slot.key, draw_date: slot.date, draw_ti: slot.ti, draw_id: slot.expectedId ?? null,
     draw_at: new Date(slot.drawAt).toISOString(), pick, method, stake: GAMES[game].stake,
   });
+  if (error) throw new Error(error.message);
+}
+/** Contribute a bought ticket to one of my pools (null = take it back). Postgres refuses after sale close. */
+export async function setPool(id: string, pool: string | null) {
+  const { error } = await supabase.from('vietlott_tickets').update({ pool_id: pool }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+export async function cheer(key: string, on: boolean) {
+  const { error } = on ? await supabase.from('vietlott_reactions').insert({ key }) : await supabase.from('vietlott_reactions').delete().eq('key', key);
   if (error) throw new Error(error.message);
 }
 export async function undo(id: string) {
