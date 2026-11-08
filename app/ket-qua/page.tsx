@@ -1,0 +1,102 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { GAMES } from '@/lib/schedule';
+import { DATA_GAMES, MANUAL_SOURCES, RESULT_HINT, fmtId, fmtVN, missingDraws, parseResult, resText, supabase, type DataGame } from '@/lib/app';
+import { useCtx, useNow } from '../hooks';
+
+type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string; note: string | null };
+const STATUS_WORD: Record<string, string> = { official: 'chính thức', verified: 'khớp 2 nguồn', single: 'mới 1 nguồn', conflict: 'nguồn mâu thuẫn' };
+const STATUS_CLS: Record<string, string> = { official: 'ok', verified: 'ok', single: 'wait', conflict: 'open' };
+
+export default function Results() {
+  const { ctx, err } = useCtx(); const now = useNow();
+  const [game, setGame] = useState<DataGame>('power655'); const [n, setN] = useState(30);
+  const [draws, setDraws] = useState<Draw[] | null>(null); const [srcs, setSrcs] = useState<Record<number, string[]>>({});
+  const [counts, setCounts] = useState<Record<string, number>>({}); const [v, setV] = useState(0);
+
+  useEffect(() => {
+    let live = true; setDraws(null);
+    (async () => {
+      const { data } = await supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,status,note').eq('game', game).order('draw_id', { ascending: false }).limit(n);
+      const ids = (data ?? []).map((d) => d.draw_id);
+      const [{ data: s }, ...cs] = await Promise.all([
+        supabase.from('vietlott_draw_sources').select('draw_id,source').eq('game', game).in('draw_id', ids.length ? ids : [-1]),
+        ...Object.keys(STATUS_WORD).map((st) => supabase.from('vietlott_draws').select('*', { count: 'exact', head: true }).eq('game', game).eq('status', st)),
+      ]);
+      if (!live) return;
+      setDraws(data ?? []);
+      setSrcs((s ?? []).reduce<Record<number, string[]>>((a, r) => ((a[r.draw_id] ??= []).push(r.source), a), {}));
+      setCounts(Object.fromEntries(Object.keys(STATUS_WORD).map((st, i) => [st, cs[i].count ?? 0])));
+    })();
+    return () => { live = false; };
+  }, [game, n, v]);
+
+  if (err) return <p className="error">Không tải được dữ liệu: {err}</p>;
+  const missing = ctx && game !== 'bingo18' ? missingDraws(game, ctx.last[game], now) : [];
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+
+  return (
+    <>
+      <h1>Kết quả</h1>
+      <p className="meta">Một kỳ chỉ có trong kho khi có nguồn. Khớp từ 2 nguồn độc lập mới là “khớp 2 nguồn”; nguồn mâu thuẫn thì không dùng để tính vé.</p>
+      <div className="form" style={{ margin: 'var(--space-md) 0' }}>
+        <label className="field"><span>Trò chơi</span>
+          <select className="input" value={game} onChange={(e) => setGame(e.target.value as DataGame)}>
+            {DATA_GAMES.map((g) => <option key={g} value={g}>{GAMES[g].name}{g === 'max3d' ? ' (cả Max 3D+)' : ''}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Số kỳ hiển thị</span>
+          <select className="input" value={n} onChange={(e) => setN(Number(e.target.value))}>{[30, 100, 300].map((x) => <option key={x}>{x}</option>)}</select>
+        </label>
+      </div>
+      <p className="meta">
+        {total.toLocaleString('vi-VN')} kỳ trong kho: {counts.official ?? 0} chính thức, {(counts.verified ?? 0).toLocaleString('vi-VN')} khớp 2 nguồn, {(counts.single ?? 0).toLocaleString('vi-VN')} mới 1 nguồn, {counts.conflict ?? 0} mâu thuẫn.
+        {missing.length > 0 && ` Còn ${missing.length} kỳ đã quay chưa có kết quả.`}
+      </p>
+      <div className="scroll" style={{ marginTop: 'var(--space-sm)' }}>
+        <table>
+          <thead><tr><th>Kỳ</th><th>Quay</th><th>Kết quả</th><th>Trạng thái</th><th>Nguồn</th></tr></thead>
+          <tbody>
+            {missing.map((m) => <tr key={m.key} className="dim"><td className="num">{fmtId(game, m.expectedId)} dự kiến</td><td className="num">{fmtVN(m.drawAt)}</td><td>chưa có kết quả</td><td><span className="tag open">chưa có kết quả</span></td><td /></tr>)}
+            {draws === null ? <tr><td colSpan={5} className="meta">Đang tải…</td></tr> : draws.map((d) => (
+              <tr key={d.draw_id}>
+                <td className="num">{fmtId(game, d.draw_id)}</td><td className="num">{fmtVN(Date.parse(d.draw_at))}</td><td className="num">{resText(game, d.numbers)}</td>
+                <td><span className={`tag ${STATUS_CLS[d.status]}`}>{STATUS_WORD[d.status]}</span>{d.note && <><br /><span className="meta">{d.note}</span></>}</td>
+                <td className="meta">{(srcs[d.draw_id] ?? []).join(', ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ManualEntry game={game} onSaved={() => setV((x) => x + 1)} />
+    </>
+  );
+}
+
+function ManualEntry({ game, onSaved }: { game: DataGame; onSaved: () => void }) {
+  const [id, setId] = useState(''); const [date, setDate] = useState(''); const [text, setText] = useState('');
+  const [src, setSrc] = useState<string>(MANUAL_SOURCES[0]); const [msg, setMsg] = useState(''); const [bad, setBad] = useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const numbers = parseResult(game, text);
+    if (!numbers || !Number(id) || !date) { setBad(true); setMsg('Cần số kỳ, ngày và kết quả đúng định dạng; chưa lưu.'); return; }
+    const { error } = await supabase.from('vietlott_draw_sources').insert({ game, draw_id: Number(id), source: src, numbers, draw_date: date });
+    setBad(!!error);
+    if (error) setMsg(error.code === '23505' ? `Kỳ #${id} đã có kết quả từ nguồn ${src}.` : error.message);
+    else { setMsg(`Đã lưu kỳ #${id} với nguồn ${src}. Lần đồng bộ kế tiếp sẽ đối chiếu và cập nhật trạng thái.`); setText(''); onSaved(); }
+  }
+  return (
+    <form onSubmit={save} style={{ marginTop: 'var(--space-xl)' }}>
+      <h2>Nhập kết quả từ nguồn chính thức</h2>
+      <p className="meta" style={{ margin: 'var(--space-xs) 0 var(--space-sm)' }}>Kết quả nhập tay là một nguồn nữa, không ghi đè: nếu khác các bản cào, kỳ đó thành “nguồn mâu thuẫn”. {RESULT_HINT[game]}.</p>
+      <div className="form">
+        <label className="field"><span>Số kỳ</span><input className="input num" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value)} /></label>
+        <label className="field"><span>Ngày quay</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label className="field"><span>Nguồn</span><select className="input" value={src} onChange={(e) => setSrc(e.target.value)}>{MANUAL_SOURCES.map((s) => <option key={s}>{s}</option>)}</select></label>
+      </div>
+      <label className="field" style={{ marginTop: 'var(--space-sm)' }}><span>Kết quả ({GAMES[game].name})</span><input className="input num" value={text} onChange={(e) => setText(e.target.value)} placeholder={RESULT_HINT[game].split(': ')[1] ?? ''} /></label>
+      <div style={{ marginTop: 'var(--space-sm)' }}><button className="btn ghost" type="submit">Lưu kết quả</button></div>
+      {msg && <p className={bad ? 'error' : 'meta'} role="status" style={{ marginTop: 'var(--space-xs)' }}>{msg}</p>}
+    </form>
+  );
+}

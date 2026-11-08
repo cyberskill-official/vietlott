@@ -6,12 +6,12 @@ import { plannedSlots, type PlanSettings } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
-export type Settings = PlanSettings & { salt: string; avoidPopular: boolean; startDate: string | null; email: string | null };
+export type Settings = PlanSettings & { salt: string; avoidPopular: boolean; startDate: string | null; email: string | null; reminderMin: number };
 export type Ticket = { id: string; game: GameCode; draw_key: string; draw_date: string; draw_ti: number; draw_id: number | null; draw_at: string; pick: Pick; method: string; stake: number; confirmed_at: string; actual_won: number | null };
 export type Settlement = { ticket_id: string; status: 'open' | 'unverified' | 'provisional' | 'settled' | 'conflict'; prize_label: string | null; prize_rule: number | null; prize_after_tax: number | null };
 export type LastDraw = { draw_id: number; draw_date: string };
-type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
-const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'];
+export type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
+export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'];
 
 export type Ctx = { settings: Settings; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; hotUnit: number | null };
 
@@ -34,7 +34,7 @@ export async function loadCtx(): Promise<Ctx> {
   const s = srow as unknown as Record<string, any>;
   const signal = (runs as any[])[0]?.summary?.signal;
   return {
-    settings: { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, plan: s.plan },
+    settings: { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan },
     tickets: tickets as Ticket[],
     settlements: Object.fromEntries((settlements as Settlement[]).map((x) => [x.ticket_id, x])),
     last: Object.fromEntries(DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(([, v]) => v)),
@@ -140,3 +140,50 @@ export function pickText(p: Pick) {
 export const STATUS_WORD: Record<string, string> = {
   open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính (1 nguồn)', settled: 'đã quyết toán', conflict: 'nguồn mâu thuẫn', skipped: 'không chơi',
 };
+
+// ---- results (Kết quả) and manual entry
+/** Canonical numbers (same format as vietlott_draws.numbers) from typed text, or null if malformed. Port of ui.js parseResult. */
+export function parseResult(g: DataGame, text: string): (number | string)[] | null {
+  const t = text.trim().split(/[\s,;-]+/).filter(Boolean); const v = t.map(Number);
+  const uniq = (a: number[]) => new Set(a).size === a.length; const inR = (a: number[], lo: number, hi: number) => a.every((x) => Number.isInteger(x) && x >= lo && x <= hi);
+  const asc = (a: number[]) => a.slice().sort((x, y) => x - y);
+  if (g === 'power655') return v.length === 7 && uniq(v.slice(0, 6)) && inR(v, 1, 55) && !v.slice(0, 6).includes(v[6]) ? [...asc(v.slice(0, 6)), v[6]] : null;
+  if (g === 'mega645') return v.length === 6 && uniq(v) && inR(v, 1, 45) ? asc(v) : null;
+  if (g === 'lotto535') return v.length === 6 && uniq(v.slice(0, 5)) && inR(v.slice(0, 5), 1, 35) && inR([v[5]], 1, 12) ? [...asc(v.slice(0, 5)), v[5]] : null;
+  if (g === 'bingo18') return v.length === 3 && inR(v, 1, 6) ? v : null;
+  return t.length === 20 && t.every((x) => /^\d{3}$/.test(x)) ? t : null; // max3d / max3dpro: DB×2, Nhất×4, Nhì×6, Ba×8
+}
+export function resText(g: DataGame, r: any[]) {
+  if (g === 'power655') return r.slice(0, 6).map(pad).join(' ') + ' và ' + pad(r[6]);
+  if (g === 'mega645') return r.map(pad).join(' ');
+  if (g === 'lotto535') return r.slice(0, 5).map(pad).join(' ') + ' và ĐB ' + pad(r[5]);
+  if (g === 'bingo18') return `${r.join(' ')} (tổng ${r[0] + r[1] + r[2]})`;
+  return `ĐB ${r.slice(0, 2).join(' ')}; Nhất ${r.slice(2, 6).join(' ')}; Nhì ${r.slice(6, 12).join(' ')}; Ba ${r.slice(12).join(' ')}`;
+}
+export const RESULT_HINT: Record<DataGame, string> = {
+  power655: '6 số rồi số đặc biệt: 06 20 34 41 49 52 36', mega645: '6 số: 01 10 37 38 39 45', lotto535: '5 số rồi số đặc biệt (1 đến 12): 06 10 23 25 33 05',
+  max3d: '20 bộ ba số theo thứ tự Đặc biệt (2), Nhất (4), Nhì (6), Ba (8); Max 3D+ dùng chung', max3dpro: '20 bộ ba số theo thứ tự Đặc biệt (2), Nhất (4), Nhì (6), Ba (8)', bingo18: '3 số từ 1 đến 6: 2 4 6',
+};
+export const MANUAL_SOURCES = ['official:vietlott.vn', 'official:vietlott-sms', 'manual', 'press'] as const;
+
+/** Scheduled draws already drawn with no usable result, newest first (non-Bingo games). */
+export function missingDraws(g: Exclude<DataGame, 'bingo18'>, last: LastDraw | undefined, now: number) {
+  if (!last) return [];
+  const lastAt = slotOf(g, last.draw_date, slotIndexOfDraw(g, last.draw_id)).drawAt; let id = last.draw_id;
+  return slotsBetween(g, last.draw_date, vnDate(now)).filter((s) => s.drawAt > lastAt && s.drawAt <= now).map((s) => ({ ...s, expectedId: ++id })).reverse();
+}
+
+// ---- settings / backup / calendar
+export function icsText(s: { buyTime: string; email: string | null }, reminderMin: number) {
+  const [bh, bm] = s.buyTime.split(':').map(Number); const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vietlott Fortune//VI', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Vietlott Fortune', 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',
+    'BEGIN:VEVENT', 'UID:vietlott-fortune-daily@vietlott-fortune', `DTSTAMP:${stamp}`, `DTSTART;TZID=Asia/Ho_Chi_Minh:20261108T${pad(bh)}${pad(bm)}00`, 'DURATION:PT15M', 'RRULE:FREQ=DAILY',
+    'SUMMARY:Mua vé Vietlott (xem Vietlott Fortune)', 'DESCRIPTION:Mở Vietlott Fortune\\, mua đúng các vé trong kế hoạch hôm nay và bấm Đã mua. Các trò 18:00 khóa bán 17:45\; Lotto 5/35 21:00 khóa bán 20:30.',
+    'URL:https://cyberskill-vietlott.vercel.app',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Mua vé Vietlott', `TRIGGER:-PT${reminderMin}M`, 'END:VALARM'];
+  if (s.email) lines.push('BEGIN:VALARM', 'ACTION:EMAIL', 'SUMMARY:Mua vé Vietlott', 'DESCRIPTION:Mở Vietlott Fortune và mua các vé trong kế hoạch hôm nay.', `ATTENDEE:mailto:${s.email}`, `TRIGGER:-PT${reminderMin}M`, 'END:VALARM');
+  lines.push('END:VEVENT', 'END:VCALENDAR'); return lines.join('\r\n');
+}
+export function download(name: string, text: string, type: string) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

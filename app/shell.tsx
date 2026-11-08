@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/app';
 
-const TABS = [['/', 'Hôm nay'], ['/so-ve', 'Sổ vé']] as const;
+const TABS = [['/', 'Hôm nay'], ['/so-ve', 'Sổ vé'], ['/ket-qua', 'Kết quả'], ['/thiet-lap', 'Thiết lập']] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);

@@ -179,7 +179,12 @@ def run(db):
         window = max(0, since - 60)
         obs = collections.defaultdict(dict)
         if db:  # stored observations still vote, so a re-read never downgrades a draw verified by an older source
-            for r in db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f'gt.{window}'}):
+            stored = db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f'gt.{window}'})
+            # results entered by hand in the app (any draw, however old) are re-reconciled with all their stored sources
+            old = sorted({r['draw_id'] for r in db.get_all('draw_sources', {'select': 'draw_id,source', 'game': f'eq.{game}', 'source': 'not.like.gh:*', 'draw_id': f'lte.{window}'})})
+            for i in range(0, len(old), 200):
+                stored += db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f"in.({','.join(map(str, old[i:i + 200]))})"})
+            for r in stored:
                 obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
         for src in MIRRORS:
             if game not in ('power655', 'mega645') and src == 'gh:thanhnhu': continue

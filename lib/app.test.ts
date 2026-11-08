@@ -36,3 +36,19 @@ test('Ledger: bought ticket costs 10.000, planned slot not bought is "khÃ´ng chÆ
   const rows = todayRows(ctx, msFromVN('2026-11-10', 17, 50));
   assert.equal(rows.find((r) => r.game === 'power655')?.ticket?.id, t.id);
 });
+
+test('parseResult: canonical format or null', async () => {
+  const { parseResult, icsText } = await import('./app.ts');
+  assert.deepEqual(parseResult('power655', '20 6 34 41 49 52 36'), [6, 20, 34, 41, 49, 52, 36]);
+  assert.equal(parseResult('power655', '1 12 21 28 30 44'), null);          // 6 numbers: the known mis-crawl shape
+  assert.equal(parseResult('power655', '6 20 34 41 49 52 20'), null);       // special repeats a main number
+  assert.deepEqual(parseResult('lotto535', '07 09 10 16 19 09'), [7, 9, 10, 16, 19, 9]);
+  assert.equal(parseResult('lotto535', '07 09 10 16 19 13'), null);
+  assert.equal(parseResult('mega645', '1 2 3 4 5 46'), null);
+  assert.deepEqual(parseResult('bingo18', '2,4,6'), [2, 4, 6]);
+  const m = '478 131 273 921 479 617 266 626 519 555 548 546 959 827 782 648 151 103 534 523';
+  assert.deepEqual(parseResult('max3dpro', m), m.split(' '));
+  assert.equal(parseResult('max3d', m.replace('478', '47')), null);
+  const ics = icsText({ buyTime: '17:30', email: 'a@b.c' }, 15);
+  assert.ok(ics.includes('DTSTART;TZID=Asia/Ho_Chi_Minh:20261108T173000') && ics.includes('TRIGGER:-PT15M') && ics.includes('ATTENDEE:mailto:a@b.c'));
+});
