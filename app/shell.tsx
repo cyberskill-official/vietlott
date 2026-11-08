@@ -51,7 +51,7 @@ function Login() {
     <form className="stack" style={{ maxWidth: 360 }} onSubmit={(e) => { e.preventDefault(); run('in'); }}>
       <h1>Đăng nhập</h1>
       <label className="field"><span>Email</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label className="field"><span>Mật khẩu</span><input className="input" type="password" autoComplete="current-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      <label className="field"><span>Mật khẩu</span><input className="input" type="password" autoComplete="current-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <div className="done">
         <button className="btn" type="submit" disabled={busy}>Đăng nhập</button>
         <button className="btn ghost" type="button" disabled={busy} onClick={() => run('up')}>Tạo tài khoản</button>
