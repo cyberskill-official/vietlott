@@ -12,7 +12,7 @@ Sources (vietlott.vn blocks non-Vietnamese IPs and bots, so CI reads independent
 Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY + NOTIFY_EMAIL.
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
 """
-import os, sys, json, datetime, hashlib, collections, argparse
+import os, sys, json, datetime, hashlib, collections, argparse, re
 import requests
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
@@ -86,6 +86,51 @@ def consensus(observations):
     return ('official' if official else 'verified' if len(votes[best_key]) >= 2 else 'single'), best, None
 
 
+# ----------------------------------------------------------------------------- html:xskt (third, independent source)
+# xskt.com.vn publishes Lotto 5/35, Max 3D and Max 3D Pro with 30-day history pages. Bingo18 has no public results page
+# (only the Vietlott SMS app), so it stays at the GitHub mirrors.
+XSKT_DAYS = os.environ.get('XSKT_DAYS', '30')  # 30 | 90 | 100 | 200; larger only for a one-off backfill (with REREAD)
+XSKT = {g: f'https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay' for g, p in {'lotto535': 'xslotto-5-35', 'max3d': 'xsmax3d', 'max3dpro': 'xsmax3dpro'}.items()}
+XSKT_UA = 'Mozilla/5.0 (compatible; vietlott-fortune/1.0; personal results checker)'
+
+
+def parse_xskt(game, page):
+    """-> ({draw_id: {'date','numbers','prizes'?, 'jackpot'?}}, current_jackpot or None). Malformed blocks are dropped, never fixed."""
+    out = {}
+    for block in page.split('<div class="box-ketqua">')[1:]:
+        m = re.search(r'/ngay-(\d{1,2})-(\d{1,2})-(\d{4})"', block); i = re.search(r'#0*(\d+)', block)
+        if not (m and i): continue
+        date = datetime.date(int(m[3]), int(m[2]), int(m[1])); did = int(i[1])
+        if game == 'lotto535':
+            r = re.search(r'<em>([\d ]+)<span>(\d+)</span></em>', block)
+            raw = {'result': [int(x) for x in r[1].split()] + [int(r[2])]} if r else {}
+            nums = normalise(game, raw)
+            if nums is None or draw_time(game, did, date) != (r'%s:00' % re.search(r'\((\d+)h\)', block)[1]).zfill(5): continue
+            tiers = re.findall(r'<tr><td>([^<]+)</td><td>.*?</td><td><b>([\d,]+)</b></td><td>([\d,]+)</td></tr>', block)
+            prizes = [{'tier': t, 'winners': int(w.replace(',', '')), 'value': int(v.replace(',', ''))} for t, w, v in tiers]
+            out[did] = {'date': date, 'numbers': nums, 'prizes': prizes or None, 'jackpot': prizes[0]['value'] if prizes and prizes[0]['tier'] == 'J.pot' else None}
+        else:
+            pairs = re.findall(r'<b(?: class="red")?>(\d{3}) (\d{3})</b>', block)
+            if game == 'max3dpro':
+                if len(pairs) != 11 or pairs[1] != pairs[0][::-1]: continue  # 2nd row is the reversed ĐB (giải phụ), not a result
+                pairs = pairs[:1] + pairs[2:]
+            nums = [x for p in pairs for x in p]
+            if len(nums) != 20: continue
+            out[did] = {'date': date, 'numbers': nums}
+    cur = re.search(r'Jackpot Lotto 5/35 hiện tại: <strong>([\d,]+)', page)
+    return out, (int(cur[1].replace(',', '')) if cur else None)
+
+
+def fetch_xskt(game):
+    try:
+        r = requests.get(XSKT[game], timeout=60, headers={'User-Agent': XSKT_UA}); r.raise_for_status()
+    except Exception as e:
+        print(f'  html:xskt {game}: fetch failed ({e})'); return {}, None
+    out, cur = parse_xskt(game, r.text)
+    if game in WEEKDAYS: out = {k: v for k, v in out.items() if v['date'].weekday() in WEEKDAYS[game]}
+    print(f'  html:xskt {game}: {len(out)} draws'); return out, cur
+
+
 # ----------------------------------------------------------------------------- Supabase (PostgREST)
 PREFIX = 'vietlott_'  # tables live in the shared 'playground' project
 
@@ -102,6 +147,10 @@ class Supa:
         while True:
             page = self.get(table, {**params, 'order': order, 'offset': len(out), 'limit': 1000}); out += page
             if len(page) < 1000: return out
+
+    def patch(self, table, params, row):
+        r = requests.patch(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, data=json.dumps(row), timeout=60)
+        if r.status_code >= 300: raise RuntimeError(f'{table} patch failed {r.status_code}: {r.text[:300]}')
 
     def upsert(self, table, rows, on_conflict):
         if not rows: return
@@ -176,12 +225,12 @@ def run(db):
     for game in FILES:
         since = db.max_id(game) if db else 0
         # Re-read the last 60 ids too, so second sources arriving later can upgrade 'single' -> 'verified'.
-        window = max(0, since - 60)
+        window = max(0, since - int(os.environ.get('REREAD', 60)))
         obs = collections.defaultdict(dict)
         if db:  # stored observations still vote, so a re-read never downgrades a draw verified by an older source
             stored = db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f'gt.{window}'})
             # results entered by hand in the app (any draw, however old) are re-reconciled with all their stored sources
-            old = sorted({r['draw_id'] for r in db.get_all('draw_sources', {'select': 'draw_id,source', 'game': f'eq.{game}', 'source': 'not.like.gh:*', 'draw_id': f'lte.{window}'})})
+            old = sorted({r['draw_id'] for r in db.get_all('draw_sources', {'select': 'draw_id,source', 'game': f'eq.{game}', 'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual)', 'draw_id': f'lte.{window}'})})
             for i in range(0, len(old), 200):
                 stored += db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f"in.({','.join(map(str, old[i:i + 200]))})"})
             for r in stored:
@@ -189,6 +238,12 @@ def run(db):
         for src in MIRRORS:
             if game not in ('power655', 'mega645') and src == 'gh:thanhnhu': continue
             for did, o in fetch_source(src, game, window).items(): obs[did][src] = o
+        extra = {}
+        if game in XSKT:
+            extra, cur = fetch_xskt(game)
+            if cur: summary['lotto_jackpot'] = cur
+            for did, o in extra.items():
+                if did > window: obs[did]['html:xskt'] = {'date': o['date'], 'numbers': o['numbers']}
         draws, sources = [], []; st = collections.Counter()
         for did in sorted(obs):
             status, best, note = consensus(obs[did]); st[status] += 1
@@ -200,8 +255,10 @@ def run(db):
         print(f'{game}: {len(draws)} rows from id>{window} {dict(st)}')
         if db:
             db.upsert('draw_sources', sources, 'game,draw_id,source'); db.upsert('draws', draws, 'game,draw_id')
+            for did, o in extra.items():  # actual Lotto 5/35 prize table (jackpot, split draws), informational
+                if o.get('prizes') and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, {'prizes': o['prizes'], 'jackpot': o['jackpot']})
     if db:
-        settle_tickets(db); summary['alerts'] = notify(db); db.upsert('sync_runs', [{'summary': summary}], 'id')
+        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot')); db.upsert('sync_runs', [{'summary': summary}], 'id')
     return summary
 
 
@@ -240,7 +297,7 @@ def due_missing(last_at, now):
     return out
 
 
-def notify(db):
+def notify(db, jp=None):
     """Alert keys now true; email only the ones the previous run did not already have. Returns all current keys."""
     now = datetime.datetime.now(VN); alerts = {}
     for t in db.get('tickets', {'select': 'id,game,draw_date,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
@@ -253,7 +310,9 @@ def notify(db):
         r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
         if r: last_at[game] = datetime.datetime.fromisoformat(r[0]['draw_at'])
     for k in due_missing(last_at, now): alerts[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
-    # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely); the Lotto split-jackpot alert needs a jackpot source (handoff §6d).
+    # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely).
+    if (jp or 0) > 12_000_000_000:  # above 12 tỷ the Lotto 5/35 jackpot is shared out ("kỳ chia giải"), lower tiers pay far more
+        alerts['lotto_split'] = f'Lotto 5/35 jackpot hiện {jp:,} đ (> 12 tỷ): kỳ tới có thể là kỳ chia giải.'.replace(',', '.')
     for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
         alerts[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
     prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
@@ -288,6 +347,14 @@ def selftest():
     assert after_tax(50_000_000) == 46_000_000
     m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
     assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
+    fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
+    lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
+    assert lt[993]['numbers'] == [6, 10, 23, 25, 33, 5] and lt[994]['date'] == datetime.date(2026, 11, 7) and lt[994]['jackpot'] == 7_025_242_500 and cur == 6_929_145_000, (lt, cur)
+    pro, _ = parse_xskt('max3dpro', open(f'{fx}/xskt_max3dpro.html', encoding='utf-8').read())
+    assert pro[801]['numbers'] == ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523'], pro[801]
+    m3, _ = parse_xskt('max3d', open(f'{fx}/xskt_max3d.html', encoding='utf-8').read())
+    assert m3[1155]['numbers'][:2] == ['962', '391'] and len(m3[1155]['numbers']) == 20
+    assert parse_xskt('max3dpro', '<div class="box-ketqua">/ngay-7-11-2026" #00802 <b class="red">810 193</b><b class="red">810 193</b>')[0] == {}  # malformed -> dropped
     print('selftest OK')
 
 

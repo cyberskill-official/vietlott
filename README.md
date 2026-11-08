@@ -29,4 +29,6 @@ Methods (`lib/methods.ts`, port of engine.js evals): CI recomputes after every c
 
 Maintenance (`.github/workflows/maintenance.yml`): daily watchdog fails the job (GitHub emails the repo owner; plus Resend if configured) when the last crawl is > 36 h old; the app shows the same warning. Weekly (Mon 08:53 ICT) backup of tickets, settlements, settings and manual results to the `backups` branch; restore with `maintain.py restore`. Draws are not backed up: CSV seed + crawler rebuild them.
 
+Third source `html:xskt` (xskt.com.vn 30-day pages) for Lotto 5/35, Max 3D, Max 3D Pro; it also fills `draws.prizes`/`jackpot` for Lotto 5/35 and the current jackpot drives the split-draw alert (> 12 tỷ). One-off backfill: `XSKT_DAYS=200 REREAD=220 python3 crawler/crawl.py`. Bingo18 has no public results page (only the Vietlott SMS app), so it stays on the GitHub mirrors.
+
 Crawler note: stored `draw_sources` rows vote in the consensus together with freshly fetched ones, so re-reading the last 60 draws never downgrades a draw verified by an older source.
