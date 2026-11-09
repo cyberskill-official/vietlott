@@ -21,7 +21,7 @@ export default function Tickets() {
   return (
     <>
       <h1>Sổ vé</h1>
-      <details className="more hint"><summary>Cách tính chi phí và tiền nhận</summary><p className="meta">Chỉ vé đã bấm “Đã mua” mới tính chi phí. Kỳ trong kế hoạch không mua trước giờ khóa là “không chơi”, chi phí 0. Cột Nhận là số tiền sau thuế theo bảng giải; trúng Jackpot hoặc kỳ Lotto chia giải thì nhập số tiền thực nhận.</p></details>
+      <details className="more hint"><summary>Cách tính chi phí và tiền nhận</summary><p className="meta">Chỉ vé đã bấm “Đã mua” mới tính chi phí; chi phí gồm mệnh giá vé và phí thanh toán (nếu có). Kỳ trong kế hoạch không mua trước giờ khóa là “không chơi”, chi phí 0. Cột Nhận là số tiền sau thuế theo bảng giải; trúng Jackpot hoặc kỳ Lotto chia giải thì nhập số tiền thực nhận.</p></details>
       <div className="tally">
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.cost)}</span><span className="tally__l">đã chi</span></div>
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.actual)}</span><span className="tally__l">thực nhận</span></div>
@@ -45,7 +45,7 @@ export default function Tickets() {
                 <td className="num" data-l="Bộ số">{pickText(r.t.pick)}</td>
                 <td data-l="Trạng thái">{STATUS_WORD[r.status]}</td>
                 <td data-l="Giải">{r.label ?? '—'}</td>
-                <td className="num nowrap" data-l="Chi">{fmtMoney(r.t.stake)}</td>
+                <td className="num nowrap" data-l="Chi">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</td>
                 <td className="num" data-l="Nhận">{r.status === 'settled' || r.status === 'provisional' ? <Actual id={r.t.id} value={r.t.actual_won} fallback={r.got} onSaved={reload} /> : '—'}</td>
                 <td data-l="Hội">{poolName(r.t.pool_id)}</td>
               </tr>

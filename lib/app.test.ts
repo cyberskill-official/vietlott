@@ -25,12 +25,12 @@ test('Today: next planned slot per game with the fixed pick', () => {
   assert.deepEqual(by.max3dpro.pick, { a: '156', b: '036' }); // test vector: max3dpro 2026-11-10, units 6
 });
 
-test('Ledger: bought ticket costs 10.000, planned slot not bought is "không chơi" at 0', () => {
+test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought is "không chơi" at 0', () => {
   const t = { id: 'power655_2026-11-10', game: 'power655', draw_key: '2026-11-10', draw_date: '2026-11-10', draw_ti: 0, draw_id: 1422, draw_at: new Date(msFromVN('2026-11-10', 18)).toISOString(),
-    pick: { nums: [26, 28, 33, 41, 46, 49] }, method: 'm', stake: 10000, confirmed_at: new Date(msFromVN('2026-11-10', 17, 30)).toISOString(), actual_won: null };
+    pick: { nums: [26, 28, 33, 41, 46, 49] }, method: 'm', stake: 10000, fee: 300, confirmed_at: new Date(msFromVN('2026-11-10', 17, 30)).toISOString(), actual_won: null };
   const ctx = { ...base, tickets: [t], settlements: { [t.id]: { ticket_id: t.id, status: 'settled', prize_label: 'Trúng 3/6', prize_rule: 50000, prize_after_tax: 50000 } } } as any;
   const L = ledger(ctx, msFromVN('2026-11-12', 9, 0));
-  assert.equal(L.cost, 10000); assert.equal(L.actual, 50000); assert.equal(L.n.settled, 1);
+  assert.equal(L.cost, 10300); assert.equal(L.actual, 50000); assert.equal(L.n.settled, 1);
   const skipped = L.rows.filter((r) => r.kind === 'skipped');
   assert.ok(skipped.length > 0 && skipped.every((r) => r.kind === 'skipped' && !(r.game === 'power655' && r.slot.key === '2026-11-10')));
   assert.ok(skipped.some((r) => r.kind === 'skipped' && r.game === 'mega645' && r.slot.key === '2026-11-08'));

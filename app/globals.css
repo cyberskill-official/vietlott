@@ -395,3 +395,7 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
 details.method > summary { display: flex; width: 100%; align-items: center; gap: var(--space-sm); padding: var(--space-md) 0; }
 details.method > summary .tag { margin-left: auto; text-align: right; min-width: 0; }
 details.method > summary .game { flex: none; }
+/* ---- buy button with the Max 3D price picker */
+.buy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.buy__k { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.buy__k .input { width: auto; }

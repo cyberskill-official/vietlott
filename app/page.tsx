@@ -25,6 +25,21 @@ export function Balls({ pick }: { pick: Pick }) {
   return <div className="balls"><span className="ball">{pick.bet.num}</span><span className="cap">cược “1 số”</span></div>;
 }
 
+/** "Đã mua vé này". Max 3D family sells in multiples of 10.000 đ, so it asks the price; the fee in Thiết lập is stored with the ticket. */
+function BuyBtn({ ctx, game, onBuy, disabled, ghost }: { ctx: Ctx; game: GameCode; onBuy: (stake: number, feePct: number) => void; disabled: boolean; ghost?: boolean }) {
+  const [k, setK] = useState(1); const fee = ctx.settings.feePct ?? 0;
+  const multi = game === 'max3d' || game === 'max3dplus' || game === 'max3dpro';
+  const stake = GAMES[game].stake * k, paid = Math.round(stake * (1 + fee / 100));
+  return (<span className="buy">
+    {multi && <label className="buy__k"><span className="meta">Mệnh giá</span>
+      <select className="input num" value={k} onChange={(e) => setK(Number(e.target.value))} aria-label="Mệnh giá vé">
+        {[1, 2, 3, 5, 10, 15, 20].map((x) => <option key={x} value={x}>{fmtMoney(x * 10000)}</option>)}
+      </select></label>}
+    <button className={ghost ? 'btn ghost' : 'btn'} type="button" disabled={disabled} onClick={() => onBuy(stake, fee)}>Đã mua vé này</button>
+    {(multi || fee > 0) && <span className="meta">{fee > 0 ? `Trả ${fmtMoney(paid)} gồm phí ${fee}%` : `Trả ${fmtMoney(paid)}`}</span>}
+  </span>);
+}
+
 export default function Today() {
   const { ctx, err, reload } = useCtx(); const now = useNow();
   const [busy, setBusy] = useState(''); const [actErr, setActErr] = useState('');
@@ -86,7 +101,7 @@ export default function Today() {
               </div>
             ) : slot.released ? <p className="meta">Không mua: jackpot {fmtTy(mainJackpot(game, jackpots) ?? 0)} dưới ngưỡng {fmtTy(min ?? 0)} đã đặt, ngân sách dồn cho trò sau trong tháng.</p>
             : closed ? <span className="status off"><Icon name="clock" />Hết hạn, không chơi kỳ này</span>
-              : <button className="btn ghost" type="button" disabled={!!busy} onClick={() => act(game, () => buy(ctx.user!.id, game, slot, pick, method))}>Đã mua vé này</button>}
+              : <BuyBtn ctx={ctx} game={game} ghost disabled={!!busy} onBuy={(st, f) => act(game, () => buy(ctx.user!.id, game, slot, pick, method, st, f))} />}
           </div>
         </div>
       </li>
@@ -108,7 +123,7 @@ export default function Today() {
             </div>
             <span className="next__t">Kỳ {fmtId(next.game, next.slot.expectedId)}{next.slot.estimated ? ' (ước tính)' : ''}, quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}</span>
             <Balls pick={next.pick} />
-            <div className="act done"><button className="btn" type="button" disabled={!!busy} onClick={() => act(next.game, () => buy(ctx.user!.id, next.game, next.slot, next.pick, next.method))}>Đã mua vé này</button><span className="meta">Mua trong ứng dụng Vietlott, rồi bấm để ghi sổ.</span></div>
+            <div className="act done"><BuyBtn ctx={ctx} game={next.game} disabled={!!busy} onBuy={(st, f) => act(next.game, () => buy(ctx.user!.id, next.game, next.slot, next.pick, next.method, st, f))} /><span className="meta">Mua trong ứng dụng Vietlott, rồi bấm để ghi sổ.</span></div>
           </div>
           <div className="next__clock">
             <span className="next__l">Khóa bán lúc {fmtTime(next.slot.closeAt)}, còn</span>
