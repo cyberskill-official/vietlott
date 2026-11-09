@@ -598,3 +598,28 @@ details.method > summary .game { flex: none; }
 .more-btn { display: flex; margin: var(--space-sm) auto 0; }
 @media (max-width: 30rem) { .draws > li { grid-template-columns: 1fr; gap: 4px; } .draws__id { display: flex; gap: var(--space-xs); align-items: baseline; } }
 @media (max-width: 30rem) { .strip .cal__legend { font-size: var(--text-xs); gap: 2px var(--space-xs); } }
+/* ---- layout pass (11/2026) */
+/* Lịch chơi on desktop: a ticket is one line (game, time, numbers, action); the action takes the whole row only while its
+   options or the buying steps are open. Phones keep the stacked layout. */
+@media (min-width: 48.01rem) {
+  .dayrow { grid-template-columns: 7.5rem 9.5rem minmax(0, 1fr) auto; }
+  .dayrow > .balls { grid-column: auto; }
+  .dayrow__act { grid-column: auto; justify-content: flex-end; }
+  .dayrow:has(.buy__opts, .howto[open]) .dayrow__act { grid-column: 1 / -1; flex-direction: column; align-items: flex-start; }
+}
+.dayrow > .game { justify-self: start; }
+/* phone: the countdown is one line above the ticket, not a 3.6rem clock */
+@media (max-width: 48rem) {
+  .next__clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-xs); }
+  .next .count.is-big { font-size: 1.9rem; }
+  .topbar__user .linkish { display: none; } /* Đăng xuất lives at the end of Thiết lập on phones */
+}
+/* Vé của tôi: the ticket's numbers that did not come out fade; the draw's numbers below */
+.ball.is-miss, .stub.is-miss { opacity: .3; }
+.tk__pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); }
+.tk__res { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); font-size: var(--text-sm); }
+/* Thiết lập: while the plan has unapplied changes, the apply bar stays on screen inside the plan section */
+.apply { margin-top: var(--space-md); }
+.apply.is-dirty { position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-xs)); z-index: 5; padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); box-shadow: var(--shadow-card), 0 0 0 1.5px var(--color-accent); }
+.signout { margin-top: var(--space-lg); }
+@media (max-width: 48rem) { .apply.is-dirty { flex-wrap: nowrap; } .apply.is-dirty .btn { width: auto; flex: 1; } .apply.is-dirty .meta { display: none; } }

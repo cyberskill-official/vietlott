@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
+import { Balls } from './balls';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import type { GameCode, Pick } from '@/lib/picks';
 import { Cells, Coverage, Feed, Upcoming, budgetLine, communityCells, upcoming } from './community';
@@ -19,14 +20,6 @@ const dayLabel = (day: string, now: number) => day === vnDate(now) ? 'Hôm nay' 
 const dateVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
 const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 type Act = (id: string, f: () => Promise<void>) => void;
-
-/** The pick as a ticket: round balls for lotto games, a printed stub for Max 3D digits, one ball for the Bingo18 bet. */
-export function Balls({ pick, mini = false }: { pick: Pick; mini?: boolean }) {
-  if ('nums' in pick) return <div className={`balls${mini ? ' mini' : ''}`}>{pick.nums.map((n, i) => <span key={n} className="ball" style={{ '--i': i } as React.CSSProperties}>{pad(n)}</span>)}{pick.special != null && <span className="ball special" style={{ '--i': pick.nums.length } as React.CSSProperties}><small>ĐB</small>{pad(pick.special)}</span>}</div>;
-  if ('num' in pick) return <div className="balls"><span className="stub">{pick.num}</span></div>;
-  if ('a' in pick) return <div className="balls"><span className="stub">{pick.a}</span><span className="stub">{pick.b}</span></div>;
-  return <div className="balls"><span className="ball">{pick.bet.num}</span><span className="cap">cược “1 số”</span></div>;
-}
 
 /** How the ticket was paid: MoMo adds 3%; any other way, the fee typed in (0 by default). */
 function Pay({ momo, setMomo, fee, setFee, each }: { momo: boolean; setMomo: (v: boolean) => void; fee: string; setFee: (v: string) => void; each?: boolean }) {
@@ -152,7 +145,7 @@ export default function Plan() {
         </Strip>
         <p className="cal__legend meta" aria-hidden="true"><span><i className="dot is-open" /> cần mua</span><span><i className="dot is-bought" /> đã mua</span><span><i className="dot is-missed" /> bỏ lỡ</span><span><span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</span></p>
       </section>
-      <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} />
+      <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} top={next && `${next.game}_${next.slot.key}`} />
       <details className="more fold-sec" open={monthOpen} onToggle={(e) => setMonthOpen((e.target as HTMLDetailsElement).open)}>
         <summary><h2>Xem cả tháng</h2><span className="meta">tháng {m}/{y}</span></summary>
         {monthOpen && <Calendar rows={month} y={y} m={m} now={now} sel={sel} onSel={(d) => pick(d, true)} prev={thisYm > minYm ? () => shift(-1) : undefined} next={() => shift(1)} />}
@@ -270,7 +263,7 @@ function Calendar({ rows, y, m, now, sel, onSel, prev, next }: { rows: Row[]; y:
 }
 
 /** The chosen day's tickets: buy, undo, or what happened; skipped draws in one line; a split day as one line. */
-function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act }) {
+function Day({ ctx, rows, date, now, busy, act, top }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
   const soon = date <= addDays(vnDate(now), 1); // today and tomorrow: the buy button; later days: only on request (bought in advance)
@@ -290,6 +283,7 @@ function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date:
                 {t ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}</>
                   : closed ? <span className="status off"><Icon name="clock" />Bỏ lỡ</span>
+                  : top === `${r.game}_${r.slot.key}` ? <><span className="tag open">Cần mua trước {fmtTime(r.slot.closeAt)}</span><button className="linkish" type="button" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>Mua ở ô trên cùng</button></>
                   : soon ? <><BuyForm ctx={ctx} row={r} act={act} busy={busy} /><HowTo row={r} /></>
                   : <Later><BuyForm ctx={ctx} row={r} act={act} busy={busy} /></Later>}
               </span>

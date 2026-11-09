@@ -47,11 +47,12 @@ export default function SettingsPage() {
   // Budget left after the scheduled tickets: one split day's tickets kept back (if Lotto is on), the rest unused.
   const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - schedCost), (d.plan.lotto535.splitTickets ?? 10) * 10000) : 0;
   const spare = Math.max(0, d.budget - schedCost - reserve);
+  const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
   const setBudget = (budget: number) => setD({ ...d, budget, plan: st ? suggestPlan(st, budget) : d.plan });
+  const revert = () => { const f = strategyOf(saved.plan, saved.budget); setD({ ...d, budget: saved.budget, buyTime: saved.buyTime, plan: structuredClone(saved.plan) }); setSt(f); setBase(f ?? 'return'); };
   const choose = (s: Strategy) => { setSt(s); setBase(s); setD({ ...d, plan: suggestPlan(s, d.budget) }); };
   const setPlan = (g: GameCode, patch: Partial<GamePlan>) => { setSt(null); set({ plan: { ...d.plan, [g]: { on: false, target: null, ...d.plan[g], ...patch } } }); };
-  const saved = ctx.settings;
   const dirty = d.budget !== saved.budget || d.buyTime !== saved.buyTime || JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
   const reach = PLAN_ORDER.map((g) => [g, eligibleSlots(g, p.y, p.m, d.buyTime).length] as const).filter(([, n]) => n > 0);
   const say = (where: 'plan' | 'notify', text: string, bad = false) => setMsg({ where, text, bad });
@@ -157,9 +158,10 @@ export default function SettingsPage() {
             </details>
           </li>
         </ol>
-        <div className="done" style={{ marginTop: 'var(--space-md)' }}>
+        <div className={`done apply${dirty ? ' is-dirty' : ''}`}>
           <button className="btn" type="button" disabled={!dirty} onClick={apply}>Áp dụng kế hoạch</button>
-          <span className="meta">{dirty ? 'Bạn chưa bấm Áp dụng.' : 'Đang dùng kế hoạch này.'}</span>
+          {dirty ? <><span className="meta">Bạn đã đổi kế hoạch, chưa áp dụng.</span><button className="linkish" type="button" onClick={revert}>Bỏ thay đổi</button></>
+            : <span className="meta">Đang dùng kế hoạch này.</span>}
         </div>
         {note('plan')}
         <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Vì sao ứng dụng chọn như vậy?</summary><ul className="plain meta">
@@ -209,6 +211,10 @@ export default function SettingsPage() {
           <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
         </div>
       </details>
+      <div className="done signout">
+        <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
+        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+      </div>
     </>
   );
 }
