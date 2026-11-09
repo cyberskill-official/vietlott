@@ -1,0 +1,21 @@
+name: vietlott-remind
+# Daily buying reminder by web push (crawler/remind.py), every 30 minutes from 06:00 to 21:30 ICT (23:00–14:30 UTC).
+# About 34 short runs a day; GitHub may start a scheduled run a few minutes late, so a reminder lands within its half hour.
+on:
+  schedule:
+    - cron: '0,30 0-14,23 * * *'
+  workflow_dispatch:
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: crawler/requirements.txt }
+      - run: pip install -r crawler/requirements.txt
+      - run: python crawler/remind.py --selftest && python crawler/remind.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
