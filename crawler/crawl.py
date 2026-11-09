@@ -294,8 +294,11 @@ def settle_bingo(bet, numbers, stake):
     c = numbers.count(bet['num']); mult = [0, 1.2, 2.0, 3.0][c]; return (f'Trúng x{mult}' if mult else 'Không trúng'), round(mult * stake)
 
 
-def after_tax(amount):
-    return amount if amount is None or amount <= 10_000_000 else round(amount - 0.1 * (amount - 10_000_000))
+def after_tax(amount, day=None):
+    """10% personal income tax on the part of one ticket's prize above the threshold: 10 tr until 30/6/2026,
+    20 tr from 1/7/2026 (Luật Thuế TNCN 109/2025/QH15). day: draw date 'YYYY-MM-DD' (None = today's law)."""
+    free = 10_000_000 if day and day < '2026-07-01' else 20_000_000
+    return amount if amount is None or amount <= free else round(amount - 0.1 * (amount - free))
 
 
 # ----------------------------------------------------------------------------- main
@@ -364,7 +367,7 @@ def settle_tickets(db):
         if d['status'] == 'conflict': out.append({'ticket_id': t['id'], 'status': 'conflict', 'draw_status': 'conflict'}); continue
         if game == 'bingo18': label, amt = settle_bingo(t['pick']['bet'], d['numbers'], t['stake'])
         else: label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
-        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt), 'draw_status': d['status']})
+        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt, t['draw_date']), 'draw_status': d['status']})
     db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
 
 
@@ -455,7 +458,7 @@ def selftest():
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
     assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:06'
     assert draw_time('bingo18', 195384, datetime.date(2026, 11, 9)) == '18:18'  # seen on MoMo
-    assert after_tax(50_000_000) == 46_000_000
+    assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order
     assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': q}}, 'max3dpro')[0] == 'verified'

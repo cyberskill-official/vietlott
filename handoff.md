@@ -81,7 +81,7 @@ Test vectors (salt `VF-2026`): seed(power655|2026-11-07|0)=1048845609; power655 
 - Màn hình Hôm nay chỉ hiện kỳ trong kế hoạch (kỳ tiếp theo của mỗi trò, xếp theo giờ khóa). Kỳ không trong kế hoạch không hiện, không tính "không chơi".
 
 ### 4.3 Quyết toán và thuế (`crawler/crawl.py` → `settle`, đã có selftest)
-Vé ↔ kỳ đối chiếu theo **ngày + giờ quay** (không theo ID dự kiến, vì nghỉ lễ làm ID lệch); Bingo18 theo ID. Trạng thái vé: `open` (chưa quay) → `unverified` (đã quay, chưa có kết quả) / `provisional` (1 nguồn) / `settled` (≥2 nguồn) / `conflict`. Thuế: 10% phần vượt 10.000.000 đ; `actual_won` do người dùng nhập luôn thắng thế.
+Vé ↔ kỳ đối chiếu theo **ngày + giờ quay** (không theo ID dự kiến, vì nghỉ lễ làm ID lệch); Bingo18 theo ID. Trạng thái vé: `open` (chưa quay) → `unverified` (đã quay, chưa có kết quả) / `provisional` (1 nguồn) / `settled` (≥2 nguồn) / `conflict`. Thuế: 10% phần vượt 20.000.000 đ mỗi vé (từ 1/7/2026, Luật 109/2025/QH15; trước đó 10.000.000 đ); `actual_won` do người dùng nhập luôn thắng thế.
 
 ### 4.4 Phương pháp và tín hiệu (`reference/engine.js` → `evalLotto`, `evalMax3dFamily`, `evalBingo`)
 Mọi chiến lược chấm walk-forward (kỳ t chỉ dùng kỳ < t) so với mốc ngẫu nhiên; **dùng tín hiệu khi z ≥ 3,3, đủ mẫu (Power/Mega/Lotto ≥ 300 kỳ; chữ số Max 3D ≥ 3.000 số; Bingo18 ≥ 2.000 kỳ) và dương ở cả hai nửa**; nửa sau chuyển âm hoặc z tụt dưới ngưỡng → tự quay về ngẫu nhiên. Tín hiệu duy nhất đang bật: chữ số hàng đơn vị 6 ở họ Max 3D (z 3D Pro 3,43; gộp 4,30; Max 3D "yếu"). Tính lại sau mỗi kỳ xác minh (có thể tính trong crawler và lưu `sync_runs.summary.signal`, UI chỉ đọc).
