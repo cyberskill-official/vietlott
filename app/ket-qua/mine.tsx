@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
-import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, supabase, type Ctx } from '@/lib/app';
+import type { Pick } from '@/lib/picks';
+import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
@@ -38,7 +39,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
                 <span className="tk__money"><span className="meta">Chi</span> <span className="num">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</span>
                   {(r.status === 'settled' || r.status === 'provisional') && <><span className="meta"> · Nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
               </div>
-              {out && <div className="tk__res"><span className="meta">Kỳ này ra</span><ResultBalls game={g} r={out} mini /></div>}
+              {out && <Drawn g={g} r={out} pick={r.t.pick} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
             </li>
           );
@@ -49,6 +50,14 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
         <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>
   );
+}
+
+/** The draw under a ticket: the lotto and Bingo18 balls in one line; Max 3D's 20 prize numbers folded (open when the
+ *  ticket's number is among them, lit up in its prize row). */
+function Drawn({ g, r, pick }: { g: DataGame; r: any[]; pick: Pick }) {
+  if (g !== 'max3d' && g !== 'max3dpro') return <div className="tk__res"><span className="meta">Kỳ này ra</span><ResultBalls game={g} r={r} mini /></div>;
+  const mine = 'num' in pick ? [pick.num] : 'a' in pick ? [pick.a, pick.b] : [];
+  return <details className="more tk__res" open={mine.some((x) => r.includes(x))}><summary>Xem các số giải kỳ này</summary><ResultBalls game={g} r={r} mini mark={mine} /></details>;
 }
 
 /** The result as one coloured badge: the prize (or "Không trúng") once drawn, otherwise where it stands. */

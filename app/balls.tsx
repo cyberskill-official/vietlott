@@ -1,7 +1,7 @@
 // Numbers drawn as a ticket shows them: a pick (Lịch chơi, Vé của tôi) and a draw's result (Kết quả).
 import { pad } from '@/lib/schedule';
 import type { Pick } from '@/lib/picks';
-import { resText, type DataGame } from '@/lib/app';
+import type { DataGame } from '@/lib/app';
 
 type Hit = (v: number | string, special?: boolean) => boolean;
 const miss = (hit: Hit | undefined, v: number | string, sp = false) => (hit && !hit(v, sp) ? ' is-miss' : '');
@@ -22,14 +22,14 @@ export function hitsOf(g: DataGame, r: any[]): Hit {
   return (v, sp) => (sp ? v === r[5] : main.includes(v));
 }
 
-/** A draw's numbers as the ticket shows them: balls for the lotto games and Bingo18, printed stubs for Max 3D tiers. */
-export function ResultBalls({ game, r, mini = false }: { game: DataGame; r: any[]; mini?: boolean }) {
+/** A draw's numbers as the ticket shows them: balls for the lotto games and Bingo18, printed stubs for Max 3D tiers (one row
+ *  per prize, small stubs when mini). mark: Max 3D numbers to light up (the player's own). */
+export function ResultBalls({ game, r, mini = false, mark = [] }: { game: DataGame; r: any[]; mini?: boolean; mark?: string[] }) {
   const cls = `balls${mini ? ' mini' : ''}`; const b = (n: number | string, i: number, sp = false) => <span key={i} className={`ball${sp ? ' special' : ''}`} style={{ '--i': i } as React.CSSProperties}>{sp && <small>ĐB</small>}{typeof n === 'number' ? pad(n) : n}</span>;
   if (game === 'power655') return <div className={cls}>{r.slice(0, 6).map((n, i) => b(n, i))}{b(r[6], 6, true)}</div>;
   if (game === 'mega645') return <div className={cls}>{r.map((n, i) => b(n, i))}</div>;
   if (game === 'lotto535') return <div className={cls}>{r.slice(0, 5).map((n, i) => b(n, i))}{b(r[5], 5, true)}</div>;
   if (game === 'bingo18') return <div className={cls}>{r.map((n, i) => b(String(n), i))}<span className="cap">tổng {r[0] + r[1] + r[2]}</span></div>;
-  if (mini) return <span className="result">{resText(game, r)}</span>;
-  const tier = (l: string, a: number, z: number) => <div className={`tier${a ? ' sm' : ''}`}><span className="cap">{l}</span><div className="balls">{r.slice(a, z).map((n, i) => <span key={i} className="stub">{n}</span>)}</div></div>;
-  return <div className="tiers">{tier('Đặc biệt', 0, 2)}{tier('Nhất', 2, 6)}{tier('Nhì', 6, 12)}{tier('Ba', 12, 20)}</div>;
+  const tier = (l: string, a: number, z: number) => <div key={l} className={`tier${a ? ' sm' : ''}`}><span className="cap">{l}</span><div className="balls">{r.slice(a, z).map((n, i) => <span key={i} className={`stub${mark.includes(n) ? ' is-hit' : ''}`}>{n}</span>)}</div></div>;
+  return <div className={`tiers${mini ? ' mini' : ''}`}>{tier(mini ? 'ĐB' : 'Đặc biệt', 0, 2)}{tier('Nhất', 2, 6)}{tier('Nhì', 6, 12)}{tier('Ba', 12, 20)}</div>;
 }

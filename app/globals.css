@@ -623,3 +623,13 @@ details.method > summary .game { flex: none; }
 .apply.is-dirty { position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-xs)); z-index: 5; padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); box-shadow: var(--shadow-card), 0 0 0 1.5px var(--color-accent); }
 .signout { margin-top: var(--space-lg); }
 @media (max-width: 48rem) { .apply.is-dirty { flex-wrap: nowrap; } .apply.is-dirty .btn { width: auto; flex: 1; } .apply.is-dirty .meta { display: none; } }
+/* Max 3D in lists and under a ticket: one row per prize with small stubs, instead of a sentence of 20 numbers */
+.tiers.mini { gap: 4px; }
+.tiers.mini .tier { grid-template-columns: 2.6em minmax(0, 1fr); gap: 6px; }
+.tiers.mini .tier .cap { font-size: var(--text-xs); font-weight: 600; }
+.tiers.mini .balls { gap: 3px; flex-wrap: wrap; }
+.tiers.mini .stub { min-width: 0; height: 22px; padding: 0 5px; border-radius: 4px; font-size: var(--text-xs); letter-spacing: .03em; }
+.tiers.mini .tier:first-child .stub { height: 26px; padding: 0 7px; font-size: var(--text-sm); font-weight: 700; }
+.stub.is-hit { background: var(--game-fill); color: var(--color-card); box-shadow: 0 0 0 2px var(--game-fill); }
+details.tk__res { display: block; }
+details.tk__res > .tiers { margin-top: var(--space-2xs); }
