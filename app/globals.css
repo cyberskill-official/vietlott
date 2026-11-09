@@ -698,3 +698,4 @@ html[data-text="lg"] { font-size: 112.5%; }
 .jchart__line { fill: none; stroke: var(--game-fill); stroke-width: 2; stroke-linejoin: round; }
 .jchart__need { stroke: var(--color-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .jchart figcaption { margin-top: 4px; font-size: var(--text-xs); }
+.latest__head { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-xs); }

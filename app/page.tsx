@@ -7,6 +7,7 @@ import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
 import { Balls } from './balls';
+import { SpeakButton } from './speak';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, returnFloor } from '@/lib/planner';
 import type { GameCode, Pick } from '@/lib/picks';
@@ -37,8 +38,7 @@ function Pay({ momo, setMomo, fee, setFee, each }: { momo: boolean; setMomo: (v:
 
 /** Sao chép (to paste into MoMo or a note) and Đọc to (the phone's Vietnamese voice) for a ticket's numbers. */
 function PickTools({ row }: { row: Row }) {
-  const [copied, setCopied] = useState(false); const [canSpeak, setCanSpeak] = useState(false);
-  useEffect(() => setCanSpeak('speechSynthesis' in window), []);
+  const [copied, setCopied] = useState(false);
   async function copy() {
     const text = pickText(row.pick);
     let ok = await navigator.clipboard?.writeText(text).then(() => true, () => false);
@@ -48,15 +48,10 @@ function PickTools({ row }: { row: Row }) {
     }
     if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
   }
-  function speak() {
-    const u = new SpeechSynthesisUtterance(spoken(row.game, row.pick)); u.lang = 'vi-VN'; u.rate = 0.85;
-    const v = speechSynthesis.getVoices().find((x) => x.lang.startsWith('vi')); if (v) u.voice = v;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
-  }
   return (
     <span className="picktools">
       <button className="iconbtn sm" type="button" onClick={copy} aria-label={copied ? 'Đã chép bộ số' : 'Sao chép bộ số'} title={copied ? 'Đã chép' : 'Sao chép bộ số'}><Icon name={copied ? 'check' : 'copy'} /></button>
-      {canSpeak && <button className="iconbtn sm" type="button" onClick={speak} aria-label="Đọc to bộ số" title="Đọc to bộ số"><Icon name="speak" /></button>}
+      <SpeakButton text={() => spoken(row.game, row.pick)} label="Đọc to bộ số" />
     </span>
   );
 }

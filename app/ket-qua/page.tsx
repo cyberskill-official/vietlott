@@ -1,13 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
-import { DATA_GAMES, fmtId, fmtVN, missingDraws, supabase, type DataGame } from '@/lib/app';
+import { DATA_GAMES, spokenResult, fmtId, fmtVN, missingDraws, supabase, type DataGame } from '@/lib/app';
 import { MyTickets } from './mine';
 import { Check } from './check';
 import { Wins } from '../community';
 import { useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { ResultBalls } from '../balls';
+import { SpeakButton } from '../speak';
 
 type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string };
 /** Sources and verification status are internal (crawler, members' manual entry); a player sees the numbers, or "đang xác minh"
@@ -52,7 +53,7 @@ export default function Results() {
       {draws?.[0] && (
         <section className="next latest" key={`${game}_${draws[0].draw_id}`} aria-label="Kỳ mới nhất">
           <div className="next__info">
-            <span className="next__t">Mới nhất: kỳ {fmtId(game, draws[0].draw_id)}, quay {fmtVN(Date.parse(draws[0].draw_at))}</span>
+            <span className="next__t latest__head">Mới nhất: kỳ {fmtId(game, draws[0].draw_id)}, quay {fmtVN(Date.parse(draws[0].draw_at))} <SpeakButton text={() => spokenResult(game, draws[0].draw_id, draws[0].numbers)} label="Đọc to kết quả" /></span>
             {draws[0].status === 'conflict' ? <span className="tag wait">{PENDING}</span> : <ResultBalls game={game} r={draws[0].numbers} />}
           </div>
         </section>

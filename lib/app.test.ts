@@ -119,3 +119,10 @@ test('climbs: each rise past the threshold counted once, with the last day above
   assert.deepEqual(climbs(s, 46e9), { n: 2, last: '2026-10-05' });
   assert.deepEqual(climbs(s, 60e9), { n: 0, last: null });
 });
+
+test('spokenResult: a draw read aloud', async () => {
+  const { spokenResult } = await import('./app.ts');
+  assert.equal(spokenResult('power655', 1421, [5, 19, 20, 26, 44, 53, 39]), 'Power 6 trên 55, kỳ 01421: 5, 19, 20, 26, 44, 53, số đặc biệt 39.');
+  assert.equal(spokenResult('bingo18', 195391, [6, 3, 2]), 'Bingo18, kỳ 195391: 6, 3, 2, tổng 11.');
+  assert.match(spokenResult('max3d', 1156, ['131', '822', ...Array(18).fill('000')]), /^Max 3D, kỳ 01156: giải đặc biệt: 1 3 1, 8 2 2; giải nhất: 0 0 0/);
+});

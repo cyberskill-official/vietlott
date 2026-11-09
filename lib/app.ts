@@ -234,6 +234,15 @@ export function spoken(game: GameCode, pick: Pick): string {
   return `${name}: cược 1 số, số ${pick.bet.num}.`;
 }
 
+/** A draw's result read aloud: the game, the draw, then the numbers as on the results page (Max 3D prize by prize, digit
+ *  by digit; Bingo18 with its sum). */
+export function spokenResult(g: DataGame, id: number, r: any[]): string {
+  const name = GAMES[g].name.replace('/', ' trên '), d = (x: string) => [...x].join(' ');
+  const body = g === 'power655' ? `${r.slice(0, 6).join(', ')}, số đặc biệt ${r[6]}` : g === 'mega645' ? r.join(', ')
+    : g === 'lotto535' ? `${r.slice(0, 5).join(', ')}, số đặc biệt ${r[5]}` : g === 'bingo18' ? `${r.join(', ')}, tổng ${r[0] + r[1] + r[2]}`
+    : [['đặc biệt', 0, 2], ['nhất', 2, 6], ['nhì', 6, 12], ['ba', 12, 20]].map(([l, a, z]) => `giải ${l}: ${r.slice(a as number, z as number).map(d).join(', ')}`).join('; ');
+  return `${name}, kỳ ${fmtId(g, id).replace('#', '')}: ${body}.`;
+}
 export function pickText(p: Pick) {
   if ('nums' in p) return p.nums.map(pad).join(' ') + (p.special != null ? ` ĐB ${pad(p.special)}` : '');
   if ('num' in p) return p.num;
