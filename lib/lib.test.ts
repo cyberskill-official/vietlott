@@ -85,6 +85,11 @@ test('methods: units-digit signal turns on only for a real, stable bias', async 
   assert.deepEqual(fair, { max3d: null, max3dpro: null });
   const biased = signalOf(evalMax3dFamily({ max3d: make(800, 3, 0.03), max3dpro: make(800, 4, 0.03) }));
   assert.equal(biased.max3d?.unit, 6); assert.equal(biased.max3dpro?.unit, 6);
+  // returns use the last RECENT_DRAWS draws: a bias that faded lately shows at once, while the gate stays on
+  const faded = (seed: number) => [...make(650, seed, 0.03), ...make(150, seed + 10, 0)].map((d, i) => ({ ...d, id: i + 1 }));
+  const f = signalOf(evalMax3dFamily({ max3d: faded(5), max3dpro: faded(6) }));
+  assert.equal(f.max3d?.unit, 6); assert.ok(Math.abs(f.max3d!.mean! - 0.1) < 0.01, `recent ${f.max3d!.mean}`);
+  assert.ok(biased.max3d!.mean! > 0.115, `biased ${biased.max3d!.mean}`); // 3% forced + 1/10 of the rest ≈ 12.7%
 });
 
 test('settings history: a change in December never re-plans November', async () => {
