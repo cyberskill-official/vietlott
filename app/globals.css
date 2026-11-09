@@ -669,3 +669,5 @@ a.btn { text-decoration: none; }
 .push h3 { margin: 0; }
 /* strip dot for a day inside a break: hollow and faded (slotState 'paused') */
 .dot.is-paused { background: transparent; border-color: var(--color-muted); opacity: .45; }
+.btn.danger { background: var(--color-error); color: #fff; }
+.btn.danger:disabled { opacity: .45; }

@@ -417,3 +417,19 @@ create table if not exists vietlott_push (
 alter table vietlott_push enable row level security;
 drop policy if exists "vietlott push own" on vietlott_push;
 create policy "vietlott push own" on vietlott_push for all to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
+
+-- ==== Xóa tài khoản (applied 2026-11-10) ====
+-- Thiết lập → Xóa tài khoản: the signed-in player deletes their own data and their Auth user at once. Tickets (settlements
+-- cascade), settings and settings history have no foreign key to auth.users, so they go first; profiles, reactions and
+-- push subscriptions cascade from the user. Auth is shared with the project's other apps, so this ends that login too.
+create or replace function vietlott_delete_me() returns void language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  delete from public.vietlott_tickets where owner = me;
+  delete from public.vietlott_settings_history where owner = me;
+  delete from public.vietlott_settings where owner = me;
+  delete from auth.users where id = me;
+end $$;
+revoke execute on function vietlott_delete_me() from public, anon;
+grant execute on function vietlott_delete_me() to authenticated;

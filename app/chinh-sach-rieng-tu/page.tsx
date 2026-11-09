@@ -10,7 +10,7 @@ export default function Privacy() {
   return (
     <article className="policy">
       <h1>Chính sách quyền riêng tư</h1>
-      <p className="meta">Cập nhật ngày 9/11/2026</p>
+      <p className="meta">Cập nhật ngày 10/11/2026</p>
 
       <section className="section">
         <h2>Ứng dụng này là gì</h2>
@@ -52,7 +52,7 @@ export default function Privacy() {
           <li><b>Tải về:</b> Thiết lập → Sao lưu dữ liệu → Tải bản sao lưu.</li>
           <li><b>Thôi chia sẻ:</b> bỏ chọn “Chia sẻ khi trúng” trong Thiết lập.</li>
           <li><b>Gỡ Google:</b> trong tài khoản Google, mục Bảo mật → Kết nối với ứng dụng và dịch vụ bên thứ ba → Vietlott Fortune → xóa kết nối.</li>
-          <li><b>Xóa tài khoản và toàn bộ dữ liệu:</b> gửi email từ địa chỉ bạn dùng để đăng nhập tới <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Chúng tôi xóa trong vòng 30 ngày và trả lời khi đã xóa xong.</li>
+          <li><b>Xóa tài khoản và toàn bộ dữ liệu:</b> Thiết lập → Xóa tài khoản, xóa ngay lập tức. Không đăng nhập được nữa? Gửi email từ địa chỉ bạn dùng để đăng nhập tới <a href={`mailto:${CONTACT}`}>{CONTACT}</a>; chúng tôi xóa trong vòng 30 ngày và trả lời khi đã xóa xong.</li>
         </ul>
         <p className="meta">Dữ liệu được giữ tới khi bạn yêu cầu xóa.</p>
       </section>
