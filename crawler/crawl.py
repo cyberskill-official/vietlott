@@ -245,6 +245,10 @@ class Supa:
         r = requests.patch(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, data=json.dumps(row), timeout=60)
         if r.status_code >= 300: raise RuntimeError(f'{table} patch failed {r.status_code}: {r.text[:300]}')
 
+    def delete(self, table, params):
+        r = requests.delete(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, timeout=60)
+        if r.status_code >= 300: raise RuntimeError(f'{table} delete failed {r.status_code}: {r.text[:300]}')
+
     def upsert(self, table, rows, on_conflict):
         if not rows: return
         rows = uniform(rows)
@@ -425,7 +429,7 @@ def run(db):
     if db:
         sd = split_date(db.get('draws', {'select': 'draw_date,draw_time,prizes', 'game': 'eq.lotto535', 'order': 'draw_id.desc', 'limit': 12})[::-1])
         summary['jackpots']['lotto535']['split_date'] = sd  # the planner buys split tickets on that day's 21:00 draw only
-        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd); db.upsert('sync_runs', [{'summary': summary}], 'id')
+        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd, summary.get('jackpots')); db.upsert('sync_runs', [{'summary': summary}], 'id')
     return summary
 
 
@@ -470,16 +474,64 @@ def due_missing(last_at, now):
 NAMES = {'power655': 'Power 6/55', 'mega645': 'Mega 6/45', 'lotto535': 'Lotto 5/35', 'max3d': 'Max 3D', 'max3dplus': 'Max 3D+', 'max3dpro': 'Max 3D Pro', 'bingo18': 'Bingo18'}
 
 
+def month_report(tickets, now):
+    """Pure: during the first 3 days of a month, {owner: {'month:YYYY-MM': text}} summing each owner's tickets of the month
+    before (count, spent incl. fee, received as the ledger counts it: actual_won, else the prize after tax once settled)."""
+    if now.day > 3: return {}
+    last = (now.replace(day=1) - datetime.timedelta(days=1)); ym = f'{last.year}-{last.month:02d}'; out = {}
+    for t in tickets:
+        if not t['draw_date'].startswith(ym): continue
+        s = t.get('settlements') or {}; o = out.setdefault(t['owner'], [0, 0, 0])
+        o[0] += 1; o[1] += t.get('stake', 10000) + (t.get('fee') or 0)
+        if s.get('status') in ('settled', 'provisional'): o[2] += t['actual_won'] if t.get('actual_won') is not None else (s.get('prize_after_tax') or 0)
+    def vnd(v): return f'{v:,} đ'.replace(',', '.')
+    return {o: {f'month:{ym}': f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, " + (f'lỗ {vnd(sp - g)}.' if g < sp else f'lãi {vnd(g - sp)}.' if g > sp else 'hòa vốn.')}
+            for o, (n, sp, g) in out.items()}
+
+
+def worth_alerts(jackpots, worth, settings):
+    """Pure: {owner: {'worth:game:jackpot': text}} when a Power/Mega jackpot is at or above the smallest jackpot worth buying
+    (summary.worth, from scripts/methods.ts), for players whose plan has that game and who are not on a break."""
+    out = {}
+    for g, cur in (('power655', (jackpots.get('power655') or {}).get('jackpot1')), ('mega645', (jackpots.get('mega645') or {}).get('jackpot'))):
+        need = (worth or {}).get(g)
+        if not (cur and need and cur >= need): continue
+        ty = lambda v: f'{v / 1e9:.1f}'.replace('.', ',') + ' tỷ'
+        for r in settings:
+            if ((r.get('plan') or {}).get(g) or {}).get('on'):
+                out.setdefault(r['owner'], {})[f'worth:{g}:{cur}'] = f'{NAMES[g]} đáng mua: jackpot đang {ty(cur)}, vượt mức khoảng {ty(need)}. Kế hoạch của bạn có vé {NAMES[g]} ở kỳ tới.'
+    return out
+
+
+def push(db, new):
+    """Web push of each owner's new alerts ({owner: [text]}) to every phone they turned notifications on for
+    (vietlott_push). Needs VAPID_PRIVATE_KEY (the public half is NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app); a subscription
+    the browser dropped (404/410) is deleted."""
+    key = os.environ.get('VAPID_PRIVATE_KEY')
+    if not key or not any(new.values()): return print('push skipped' + ('' if key else ' (no VAPID_PRIVATE_KEY)'))
+    from pywebpush import webpush, WebPushException  # only in CI (crawler/requirements.txt); tests never get this far
+    for s in db.get('push', {'select': 'endpoint,owner,p256dh,auth'}):
+        texts = new.get(s['owner']) or []
+        if not texts: continue
+        data = json.dumps({'title': 'Vietlott Fortune', 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('Trúng', 'Tổng kết')) for t in texts) else '/'}, ensure_ascii=False)
+        try: webpush({'endpoint': s['endpoint'], 'keys': {'p256dh': s['p256dh'], 'auth': s['auth']}}, data, vapid_private_key=key, vapid_claims={'sub': 'mailto:info@cyberskill.world'}, ttl=86400); print('push sent')
+        except WebPushException as e:
+            code = e.response.status_code if e.response is not None else None; print(f'push failed {code}')
+            if code in (404, 410): db.delete('push', {'endpoint': f"eq.{s['endpoint']}"})
+
+
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
     and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
     return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
-def notify(db, jp=None, split=None):
+def notify(db, jp=None, split=None, jackpots=None):
     """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
     now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
-    for t in db.get('tickets', {'select': 'id,game,draw_date,owner,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
+    tickets = db.get('tickets', {'select': 'id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'})
+    for o, m in month_report(tickets, now).items(): wins[o].update(m)
+    for t in tickets:
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
             amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
@@ -499,15 +551,18 @@ def notify(db, jp=None, split=None):
         for did, tier, want, paid in prize_mismatches(game, db.get('draws', {'select': 'draw_id,prizes', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 3})):
             ops[f'prizes:{game}:{tier}:{paid}'] = (f'Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. '
                                                     'Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py.').replace(',', '.')
-    emails = {r['owner']: r['email'] for r in db.get('settings', {'select': 'owner,email'})}
+    settings = db.get('settings', {'select': 'owner,email,pause_until,plan'}); emails = {r['owner']: r['email'] for r in settings}
+    paused = {r['owner'] for r in settings if (r.get('pause_until') or '') > now.date().isoformat()}  # no buying alerts while on a break
+    last = db.get('sync_runs', {'select': 'summary->alerts,summary->worth', 'order': 'id.desc', 'limit': 1})
+    for o, a in worth_alerts(jackpots or {}, (last[0].get('worth') if last else None), [r for r in settings if r['owner'] not in paused]).items(): wins[o].update(a)
     members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
     alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
-    prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
-    prev = (prev[0].get('alerts') if prev else None) or {}
+    for o in paused & alerts.keys(): alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
+    prev = (last[0].get('alerts') if last else None) or {}
     if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
-    key, out = os.environ.get('RESEND_API_KEY'), {}
+    key, out, pushed = os.environ.get('RESEND_API_KEY'), {}, {}
     for o, a in alerts.items():
-        new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a)
+        new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a); pushed[o] = [a[k] for k in new]
         print(f'alerts {emails[o] or o}: {len(a)} current, {len(new)} new')
         if new and key and emails[o]:
             body = '\n'.join(a[k] for k in new) + '\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world'
@@ -515,6 +570,7 @@ def notify(db, jp=None, split=None):
                 'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [emails[o]],
                 'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
             print(f'email {r.status_code} {r.text[:200]}')
+    push(db, pushed)
     return out
 
 
@@ -545,7 +601,7 @@ def selftest_settle_notify():
                tk('mg', 'b', 'mega645', '2026-11-08', '2026-11-08T18:00:00+07:00', {'nums': [1, 2, 3, 4, 5, 6]}),
                {**tk('lt', 'a', 'lotto535', '2026-11-09', '2026-11-09T21:00:00+07:00', {'nums': [1, 2, 3, 10, 11], 'special': 7}), 'draw_ti': 1}]
     m3 = ['111', '222', '516'] + [f'{n:03d}' for n in range(300, 317)]
-    db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}], 'members': [{'email': 'A@x'}],
+    db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}, {'owner': 'c', 'email': 'c@x', 'pause_until': '2999-01-01'}], 'members': [{'email': 'A@x'}],
                  'sync_runs': [{'id': 1, 'alerts': {}}],
                  'draws': [{'game': 'max3d', 'draw_id': 1156, 'draw_date': '2026-11-09', 'draw_at': '2026-11-09T18:00:00+07:00', 'numbers': m3, 'status': 'verified', 'note': None},
                            {'game': 'mega645', 'draw_id': 1586, 'draw_date': '2026-11-08', 'draw_at': '2026-11-08T18:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'conflict', 'note': 'xskt ≠ kqdt'},
@@ -564,7 +620,7 @@ def selftest_settle_notify():
     finally:
         if key: os.environ['RESEND_API_KEY'] = key
     assert 'win:m3' in out['a'] and not any(k.startswith('win:') for k in out['b']), out
-    assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'], out
+    assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'] and 'lotto_split:2026-11-12' not in out['c'], out  # c is on a break
     assert 'conflict:mega645:1586' in out['a'] and not any(k.startswith(('conflict:', 'missing:', 'prizes:')) for k in out['b']), out  # ops alerts: admins only
     assert 'prizes:lotto535:G.5:40000' in out['a'] and not any(k.startswith('prizes:lotto535:KK') for k in out['a']), out  # Giải Năm 30k -> 40k
 
@@ -620,6 +676,14 @@ def selftest():
     assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3d')[0] == 'verified'
     m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
     assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
+    mr = month_report([{'owner': 'a', 'draw_date': '2026-10-05', 'stake': 10000, 'fee': 300, 'actual_won': None, 'settlements': {'status': 'settled', 'prize_after_tax': 100000}},
+                       {'owner': 'a', 'draw_date': '2026-10-20', 'stake': 20000, 'fee': 0, 'actual_won': None, 'settlements': {'status': 'open'}},
+                       {'owner': 'b', 'draw_date': '2026-11-01', 'stake': 10000, 'fee': 0, 'actual_won': None, 'settlements': {}}], datetime.datetime(2026, 11, 2, 8, tzinfo=VN))
+    assert mr == {'a': {'month:2026-10': 'Tổng kết tháng 10/2026: mua 2 vé, chi 30.300 đ, nhận 100.000 đ, lãi 69.700 đ.'}}, mr
+    assert month_report([], datetime.datetime(2026, 11, 4, tzinfo=VN)) == {}
+    wa = worth_alerts({'power655': {'jackpot1': 30e9}, 'mega645': {'jackpot': 47_000_000_000}}, {'power655': 129e9, 'mega645': 46e9},
+                      [{'owner': 'a', 'plan': {'mega645': {'on': True}}}, {'owner': 'b', 'plan': {'mega645': {'on': False}}}])
+    assert wa == {'a': {'worth:mega645:47000000000': 'Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới.'}}, wa
     assert per_user({'a': {'win:1': 'x'}}, {'split': 's'}, {'a': 'a@x', 'b': None}, {'missing:k': 'm'}, {'a'}) == {'a': {'split': 's', 'missing:k': 'm', 'win:1': 'x'}, 'b': {'split': 's'}}  # wins per owner, split for all, ops for admins
     fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
     lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())

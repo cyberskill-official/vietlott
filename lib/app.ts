@@ -6,7 +6,7 @@ import { expectedReturn, suggestPlan, plannedSlots, settingsFor, type Jackpots, 
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
-export type Settings = PlanSettings & { salt: string; avoidPopular: boolean; startDate: string | null; email: string | null; reminderMin: number };
+export type Settings = PlanSettings & { salt: string; avoidPopular: boolean; startDate: string | null; email: string | null; reminderMin: number; pauseUntil: string | null };
 export type Ticket = { id: string; game: GameCode; draw_key: string; draw_date: string; draw_ti: number; draw_id: number | null; draw_at: string; pick: Pick; method: string; stake: number; fee: number; confirmed_at: string; actual_won: number | null; note?: string | null };
 export type Settlement = { ticket_id: string; status: 'open' | 'unverified' | 'provisional' | 'settled' | 'conflict'; prize_label: string | null; prize_rule: number | null; prize_after_tax: number | null };
 export type LastDraw = { draw_id: number; draw_date: string };
@@ -30,7 +30,7 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 
 /** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
 export const APP = 'vietlott';
-const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, plan: suggestPlan('return', 1_000_000) };
+const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, pauseUntil: null, plan: suggestPlan('return', 1_000_000) };
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
 export async function loadCtx(): Promise<Ctx> {
@@ -67,7 +67,7 @@ export async function loadCtx(): Promise<Ctx> {
   const [[runs, sig, jruns, feed, lasts], [tickets, settlements, history, profile]] = await Promise.all([pub, mine]);
   setBingoRefs((jruns as any[]).flatMap((r) => (r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [])));
   const s = srow as Record<string, any> | null;
-  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan } : DEFAULT_SETTINGS;
+  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, pauseUntil: s.pause_until ?? null, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
   if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {

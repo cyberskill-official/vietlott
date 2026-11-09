@@ -9,6 +9,8 @@ import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
 import { GoogleG } from '../icons';
+import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
+import { PushToggle } from './push';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -153,6 +155,7 @@ export default function SettingsPage() {
               })}
             </ul>
             <p className="meta games__note">Bật hoặc tắt từng trò. Số vé tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì nhận lại trung bình bao nhiêu: thanh càng dài càng ít lỗ, đầy thanh là hòa vốn.</p>
+            <YearSim mp={mp} cur={cur} />
             <details className="more"><summary>Chỉnh chi tiết (không bắt buộc)</summary>
               <div className="form">
                 {d.plan.lotto535?.on && <label className="field"><span>Số vé mua mỗi ngày Lotto chia giải</span><input className="input num" type="number" min={1} max={100} value={d.plan.lotto535.splitTickets ?? ''} placeholder="10"
@@ -181,6 +184,8 @@ export default function SettingsPage() {
         </ul></details>
       </section>
 
+      <Pause until={ctx.settings.pauseUntil} onSaved={reload} />
+
       <section className="section" aria-labelledby="notify-h">
         <h2 id="notify-h">Nhắc giờ mua và thông báo</h2>
         <div className="form">
@@ -193,6 +198,7 @@ export default function SettingsPage() {
           <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Thêm nhắc giờ mua vào lịch điện thoại</button>
         </div>
         <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Tải tệp về rồi mở: lịch trên điện thoại (Google, Apple, Outlook) sẽ nhắc bạn mỗi ngày lúc {d.buyTime}, trước {d.reminderMin} phút.</p>
+        <PushToggle />
         {note('notify')}
       </section>
 
@@ -280,6 +286,72 @@ function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
   );
 }
 
+/** "Tạm nghỉ chơi": no tickets suggested and no buying alerts until a date (pause_until; the player plays again on that
+ *  day). Wins are still checked and emailed. Saved at once, apart from the plan's "Áp dụng". */
+function Pause({ until, onSaved }: { until: string | null; onSaved: () => void }) {
+  const today = vnDate(Date.now()); const [day, setDay] = useState(''); const [err, setErr] = useState('');
+  const paused = !!until && until > today;
+  async function save(v: string | null) { const { error } = await saveSettings({ pauseUntil: v }); if (error) setErr(error.message); else { setErr(''); onSaved(); } }
+  const plus = (n: number) => { const t = new Date(Date.parse(today) + n * 86400_000); return t.toISOString().slice(0, 10); };
+  return (
+    <section className="section" aria-labelledby="pause-h">
+      <h2 id="pause-h">Tạm nghỉ chơi</h2>
+      {paused ? <>
+        <p className="notice is-ok"><Icon name="check" /><span>Đang tạm nghỉ đến ngày {until!.split('-').reverse().join('/')}. Ứng dụng không gợi ý mua vé và không nhắc mua; vé đã mua vẫn được dò.</span></p>
+        <div className="done" style={{ marginTop: 'var(--space-sm)' }}><button className="btn ghost" type="button" onClick={() => save(null)}>Chơi lại ngay</button></div>
+      </> : <>
+        <p className="meta">Muốn nghỉ một thời gian? Ứng dụng sẽ không gợi ý mua vé và không nhắc mua, tới ngày bạn chọn. Vé đã mua vẫn được dò.</p>
+        <div className="done" style={{ marginTop: 'var(--space-sm)' }}>
+          <button className="btn ghost" type="button" onClick={() => save(plus(7))}>Nghỉ 1 tuần</button>
+          <button className="btn ghost" type="button" onClick={() => save(plus(30))}>Nghỉ 1 tháng</button>
+          <label className="buy__k"><span className="meta">Đến ngày</span><input className="input" type="date" min={plus(1)} value={day} onChange={(e) => setDay(e.target.value)} /></label>
+          {day && <button className="btn ghost" type="button" onClick={() => save(day)}>Nghỉ</button>}
+        </div>
+      </>}
+      {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+    </section>
+  );
+}
+
+/** "Nếu chơi như vậy 1 năm thì sao?": this month's plan repeated 12 times, played 400 times with random draws and the real
+ *  prize rules (lib/simulate.ts). Runs only while open, so the wizard stays quick. */
+function YearSim({ mp, cur }: { mp: MonthPlan; cur: ReturnType<ReturnType<typeof jackpotsAt>> }) {
+  const [open, setOpen] = useState(false); const [r, setR] = useState<YearResult | null>(null);
+  const plan: YearPlan = Object.fromEntries(Object.entries(mp.games).map(([g, G]) => { const s = G!.slots.filter((x) => !x.released); return [g, { n: s.length * 12, split: s.filter((x) => x.split).length * 12 }]; }));
+  const key = JSON.stringify(plan);
+  useEffect(() => {
+    if (!open) return; setR(null);
+    const t = setTimeout(() => setR(simulateYear(plan, cur, 400, 7)), 30); return () => clearTimeout(t);
+  }, [open, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = (f: number) => r!.got[Math.min(r!.got.length - 1, Math.floor(f * r!.got.length))];
+  const times = (p: number) => (p >= 0.995 ? 'gần như chắc chắn' : p < 0.005 ? 'gần như không' : `khoảng ${Math.round(p * 100)} trên 100 lần`);
+  const top = r ? Math.max(r.spent, q(0.9)) * 1.08 : 1, at = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
+  return (
+    <details className="more sim" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>Nếu chơi như vậy 1 năm thì sao?</summary>
+      {!r ? <p className="meta">{open ? 'Đang tính…' : ''}</p> : r.tickets === 0 ? <p className="meta">Kế hoạch chưa có vé nào.</p> : (
+        <div className="sim__body">
+          <p className="meta">Kế hoạch tháng này lặp lại 12 tháng: {r.tickets} vé, tiền vé {fmtMoney(r.spent)}.</p>
+          <p className="sim__big">Thường nhận lại khoảng <b className="num">{fmtMoney(q(0.5))}</b>, tức lỗ khoảng <b className="num">{fmtMoney(r.spent - q(0.5))}</b>.</p>
+          <div className="sim__bar" role="img" aria-label={`9 trên 10 lần nhận lại từ ${fmtMoney(q(0.1))} đến ${fmtMoney(q(0.9))}; tiền vé ${fmtMoney(r.spent)}`}>
+            <span className="sim__range" style={{ left: at(q(0.1)), width: `calc(${at(q(0.9))} - ${at(q(0.1))})` }} />
+            <span className="sim__mid" style={{ left: at(q(0.5)) }} />
+            <span className="sim__even" style={{ left: at(r.spent) }}><small>hòa vốn</small></span>
+          </div>
+          <ul className="plain meta">
+            <li>9 trên 10 lần: nhận lại từ {fmtMoney(q(0.1))} đến {fmtMoney(q(0.9))}.</li>
+            <li>Trung bình, tính cả những năm trúng lớn: nhận lại {fmtMoney(r.mean)}. Con số “thường” thấp hơn vì giải lớn hiếm khi đến.</li>
+            <li>Có lời sau 1 năm: {times(r.pProfit)}.</li>
+            <li>Trúng ít nhất một giải từ 1 triệu trở lên: {times(r.pBig)}.</li>
+            {r.pJackpot > 0 && <li>Trúng jackpot: khoảng 1 trên {Math.round(1 / r.pJackpot).toLocaleString('vi-VN')}.</li>}
+          </ul>
+          <p className="meta">Ứng dụng chơi thử 400 năm với kết quả quay ngẫu nhiên và đúng luật trả thưởng; jackpot tính theo mức hiện tại.</p>
+        </div>
+      )}
+    </details>
+  );
+}
+
 /** An account made with email and password can also sign in with Google: same email or another one. Needs "Allow manual
  *  linking" in Supabase Auth; Google brings the player back to this page. */
 function GoogleLink({ linked }: { linked: boolean }) {
@@ -316,7 +388,7 @@ async function saveSettings(s: Partial<Settings>) {
   const { data: { user } } = await supabase.auth.getUser();
   const row: Record<string, unknown> = {};
   if (s.budget != null) row.budget = s.budget; if (s.buyTime) row.buy_time = s.buyTime; if (s.avoidPopular != null) row.avoid_popular = s.avoidPopular;
-  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.plan) row.plan = s.plan;
+  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.pauseUntil !== undefined) row.pause_until = s.pauseUntil; if (s.plan) row.plan = s.plan;
   return supabase.from('vietlott_settings').update(row).eq('owner', user!.id);
 }
 

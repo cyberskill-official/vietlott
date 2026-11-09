@@ -634,3 +634,36 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .links a { display: inline-flex; align-items: center; gap: 6px; }
 .links svg { width: 16px; height: 16px; }
 a.btn { text-decoration: none; }
+/* Dò vé: game, draw and numbers in one row on desktop, stacked on phones; the result under it */
+.check__form { display: grid; grid-template-columns: 11rem 15rem minmax(0, 1fr) auto; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
+.check__res { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
+.check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
+.check__verdict { margin: 0; font-weight: 600; }
+.check__verdict.is-win { color: var(--color-success); }
+@media (max-width: 48rem) { .check__form { grid-template-columns: 1fr 1fr; } .check__nums, .check__form .btn { grid-column: 1 / -1; } .check__row { grid-template-columns: 1fr; gap: 4px; } }
+/* Nếu chơi 1 năm: the usual money back, a bar of where 9 in 10 years land against break-even */
+.sim__body { display: grid; gap: var(--space-xs); padding-top: var(--space-2xs); max-width: 40rem; }
+.sim__big { margin: 0; }
+.sim__bar { position: relative; height: 14px; margin: var(--space-sm) 0 var(--space-md); border-radius: var(--radius-pill); background: var(--color-paper-3); }
+.sim__range { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-accent) 45%, transparent); }
+.sim__mid { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--color-accent); }
+.sim__even { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--color-ink); }
+.sim__even small { position: absolute; top: 100%; right: 0; transform: translateX(50%); padding-top: 2px; font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; }
+.sim .plain { margin: 0; }
+/* Tổng kết tháng (Vé của tôi) */
+.month { margin-top: var(--space-sm); padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); }
+.month__head { display: flex; align-items: center; justify-content: space-between; }
+.month__head h3 { margin: 0; }
+.month__facts { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-xs) var(--space-md); }
+.month__facts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.month__facts li > .meta:first-child { flex-basis: 100%; }
+.month__chart { margin: var(--space-sm) 0 0; }
+.month__chart svg { display: block; width: 100%; height: 72px; overflow: visible; }
+.month__chart polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.month__spent { stroke: var(--color-muted); }
+.month__got { stroke: var(--color-success); }
+.month__key { display: inline-block; width: 14px; height: 3px; margin: 0 6px 3px 0; border-radius: 2px; vertical-align: middle; }
+.month__key.is-spent { background: var(--color-muted); } .month__key.is-got { background: var(--color-success); margin-left: var(--space-sm); }
+/* Thông báo trên điện thoại (Thiết lập) */
+.push { display: grid; gap: var(--space-xs); justify-items: start; margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
+.push h3 { margin: 0; }

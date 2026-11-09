@@ -1,6 +1,7 @@
 // Recompute the strategy table and the active signal after each crawl; merge them into the latest vietlott_sync_runs row
 // (summary.methods, summary.signal, summary.market). Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  Run: node scripts/methods.ts [--dry-run]
 import { evalBingo, evalLotto, evalMarket, evalMax3dFamily, signalOf, type Draw, type PrizeDraw } from '../lib/methods.ts';
+import { DEFAULT_PLAN, breakEven, returnFloor } from '../lib/planner.ts';
 
 const url = process.env.SUPABASE_URL + '/rest/v1/'; const key = process.env.SUPABASE_SERVICE_KEY!;
 const h = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
@@ -26,9 +27,16 @@ console.log('market', JSON.stringify(market));
 for (const [g, r] of Object.entries(methods)) if (typeof r === 'object') console.log(g, `T=${r.T}`, 'active:', r.active ? `${r.active.name} z=${r.active.z.toFixed(2)}` : '—', r.pooled ? `pooled z=${r.pooled.z.toFixed(2)}` : '');
 console.log('signal', JSON.stringify(signal));
 
+const [last] = await get('vietlott_sync_runs?select=id,summary&order=id.desc&limit=1');
+// worth: the smallest Power / Mega jackpot worth buying now (default plan's floor); the next crawl emails players whose
+// plan has that game once its jackpot passes it.
+const b = (x?: { mean?: number } | null) => (x?.mean ? x.mean / 0.1 : 1); // the Max 3D units-digit boost, as the app's jackpotsAt
+const J = { ...(last.summary.jackpots ?? {}), market, boost: { max3d: b(signal.max3d), max3dplus: b(signal.max3d), max3dpro: b(signal.max3dpro) } }, floor = returnFloor({ budget: 0, buyTime: '', plan: DEFAULT_PLAN }, J);
+const worth = { power655: breakEven('power655', J, floor), mega645: breakEven('mega645', J, floor) };
+console.log('worth', JSON.stringify(worth));
+
 if (!process.argv.includes('--dry-run')) {
-  const [last] = await get('vietlott_sync_runs?select=id,summary&order=id.desc&limit=1');
-  const r = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, { method: 'PATCH', headers: { ...h, Prefer: 'return=minimal' }, body: JSON.stringify({ summary: { ...last.summary, methods: { ...methods, market, special }, signal, market } }) });
+  const r = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, { method: 'PATCH', headers: { ...h, Prefer: 'return=minimal' }, body: JSON.stringify({ summary: { ...last.summary, methods: { ...methods, market, special }, signal, market, worth } }) });
   if (!r.ok) throw new Error(`sync_runs patch: ${r.status} ${await r.text()}`);
   console.log(`merged into sync_runs #${last.id}`);
 }
