@@ -9,9 +9,8 @@ Vietnamese for players who are not technical.
 Live at https://vietlott.cyberskill.world (Vercel team cyberskill-world, project vietlott; every push to `main`
 deploys). Its `*.vercel.app` URLs are behind Vercel Authentication.
 
-Specs: [handoff.md](handoff.md) (the app) and [handoff-2.md](handoff-2.md) (public dashboard and community). Design
-system: [design/notes.md](design/notes.md). This README describes the app as built; the last section lists where it
-differs from the specs.
+Design system: [design/notes.md](design/notes.md). This README describes the app as built; the last section lists the
+decisions that changed it along the way.
 
 ## What players see
 - **Lịch chơi** (`/`): the next ticket to buy (game, draw, numbers, countdown to sale close, "Tôi đã mua" with price,
@@ -44,7 +43,7 @@ python3 crawler/seed.py                  # data/*.csv -> vietlott_draws/draw_sou
 python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
 python3 crawler/maintain.py watchdog|backup DIR|restore DIR
 node scripts/methods.ts [--dry-run]      # strategy table + signal -> latest vietlott_sync_runs
-supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 24 RLS checks, rolled back
+supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 16 RLS checks, rolled back
 ```
 If the dev server keeps serving an old version of a file after an edit, stop and start it again.
 
@@ -53,15 +52,15 @@ If the dev server keeps serving an old version of a file after an edit, stop and
   `app/brand-icon.tsx` draws the logo (five lottery balls in the five game colours on the indigo tile) once, for the
   header, the favicon, the apple-touch icon and the 192/512 manifest icons (PNG via next/og); `public/logo.svg` is a copy
   for documents.
-- **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/`),
+- **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/picks_reference.js` and its test vectors),
   `schedule.ts` (VN-time calendar, expected draw ids, Bingo18 ids), `planner.ts` (monthly budget plan, expected return,
   jackpot rules, `breakEven`), `methods.ts` (strategy evaluation), `app.ts` (data loading, ledger, formatting).
 - **Crawler** (`crawler/`, Python): fetches results, reconciles sources, settles tickets, emails alerts. GitHub Actions
   runs it 3×/day (`.github/workflows/crawl.yml`, secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, optional
   `RESEND_API_KEY`, `RESEND_FROM`; `NOTIFY_EMAIL` is written in the workflow files), then `scripts/methods.ts`.
 - **Database**: Supabase project **playground** (`lvnzcwjxreamelewdwql`), shared with other apps, so every table, enum and
-  function is prefixed `vietlott_`. [supabase/schema.sql](supabase/schema.sql) is the source of truth; the other files in
-  `supabase/` are migrations already applied (handoff-2, fee per ticket, plan by return, dropped pools and settings).
+  function is prefixed `vietlott_`. [supabase/schema.sql](supabase/schema.sql) is the source of truth: every change is appended to it in the order it was
+  applied, so running it on an empty project gives the live schema.
 
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).
@@ -195,20 +194,16 @@ If the dev server keeps serving an old version of a file after an edit, stop and
   - `maintain.py restore DIR` upserts them back; older backups without the newer files are skipped per file.
   - Draws are not backed up: the CSV seed and the crawler rebuild them.
 
-## Differences from the handoffs
-From [handoff.md](handoff.md):
-- Verification is stricter than §0: mirrors share crawl bugs, so `verified` needs a web source (`mirror` status added
-  to the enum).
-- Multi-user from the start (registration tag, per-owner RLS) instead of a single user; Google sign-in added in 11/2026.
-
-From [handoff-2.md](handoff-2.md):
-- **Ticket ids carry the owner.** The old `${game}_${key}` was a global primary key, so two people could not buy the same
-  draw. The crawler treats ids as opaque. Importing an old artifact backup keeps its ids.
-- **New accounts get their own salt** (`VF-` + 8 random hex). The old default gave everyone the same picks. Existing
-  accounts keep theirs, so their picks do not change.
-- **Hội (pools) was removed** in 11/2026; `supabase/drop_pools.sql` dropped its tables, functions and
-  `vietlott_tickets.pool_id`.
-- **Most of Cả nhà was removed** in 11/2026 (counts, coverage map, the result lines of the feed); only shared wins remain,
-  on Kết quả. The month calendar on Lịch chơi was replaced by the 14-day strip.
+## History
+- Verification is strict: mirrors share crawl bugs, so `verified` needs a web source (`mirror` status added to the enum).
+- Multi-user from the start (registration tag, per-owner RLS); Google sign-in added in 11/2026.
+- **Ticket ids carry the owner**: the first `${game}_${key}` was a global primary key, so two people could not buy the
+  same draw. The crawler treats ids as opaque.
+- **Each account has its own salt** (`VF-` + 8 random hex), so people do not all get the same picks. Accounts made before
+  this keep theirs, so their picks do not change.
+- **Removed in 11/2026**: Hội (pools: tables, functions and `vietlott_tickets.pool_id` dropped), most of Cả nhà (counts,
+  coverage map, the feed's result lines; only shared wins remain, on Kết quả), typing results by hand, the month calendar
+  (replaced by the 14-day strip), and the specs and prototype files this app started from (in git history before
+  11/2026).
 - Nicknames are unique regardless of case. The owner can read their own profile row.
 - 🎉 is the only emoji in the UI.

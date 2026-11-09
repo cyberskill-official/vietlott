@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-off backfill of the web sources (handoff §0: a draw is 'verified' only when a web source agrees).
+"""One-off backfill of the web sources (a draw is 'verified' only when a web source agrees).
 For each non-Bingo game, walks every scheduled draw date from the game's first draw to today (newest first), fetches the
 per-date page of xskt.com.vn (html:xskt) and ketquadientoan.com (html:kqdt, 5 draws per page), stores them in
 vietlott_draw_sources, then re-runs consensus() over ALL stored sources of the game and rewrites vietlott_draws
