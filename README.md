@@ -65,6 +65,21 @@ If the dev server keeps serving an old version of a file after an edit, stop and
   function is prefixed `vietlott_`. [supabase/schema.sql](supabase/schema.sql) is the source of truth: every change is appended to it in the order it was
   applied, so running it on an empty project gives the live schema.
 
+## State machines
+Each has one function or type that answers "what state is this in now?". Change the rules there, not at a call site.
+
+| What | States, in the order checked | Where |
+|---|---|---|
+| A planned ticket (Lịch chơi: top card, day rows, strip dots) | bought → skip (released) → missed (sale closed) → paused (a break covers its day) → open (today or tomorrow) → later | `slotState` in `lib/app.ts` |
+| A bought ticket's result (Vé của tôi) | waiting (not drawn) → checking (drawn, no result) → conflict \| won / lost, provisional or final | `resultOf`, `hasResult` in `lib/app.ts`; statuses written by the crawler's `settle_tickets` |
+| The account | loading → guest → unregistered ("Dùng tài khoản này?") → registered | `accountState` in `lib/app.ts`, used by `app/shell.tsx` |
+| A break | on while `pause_until` is after today | `isPaused` in `lib/app.ts`; the crawler's `notify` applies the same rule |
+| A draw's verification | single / mirror → verified \| conflict | `consensus()` in `crawler/crawl.py` |
+| Phone notifications on this device | loading, unsupported, ios (add to home screen first), denied, off, on | `State` in `app/thiet-lap/push.tsx` |
+| The plan wizard | saved ↔ changed (the sticky "Áp dụng kế hoạch" bar) | `dirty` in `app/thiet-lap/page.tsx` |
+
+`lib/app.test.ts` pins the first four.
+
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).
 - **Registration**: Auth is shared with the other apps in the project, so an account is **registered** here when
