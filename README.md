@@ -103,10 +103,11 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
 
 ## Alerts and maintenance
 - **Emails** (Resend, optional): one message per user per crawl, to that user's `vietlott_settings.email`, with only the
-  alerts new since the last run (`summary.alerts`): their wins, plus results missing after 3 h, source conflicts and
-  the Lotto split-draw warning for everyone. Daily reminder: a 17:30 Google Calendar event (or the .ics from Thiết lập).
+  alerts new since the last run (`summary.alerts`): their wins and the Lotto split-draw warning; results missing after
+  3 h and source conflicts go only to members (`vietlott_members`). Players never see sources or verification status:
+  Kết quả shows the numbers ("đang xác minh" for a conflict), and manual entry is shown only to members. Daily reminder: a 17:30 Google Calendar event (or the .ics from Thiết lập).
 - **Watchdog** (`.github/workflows/maintenance.yml`, daily): fails the job and emails `NOTIFY_EMAIL` when the last crawl
-  is more than 36 h old. The app shows the same warning.
+  is more than 36 h old. The app shows players a plain "kết quả chưa được cập nhật" notice.
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch): settings and their history, tickets, settlements, pools,
   pool members, profiles, reactions and manual results. `maintain.py restore DIR` upserts them back (older backups
   without the newer files are skipped per file). Draws are not backed up: the CSV seed and the crawler rebuild them.

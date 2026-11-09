@@ -10,7 +10,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Cells, Coverage, Feed, Upcoming, budgetLine, communityCells, upcoming } from './community';
 import { openAuth } from './hooks';
 import { myPoolTotals, poolDraws } from '@/lib/pool';
-import { buy, setPool, fmtId, fmtMoney, fmtPct, fmtTime, fmtTy, fmtVN, jackpotText, jackpotsAt, ledger, planFor, syncState, todayRows, undo, type Ctx, type Ticket } from '@/lib/app';
+import { buy, setPool, fmtId, fmtMoney, fmtPct, fmtTime, fmtTy, fmtVN, jackpotText, jackpotsAt, ledger, planFor, todayRows, undo, type Ctx, type Ticket } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -114,7 +114,7 @@ export default function Today() {
   return (
     <>
       <div className="page-head"><h1>Hôm nay</h1><span className="date">{dateVN.format(now)}</span></div>
-      {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Crawler đã không chạy hơn 36 giờ: kết quả và quyết toán vé đang dừng. Xem GitHub Actions của repo vietlott.</span></p>}
+      {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa được cập nhật hơn 36 giờ: vé đã quay sẽ được tính khi có kết quả.</span></p>}
 
       {next ? (
         <section className="next" key={`${next.game}_${next.slot.key}`} data-game={next.game} aria-label="Vé cần mua tiếp theo">
@@ -181,21 +181,10 @@ export default function Today() {
           <Tally v={fmtMoney(L.actual)} l="thực nhận" />
           <Tally v={fmtMoney(L.net)} l="lãi/lỗ lũy kế" cls={net} />
           {ctx.pools.length > 0 && <Tally v={fmtMoney(pt.share)} l={`nhận từ hội (vé góp của tôi trúng ${fmtMoney(pt.won)})`} />}
-          <Tally v={`${L.n.open} chờ quay, ${L.n.unverified + L.n.conflict} chưa xác minh, ${L.n.skipped} không chơi`} l="tình trạng" cls="is-text" />
+          <Tally v={`${L.n.open} chờ quay, ${L.n.unverified + L.n.conflict} chưa có kết quả, ${L.n.skipped} không chơi`} l="tình trạng" cls="is-text" />
         </div>
       </details>
 
-      <details className="more fold-sec">
-        <summary><h2>Đồng bộ kết quả</h2><span className="meta">{ctx.lastSync ? `lần cuối ${fmtVN(Date.parse(ctx.lastSync))}` : 'chưa có'}</span></summary>
-        <ul className="sync">
-          {syncState(ctx, now).map(({ game, last, missing, conflicts }) => (
-            <li key={game} data-game={game}>
-              <span className="game">{GAMES[game].name}</span>
-              <span>{last ? `đủ đến kỳ ${fmtId(game, last.draw_id)}` : 'chưa có dữ liệu'}{missing > 0 && `, ${missing} kỳ đã quay chưa có kết quả`}{conflicts > 0 && `, ${conflicts} kỳ nguồn mâu thuẫn`}</span>
-            </li>
-          ))}
-        </ul>
-      </details>
 
       <p className="meta fine">Mỗi kỳ có một bộ số cố định, không bốc lại. Hoàn trả kỳ vọng của vé từ 13% đến 57%: không có cơ sở để kỳ vọng có lãi.</p>
     </>

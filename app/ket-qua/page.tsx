@@ -5,41 +5,32 @@ import { DATA_GAMES, MANUAL_SOURCES, RESULT_HINT, fmtId, fmtVN, missingDraws, pa
 import { useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 
-type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string; note: string | null };
-const STATUS_WORD: Record<string, string> = { official: 'chính thức', verified: 'khớp 2 nguồn', mirror: 'khớp kho GitHub, chưa có web', single: 'mới 1 nguồn', conflict: 'nguồn mâu thuẫn' };
-const STATUS_CLS: Record<string, string> = { official: 'ok', verified: 'ok', mirror: 'wait', single: 'wait', conflict: 'open' };
+type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string };
+/** Sources and verification status are internal (crawler, members' manual entry); a player sees the numbers, or "đang xác minh"
+ *  while sources disagree, since the stored numbers of a conflicting draw may be the wrong version. */
+const PENDING = 'đang xác minh';
 
 export default function Results() {
   const { ctx, err } = useCtx(); const now = useNow();
   const [game, setGame] = useState<DataGame>('power655'); const [n, setN] = useState(30);
-  const [draws, setDraws] = useState<Draw[] | null>(null); const [srcs, setSrcs] = useState<Record<number, string[]>>({});
-  const [counts, setCounts] = useState<Record<string, number>>({}); const [v, setV] = useState(0);
+  const [draws, setDraws] = useState<Draw[] | null>(null); const [v, setV] = useState(0); const [member, setMember] = useState(false);
+  useEffect(() => { if (ctx?.user) supabase.rpc('vietlott_is_member').then(({ data }) => setMember(data === true)); }, [ctx?.user]);
 
   useEffect(() => {
     let live = true; setDraws(null);
     (async () => {
-      const { data } = await supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,status,note').eq('game', game).order('draw_id', { ascending: false }).limit(n);
-      const ids = (data ?? []).map((d) => d.draw_id);
-      const [{ data: s }, ...cs] = await Promise.all([
-        supabase.from('vietlott_draw_sources').select('draw_id,source').eq('game', game).in('draw_id', ids.length ? ids : [-1]),
-        ...Object.keys(STATUS_WORD).map((st) => supabase.from('vietlott_draws').select('*', { count: 'exact', head: true }).eq('game', game).eq('status', st)),
-      ]);
-      if (!live) return;
-      setDraws(data ?? []);
-      setSrcs((s ?? []).reduce<Record<number, string[]>>((a, r) => ((a[r.draw_id] ??= []).push(r.source), a), {}));
-      setCounts(Object.fromEntries(Object.keys(STATUS_WORD).map((st, i) => [st, cs[i].count ?? 0])));
+      const { data } = await supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,status').eq('game', game).order('draw_id', { ascending: false }).limit(n);
+      if (live) setDraws(data ?? []);
     })();
     return () => { live = false; };
   }, [game, n, v]);
 
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   const missing = ctx && game !== 'bingo18' ? missingDraws(game, ctx.last[game], now) : [];
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
   return (
     <div data-game={game}>
       <h1>Kết quả</h1>
-      <details className="more hint"><summary>Cách xác minh kết quả</summary><p className="meta">Một kỳ chỉ có trong kho khi có nguồn. “Khớp 2 nguồn” cần 2 nguồn độc lập khớp nhau, trong đó ít nhất một trang web (xskt.com.vn, ketquadientoan.com, nhập tay); chỉ các kho GitHub khớp nhau là “khớp kho GitHub, chưa có web” (tạm tính như 1 nguồn). Nguồn mâu thuẫn thì không dùng để tính vé.</p></details>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-md)' }}>
         {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => setGame(g)}>{GAMES[g].name}{g === 'max3d' ? ' và 3D+' : ''}</button>)}
       </div>
@@ -53,33 +44,26 @@ export default function Results() {
         <section className="next latest" key={`${game}_${draws[0].draw_id}`} aria-label="Kỳ mới nhất">
           <div className="next__info">
             <span className="next__t">Kỳ {fmtId(game, draws[0].draw_id)}, quay {fmtVN(Date.parse(draws[0].draw_at))}</span>
-            <ResultBalls game={game} r={draws[0].numbers} />
-            <span className={`tag ${STATUS_CLS[draws[0].status]}`}>{STATUS_WORD[draws[0].status]}</span>
+            {draws[0].status === 'conflict' ? <span className="tag wait">{PENDING}</span> : <ResultBalls game={game} r={draws[0].numbers} />}
           </div>
         </section>
       )}
-      <details className="more hint">
-        <summary>{total.toLocaleString('vi-VN')} kỳ trong kho{missing.length > 0 ? `, ${missing.length} kỳ chưa có kết quả` : ''}</summary>
-        <p className="meta">{counts.official ?? 0} chính thức, {(counts.verified ?? 0).toLocaleString('vi-VN')} khớp 2 nguồn, {(counts.mirror ?? 0).toLocaleString('vi-VN')} khớp kho GitHub chưa có web, {(counts.single ?? 0).toLocaleString('vi-VN')} mới 1 nguồn, {counts.conflict ?? 0} mâu thuẫn.</p>
-      </details>
       <div className="scroll fold" style={{ marginTop: 'var(--space-sm)' }}>
         <table>
-          <thead><tr><th>Kỳ</th><th>Quay</th><th>Kết quả</th><th>Trạng thái</th><th>Nguồn</th></tr></thead>
+          <thead><tr><th>Kỳ</th><th>Quay</th><th>Kết quả</th></tr></thead>
           <tbody>
-            {missing.map((m) => <tr key={m.key} className="dim"><td className="num nowrap" data-l="Kỳ">{fmtId(game, m.expectedId)} dự kiến</td><td className="num nowrap" data-l="Quay">{fmtVN(m.drawAt)}</td><td data-l="Kết quả">chưa có kết quả</td><td data-l="Trạng thái"><span className="tag open">chưa có kết quả</span></td><td /></tr>)}
-            {draws === null ? <tr><td colSpan={5} className="meta">Đang tải…</td></tr> : draws.length === 0 ? <tr><td colSpan={5} className="meta">Chưa có kỳ nào của {GAMES[game].name} trong kho.</td></tr> : draws.map((d) => (
+            {missing.map((m) => <tr key={m.key} className="dim"><td className="num nowrap" data-l="Kỳ">{fmtId(game, m.expectedId)} dự kiến</td><td className="num nowrap" data-l="Quay">{fmtVN(m.drawAt)}</td><td data-l="Kết quả"><span className="tag open">chưa có kết quả</span></td></tr>)}
+            {draws === null ? <tr><td colSpan={3} className="meta">Đang tải…</td></tr> : draws.length === 0 ? <tr><td colSpan={3} className="meta">Chưa có kết quả {GAMES[game].name}.</td></tr> : draws.map((d) => (
               <tr key={d.draw_id}>
                 <td className="num nowrap" data-l="Kỳ"><strong>{fmtId(game, d.draw_id)}</strong></td>
                 <td className="num nowrap" data-l="Quay">{fmtVN(Date.parse(d.draw_at))}</td>
-                <td className="num" data-l="Kết quả"><ResultBalls game={game} r={d.numbers} mini /></td>
-                <td data-l="Trạng thái"><span><span className={`tag ${STATUS_CLS[d.status]}`}>{STATUS_WORD[d.status]}</span>{d.note && <><br /><span className="meta">{d.note}</span></>}</span></td>
-                <td className="meta src" data-l="Nguồn">{(srcs[d.draw_id] ?? []).join(', ') || '—'}</td>
+                <td className="num" data-l="Kết quả">{d.status === 'conflict' ? <span className="tag wait">{PENDING}</span> : <ResultBalls game={game} r={d.numbers} mini />}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {ctx?.user && <ManualEntry game={game} onSaved={() => setV((x) => x + 1)} />}
+      {member && <ManualEntry game={game} onSaved={() => setV((x) => x + 1)} />}
     </div>
   );
 }
