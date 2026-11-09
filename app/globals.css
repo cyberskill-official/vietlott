@@ -541,3 +541,21 @@ details.method > summary .game { flex: none; }
 .tk__pick { font-weight: 600; letter-spacing: .02em; }
 .tk__money { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--text-sm); }
 .tk__note { margin: 0; }
+/* ---- fixes from checking the live site (11/2026) */
+/* missed: a muted dot that shows in dark mode too (--color-rule nearly vanished there) */
+.dot.is-missed { border-color: var(--color-muted); background: var(--color-muted); opacity: .45; }
+/* day rows: game and time, then the numbers on their own line (3D+/Pro stubs and the Bingo caption were squeezed), then the action */
+.dayrow { grid-template-columns: auto minmax(0, 1fr); }
+.dayrow > .balls { grid-column: 1 / -1; }
+/* stats next to the ring: labels never break mid-phrase */
+.cal__stats { flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+.cal__stat .meta { white-space: nowrap; }
+@media (max-width: 48rem) {
+  /* phone calendar: cells grow with their dots instead of letting a third dot fall out of the cell */
+  .cal__d { aspect-ratio: auto; min-height: 52px; padding: 5px 1px; }
+  .cal__dots { gap: 2px; }
+  .cal__dots .dot { width: 8px; height: 8px; border-width: 1.5px; }
+  .ring { width: 58px; height: 58px; }
+  .ring > span { width: 46px; height: 46px; font-size: var(--text-sm); }
+  .cal__stats { gap: var(--space-xs) var(--space-md); }
+}
