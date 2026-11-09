@@ -80,6 +80,7 @@ export default function Plan() {
   const today = vnDate(now), p = vnParts(now);
   const rows = todayRows(ctx, now);
   const open = rows.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt); const next = open.find((r) => !r.slot.split);
+  const pausedUntil = ctx.settings.pauseUntil, paused = !!pausedUntil && pausedUntil > today;
   const split = rows.filter((r) => r.slot.split);
   // Count from the day the ledger starts (Thiết lập "Sổ vé tính từ ngày", else the first purchase): earlier planned draws were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = ctx.settings.startDate ?? first ?? today;
@@ -101,7 +102,12 @@ export default function Plan() {
       {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa được cập nhật hơn 36 giờ, vé đã quay sẽ được dò sau.</span></p>}
       {ctx.tickets.length === 0 && <section className="section" aria-labelledby="start-h"><h2 id="start-h">Bắt đầu trong 3 bước</h2><Steps /></section>}
 
-      {next ? (
+      {paused ? (
+        <section className="next is-clear">
+          <span className="next__ok"><Icon name="clock" /></span>
+          <div><span className="next__t">Bạn đang tạm nghỉ đến ngày {pausedUntil!.split('-').reverse().slice(0, 2).join('/')}</span><p className="meta">Ứng dụng không gợi ý mua vé trong thời gian này. <Link href="/thiet-lap#pause-h">Chơi lại ngay</Link></p></div>
+        </section>
+      ) : next ? (
         <section className="next" key={`${next.game}_${next.slot.key}`} data-game={next.game} aria-label="Vé cần mua tiếp theo">
           <div className="next__info">
             <div className="ticket__head"><span className="game lg">{GAMES[next.game].name}</span><span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}{next.game === 'bingo18' && next.slot.expectedId != null ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}` : ''}</span></div>
@@ -120,7 +126,7 @@ export default function Plan() {
           <div><span className="next__t">Không còn vé nào cần mua lúc này</span></div>
         </section>
       )}
-      {split.length > 0 && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
+      {split.length > 0 && !paused && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
       {actErr && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{actErr}</span></p>}
 
       <Summary ctx={ctx} rows={thisMonth} m={p.m} now={now} />
@@ -140,7 +146,7 @@ export default function Plan() {
         </Strip>
         <p className="cal__legend meta" aria-hidden="true"><span><i className="dot is-open" /> cần mua</span><span><i className="dot is-bought" /> đã mua</span><span><i className="dot is-missed" /> bỏ lỡ</span><span><span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</span></p>
       </section>
-      <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} top={next && `${next.game}_${next.slot.key}`} />
+      <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} top={next && `${next.game}_${next.slot.key}`} pausedUntil={paused ? pausedUntil : null} />
     </>
   );
 }
@@ -224,12 +230,13 @@ function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now:
       <span className="summary__t">Tháng {m}: đã mua <b className="num">{bought.length}/{live.length}</b> vé</span>
       <span className="summary__bar" aria-hidden="true"><i style={{ '--p': live.length ? bought.length / live.length : 0 } as React.CSSProperties} /></span>
       <span className="meta">đã chi <b className="num">{fmtMoney(spent)}</b>, đã nhận <b className="num">{fmtMoney(got)}</b></span>
+      {spent > ctx.settings.budget && <p className="notice is-error summary__over" role="status"><Icon name="alert" /><span>Tháng này đã chi {fmtMoney(spent)}, vượt ngân sách {fmtMoney(ctx.settings.budget)}. Nên dừng lại tới tháng sau.</span></p>}
     </div>
   );
 }
 
 /** The chosen day's tickets: buy, undo, or what happened; skipped draws in one line; a split day as one line. */
-function Day({ ctx, rows, date, now, busy, act, top }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string }) {
+function Day({ ctx, rows, date, now, busy, act, top, pausedUntil }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string; pausedUntil: string | null }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
   const soon = date <= addDays(vnDate(now), 1); // today and tomorrow: the buy button; later days: only on request (bought in advance)
@@ -241,7 +248,7 @@ function Day({ ctx, rows, date, now, busy, act, top }: { ctx: Ctx; rows: Row[]; 
         {list.map((r) => {
           const closed = now >= r.slot.closeAt, t = r.ticket;
           return (
-            <li key={`${r.game}_${r.slot.key}`} data-game={r.game} className={`dayrow${t ? ' is-done' : closed ? ' is-closed' : ''}`}>
+            <li key={`${r.game}_${r.slot.key}`} data-game={r.game} className={`dayrow${t ? ' is-done' : closed || (pausedUntil && r.slot.date < pausedUntil) ? ' is-closed' : ''}`}>
               <span className="game">{GAMES[r.game].name}</span>
               <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}{r.game === 'bingo18' && r.slot.expectedId != null ? ` · kỳ ${fmtId(r.game, r.slot.expectedId)}` : ''}</span>
               <Balls pick={t?.pick ?? r.pick} mini />
@@ -249,6 +256,7 @@ function Day({ ctx, rows, date, now, busy, act, top }: { ctx: Ctx; rows: Row[]; 
                 {t ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}</>
                   : closed ? <span className="status off"><Icon name="clock" />Bỏ lỡ</span>
+                  : pausedUntil && r.slot.date < pausedUntil ? <span className="status off"><Icon name="clock" />Tạm nghỉ</span>
                   : top === `${r.game}_${r.slot.key}` ? <><span className="tag open">Cần mua trước {fmtTime(r.slot.closeAt)}</span><button className="linkish" type="button" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>Mua ở ô trên cùng</button></>
                   : soon ? <><BuyForm ctx={ctx} row={r} act={act} busy={busy} /><HowTo row={r} /></>
                   : <Later><BuyForm ctx={ctx} row={r} act={act} busy={busy} /></Later>}

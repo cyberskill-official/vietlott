@@ -516,9 +516,11 @@ def notify(db, jp=None, split=None):
         for did, tier, want, paid in prize_mismatches(game, db.get('draws', {'select': 'draw_id,prizes', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 3})):
             ops[f'prizes:{game}:{tier}:{paid}'] = (f'Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. '
                                                     'Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py.').replace(',', '.')
-    emails = {r['owner']: r['email'] for r in db.get('settings', {'select': 'owner,email'})}
+    settings = db.get('settings', {'select': 'owner,email,pause_until'}); emails = {r['owner']: r['email'] for r in settings}
+    paused = {r['owner'] for r in settings if (r.get('pause_until') or '') > now.date().isoformat()}  # no buying alerts while on a break
     members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
     alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
+    for o in paused & alerts.keys(): alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
     prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
     prev = (prev[0].get('alerts') if prev else None) or {}
     if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
@@ -562,7 +564,7 @@ def selftest_settle_notify():
                tk('mg', 'b', 'mega645', '2026-11-08', '2026-11-08T18:00:00+07:00', {'nums': [1, 2, 3, 4, 5, 6]}),
                {**tk('lt', 'a', 'lotto535', '2026-11-09', '2026-11-09T21:00:00+07:00', {'nums': [1, 2, 3, 10, 11], 'special': 7}), 'draw_ti': 1}]
     m3 = ['111', '222', '516'] + [f'{n:03d}' for n in range(300, 317)]
-    db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}], 'members': [{'email': 'A@x'}],
+    db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}, {'owner': 'c', 'email': 'c@x', 'pause_until': '2999-01-01'}], 'members': [{'email': 'A@x'}],
                  'sync_runs': [{'id': 1, 'alerts': {}}],
                  'draws': [{'game': 'max3d', 'draw_id': 1156, 'draw_date': '2026-11-09', 'draw_at': '2026-11-09T18:00:00+07:00', 'numbers': m3, 'status': 'verified', 'note': None},
                            {'game': 'mega645', 'draw_id': 1586, 'draw_date': '2026-11-08', 'draw_at': '2026-11-08T18:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'conflict', 'note': 'xskt ≠ kqdt'},
@@ -581,7 +583,7 @@ def selftest_settle_notify():
     finally:
         if key: os.environ['RESEND_API_KEY'] = key
     assert 'win:m3' in out['a'] and not any(k.startswith('win:') for k in out['b']), out
-    assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'], out
+    assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'] and 'lotto_split:2026-11-12' not in out['c'], out  # c is on a break
     assert 'conflict:mega645:1586' in out['a'] and not any(k.startswith(('conflict:', 'missing:', 'prizes:')) for k in out['b']), out  # ops alerts: admins only
     assert 'prizes:lotto535:G.5:40000' in out['a'] and not any(k.startswith('prizes:lotto535:KK') for k in out['a']), out  # Giải Năm 30k -> 40k
 

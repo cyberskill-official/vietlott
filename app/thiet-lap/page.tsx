@@ -183,6 +183,8 @@ export default function SettingsPage() {
         </ul></details>
       </section>
 
+      <Pause until={ctx.settings.pauseUntil} onSaved={reload} />
+
       <section className="section" aria-labelledby="notify-h">
         <h2 id="notify-h">Nhắc giờ mua và thông báo</h2>
         <div className="form">
@@ -282,6 +284,33 @@ function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
   );
 }
 
+/** "Tạm nghỉ chơi": no tickets suggested and no buying alerts until a date (pause_until; the player plays again on that
+ *  day). Wins are still checked and emailed. Saved at once, apart from the plan's "Áp dụng". */
+function Pause({ until, onSaved }: { until: string | null; onSaved: () => void }) {
+  const today = vnDate(Date.now()); const [day, setDay] = useState(''); const [err, setErr] = useState('');
+  const paused = !!until && until > today;
+  async function save(v: string | null) { const { error } = await saveSettings({ pauseUntil: v }); if (error) setErr(error.message); else { setErr(''); onSaved(); } }
+  const plus = (n: number) => { const t = new Date(Date.parse(today) + n * 86400_000); return t.toISOString().slice(0, 10); };
+  return (
+    <section className="section" aria-labelledby="pause-h">
+      <h2 id="pause-h">Tạm nghỉ chơi</h2>
+      {paused ? <>
+        <p className="notice is-ok"><Icon name="check" /><span>Đang tạm nghỉ đến ngày {until!.split('-').reverse().join('/')}. Ứng dụng không gợi ý mua vé và không nhắc mua; vé đã mua vẫn được dò.</span></p>
+        <div className="done" style={{ marginTop: 'var(--space-sm)' }}><button className="btn ghost" type="button" onClick={() => save(null)}>Chơi lại ngay</button></div>
+      </> : <>
+        <p className="meta">Muốn nghỉ một thời gian? Ứng dụng sẽ không gợi ý mua vé và không nhắc mua, tới ngày bạn chọn. Vé đã mua vẫn được dò.</p>
+        <div className="done" style={{ marginTop: 'var(--space-sm)' }}>
+          <button className="btn ghost" type="button" onClick={() => save(plus(7))}>Nghỉ 1 tuần</button>
+          <button className="btn ghost" type="button" onClick={() => save(plus(30))}>Nghỉ 1 tháng</button>
+          <label className="buy__k"><span className="meta">Đến ngày</span><input className="input" type="date" min={plus(1)} value={day} onChange={(e) => setDay(e.target.value)} /></label>
+          {day && <button className="btn ghost" type="button" onClick={() => save(day)}>Nghỉ</button>}
+        </div>
+      </>}
+      {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+    </section>
+  );
+}
+
 /** "Nếu chơi như vậy 1 năm thì sao?": this month's plan repeated 12 times, played 400 times with random draws and the real
  *  prize rules (lib/simulate.ts). Runs only while open, so the wizard stays quick. */
 function YearSim({ mp, cur }: { mp: MonthPlan; cur: ReturnType<ReturnType<typeof jackpotsAt>> }) {
@@ -357,7 +386,7 @@ async function saveSettings(s: Partial<Settings>) {
   const { data: { user } } = await supabase.auth.getUser();
   const row: Record<string, unknown> = {};
   if (s.budget != null) row.budget = s.budget; if (s.buyTime) row.buy_time = s.buyTime; if (s.avoidPopular != null) row.avoid_popular = s.avoidPopular;
-  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.plan) row.plan = s.plan;
+  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.pauseUntil !== undefined) row.pause_until = s.pauseUntil; if (s.plan) row.plan = s.plan;
   return supabase.from('vietlott_settings').update(row).eq('owner', user!.id);
 }
 
