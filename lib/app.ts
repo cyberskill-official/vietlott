@@ -8,7 +8,7 @@ import { DEFAULT_PLAN, plannedSlots, settingsFor, type Jackpots, type PlanSettin
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
 export type Settings = PlanSettings & { salt: string; avoidPopular: boolean; startDate: string | null; email: string | null; reminderMin: number };
-export type Ticket = { id: string; game: GameCode; draw_key: string; draw_date: string; draw_ti: number; draw_id: number | null; draw_at: string; pick: Pick; method: string; stake: number; confirmed_at: string; actual_won: number | null; pool_id: string | null };
+export type Ticket = { id: string; game: GameCode; draw_key: string; draw_date: string; draw_ti: number; draw_id: number | null; draw_at: string; pick: Pick; method: string; stake: number; fee: number; confirmed_at: string; actual_won: number | null; pool_id: string | null };
 export type Settlement = { ticket_id: string; status: 'open' | 'unverified' | 'provisional' | 'settled' | 'conflict'; prize_label: string | null; prize_rule: number | null; prize_after_tax: number | null };
 export type LastDraw = { draw_id: number; draw_date: string };
 export type DataGame = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18';
@@ -38,7 +38,7 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 
 /** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
 export const APP = 'vietlott';
-const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, plan: DEFAULT_PLAN };
+const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, feePct: 0, plan: DEFAULT_PLAN };
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
 export async function loadCtx(): Promise<Ctx> {
@@ -81,7 +81,7 @@ export async function loadCtx(): Promise<Ctx> {
   ]) : Promise.resolve([[], [], [], null, []] as const);
   const [[conflicts, runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
   const s = srow as Record<string, any> | null;
-  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan } : DEFAULT_SETTINGS;
+  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, feePct: s.fee_pct ?? 0, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
   if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {
@@ -99,7 +99,7 @@ export async function loadCtx(): Promise<Ctx> {
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan });
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, feePct: s.feePct ?? 0, plan: s.plan });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
@@ -139,10 +139,12 @@ const lastOf = (ctx: Ctx, g: GameCode) => { const l = ctx.last[dataGameOf(g) as 
 export const ticketFor = (ctx: Ctx, game: GameCode, key: string) => ctx.tickets.find((t) => t.game === game && t.draw_key === key) ?? null;
 
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
-export async function buy(owner: string, game: GameCode, slot: Slot, pick: Pick, method: string) {
+/** stake: ticket price (Max 3D family: any multiple of 10.000 đ); feePct: payment fee in force, stored per ticket. */
+export async function buy(owner: string, game: GameCode, slot: Slot, pick: Pick, method: string, stake: number = GAMES[game].stake, feePct = 0) {
+  stake = Math.max(10000, Math.round(stake / 10000) * 10000);
   const { error } = await supabase.from('vietlott_tickets').insert({
     id: `${game}_${slot.key}_${owner}`, game, draw_key: slot.key, draw_date: slot.date, draw_ti: slot.ti, draw_id: slot.expectedId ?? null,
-    draw_at: new Date(slot.drawAt).toISOString(), pick, method, stake: GAMES[game].stake,
+    draw_at: new Date(slot.drawAt).toISOString(), pick, method, stake, fee: Math.round(stake * feePct / 100),
   });
   if (error) throw new Error(error.message);
 }
@@ -174,7 +176,7 @@ export function ledger(ctx: Ctx, now: number) {
     const status = s?.status ?? (at > now ? 'open' : 'unverified');
     let got = 0;
     if (s && (status === 'settled' || status === 'provisional')) got = s.prize_rule == null ? t.actual_won ?? 0 : t.actual_won ?? s.prize_after_tax ?? 0;
-    cost += t.stake; actual += got; n[status]++;
+    cost += t.stake + (t.fee ?? 0); actual += got; n[status]++;
     rows.push({ kind: 'ticket', at, t, status, label: s?.prize_label ?? null, got });
   }
   const first = ctx.tickets.map((t) => t.confirmed_at).sort()[0];

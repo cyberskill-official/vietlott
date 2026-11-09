@@ -247,7 +247,13 @@ PRIZES = {
 
 
 def settle(game, pick, numbers, stake=10000):
-    """-> (label, amount or None for jackpot-type prizes). Highest tier only, except Max 3D+/Pro single-number tiers which add per number."""
+    """-> (label, amount or None for jackpot-type prizes). PRIZES are per 10.000 đ; Max 3D family sells multiples, prizes scale."""
+    label, amt = _settle(game, pick, numbers)
+    return label, (amt * stake // 10000 if amt else amt)
+
+
+def _settle(game, pick, numbers):
+    """Highest tier only, except Max 3D+/Pro single-number tiers which add per number."""
     if game in ('power655', 'mega645'):
         main = numbers[:6]; m = len([x for x in pick['nums'] if x in main])
         if game == 'power655' and m == 6: return 'Jackpot 1', None
@@ -434,6 +440,7 @@ def selftest():
     n = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     assert settle('max3dpro', {'a': '478', 'b': '131'}, n) == ('Giải Đặc biệt', 2_000_000_000)
     assert settle('max3dpro', {'a': '131', 'b': '478'}, n) == ('Giải Phụ Đặc biệt', 400_000_000)
+    assert settle('max3dpro', {'a': '131', 'b': '478'}, n, 20000) == ('Giải Phụ Đặc biệt', 800_000_000)
     assert settle('max3dplus', {'a': '131', 'b': '478'}, n) == ('Giải Đặc biệt', 1_000_000_000)
     assert settle('max3dplus', {'a': '478', 'b': '000'}, n) == ('Giải Năm/Sáu', 150_000)
     assert settle('max3dpro', {'a': '000', 'b': '959'}, n) == ('Giải Sáu', 40_000) or settle('max3dpro', {'a': '000', 'b': '959'}, n)[1] == 40_000

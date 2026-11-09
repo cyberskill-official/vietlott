@@ -4,7 +4,8 @@ import { GAMES, addDays, bingoSlotFor, minutesOf, msFromVN, pad, slotsBetween, v
 
 /** minJackpot (đ): play the game only while its main jackpot is at least this (null = always); splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
 export type GamePlan = { on: boolean; target?: number | null; minJackpot?: number | null; splitTickets?: number | null };
-export type PlanSettings = { budget: number; buyTime: string; plan: Partial<Record<GameCode, GamePlan>> };
+/** feePct: payment fee in % of the ticket price (MoMo 3%), counted in cost and budget. */
+export type PlanSettings = { budget: number; buyTime: string; feePct?: number; plan: Partial<Record<GameCode, GamePlan>> };
 export const PRIORITY: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'power655', 'mega645', 'lotto535', 'max3dplus'];
 export const DEFAULT_PLAN: PlanSettings['plan'] = {
   bingo18: { on: true, target: null }, max3d: { on: true, target: null }, max3dpro: { on: true, target: null }, power655: { on: true, target: null },
@@ -61,7 +62,8 @@ export function pickEven<T>(list: T[], n: number): T[] {
 export type MonthPlan = { y: number; m: number; total: number; cost: number; loss: number; games: Partial<Record<GameCode, { slots: Slot[]; eligible: number; n: number; released: number }>> };
 
 export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSource): MonthPlan {
-  let remaining = Math.max(0, Math.floor((s.budget || 0) / 10000));
+  const f = (s.feePct ?? 0) / 100;
+  let remaining = Math.max(0, Math.floor((s.budget || 0) / Math.round(10000 * (1 + f))));
   const plan: MonthPlan = { y, m, total: 0, cost: 0, loss: 0, games: {} };
   const E: Partial<Record<GameCode, Slot[]>> = {};
   for (const g of PRIORITY) {
@@ -107,7 +109,7 @@ export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSou
     const G = plan.games[g]; if (!G) continue;
     G.slots.sort((a, b) => a.closeAt - b.closeAt || a.key.length - b.key.length || (a.key < b.key ? -1 : 1)); // #2 … #10 in order
     G.released = G.slots.filter((x) => x.released).length; G.n = G.slots.length - G.released;
-    plan.total += G.n; plan.cost += G.n * GAMES[g].stake; plan.loss += G.n * GAMES[g].stake * (1 - GAMES[g].rtp);
+    plan.total += G.n; plan.cost += G.n * GAMES[g].stake * (1 + f); plan.loss += G.n * GAMES[g].stake * (1 - GAMES[g].rtp + f);
   }
   return plan;
 }

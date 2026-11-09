@@ -45,6 +45,7 @@ export default function SettingsPage() {
         <h2>Ngân sách và giờ mua</h2>
         <div className="form">
           <label className="field"><span>Ngân sách mỗi tháng (đ)</span><input className="input num" type="number" min={0} step={10000} value={d.budget} onChange={(e) => set({ budget: Math.max(0, Number(e.target.value) || 0) })} /></label>
+          <label className="field"><span>Phí thanh toán (%)</span><input className="input num" type="number" min={0} max={20} step={0.1} value={d.feePct ?? 0} onChange={(e) => set({ feePct: Math.min(20, Math.max(0, Number(e.target.value) || 0)) })} /></label>
           <label className="field"><span>Giờ mua hằng ngày</span>
             <input className="input num" type="time" list="buy-presets" value={d.buyTime} onChange={(e) => e.target.value && set({ buyTime: e.target.value })} />
             <datalist id="buy-presets"><option value="08:00" /><option value="12:00" /><option value="17:30" /><option value="20:00" /></datalist>
@@ -55,6 +56,7 @@ export default function SettingsPage() {
         </div>
         <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Giờ mua, email và bộ số hoạt động thế nào</summary><ul className="plain meta">
           <li>Giờ mua quyết định kỳ nào mua được trong phiên duy nhất mỗi ngày: trước 12:28 mua được cả Lotto 13:00; từ 12:30 đến 17:43 mua được mọi kỳ 18:00 và Lotto 21:00; sau 17:45 chỉ còn Lotto 21:00 và Bingo18. Bảng kế hoạch bên dưới cập nhật theo giờ này.</li>
+          <li>Phí thanh toán: MoMo thu 3% trên tiền vé (vé 10.000 đ trả 10.300 đ). Phí được tính vào chi phí và ngân sách, ghi theo từng vé lúc bấm “Đã mua”.</li>
           <li>Email nhận thông báo khi trúng thưởng hoặc thiếu kết quả, và là địa chỉ trong tệp nhắc lịch .ics.</li>
           <li>Power và Mega luôn tránh bộ số phổ biến (toàn số ≤ 31, dãy liên tiếp, cấp số cộng): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn. Mã sinh bộ số: {d.salt}.</li>
         </ul></details>
@@ -204,7 +206,7 @@ async function saveSettings(s: Partial<Settings>) {
   const { data: { user } } = await supabase.auth.getUser();
   const row: Record<string, unknown> = {};
   if (s.budget != null) row.budget = s.budget; if (s.buyTime) row.buy_time = s.buyTime; if (s.avoidPopular != null) row.avoid_popular = s.avoidPopular;
-  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.plan) row.plan = s.plan;
+  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.feePct != null) row.fee_pct = s.feePct; if (s.plan) row.plan = s.plan;
   return supabase.from('vietlott_settings').update(row).eq('owner', user!.id);
 }
 
@@ -217,7 +219,7 @@ async function importBackup(j: any): Promise<string> {
     const iso = (v: any) => (typeof v === 'number' ? new Date(v).toISOString() : v);
     const row = t.draw_key ? { ...t, owner: undefined } : {
       id: t.id, game: t.game, draw_key: t.key, draw_date: t.drawDate, draw_ti: t.ti ?? 0, draw_id: t.drawId ?? null, draw_at: iso(t.drawAt),
-      pick: t.pick, method: t.method, stake: t.stake ?? 10000, confirmed_at: iso(t.confirmedAt), actual_won: t.actual ?? null,
+      pick: t.pick, method: t.method, stake: t.stake ?? 10000, fee: t.fee ?? 0, confirmed_at: iso(t.confirmedAt), actual_won: t.actual ?? null,
     };
     const { error } = await supabase.from('vietlott_tickets').upsert(row, { onConflict: 'id', ignoreDuplicates: true });
     if (error) closed++; else ok++;
