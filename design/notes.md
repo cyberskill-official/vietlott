@@ -81,3 +81,7 @@ Chỉ dùng token màu; không chấm trạng thái trang trí (chấm trong `.g
 - Kiểu chơi: "Ít lỗ nhất", "Trúng nhỏ đều", "Săn jackpot", mỗi kiểu một câu nói rõ sẽ mua gì; con số luôn viết "Bỏ 10.000 đ, nhận lại trung bình … đ".
 - Mọi con số có nhãn ("30 kỳ", "22 vé", "nhận lại 5.690 đ"); bảng ngân sách: vé sẽ mua, để dành cho ngày chia giải, còn dư không phải tiêu, tổng tối đa.
 - "Khóa bán" thành "Hạn mua"; vé lỡ là "Bỏ lỡ"; ghi chú "Vì sao bộ số này" bằng lời thường; bỏ ".ics", ".json", "Sổ vé", "hệ thống đăng nhập dùng chung"; thống nhất dùng "ứng dụng".
+
+## Bản 9: Lịch chơi gọn, Phương pháp dễ đọc (11/2026)
+- Lịch chơi: một dòng tóm tắt tháng (đã mua x/y vé, thanh mảnh, đã chi, đã nhận) `.summary`; dải 2 tuần `.strip` (nút ngày nhỏ, chấm theo trò, cuộn ngang trên điện thoại); vé của ngày đang chọn; lịch cả tháng gấp trong "Xem cả tháng". Bỏ vòng tròn lớn và bố cục hai cột.
+- Phương pháp: lời thường ("xổ số là may rủi", "chọn bừa", "11 / 100 số trúng có đuôi 6", "đang 15,7 tỷ, cần 46 tỷ"); phần số liệu chi tiết đổi nhãn (Cách chọn, Số lần thử, Chọn bừa, Độ lệch z, có tác dụng / chưa chắc / như chọn bừa); tên các cách chọn số trong lib/methods.ts bằng lời thường.

@@ -18,7 +18,7 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
   const { N, k: K, special } = LOTTO[game]; const T = rows.length; const start = 100;
   const mains = rows.map((d) => d.res.slice(0, K) as number[]); const specials = special ? rows.map((d) => d.res[K] as number) : null;
   const mu = (K * K) / N, varPer = K * (K / N) * (1 - K / N) * (N - K) / (N - 1);
-  const names: Record<string, string> = { random: 'Ngẫu nhiên (mốc, mô phỏng)', hot_all: 'Số nóng toàn lịch sử', hot_30: 'Số nóng 30 kỳ', hot_100: 'Số nóng 100 kỳ', cold_all: 'Số lạnh toàn lịch sử', overdue: 'Số lâu chưa ra', repeat: 'Lặp lại kỳ trước', pairs: 'Cặp số hay đi cùng kỳ trước', ml: 'Mô hình logistic (SGD trực tuyến)' };
+  const names: Record<string, string> = { random: 'Chọn bừa (để so sánh)', hot_all: 'Số hay ra nhất từ trước tới nay', hot_30: 'Số hay ra nhất 30 kỳ gần đây', hot_100: 'Số hay ra nhất 100 kỳ gần đây', cold_all: 'Số ít ra nhất từ trước tới nay', overdue: 'Số lâu chưa ra', repeat: 'Lặp lại số kỳ trước', pairs: 'Số hay ra cùng số kỳ trước', ml: 'Máy tính dự đoán (học máy)' };
   const S = Object.keys(names); const out: Record<string, { sum: number; n: number; half: number[]; hn: number[]; last200: number; l200n: number }> = {};
   for (const s of S) out[s] = { sum: 0, n: 0, half: [0, 0], hn: [0, 0], last200: 0, l200n: 0 };
   const cntAll = new Float64Array(N + 1), cnt30 = new Float64Array(N + 1), cnt100 = new Float64Array(N + 1), cnt10 = new Float64Array(N + 1), lastSeen = new Int32Array(N + 1).fill(-1);
@@ -60,11 +60,11 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
   });
   if (specials && spN) {
     const mu2 = 1 / special; const st2 = zStats(spHits, spN, mu2, mu2 * (1 - mu2));
-    table.push({ key: 'special_hot', name: 'Số đặc biệt nóng nhất (1–12)', n: spN, mean: st2.mean, baseline: mu2, z: st2.z, isSpecial: true,
+    table.push({ key: 'special_hot', name: 'Số đặc biệt hay ra nhất (1–12)', n: spN, mean: st2.mean, baseline: mu2, z: st2.z, isSpecial: true,
       halves: [spHn[0] ? spHalf[0] / spHn[0] - mu2 : 0, spHn[1] ? spHalf[1] / spHn[1] - mu2 : 0],
       pass: st2.z >= Z_THRESHOLD && spN >= MIN_N_LOTTO && spHalf[0] / Math.max(1, spHn[0]) > mu2 && spHalf[1] / Math.max(1, spHn[1]) > mu2 });
   }
-  return { game, kind: 'lotto', T, tested: T - start, table, active: table.find((r) => r.pass && !r.isSpecial) ?? null, baselineText: `${mu.toFixed(3)} số trúng/kỳ`, metric: `số trúng trung bình mỗi kỳ (${K} số)` };
+  return { game, kind: 'lotto', T, tested: T - start, table, active: table.find((r) => r.pass && !r.isSpecial) ?? null, baselineText: `trung bình trúng ${mu.toFixed(2).replace('.', ',')} số mỗi kỳ`, metric: `số trúng trung bình mỗi kỳ (${K} số)` };
 }
 
 export function evalMax3dFamily(rowsByGame: { max3d: Draw[]; max3dpro: Draw[] }): { max3d: Result; max3dpro: Result } {
@@ -72,7 +72,7 @@ export function evalMax3dFamily(rowsByGame: { max3d: Draw[]; max3dpro: Draw[] })
   for (const game of ['max3d', 'max3dpro'] as const) {
     const rows = rowsByGame[game]; const T = rows.length; const start = 100; const all20 = rows.map((d) => d.res as string[]);
     const digit = [new Float64Array(10), new Float64Array(10), new Float64Array(10)]; const numCnt = new Float64Array(1000); const lastSeen = new Int32Array(1000).fill(-1);
-    const names: Record<string, string> = { random: 'Ngẫu nhiên (mốc, 1 số)', hot_num: 'Bộ số nóng nhất', cold_num: 'Bộ số lạnh nhất', overdue_num: 'Bộ số lâu chưa ra', repeat_db: 'Lặp lại số Đặc biệt kỳ trước', units_hot: 'Chữ số hàng đơn vị nóng nhất', units_cold: 'Chữ số hàng đơn vị lạnh nhất', tens_hot: 'Chữ số hàng chục nóng nhất', hund_hot: 'Chữ số hàng trăm nóng nhất' };
+    const names: Record<string, string> = { random: 'Chọn bừa (để so sánh)', hot_num: 'Số hay ra nhất', cold_num: 'Số ít ra nhất', overdue_num: 'Số lâu chưa ra', repeat_db: 'Lặp lại số giải Đặc biệt kỳ trước', units_hot: 'Đuôi (chữ số cuối) hay ra nhất', units_cold: 'Đuôi ít ra nhất', tens_hot: 'Chữ số giữa hay ra nhất', hund_hot: 'Chữ số đầu hay ra nhất' };
     const S = Object.keys(names); const out: Record<string, { sum: number; n: number; half: number[]; hn: number[] }> = {};
     for (const s of S) out[s] = { sum: 0, n: 0, half: [0, 0], hn: [0, 0] };
     const rnd = mulberry32(20261107); const pHit = 1 - Math.pow(0.999, 20);
@@ -95,7 +95,7 @@ export function evalMax3dFamily(rowsByGame: { max3d: Draw[]; max3dpro: Draw[] })
     });
     units[game] = out.units_hot;
     res[game] = { game, kind: 'max3d', T, tested: T - start, table, active: null, unitsHot: argmax(digit[2]),
-      baselineText: `${(pHit * 100).toFixed(2)}% trúng bất kỳ 1 trong 20 số / 10% cho mỗi chữ số`, metric: 'tỷ lệ trúng (số) hoặc tỷ lệ chữ số xuất hiện (chữ số)' };
+      baselineText: `${(pHit * 100).toFixed(2).replace('.', ',')}% số trúng một giải; mỗi chữ số cuối ra 10%`, metric: 'tỷ lệ trúng (số) hoặc tỷ lệ chữ số xuất hiện (chữ số)' };
   }
   // pre-registered pooling of the two products of the family: the units-digit signal
   const pooled = { sum: units.max3d.sum + units.max3dpro.sum, n: units.max3d.n + units.max3dpro.n }; const ps = zStats(pooled.sum, pooled.n, 0.1, 0.09);
@@ -122,7 +122,7 @@ const ONE_PAY = [0, 1.2, 2.0, 3.0];
 
 export function evalBingo(rows: Draw[]): Result {
   const T = rows.length; const start = 500;
-  const names: Record<string, string> = { ln_random: 'Lớn/Nhỏ ngẫu nhiên (mốc)', ln_follow: 'Lớn/Nhỏ theo kỳ trước', ln_reverse: 'Lớn/Nhỏ ngược kỳ trước', sum_hot: 'Tổng nóng nhất 200 kỳ', sum_cold: 'Tổng lạnh nhất 200 kỳ', one_hot: '1 số: số nóng nhất 200 kỳ' };
+  const names: Record<string, string> = { ln_random: 'Lớn/Nhỏ chọn bừa (để so sánh)', ln_follow: 'Lớn/Nhỏ theo kỳ trước', ln_reverse: 'Lớn/Nhỏ ngược kỳ trước', sum_hot: 'Tổng hay ra nhất 200 kỳ', sum_cold: 'Tổng ít ra nhất 200 kỳ', one_hot: '1 số: số hay ra nhất 200 kỳ' };
   const S = Object.keys(names); const out: Record<string, { sum: number; n: number; half: number[]; hn: number[]; ret: number; pExp: number; rtpExp: number }> = {};
   for (const s of S) out[s] = { sum: 0, n: 0, half: [0, 0], hn: [0, 0], ret: 0, pExp: 0, rtpExp: 0 };
   const rnd = mulberry32(7); const sums = rows.map((d) => d.res[0] + d.res[1] + d.res[2]); const win200 = new Float64Array(19); const num200 = new Float64Array(7);
@@ -146,7 +146,7 @@ export function evalBingo(rows: Draw[]): Result {
     const rtpExp = s.startsWith('ln') ? 0.5625 : s.startsWith('sum') ? (o.n ? o.rtpExp / o.n : 0) : 0.5694;
     return { key: s, name: names[s], n: o.n, mean: st.mean, baseline: mu, z: st.z, halves: [h0, h1], rtp: o.n ? o.ret / o.n : 0, rtpExp, pass: s !== 'ln_random' && st.z >= Z_THRESHOLD && o.n >= MIN_N_BINGO && h0 > 0 && h1 > 0 };
   });
-  return { game: 'bingo18', kind: 'bingo', T, tested: out.ln_follow.n, table, active: table.find((r) => r.pass) ?? null, baselineText: 'xác suất lý thuyết của cược (Lớn/Nhỏ 37,5%; tổng theo bảng)', metric: 'tỷ lệ trúng của cược so với xác suất lý thuyết; hoàn trả thực tế' };
+  return { game: 'bingo18', kind: 'bingo', T, tested: out.ln_follow.n, table, active: table.find((r) => r.pass) ?? null, baselineText: 'trúng đúng theo xác suất của từng cửa (Lớn hoặc Nhỏ 37,5%)', metric: 'tỷ lệ trúng của cược so với xác suất lý thuyết; hoàn trả thực tế' };
 }
 
 /** What the pick derivation reads: the units digit to use per Max 3D product, or null for random. Max 3D+ follows Max 3D. */

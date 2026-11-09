@@ -79,6 +79,7 @@ export default function Plan() {
   const { ctx, err, reload } = useCtx(); const now = useNow();
   const [busy, setBusy] = useState(''); const [actErr, setActErr] = useState('');
   const [ym, setYm] = useState<[number, number] | null>(null); const [day, setDay] = useState<string | null>(null);
+  const [monthOpen, setMonthOpen] = useState(false);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   if (!ctx) return <p className="loading" role="status">Đang tính bộ số…</p>;
   if (!ctx.user) return <Guest ctx={ctx} now={now} reload={reload} />;
@@ -89,15 +90,21 @@ export default function Plan() {
   const split = rows.filter((r) => r.slot.split);
   // Count from the day the ledger starts (Thiết lập "Sổ vé tính từ ngày", else the first purchase): earlier planned draws were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = ctx.settings.startDate ?? first ?? today;
-  const month = monthRows(ctx, y, m).filter((r) => r.ticket || r.slot.date >= start);
-  const sel = day && day.startsWith(`${y}-${pad(m)}`) ? day : y === p.y && m === p.m ? today : `${y}-${pad(m)}-01`;
+  const sel = day ?? today;
+  // Two weeks from today (or from the chosen day, when it was picked further away in the month view).
+  const stripStart = sel >= today && sel <= addDays(today, 13) ? today : sel;
+  const strip = Array.from({ length: 14 }, (_, i) => addDays(stripStart, i));
+  const months = [...new Set([...strip, sel, `${y}-${pad(m)}-01`, today].map((d) => d.slice(0, 7)))];
+  const all = months.flatMap((ymd) => { const [yy, mm] = ymd.split('-').map(Number); return monthRows(ctx, yy, mm); }).filter((r) => r.ticket || r.slot.date >= start);
+  const month = all.filter((r) => r.slot.date.startsWith(`${y}-${pad(m)}`)), thisMonth = all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`));
+  const pick = (d: string, scroll = false) => { setDay(d); if (scroll) document.getElementById('day-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const stale = !ctx.lastSync || now - Date.parse(ctx.lastSync) > 36 * 3600_000;
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');
     try { await f(); await reload(); } catch (e) { setActErr((e as Error).message); }
     setBusy('');
   }
-  const shift = (d: number) => { const t = new Date(Date.UTC(y, m - 1 + d, 1)); setYm([t.getUTCFullYear(), t.getUTCMonth() + 1]); setDay(null); };
+  const shift = (d: number) => { const t = new Date(Date.UTC(y, m - 1 + d, 1)); setYm([t.getUTCFullYear(), t.getUTCMonth() + 1]); };
   const minYm = (ctx.settings.startDate ?? today).slice(0, 7), thisYm = `${y}-${pad(m)}`;
 
   return (
@@ -128,10 +135,28 @@ export default function Plan() {
       {split.length > 0 && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
       {actErr && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{actErr}</span></p>}
 
-      <div className="plan2">
-        <Calendar ctx={ctx} rows={month} y={y} m={m} now={now} sel={sel} onSel={setDay} prev={thisYm > minYm ? () => shift(-1) : undefined} next={() => shift(1)} />
-        <Day ctx={ctx} rows={month.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} />
-      </div>
+      <Summary ctx={ctx} rows={thisMonth} m={p.m} now={now} />
+      <section className="section strip" aria-label="Hai tuần tới">
+        <ol className="strip__days">
+          {strip.map((d) => {
+            const rs = all.filter((r) => r.slot.date === d && (r.ticket || !r.slot.released));
+            return (
+              <li key={d}><button type="button" className={`strip__d${d === today ? ' is-today' : ''}${d === sel ? ' is-sel' : ''}`} aria-pressed={d === sel} onClick={() => pick(d)}
+                aria-label={`${dayLabel(d, now)}: ${rs.length ? `${rs.length} vé, đã mua ${rs.filter((r) => r.ticket).length}` : 'không có vé'}${rs.some((r) => r.slot.split) ? ', ngày Lotto chia giải' : ''}`}>
+                <span className="strip__w">{d === today ? 'Nay' : WEEK[(new Date(Date.parse(d)).getUTCDay() + 6) % 7]}</span>
+                <span className="strip__n num">{Number(d.slice(8))}</span>
+                <Dots rows={rs} now={now} />
+              </button></li>
+            );
+          })}
+        </ol>
+        <p className="cal__legend meta" aria-hidden="true"><i className="dot is-open" /> cần mua <i className="dot is-bought" /> đã mua <i className="dot is-missed" /> bỏ lỡ <span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</p>
+      </section>
+      <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} />
+      <details className="more fold-sec" open={monthOpen} onToggle={(e) => setMonthOpen((e.target as HTMLDetailsElement).open)}>
+        <summary><h2>Xem cả tháng</h2><span className="meta">tháng {m}/{y}</span></summary>
+        {monthOpen && <Calendar rows={month} y={y} m={m} now={now} sel={sel} onSel={(d) => pick(d, true)} prev={thisYm > minYm ? () => shift(-1) : undefined} next={() => shift(1)} />}
+      </details>
 
       <details className="more fold-sec">
         <summary><h2>Cả nhà</h2><span className="meta">{communityCells(ctx.community)[0].v} mua hôm nay</span></summary>
@@ -174,43 +199,53 @@ function Why({ row }: { row: Row }) {
 
 /** The month as a calendar: per day, one dot per game (ring = to buy, filled = bought, faded = missed), a star on split
  *  days; a ring shows tickets bought out of the plan, with money spent and received. */
-function Calendar({ ctx, rows, y, m, now, sel, onSel, prev, next }: { ctx: Ctx; rows: Row[]; y: number; m: number; now: number; sel: string; onSel: (d: string) => void; prev?: () => void; next: () => void }) {
-  const today = vnDate(now), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
-  const live = rows.filter((r) => r.ticket || !r.slot.released), bought = live.filter((r) => r.ticket);
-  const L = ledger(ctx, now).rows.filter((r) => r.kind === 'ticket' && r.t.draw_date.startsWith(`${y}-${pad(m)}`));
-  const spent = bought.reduce((a, r) => a + r.ticket!.stake + (r.ticket!.fee ?? 0), 0), got = L.reduce((a, r) => a + (r.kind === 'ticket' ? r.got : 0), 0);
-  const share = live.length ? bought.length / live.length : 0;
+/** One dot per game for a day: ring = to buy, filled = bought, grey = missed; a star on a Lotto split day. */
+function Dots({ rows, now }: { rows: Row[]; now: number }) {
   const state = (rs: Row[]) => rs.every((r) => r.ticket) ? 'is-bought' : rs.some((r) => !r.ticket && r.slot.closeAt > now) ? 'is-open' : 'is-missed';
+  const games = [...new Set(rows.map((r) => r.game))];
+  return <span className="cal__dots">{games.map((g) => <i key={g} data-game={g} className={`dot ${state(rows.filter((r) => r.game === g))}`} />)}{rows.some((r) => r.slot.split) && <span className="cal__star"><Icon name="star" /></span>}</span>;
+}
+
+/** This month in one line: tickets bought out of the plan (with a thin bar), money spent and received. */
+function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now: number }) {
+  const live = rows.filter((r) => r.ticket || !r.slot.released), bought = live.filter((r) => r.ticket);
+  const ym = rows[0]?.slot.date.slice(0, 7) ?? '';
+  const got = ledger(ctx, now).rows.reduce((a, r) => a + (r.kind === 'ticket' && r.t.draw_date.startsWith(ym) ? r.got : 0), 0);
+  const spent = bought.reduce((a, r) => a + r.ticket!.stake + (r.ticket!.fee ?? 0), 0);
   return (
-    <section className="section cal" aria-labelledby="cal-h">
+    <div className="summary" aria-label={`Tháng ${m}`}>
+      <span className="summary__t">Tháng {m}: đã mua <b className="num">{bought.length}/{live.length}</b> vé</span>
+      <span className="summary__bar" aria-hidden="true"><i style={{ '--p': live.length ? bought.length / live.length : 0 } as React.CSSProperties} /></span>
+      <span className="meta">đã chi <b className="num">{fmtMoney(spent)}</b>, đã nhận <b className="num">{fmtMoney(got)}</b></span>
+    </div>
+  );
+}
+
+/** The whole month (folded under "Xem cả tháng"): pick a day to see its tickets above. */
+function Calendar({ rows, y, m, now, sel, onSel, prev, next }: { rows: Row[]; y: number; m: number; now: number; sel: string; onSel: (d: string) => void; prev?: () => void; next: () => void }) {
+  const today = vnDate(now), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  return (
+    <div className="cal">
       <div className="cal__head">
         <button className="iconbtn" type="button" onClick={prev} disabled={!prev} aria-label="Tháng trước"><Icon name="left" /></button>
-        <h2 id="cal-h">Tháng {m}/{y}</h2>
+        <h3>Tháng {m}/{y}</h3>
         <button className="iconbtn" type="button" onClick={next} aria-label="Tháng sau"><Icon name="right" /></button>
-      </div>
-      <div className="cal__stats">
-        <span className="cal__stat"><span className="ring" style={{ '--p': share } as React.CSSProperties} role="img" aria-label={`Đã mua ${bought.length} trên ${live.length} vé`}><span className="num">{bought.length}<small>/{live.length}</small></span></span><span className="meta">vé đã mua</span></span>
-        <span className="cal__stat"><span className="num">{fmtMoney(spent)}</span><span className="meta">đã chi</span></span>
-        <span className="cal__stat"><span className="num">{fmtMoney(got)}</span><span className="meta">đã nhận</span></span>
       </div>
       <ol className="cal__grid">
         {WEEK.map((w) => <li key={w} className="cal__w" aria-hidden="true">{w}</li>)}
         {Array.from({ length: lead }, (_, i) => <li key={`b${i}`} aria-hidden="true" />)}
         {Array.from({ length: last }, (_, i) => {
           const d = `${y}-${pad(m)}-${pad(i + 1)}`; const rs = rows.filter((r) => r.slot.date === d && (r.ticket || !r.slot.released));
-          const games = [...new Set(rs.map((r) => r.game))]; const isSplit = rs.some((r) => r.slot.split);
           return (
             <li key={d}><button type="button" className={`cal__d${d === today ? ' is-today' : ''}${d === sel ? ' is-sel' : ''}${d < today ? ' is-past' : ''}`} aria-pressed={d === sel}
-              aria-label={`${i + 1}/${m}: ${rs.length ? `${rs.length} vé, đã mua ${rs.filter((r) => r.ticket).length}` : 'không có vé'}${isSplit ? ', ngày Lotto chia giải' : ''}`} onClick={() => onSel(d)}>
+              aria-label={`${i + 1}/${m}: ${rs.length ? `${rs.length} vé, đã mua ${rs.filter((r) => r.ticket).length}` : 'không có vé'}${rs.some((r) => r.slot.split) ? ', ngày Lotto chia giải' : ''}`} onClick={() => onSel(d)}>
               <span className="cal__n num">{i + 1}</span>
-              {isSplit && <span className="cal__star"><Icon name="star" /></span>}
-              <span className="cal__dots">{games.map((g) => <i key={g} data-game={g} className={`dot ${state(rs.filter((r) => r.game === g))}`} />)}</span>
+              <Dots rows={rs} now={now} />
             </button></li>
           );
         })}
       </ol>
-      <p className="cal__legend meta" aria-hidden="true"><i className="dot is-open" /> cần mua <i className="dot is-bought" /> đã mua <i className="dot is-missed" /> bỏ lỡ <span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</p>
-    </section>
+    </div>
   );
 }
 
