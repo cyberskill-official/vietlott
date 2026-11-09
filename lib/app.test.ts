@@ -39,18 +39,17 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
   assert.equal(rows.find((r) => r.game === 'power655')?.ticket?.id, t.id);
 });
 
-test('parseResult: canonical format or null', async () => {
-  const { parseResult, icsText } = await import('./app.ts');
-  assert.deepEqual(parseResult('power655', '20 6 34 41 49 52 36'), [6, 20, 34, 41, 49, 52, 36]);
-  assert.equal(parseResult('power655', '1 12 21 28 30 44'), null);          // 6 numbers: the known mis-crawl shape
-  assert.equal(parseResult('power655', '6 20 34 41 49 52 20'), null);       // special repeats a main number
-  assert.deepEqual(parseResult('lotto535', '07 09 10 16 19 09'), [7, 9, 10, 16, 19, 9]);
-  assert.equal(parseResult('lotto535', '07 09 10 16 19 13'), null);
-  assert.equal(parseResult('mega645', '1 2 3 4 5 46'), null);
-  assert.deepEqual(parseResult('bingo18', '2,4,6'), [2, 4, 6]);
-  const m = '478 131 273 921 479 617 266 626 519 555 548 546 959 827 782 648 151 103 534 523';
-  assert.deepEqual(parseResult('max3dpro', m), m.split(' '));
-  assert.equal(parseResult('max3d', m.replace('478', '47')), null);
+test('parsePick: a ticket typed in by the player, or null; icsText', async () => {
+  const { parsePick, icsText, momoFee } = await import('./app.ts');
+  assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
+  assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
+  assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
+  assert.deepEqual(parsePick('lotto535', '03 21 27 29 30 ĐB 08'), { nums: [3, 21, 27, 29, 30], special: 8 }); // as the app prints it
+  assert.equal(parsePick('lotto535', '03 21 27 29 30 13'), null);
+  assert.deepEqual(parsePick('max3d', '516'), { num: '516' }); assert.deepEqual(parsePick('max3dpro', '156 036'), { a: '156', b: '036' });
+  assert.equal(parsePick('max3dplus', '156 36'), null); assert.equal(parsePick('max3d', '5160'), null);
+  assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } }); assert.equal(parsePick('bingo18', '7'), null);
+  assert.equal(momoFee(10000), 300); assert.equal(momoFee(20000), 600);
   const ics = icsText({ buyTime: '17:30', email: 'a@b.c' }, 15);
   assert.ok(ics.includes('DTSTART;TZID=Asia/Ho_Chi_Minh:20261108T173000') && ics.includes('TRIGGER:-PT15M') && ics.includes('ATTENDEE:mailto:a@b.c'));
 });

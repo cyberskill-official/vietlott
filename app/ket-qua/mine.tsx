@@ -5,8 +5,7 @@ import { GAMES } from '@/lib/schedule';
 import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, pickText, supabase, type Ctx } from '@/lib/app';
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
-  const L = ledger(ctx, now); const pooled = ctx.pools.length > 0 || ctx.tickets.some((t) => t.pool_id);
-  const poolName = (id: string | null) => ctx.pools.find((x) => x.id === id)?.name ?? (id ? 'hội đã rời' : '—');
+  const L = ledger(ctx, now);
   return (
     <section className="section" aria-labelledby="mine-h">
       <h2 id="mine-h">Vé của tôi</h2>
@@ -18,9 +17,9 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
       <details className="more hint"><summary>Cách tính tiền chi và tiền nhận</summary><p className="meta">Chi là giá vé cộng phí MoMo nếu trả qua MoMo; kỳ có trong kế hoạch mà không mua trước giờ khóa ghi là “không chơi”, chi 0 đ. Nhận là tiền thưởng sau thuế, tính tự động theo số tiền Vietlott đã trả cho mỗi vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” để ghi số đúng.</p></details>
       <div className="scroll fold">
         <table>
-          <thead><tr><th>Trò và giờ quay</th><th>Kỳ</th><th>Bộ số</th><th>Trạng thái</th><th>Giải</th><th className="num">Chi</th><th className="num">Nhận</th>{pooled && <th>Hội</th>}</tr></thead>
+          <thead><tr><th>Trò và giờ quay</th><th>Kỳ</th><th>Bộ số</th><th>Trạng thái</th><th>Giải</th><th className="num">Chi</th><th className="num">Nhận</th></tr></thead>
           <tbody>
-            {L.rows.length === 0 && <tr><td colSpan={8} className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Đã mua vé này” ở Hôm nay.</td></tr>}
+            {L.rows.length === 0 && <tr><td colSpan={8} className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Đã mua” ở Lịch chơi.</td></tr>}
             {L.rows.map((r) => r.kind === 'ticket' ? (
               <tr key={r.t.id} data-game={r.t.game}>
                 <td className="full"><span className="game">{GAMES[r.t.game].name}</span> <span className="num nowrap">{fmtVN(r.at)}</span></td>
@@ -31,7 +30,6 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
                 <td className="num nowrap" data-l="Chi">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</td>
                 <td className="num" data-l="Nhận">{r.status === 'settled' || r.status === 'provisional'
                   ? <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /> : '—'}</td>
-                {pooled && <td data-l="Hội">{poolName(r.t.pool_id)}</td>}
               </tr>
             ) : (
               <tr key={`${r.game}_${r.slot.key}`} className="dim" data-game={r.game}>
@@ -42,7 +40,6 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
                 <td data-l="Giải">—</td>
                 <td className="num nowrap" data-l="Chi">{fmtMoney(0)}</td>
                 <td className="num" data-l="Nhận">—</td>
-                {pooled && <td data-l="Hội">—</td>}
               </tr>
             ))}
           </tbody>

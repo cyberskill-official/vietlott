@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Maintenance (handoff M5). Env: SUPABASE_URL, SUPABASE_SERVICE_KEY; optional RESEND_API_KEY, RESEND_FROM, NOTIFY_EMAIL.
   python crawler/maintain.py watchdog        exit 1 (and email) when the last successful crawl is older than 36 h
-  python crawler/maintain.py backup DIR      dump the data that cannot be re-crawled (settings and their history, tickets, settlements, pools and members, profiles, reactions, manual results) to DIR/*.json
+  python crawler/maintain.py backup DIR      dump the data that cannot be re-crawled (settings and their history, tickets, settlements, profiles, reactions, manual results) to DIR/*.json
   python crawler/maintain.py restore DIR     upsert those files back (service key: bypasses RLS, so past tickets restore too)
   python crawler/maintain.py crawl-failed RUN_URL LOG...   email the end of each log (crawl.yml runs it when a step fails)
   python crawler/maintain.py deploy-check SITE SHA COMMITTED_AT   email when SITE/version is not main's head an hour after its commit
@@ -11,15 +11,13 @@ import requests
 from crawl import Supa, VN
 
 STALE_HOURS = 36  # crawls run 3x/day; 36 h = ~4 missed runs in a row, caught by the daily watchdog within ~2 days
-TABLES = {  # file -> (table, filters, order, on_conflict); restore order matters (tickets reference pools, settlements reference tickets)
+TABLES = {  # file -> (table, filters, order, on_conflict); restore order matters (settlements reference tickets)
     'settings': ('settings', {}, 'owner', 'owner'),
     'settings_history': ('settings_history', {}, 'owner,effective_from', 'owner,effective_from'),
-    'pools': ('pools', {}, 'id', 'id'),
     'tickets': ('tickets', {}, 'id', 'id'),
     'settlements': ('settlements', {}, 'ticket_id', 'ticket_id'),
-    # handoff 2: nicknames, pool membership, 🎉
+    # handoff 2: nicknames, 🎉
     'profiles': ('profiles', {}, 'owner', 'owner'),
-    'pool_members': ('pool_members', {}, 'pool_id,owner', 'pool_id,owner'),
     'reactions': ('reactions', {}, 'key,owner', 'key,owner'),
     'manual_sources': ('draw_sources', {'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual,press)'}, 'game,draw_id,source', 'game,draw_id,source'),  # html:* rows are re-crawlable (backfill.py)
 }

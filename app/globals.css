@@ -299,10 +299,6 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .cover__grid li small { font-size: 0.6875rem; font-weight: 500; }
 .cover__grid[style*="--cols: 5"] { max-width: none; }
 
-/* ---- Hội (Sổ vé) */
-.pool { margin-top: var(--space-md); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); display: grid; gap: var(--space-xs); }
-.pool__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
-.pool__head .btn { margin-left: auto; }
 .code { padding: 1px var(--space-xs); border-radius: 6px; background: var(--color-paper-2); color: var(--color-ink); font-family: var(--font-display); font-weight: 700; letter-spacing: 0.08em; user-select: all; }
 .stack-sm { display: grid; gap: var(--space-3xs); }
 .input.grow { flex: 1 1 10em; width: auto; min-width: 0; }
@@ -441,3 +437,66 @@ details.method > summary .game { flex: none; }
 .cards h3::before { content: counter(card) ". "; color: var(--color-accent); }
 @media (max-width: 30rem) { .bars li { grid-template-columns: 1fr auto; } .bars__b { grid-column: 1 / -1; grid-row: 2; } }
 .chips.plain { flex-wrap: wrap; overflow: visible; }
+/* ---- Lịch chơi: one-tap buying with options, month calendar, the chosen day */
+.buy { display: grid; gap: var(--space-xs); justify-items: start; }
+.buy__row { display: inline-flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+.buy__sum { display: inline-flex; align-items: center; gap: var(--space-2xs); font-weight: 600; }
+.buy__opts { display: grid; gap: var(--space-xs); padding: var(--space-sm); border: 1px dashed var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); width: min(100%, 26rem); }
+.pay { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.seg { display: inline-flex; border: 1.5px solid var(--color-rule); border-radius: var(--radius-pill); overflow: hidden; background: var(--color-card); }
+.seg button { min-height: 36px; padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-ink-2); font-weight: 600; font-size: var(--text-sm); }
+.seg button + button { border-left: 1px solid var(--color-rule); }
+.seg button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
+.cal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.cal__head h2 { margin: 0; }
+.cal__stats { display: flex; align-items: center; gap: var(--space-lg); margin: var(--space-sm) 0; }
+.cal__stat { display: grid; }
+.cal__stat .num { font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); }
+.ring { --p: 0; display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: conic-gradient(var(--color-accent) calc(var(--p) * 360deg), var(--color-paper-3) 0); flex: none; }
+.ring > span { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: var(--color-card); font-weight: 700; font-size: var(--text-sm); }
+.ring small { color: var(--color-muted); font-weight: 500; }
+.cal__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal__w { text-align: center; font-size: var(--text-xs); color: var(--color-muted); font-weight: 600; padding-bottom: 2px; }
+.cal__d { position: relative; width: 100%; min-height: 56px; display: grid; align-content: space-between; justify-items: center; gap: 2px; padding: 6px 2px; border: 1px solid var(--color-rule); border-radius: 10px; background: var(--color-card); color: var(--color-ink); transition: background-color var(--dur-micro), border-color var(--dur-micro); }
+.cal__d:hover { background: var(--color-paper-2); }
+.cal__d.is-past { background: var(--color-paper-2); }
+.cal__d.is-past .cal__n { color: var(--color-muted); }
+.cal__d.is-today { border: 2px solid var(--color-accent); }
+.cal__d.is-sel { background: var(--color-accent-soft); border-color: var(--color-accent); }
+.cal__n { font-size: var(--text-sm); font-weight: 600; }
+.cal__star { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: var(--color-warn); }
+.cal__star svg { width: 100%; height: 100%; fill: currentColor; }
+.cal__dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; min-height: 8px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--game-fill, var(--color-ink-2)); background: transparent; vertical-align: middle; }
+.dot.is-bought { background: var(--game-fill, var(--color-ink-2)); }
+.dot.is-missed { border-color: var(--color-rule); background: var(--color-rule); }
+.cal__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin-top: var(--space-xs); }
+.cal__legend .cal__star { position: static; display: inline-block; }
+.dayrows { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
+.dayrow { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); border: 1px solid var(--color-rule); border-left: 5px solid var(--game-fill); }
+.dayrow.is-done { background: color-mix(in oklab, var(--color-success-soft) 55%, var(--color-card)); }
+.dayrow.is-closed { background: var(--color-paper-2); }
+.dayrow__t { color: var(--color-muted); font-size: var(--text-sm); }
+.dayrow__act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
+.dayrow .tag svg, .split .tag svg { width: 12px; height: 12px; fill: currentColor; }
+.skipline { margin-top: var(--space-xs); }
+@media (max-width: 48rem) {
+  .dayrow { grid-template-columns: auto auto minmax(0, 1fr); }
+  .dayrow__act { grid-column: 1 / -1; justify-content: flex-start; }
+  .cal__d { min-height: 48px; }
+}
+.dayrow__act:has(.buy__opts) { grid-column: 1 / -1; justify-content: flex-start; }
+.buy__opts .seg { justify-self: start; }
+.cards__big { display: block; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; color: var(--color-accent); line-height: 1.1; }
+.cards li > .meta { margin: var(--space-2xs) 0 0; }
+.meter { display: grid; gap: 4px; margin: var(--space-xs) 0; }
+.meter__l { display: flex; justify-content: space-between; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
+.meter__b { height: 10px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
+.meter__b i { display: block; height: 100%; width: calc(var(--w) * 100%); background: var(--game-fill); border-radius: inherit; }
+.nope { list-style: none; margin: 0 0 var(--space-xs); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.nope li { display: inline-flex; align-items: center; gap: 4px; padding: 4px var(--space-sm); border-radius: var(--radius-pill); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); text-decoration: line-through; text-decoration-color: var(--color-error); }
+.nope svg { width: 14px; height: 14px; color: var(--color-error); }
+.reach { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-xs); }
+.reach b { margin-left: 2px; }
+.choice__games { display: flex; gap: 4px; }
+.choice__n b { font-size: var(--text-lg); font-family: var(--font-display); }
