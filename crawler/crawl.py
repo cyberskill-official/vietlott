@@ -208,6 +208,13 @@ def fetch_web(src, game, date=None):
 PREFIX = 'vietlott_'  # tables live in the shared 'playground' project
 
 
+def uniform(rows):
+    """PostgREST rejects a bulk insert whose rows have different keys (PGRST102): give every row every key, missing = null.
+    E.g. settlements mix open tickets {ticket_id, status} with settled ones that also carry prize fields."""
+    keys = list(dict.fromkeys(k for r in rows for k in r))
+    return [{k: r.get(k) for k in keys} for r in rows]
+
+
 class Supa:
     def __init__(self, url, key):
         self.url = url.rstrip('/') + '/rest/v1'; self.h = {'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
@@ -227,7 +234,7 @@ class Supa:
 
     def upsert(self, table, rows, on_conflict):
         if not rows: return
-        h = dict(self.h); h['Prefer'] = 'resolution=merge-duplicates,return=minimal'
+        rows = uniform(rows); h = dict(self.h); h['Prefer'] = 'resolution=merge-duplicates,return=minimal'
         for i in range(0, len(rows), 500):
             r = requests.post(f'{self.url}/{PREFIX}{table}?on_conflict={on_conflict}', headers=h, data=json.dumps(rows[i:i + 500], default=str), timeout=120)
             if r.status_code >= 300: raise RuntimeError(f'{table} upsert failed {r.status_code}: {r.text[:300]}')
@@ -481,6 +488,7 @@ def selftest():
     assert split_date([L('2026-07-16', '21:00:00', 12.2e9), L('2026-07-17', '13:00:00', 13.6e9)]) == '2026-07-17'  # crossed at 21:00: next day
     assert split_date([L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9), L('2026-09-08', '13:00:00', 17e9), L('2026-09-08', '21:00:00', 36e9)]) is None  # paid out
     assert split_date([L('2026-05-13', '13:00:00', 12.2e9), L('2026-05-14', '13:00:00', 15.2e9, 1)]) is None  # won before the split
+    assert uniform([{'ticket_id': 'a', 'status': 'open'}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]) == [{'ticket_id': 'a', 'status': 'open', 'prize_rule': None}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]
     assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order
