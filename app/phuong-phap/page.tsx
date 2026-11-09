@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
-import { fmtMoney, fmtPct, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
+import { climbs, fmtMoney, fmtPct, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
 import { breakEven, expectedReturn, returnFloor, type Market } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
@@ -13,6 +13,22 @@ const ORDER = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'
 const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
 const dec = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
 
+/** A jackpot draw by draw over the last 3 years, against the size worth buying now (dashed), and how often it got there. */
+function JackpotChart({ series, need }: { series: { day: string; j: number }[]; need: number }) {
+  if (series.length < 2) return null;
+  const top = Math.max(need, ...series.map((p) => p.j)) * 1.1, y = (v: number) => 40 - (v / top) * 38, c = climbs(series, need);
+  const pts = series.map((p, i) => `${(i / (series.length - 1)) * 100},${y(p.j)}`).join(' ');
+  const d = (day: string) => day.split('-').reverse().slice(0, 2).join('/'), first = series[0].day;
+  return (
+    <figure className="jchart">
+      <svg viewBox="0 0 100 42" preserveAspectRatio="none" role="img" aria-label={`Jackpot từ ${d(first)} đến nay; vượt mức đáng mua ${c.n} lần`}>
+        <line className="jchart__need" x1="0" x2="100" y1={y(need)} y2={y(need)} vectorEffect="non-scaling-stroke" />
+        <polyline className="jchart__line" points={pts} vectorEffect="non-scaling-stroke" />
+      </svg>
+      <figcaption className="meta">Từ {d(first)}/{first.slice(0, 4)}: {c.n ? `vượt mức đáng mua ${c.n} lần, gần nhất ${d(c.last!)}` : 'chưa lần nào vượt mức đáng mua'}. Nét đứt là mức cần hiện nay.</figcaption>
+    </figure>
+  );
+}
 type Methods = Record<string, Result> & { computedAt: string; market?: Market; special?: { special: number; ratio: number } | null };
 
 export default function MethodsPage() {
@@ -21,6 +37,13 @@ export default function MethodsPage() {
   useEffect(() => {
     supabase.from('vietlott_sync_runs').select('methods:summary->methods').not('summary->methods', 'is', null).order('id', { ascending: false }).limit(1)
       .then(({ data, error }) => (error ? setErr(error.message) : setM((data?.[0] as any)?.methods ?? null)));
+  }, []);
+  // the last 3 years of Power and Mega jackpots, one value per draw, for the charts under the meters
+  const [jp, setJp] = useState<Record<'power655' | 'mega645', { day: string; j: number }[]> | null>(null);
+  useEffect(() => {
+    const since = new Date(Date.now() - 3 * 365 * 86400_000).toISOString().slice(0, 10);
+    supabase.from('vietlott_draws').select('game,draw_date,jackpot').in('game', ['power655', 'mega645']).not('jackpot', 'is', null).gte('draw_date', since).order('draw_date')
+      .then(({ data }) => { const of = (g: string) => (data ?? []).filter((r) => r.game === g).map((r) => ({ day: r.draw_date as string, j: Number(r.jackpot) })); setJp({ power655: of('power655'), mega645: of('mega645') }); });
   }, []);
   if (err || cerr) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err || cerr}</span></p>;
   if (m === undefined || !ctx) return <p className="loading" role="status">Đang tải…</p>;
@@ -56,6 +79,7 @@ export default function MethodsPage() {
                 <div key={g} className="meter" data-game={g}>
                   <span className="meter__l"><span className="game">{GAMES[g].name}</span><span className="num">đang {nowJ ? fmtTy(nowJ) : '?'}, cần {fmtTy(be)}</span></span>
                   <span className="meter__b" role="img" aria-label={`Jackpot ${nowJ ? fmtTy(nowJ) : 'chưa rõ'}, cần ${fmtTy(be)}`}><i style={{ '--w': Math.min(1, (nowJ ?? 0) / be) } as React.CSSProperties} /></span>
+                  <JackpotChart series={jp?.[g] ?? []} need={be} />
                 </div>
               );
             })}</div>

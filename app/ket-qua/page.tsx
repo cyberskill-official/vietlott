@@ -33,6 +33,9 @@ export default function Results() {
     return () => { live = false; };
   }, [game, before]);
 
+  // opened from the "Dò vé" shortcut (manifest): scroll there once Vé của tôi above it has loaded and stopped moving it
+  useEffect(() => { if (ctx && location.hash === '#check-h') requestAnimationFrame(() => document.getElementById('check-h')?.scrollIntoView({ block: 'start' })); }, [!!ctx]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   const missing = ctx && game !== 'bingo18' ? missingDraws(game, ctx.last[game], now) : [];
 

@@ -15,13 +15,14 @@ decisions that changed it along the way.
 ## What players see
 - **Lịch chơi** (`/`): the next ticket to buy (game, draw, numbers, countdown to sale close, "Tôi đã mua" with price,
   payment and own numbers behind the options button), the month in one line, a 14-day strip with one dot per game, and
-  the chosen day's tickets: buy, undo, bought, missed, or a greyed "Không mua" card with the jackpot now against the
+  the chosen day's tickets (numbers can be copied or read aloud): buy, undo, bought, missed, or a greyed "Không mua" card with the jackpot now against the
   size that would make it worth buying. A Lotto 5/35 split day gets one card for all its tickets.
 - **Kết quả** (`/ket-qua`): Vé của tôi (net first, then spent and received; each ticket with the draw's numbers and its
-  own numbers that did not come out faded; "Tổng kết tháng" month by month), "Dò vé" (any ticket against one of the last
+  own numbers that did not come out faded; "Tổng kết tháng" month by month; "Thống kê của tôi"), "Dò vé" (any ticket against one of the last
   30 draws, guests too), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
   every game, 30 at a time with "Xem thêm". `/so-ve` redirects here.
-- **Phương pháp**: money back per 10.000 đ for each game, the four things the app does about it, the number-picking
+- **Phương pháp**: money back per 10.000 đ for each game, the four things the app does about it (with 3 years of
+  Power and Mega jackpots against the size worth buying), the number-picking
   methods tested and rejected, and the full statistics folded.
 - **Thiết lập**: the plan wizard (budget, buying time, strategy, per-game switches; the "Áp dụng kế hoạch" bar follows
   the screen while there are unapplied changes; "Nếu chơi như vậy 1 năm thì sao?" plays the plan's year 400 times),
@@ -30,7 +31,8 @@ decisions that changed it along the way.
 - **Guests** get a public home page (how it works, next draws, money back per game), Kết quả and Phương pháp.
 - `/chinh-sach-rieng-tu` is the privacy policy (Google sign-in needs it) and `/ung-ho` is "Ủng hộ tác giả" (the author's
   MoMo fund QR, `public/momo-qr.jpg`). Both are linked at the bottom of the guest home page and of Thiết lập.
-- Phones get a bottom tab bar, and the app installs to the home screen (manifest plus icons drawn from the logo).
+- Phones get a bottom tab bar, and the app installs to the home screen (manifest plus icons drawn from the logo,
+  shortcuts Vé hôm nay / Dò vé / Kết quả on a long press).
 
 ## Run it
 Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
@@ -210,7 +212,8 @@ Each has one function or type that answers "what state is this in now?". Change 
   live project would show up in shared numbers.
 - **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
   back; fails on any FAIL line. Needs the secret `SUPABASE_ACCESS_TOKEN` (a Supabase personal access token).
-- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT.
+- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT: the buying reminder, and
+  "Bạn đã mua chưa?" 45 minutes after the buying time when the player has no ticket of that day.
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key
     batches like PostgREST), so broken code never writes.

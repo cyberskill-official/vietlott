@@ -91,3 +91,31 @@ test('state machines: slotState, resultOf, accountState, isPaused', async () => 
   assert.equal(accountState({ user: { user_metadata: {} } }), 'unregistered'); assert.equal(accountState({ user: { user_metadata: { app: 'vietlott' } } }), 'registered');
   assert.equal(isPaused('2026-11-15', '2026-11-10'), true); assert.equal(isPaused('2026-11-10', '2026-11-10'), false); assert.equal(isPaused(null, '2026-11-10'), false);
 });
+
+test('spoken: numbers read one by one, Max 3D digit by digit', async () => {
+  const { spoken } = await import('./app.ts');
+  assert.equal(spoken('power655', { nums: [5, 14, 27, 28, 33, 36] }), 'Power 6 trên 55: 5, 14, 27, 28, 33, 36.');
+  assert.equal(spoken('lotto535', { nums: [3, 21, 27, 29, 30], special: 8 }), 'Lotto 5 trên 35: 3, 21, 27, 29, 30, số đặc biệt 8.');
+  assert.equal(spoken('max3dplus', { a: '056', b: '696' }), 'Max 3D+: 0 5 6, rồi 6 9 6.');
+  assert.equal(spoken('bingo18', { bet: { type: 'one', num: 4 } }), 'Bingo18: cược 1 số, số 4.');
+});
+
+test('myStats: budget streak, biggest prize, per game against the average', async () => {
+  const { myStats } = await import('./app.ts');
+  const tk = (id: string, game: string, date: string, got: number, status = 'settled', stake = 10000) => ({ kind: 'ticket', at: 0, status, label: null, got, t: { id, game, draw_date: date, stake, fee: 300 } }) as any;
+  const rows = [tk('a', 'max3d', '2026-09-05', 0), tk('b', 'max3d', '2026-10-05', 100000), tk('c', 'bingo18', '2026-11-05', 12000), tk('d', 'max3d', '2026-11-09', 0, 'open')];
+  const ctx = { tickets: [], history: [], settings: { budget: 1_000_000, buyTime: '17:30', plan: {} } } as any;
+  const s = myStats(ctx, rows, msFromVN('2026-11-10', 10, 0));
+  assert.equal(s.streak, 3);                                   // Nov, Oct, Sep all within 1 tr
+  assert.equal(s.best?.t.id, 'b'); assert.equal(s.tickets, 4);
+  assert.deepEqual(s.games.map((g) => [g.game, g.n, g.won, g.back]), [['bingo18', 1, 1, 12000], ['max3d', 2, 1, 50000]]);  // open ticket left out
+  const over = myStats({ ...ctx, settings: { ...ctx.settings, budget: 15000 } }, rows, msFromVN('2026-11-10', 10, 0));
+  assert.equal(over.streak, 0);                                // Nov: 20.600 đ > 15.000 đ
+});
+
+test('climbs: each rise past the threshold counted once, with the last day above it', async () => {
+  const { climbs } = await import('./app.ts');
+  const s = [31, 47, 48, 12, 50].map((j, i) => ({ day: `2026-10-0${i + 1}`, j: j * 1e9 }));
+  assert.deepEqual(climbs(s, 46e9), { n: 2, last: '2026-10-05' });
+  assert.deepEqual(climbs(s, 60e9), { n: 0, last: null });
+});
