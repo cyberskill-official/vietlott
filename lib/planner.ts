@@ -2,11 +2,17 @@
 import type { GameCode } from './picks.ts';
 import { GAMES, addDays, bingoSlotFor, minutesOf, msFromVN, pad, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 
-/** minJackpot (đ): play the game only while its main jackpot is at least this (null = always); splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
-export type GamePlan = { on: boolean; target?: number | null; minJackpot?: number | null; splitTickets?: number | null };
-/** feePct: payment fee in % of the ticket price (MoMo 3%), counted in cost and budget. */
-export type PlanSettings = { budget: number; buyTime: string; feePct?: number; plan: Partial<Record<GameCode, GamePlan>> };
-export const PRIORITY: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'power655', 'mega645', 'lotto535', 'max3dplus'];
+/** splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
+export type GamePlan = { on: boolean; target?: number | null; splitTickets?: number | null };
+/** feePct: payment fee in % of the ticket price (MoMo 3%), counted in cost and budget.
+ *  jackpotCap: at most this % of the budget on Power 6/55 + Mega 6/45 tickets (default 30), so a long jackpot run cannot
+ *  turn the month into a 1-in-millions bet. */
+export type PlanSettings = { budget: number; buyTime: string; feePct?: number; jackpotCap?: number; plan: Partial<Record<GameCode, GamePlan>> };
+export const DEFAULT_JACKPOT_CAP = 30;
+/** Fixed-prize games: their return does not depend on jackpots. The best of them is the floor a jackpot draw must beat. */
+export const FIXED: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'max3dplus'];
+/** Jackpot games, in base-plan order only: whether a draw is actually bought depends on its expected return (see monthPlan). */
+export const JACKPOT: GameCode[] = ['power655', 'mega645', 'lotto535'];
 export const DEFAULT_PLAN: PlanSettings['plan'] = {
   bingo18: { on: true, target: null }, max3d: { on: true, target: null }, max3dpro: { on: true, target: null }, power655: { on: true, target: null },
   mega645: { on: true, target: null }, lotto535: { on: true, target: null }, max3dplus: { on: false, target: null },
@@ -14,17 +20,26 @@ export const DEFAULT_PLAN: PlanSettings['plan'] = {
 
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-// ---- jackpots (from vietlott_sync_runs.summary.jackpots; absent = today's behaviour)
+// ---- jackpots and market (from vietlott_sync_runs.summary; absent = no jackpot rules)
+/** Published by scripts/methods.ts after each crawl (summary.market), fitted on vietlott_draws.prizes.
+ *  sales: tickets sold ≈ a·J^b for a draw whose main jackpot is J (from 3-match winners ÷ their odds).
+ *  splitReturn: mean realised return after tax of the last 6 Lotto 5/35 split-day draws (all prizes paid ÷ tickets sold). */
+export type Market = { sales: Partial<Record<'power655' | 'mega645', [number, number]>>; splitReturn: number; splitN?: number };
+/** Fit of 2026-11-09 (600 recent draws each; 6 split-day draws #806–#988); used until a crawl publishes its own. */
+export const DEFAULT_MARKET: Market = { sales: { power655: [0.1234, 0.655], mega645: [2.523, 0.536] }, splitReturn: 1.0 };
 export type Jackpots = {
   at?: number; // crawl time (ms); split_next then applies only to the first 21:00 draw after it. Absent: to every 21:00 draw.
+  market?: Market | null;
+  boost?: Partial<Record<GameCode, number>> | null; // fixed-prize return multiplier from the Max 3D units-digit signal (mean / 10%)
   power655?: { jackpot1: number | null; jackpot2: number | null } | null;
   mega645?: { jackpot: number | null } | null;
-  lotto535?: { jackpot: number | null; split_next?: boolean | null } | null;
+  // split_date: the 21:00 draw that shares the pool out (the day after the jackpot passed 12 tỷ); runs before it had only split_next
+  lotto535?: { jackpot: number | null; split_next?: boolean | null; split_date?: string | null } | null;
 };
 /** Jackpots in force at a moment (the latest crawl at or before it); a plain object means "the same at every moment". */
 export type JackpotSource = Jackpots | ((ms: number) => Jackpots | null) | null | undefined;
 const jkAt = (jk: JackpotSource, ms: number): Jackpots | null => (typeof jk === 'function' ? jk(ms) : jk) ?? null;
-/** The jackpot the minJackpot rule compares against (Power: Jackpot 1). undefined when the game has none or it is unknown. */
+/** The game's main jackpot (Power: Jackpot 1). undefined when the game has none or it is unknown. */
 export const mainJackpot = (g: GameCode, jk: Jackpots | null | undefined) =>
   (g === 'power655' ? jk?.power655?.jackpot1 : g === 'mega645' ? jk?.mega645?.jackpot : g === 'lotto535' ? jk?.lotto535?.jackpot : null) ?? undefined;
 
@@ -34,14 +49,30 @@ export const mainJackpot = (g: GameCode, jk: Jackpots | null | undefined) =>
  *  Mega 6/45: 1/C(45,6) = 1/8,145,060. Lotto 5/35 Độc đắc: 5 of 35 and the special 1–12 → 1/(C(35,5)·12) = 1/3,895,584. */
 export const JACKPOT_ODDS = { power655: { jackpot1: 28_989_675, jackpot2: 28_989_675 / 6 }, mega645: { jackpot: 8_145_060 }, lotto535: { jackpot: 324_632 * 12 } } as const;
 
-/** Expected return of one ticket as a fraction of its price: fixed-prize RTP + Σ jackpot / odds / stake.
- *  Gross (before the 10% tax on the part above 10 tr) and ignores sharing a jackpot with other winners; an unknown jackpot adds 0. */
-export function expectedReturn(game: GameCode, jk: Jackpots | null | undefined): number {
-  let r = GAMES[game].rtp;
+const TAX_FREE = 20_000_000; // 10% tax on the part of one ticket's prize above 20 tr (from 1/7/2026)
+const afterTax = (v: number) => (v <= TAX_FREE ? v : v - 0.1 * (v - TAX_FREE));
+/** Share of a jackpot one winning ticket keeps when the other winners are Poisson(λ): E[1 / (1 + K)] = (1 − e^−λ) / λ. */
+const keptShare = (lambda: number) => (lambda < 1e-9 ? 1 : (1 - Math.exp(-lambda)) / lambda);
+
+/** Expected return of one ticket as a fraction of its price, before the payment fee (the same for every game).
+ *  Fixed prizes: RTP × the units-digit boost. Jackpot tiers: jackpot after tax × the share kept when other tickets also win
+ *  (sales from market.sales at that jackpot) ÷ odds. Lotto 5/35 split draw: the realised return of recent split days.
+ *  An unknown jackpot adds 0. */
+export function expectedReturn(game: GameCode, jk: Jackpots | null | undefined, split = false): number {
+  const mk = jk?.market ?? DEFAULT_MARKET;
+  if (split && game === 'lotto535') return mk.splitReturn;
+  let r = GAMES[game].rtp * (jk?.boost?.[game] ?? 1);
   const tiers = JACKPOT_ODDS[game as keyof typeof JACKPOT_ODDS] as Record<string, number> | undefined;
-  const j = jk?.[game as keyof Jackpots] as Record<string, number | null | undefined> | null | undefined;
-  if (tiers && j) for (const t in tiers) r += (j[t] ?? 0) / tiers[t] / GAMES[game].stake;
+  const j = jk?.[game as 'power655'] as Record<string, number | null | undefined> | null | undefined;
+  if (tiers && j) {
+    const fit = mk.sales[game as 'power655']; const sales = fit ? fit[0] * (mainJackpot(game, jk) ?? 0) ** fit[1] : 0;
+    for (const t in tiers) r += afterTax(j[t] ?? 0) * keptShare(sales / tiers[t]) / tiers[t] / GAMES[game].stake;
+  }
   return r;
+}
+/** The return a jackpot draw must reach to be bought: the best enabled fixed-prize game's (0 when none is enabled). */
+export function returnFloor(s: PlanSettings, jk: Jackpots | null | undefined): number {
+  return Math.max(0, ...FIXED.filter((g) => s.plan[g]?.on).map((g) => expectedReturn(g, jk)));
 }
 
 /** Every slot in the month that the single daily buying session (buyTime) can still buy: sale closes ≥ buyTime + 2 min. */
@@ -61,55 +92,82 @@ export function pickEven<T>(list: T[], n: number): T[] {
 /** slots: planned draws incl. released ones (slot.released, not counted in n) and split-draw extras (slot.split, key `${date}T21#n`). */
 export type MonthPlan = { y: number; m: number; total: number; cost: number; loss: number; games: Partial<Record<GameCode, { slots: Slot[]; eligible: number; n: number; released: number }>> };
 
+/** The month's tickets, by expected return (rules, not predictions).
+ *  Base plan: fixed-prize games first, best return first, then the jackpot games; each spread evenly over its eligible draws
+ *  within the budget, Power + Mega within jackpotCap. With jackpot data (jk) every decision uses what was in force at that
+ *  draw's sale close, so a past decision never changes and ledger() never calls a released draw "không chơi":
+ *  1. a jackpot draw returning less than the best fixed-prize game is released; its budget can buy draws closing later;
+ *  2. a Lotto 5/35 split draw that beats that floor gets splitTickets tickets;
+ *  3. unplanned draws are then bought in time order: fixed-prize ones with free or released budget; jackpot ones only when
+ *     they beat the floor, also by dropping the lowest-return later ticket that returns less (never a past one). */
 export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSource): MonthPlan {
-  const f = (s.feePct ?? 0) / 100;
-  let remaining = Math.max(0, Math.floor((s.budget || 0) / Math.round(10000 * (1 + f))));
+  const f = (s.feePct ?? 0) / 100, unit = Math.round(10000 * (1 + f));
+  let remaining = Math.max(0, Math.floor((s.budget || 0) / unit));
+  const capN = Math.floor(((s.budget || 0) * (s.jackpotCap ?? DEFAULT_JACKPOT_CAP)) / 100 / unit);
   const plan: MonthPlan = { y, m, total: 0, cost: 0, loss: 0, games: {} };
-  const E: Partial<Record<GameCode, Slot[]>> = {};
-  for (const g of PRIORITY) {
-    const ps = s.plan[g]; if (!ps?.on) continue;
-    E[g] = eligibleSlots(g, y, m, s.buyTime);
-    const n = Math.max(0, Math.min(ps.target ?? E[g]!.length, E[g]!.length, remaining)); remaining -= n;
-    plan.games[g] = { slots: pickEven(E[g]!, n), eligible: E[g]!.length, n, released: 0 };
+  const at = (ms: number) => jkAt(jk, ms);
+  const isSplit = (sl: Slot) => { // Lotto 5/35 jackpot > 12 tỷ unclaimed: the next day's 21:00 draw shares the whole pool out
+    const L = at(sl.closeAt)?.lotto535, j = at(sl.closeAt);
+    if (sl.game !== 'lotto535' || sl.ti !== 1 || !L) return false;
+    if (L.split_date !== undefined) return L.split_date === sl.date;
+    return !!L.split_next && (j!.at == null || (j!.at > msFromVN(addDays(sl.date, -1), 21) && j!.at <= sl.closeAt)); // older runs
+  };
+  const ret = (g: GameCode, sl: Slot) => expectedReturn(g, at(sl.closeAt), sl.split || isSplit(sl));
+  const PM = (g: GameCode) => g === 'power655' || g === 'mega645';
+  const start = at(msFromVN(`${y}-${pad(m)}-01`, 0));
+  const order = [...FIXED.filter((g) => s.plan[g]?.on).sort((a, b) => expectedReturn(b, start) - expectedReturn(a, start)), ...JACKPOT.filter((g) => s.plan[g]?.on)];
+  const E: Partial<Record<GameCode, Slot[]>> = {}; let pm = 0;
+  for (const g of order) {
+    const e = (E[g] = eligibleSlots(g, y, m, s.buyTime));
+    const n = Math.max(0, Math.min(s.plan[g]!.target ?? e.length, e.length, remaining, PM(g) ? capN - pm : Infinity)); remaining -= n; if (PM(g)) pm += n;
+    plan.games[g] = { slots: pickEven(e, n), eligible: e.length, n, released: 0 };
   }
 
   if (jk) {
-    // Jackpot rules (rules, not predictions). Each decision uses the jackpots in force at that draw's sale close, so a draw
-    // released yesterday stays released whatever today's jackpot is, and ledger() never calls it "không chơi".
-    const releasedAt = (g: GameCode, ms: number) => { const min = s.plan[g]?.minJackpot; const j = mainJackpot(g, jkAt(jk, ms)); return min != null && j != null && j < min; };
+    const live = (g: GameCode) => plan.games[g]?.slots.filter((x) => !x.released).length ?? 0;
+    const beats = (g: GameCode, sl: Slot) => { const j = at(sl.closeAt); return mainJackpot(g, j) == null || ret(g, sl) >= returnFloor(s, j); }; // unknown jackpot: play
     const freed: number[] = []; // sale-close times of released tickets: that budget can only buy draws closing later
-    for (const g of PRIORITY) for (const sl of plan.games[g]?.slots ?? []) if (releasedAt(g, sl.closeAt)) { sl.released = true; freed.push(sl.closeAt); }
+    for (const g of order) if (JACKPOT.includes(g)) for (const sl of plan.games[g]!.slots) if (!beats(g, sl)) { sl.released = true; freed.push(sl.closeAt); }
     freed.sort((a, b) => a - b);
     const take = (t: number) => { // one ticket of budget for a draw closing at t: unallocated budget first, then a released earlier draw
       if (remaining > 0) { remaining--; return true; }
-      const i = freed.findIndex((f) => f < t); if (i < 0) return false; freed.splice(i, 1); return true;
+      const i = freed.findIndex((x) => x < t); if (i < 0) return false; freed.splice(i, 1); return true;
     };
-    const planned = (g: GameCode, key: string) => plan.games[g]!.slots.some((x) => x.key === key);
-    // Split draw: Lotto 5/35 jackpot > 12 tỷ unclaimed → the next 21:00 draw shares the whole pool out. Buy splitTickets on it,
-    // paid from free budget first, then from Lotto's own later planned draws (dropped from the end of the month; never past ones).
+    const drop = (t: number, r: number) => { // the lowest-return planned ticket closing after t (latest among equals), if it returns less than r
+      let w: { g: GameCode; i: number; r: number; at: number } | null = null;
+      for (const g of order) {
+        const sl = plan.games[g]!.slots;
+        for (let i = 0; i < sl.length; i++) {
+          const x = sl[i]; if (x.released || x.closeAt <= t) continue; const rx = ret(g, x);
+          if (rx < r && (!w || rx < w.r || (rx === w.r && x.closeAt > w.at))) w = { g, i, r: rx, at: x.closeAt };
+        }
+      }
+      return w ? plan.games[w.g]!.slots.splice(w.i, 1).length > 0 : false;
+    };
+    const pay = (t: number, r: number) => take(t) || drop(t, r);
     const lp = s.plan.lotto535, L = plan.games.lotto535;
-    if (lp?.on && L) for (const sl of E.lotto535 ?? []) {
-      const j = jkAt(jk, sl.closeAt);
-      if (sl.ti !== 1 || !j?.lotto535?.split_next || (j.at != null && !(j.at > msFromVN(addDays(sl.date, -1), 21) && j.at <= sl.closeAt))) continue;
-      const pay = () => { if (take(sl.closeAt)) return true; const i = L.slots.findLastIndex((x) => x.closeAt > sl.closeAt && !x.split && !x.released); return i >= 0 && L.slots.splice(i, 1).length > 0; };
-      const base = L.slots.find((x) => x.key === sl.key);
-      if (base) base.split = true; else if (pay()) L.slots.push({ ...sl, split: true }); else continue;
-      for (let n = 2; n <= (lp.splitTickets ?? 10) && pay(); n++) L.slots.push({ ...sl, key: `${sl.key}#${n}`, split: true });
+    if (lp?.on && L) for (const sl of E.lotto535!) {
+      if (!isSplit(sl) || !beats('lotto535', sl)) continue;
+      const r = ret('lotto535', sl), base = L.slots.find((x) => x.key === sl.key);
+      if (base) base.split = true; else if (pay(sl.closeAt, r)) L.slots.push({ ...sl, split: true }); else continue;
+      for (let n = 2; n <= (lp.splitTickets ?? 10) && pay(sl.closeAt, r); n++) L.slots.push({ ...sl, key: `${sl.key}#${n}`, split: true });
     }
-    // Released budget flows to the next games in priority: the earliest unplanned draw after the release, first game that has one.
-    for (const t of freed.slice()) for (const g of PRIORITY) {
-      const ps = s.plan[g], G = plan.games[g]; if (!ps?.on || !G) continue;
-      if (ps.target != null && G.slots.filter((x) => !x.released).length >= ps.target) continue;
-      const sl = E[g]!.find((x) => x.closeAt > t && !planned(g, x.key) && !releasedAt(g, x.closeAt));
-      if (sl) { G.slots.push({ ...sl }); freed.splice(freed.indexOf(t), 1); break; }
+    const cands = order.flatMap((g) => E[g]!.map((sl) => ({ g, sl }))).sort((a, b) => a.sl.closeAt - b.sl.closeAt);
+    for (const { g, sl } of cands) {
+      const G = plan.games[g]!;
+      if (G.slots.some((x) => x.key === sl.key)) continue;
+      if (s.plan[g]!.target != null && live(g) >= s.plan[g]!.target!) continue;
+      if (!JACKPOT.includes(g)) { if (take(sl.closeAt)) G.slots.push({ ...sl }); continue; }
+      if (PM(g) && live('power655') + live('mega645') >= capN) continue;
+      if (mainJackpot(g, at(sl.closeAt)) != null && beats(g, sl) && pay(sl.closeAt, ret(g, sl))) G.slots.push({ ...sl });
     }
   }
 
-  for (const g of PRIORITY) {
-    const G = plan.games[g]; if (!G) continue;
+  for (const g of order) {
+    const G = plan.games[g]!;
     G.slots.sort((a, b) => a.closeAt - b.closeAt || a.key.length - b.key.length || (a.key < b.key ? -1 : 1)); // #2 … #10 in order
-    G.released = G.slots.filter((x) => x.released).length; G.n = G.slots.length - G.released;
-    plan.total += G.n; plan.cost += G.n * GAMES[g].stake * (1 + f); plan.loss += G.n * GAMES[g].stake * (1 - GAMES[g].rtp + f);
+    G.released = G.slots.filter((x) => x.released).length; G.n = G.slots.length - G.released; plan.total += G.n;
+    for (const sl of G.slots) if (!sl.released) { plan.cost += GAMES[g].stake * (1 + f); plan.loss += GAMES[g].stake * (1 + f - ret(g, sl)); }
   }
   return plan;
 }

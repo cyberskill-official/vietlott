@@ -73,10 +73,12 @@ export function lottoPick(salt: string, game: 'power655' | 'mega645', key: strin
   }
 }
 
-export function lotto535Pick(salt: string, key: string) {
+/** special: force the special number (split draws: the least-picked one); the five numbers stay as derived. */
+export function lotto535Pick(salt: string, key: string, special: number | null = null) {
   const rnd = mulberry32(seedOf(salt, 'lotto535', key, 0));
   const nums = sampleK(35, 5, rnd);
-  return { nums, special: 1 + Math.floor(rnd() * 12) };
+  const sp = 1 + Math.floor(rnd() * 12);
+  return { nums, special: special ?? sp };
 }
 
 /** Max 3D family. hotUnit: the active units-digit signal (handoff §4.4), or null for plain random. */
@@ -97,10 +99,10 @@ export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', k
 export const bingoNum = (salt: string, key: string) => 1 + Math.floor(mulberry32(seedOf(salt, 'bingo18', key, 0))() * 6);
 
 /** The one fixed pick for a draw key (YYYY-MM-DD, YYYY-MM-DDT21, or a Bingo18 draw id). */
-export function derivePick(game: GameCode, key: string, opts: { salt: string; avoidPopular: boolean; hotUnit: number | null }): Pick {
+export function derivePick(game: GameCode, key: string, opts: { salt: string; avoidPopular: boolean; hotUnit: number | null; special?: number | null }): Pick {
   const { salt } = opts;
   if (game === 'power655' || game === 'mega645') return { nums: lottoPick(salt, game, key, opts.avoidPopular) };
-  if (game === 'lotto535') return lotto535Pick(salt, key);
+  if (game === 'lotto535') return lotto535Pick(salt, key, opts.special ?? null);
   if (game === 'bingo18') return { bet: { type: 'one', num: bingoNum(salt, key) } };
   const p = pick3d(salt, game, key, opts.hotUnit);
   return typeof p === 'string' ? { num: p } : { a: p[0], b: p[1] };

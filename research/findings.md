@@ -34,3 +34,12 @@ Power (1.420 kỳ), Mega (1.585 kỳ), Lotto 5/35 (993 kỳ): không chiến lư
 
 ## Chưa xác minh
 Giá trị 210k/100k của Max 3D trên trang chính thức; cộng dồn giải Năm/Sáu của Max 3D+ (suy từ Pro và từ RTP ≈55%); xử lý vé gửi sau giờ khóa; giây khóa của từng kỳ Bingo18; giờ khóa trên ứng dụng ngân hàng (giả định giống Vietlott SMS).
+
+## Chọn kỳ theo hoàn trả (nghiên cứu 09/11/2026)
+Không thuật toán dự đoán nào thắng ngẫu nhiên trên Power/Mega/Lotto (kiểm định walk-forward, chi-bình-phương Mega p = 0,94). Cái tăng hoàn trả là cấu trúc luật chơi:
+- **Kỳ chia giải Lotto 5/35** = kỳ 21:00 **ngày sau** kỳ mà jackpot (không ai trúng) vượt 12 tỷ; vượt lúc 13:00 thì 21:00 cùng ngày vẫn là kỳ thường (#872, #932, #988…). Hoàn trả thực sau thuế của 6 kỳ chia giải gần nhất ≈ 101% (#806–#988; các kỳ đầu 2026 ≈ 123–130%, giảm dần vì vé bán tăng từ 2M lên 3M+).
+- **Số đặc biệt ít người đánh**: tỷ lệ người trúng Khuyến khích so với kỳ vọng: 01 → 0,71×, 12 → 0,82×, 02 → 0,86×; 07–09 → 1,16–1,26×. Chỉ có ích ở kỳ chia giải (giải chia theo số người trúng).
+- **Mega/Power theo jackpot**: vé bán ≈ a·J^b (Mega 2,65·J^0,533: 1,2M vé ở 40 tỷ, 2,5M ở 150 tỷ; Power 0,123·J^0,655). Sau thuế và chia jackpot, Mega ≈ 55% ở 40 tỷ, 93% ở 80 tỷ; Power cần Jackpot 1 ≈ 125 tỷ trở lên để vượt vé giải cố định.
+- **Max 3D đuôi 6**: tần suất 10,87% (Max 3D, z 4,41) và 11,09% (Pro, z 4,58) trên toàn mẫu; chi-bình-phương hàng đơn vị Max 3D p ≈ 1e-6. Giải Max 3D cố định nên chọn đuôi 6 không tốn gì nếu thiên lệch biến mất.
+- **Thuế**: 10% phần giải trên 20 triệu mỗi vé từ 1/7/2026 (Luật Thuế TNCN 109/2025/QH15), trước đó 10 triệu.
+- Đã loại: bandit/Thompson (mọi chiến lược đều được chấm mỗi kỳ, không có gì để khám phá), Holm/BH (z ≥ 3,3 đã chặt như Bonferroni), Kelly (phần tối ưu < 1 vé), bao/wheeling (chỉ đổi phương sai), tránh số phổ biến ở Max 3D (giải cố định, không chia).

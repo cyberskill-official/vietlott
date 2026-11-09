@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
-import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, type GamePlan } from '@/lib/planner';
+import { DEFAULT_JACKPOT_CAP, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, type GamePlan } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
@@ -9,7 +9,7 @@ import { NeedsLogin } from '../shell';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
-const NOTE: Partial<Record<GameCode, string>> = { bingo18: 'cược “1 số”, hoàn trả cao nhất', max3dplus: 'cùng kỳ quay với Max 3D, mặc định tắt' };
+const NOTE: Partial<Record<GameCode, string>> = { bingo18: 'cược “1 số”, cửa hoàn trả cao nhất của Bingo18', max3dplus: 'cùng kỳ quay với Max 3D, mặc định tắt' };
 
 export default function SettingsPage() {
   const { ctx, err, reload } = useCtx();
@@ -46,6 +46,7 @@ export default function SettingsPage() {
         <div className="form">
           <label className="field"><span>Ngân sách mỗi tháng (đ)</span><input className="input num" type="number" min={0} step={10000} value={d.budget} onChange={(e) => set({ budget: Math.max(0, Number(e.target.value) || 0) })} /></label>
           <label className="field"><span>Phí thanh toán (%)</span><input className="input num" type="number" min={0} max={20} step={0.1} value={d.feePct ?? 0} onChange={(e) => set({ feePct: Math.min(20, Math.max(0, Number(e.target.value) || 0)) })} /></label>
+          <label className="field"><span>Trần vé Power + Mega (% ngân sách)</span><input className="input num" type="number" min={0} max={100} step={5} value={d.jackpotCap ?? DEFAULT_JACKPOT_CAP} onChange={(e) => set({ jackpotCap: Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))) })} /></label>
           <label className="field"><span>Giờ mua hằng ngày</span>
             <input className="input num" type="time" list="buy-presets" value={d.buyTime} onChange={(e) => e.target.value && set({ buyTime: e.target.value })} />
             <datalist id="buy-presets"><option value="08:00" /><option value="12:00" /><option value="17:30" /><option value="20:00" /></datalist>
@@ -64,10 +65,10 @@ export default function SettingsPage() {
 
       <section className="section">
         <h2>Kế hoạch tháng {p.m}</h2>
-        <p className="meta">Tháng {p.m}: {mp.total} vé = {fmtMoney(mp.cost)} trong ngân sách {fmtMoney(d.budget)}; kỳ vọng mất ≈ {fmtMoney(mp.loss)} chưa kể jackpot. Không có cơ sở để kỳ vọng có lãi.</p>
+        <p className="meta">Tháng {p.m}: {mp.total} vé = {fmtMoney(mp.cost)} trong ngân sách {fmtMoney(d.budget)}; kỳ vọng mất ≈ {fmtMoney(mp.loss)} theo jackpot hiện tại. Không có cơ sở để kỳ vọng có lãi.</p>
         <div className="scroll fold" style={{ marginTop: 'var(--space-md)' }}>
           <table className="plan">
-            <thead><tr><th>Trò (chơi)</th><th className="num">Kỳ mua được</th><th className="num">Số vé tối đa</th><th className="num">Jackpot tối thiểu (tỷ)</th><th className="num">Vé kỳ chia giải</th><th className="num">Theo ngân sách</th><th className="num">Hoàn trả kỳ vọng</th><th>Ghi chú</th></tr></thead>
+            <thead><tr><th>Trò (chơi)</th><th className="num">Kỳ mua được</th><th className="num">Số vé tối đa</th><th className="num">Vé kỳ chia giải</th><th className="num">Theo ngân sách</th><th className="num">Hoàn trả kỳ vọng</th><th>Ghi chú</th></tr></thead>
             <tbody>
               {PLAN_ORDER.map((g) => {
                 const ps = d.plan[g] ?? { on: false, target: null }; const E = eligibleSlots(g, p.y, p.m, d.buyTime).length; const cfg = GAMES[g] as { name: string; rtp: number; jackpot?: boolean };
@@ -77,12 +78,10 @@ export default function SettingsPage() {
                     <td className="num" data-l="Kỳ mua được">{E}</td>
                     <td className="num" data-l="Số vé tối đa"><input className="input num w-s" type="number" min={0} max={E} value={ps.target ?? ''} placeholder="tất cả" aria-label={`Số vé tối đa ${cfg.name}`}
                       onChange={(e) => setPlan(g, { target: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} /></td>
-                    {cfg.jackpot ? <td className="num" data-l="Jackpot tối thiểu (tỷ)"><input className="input num w-s" type="number" min={0} step={0.5} value={ps.minJackpot == null ? '' : ps.minJackpot / 1e9} placeholder="luôn chơi" aria-label={`Jackpot tối thiểu ${cfg.name}`}
-                      onChange={(e) => setPlan(g, { minJackpot: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) * 1e9 })} /></td> : <td className="num" />}
                     {g === 'lotto535' ? <td className="num" data-l="Vé kỳ chia giải"><input className="input num w-s" type="number" min={1} max={100} value={ps.splitTickets ?? ''} placeholder="10" aria-label="Số vé trên kỳ chia giải Lotto 5/35"
                       onChange={(e) => setPlan(g, { splitTickets: e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value))) })} /></td> : <td className="num" />}
                     <td className="num" data-l="Theo ngân sách">{mp.games[g]?.n ?? 0}{mp.games[g]?.released ? ` (−${mp.games[g]!.released})` : ''}</td>
-                    <td className="num" data-l="Hoàn trả kỳ vọng">{jackpotText(g, cur) ? `${fmtPct(expectedReturn(g, cur))} (${jackpotText(g, cur)!.toLowerCase()})` : `${fmtPct(cfg.rtp)}${cfg.jackpot ? ' + jackpot' : ''}`}</td>
+                    <td className="num" data-l="Hoàn trả kỳ vọng">{fmtPct(expectedReturn(g, cur))}{jackpotText(g, cur) ? ` (${jackpotText(g, cur)!.toLowerCase()})` : ''}</td>
                     {NOTE[g] ? <td className="meta" data-l="Ghi chú">{NOTE[g]}</td> : <td />}
                   </tr>
                 );
@@ -90,11 +89,13 @@ export default function SettingsPage() {
             </tbody>
           </table>
         </div>
-        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Số vé tối đa, jackpot tối thiểu và kỳ chia giải</summary><ul className="plain meta">
-          <li>Để trống “số vé tối đa” = mọi kỳ mua được, theo thứ tự ưu tiên hoàn trả; hết ngân sách thì trò xếp sau được chia đều các kỳ còn lại.</li>
-          <li>Jackpot tối thiểu: khi jackpot hiện tại thấp hơn ngưỡng, các kỳ còn lại trong tháng của trò đó không mua và ngân sách đó dồn cho trò xếp sau (kỳ đã qua giữ nguyên).</li>
-          <li>Kỳ chia giải Lotto 5/35 (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia toàn bộ quỹ cho giải Nhất đến Năm): mua số vé đã đặt cho kỳ đó, lấy từ ngân sách còn trống rồi từ các kỳ Lotto cuối tháng.</li>
-          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có số jackpot hiện tại: hai quy tắc này chưa tác động.'}</li>
+        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Kế hoạch chọn kỳ nào để mua</summary><ul className="plain meta">
+          <li>Mỗi kỳ được xếp theo hoàn trả kỳ vọng sau thuế (10% phần giải trên 20 triệu), có tính khả năng phải chia jackpot với người cùng trúng. Vé giải cố định (Bingo18, Max 3D) mua trước, vé có hoàn trả cao nhất trước.</li>
+          <li>Kỳ Power, Mega, Lotto chỉ được mua khi hoàn trả kỳ vọng cao hơn vé giải cố định tốt nhất (hiện {fmtPct(returnFloor(d, cur))}), tức là khi jackpot đủ lớn. Kỳ không đạt thì không mua; ngân sách đó dành cho kỳ đạt sau đó trong tháng, không có kỳ nào đạt thì không tiêu.</li>
+          <li>Trần vé Power + Mega: tối đa {d.jackpotCap ?? DEFAULT_JACKPOT_CAP}% ngân sách, để một đợt jackpot lớn không dồn cả tháng vào vé có xác suất trúng một phần triệu.</li>
+          <li>Kỳ chia giải Lotto 5/35 (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 sau đó chia toàn bộ quỹ cho giải Nhất đến Năm): các kỳ chia giải gần đây trả lại ≈ {fmtPct(expectedReturn('lotto535', cur, true))} tiền vé, cao nhất trong mọi trò. Mua số vé đã đặt cho kỳ đó, lấy từ ngân sách còn trống rồi từ vé có hoàn trả thấp nhất về sau trong tháng. Vé kỳ chia giải chọn số đặc biệt ít người đánh nhất để khi trúng được chia phần lớn hơn.</li>
+          <li>Để trống “số vé tối đa” = mọi kỳ mua được.</li>
+          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có số jackpot hiện tại: quy tắc hoàn trả chưa tác động.'}</li>
         </ul></details>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn" type="button" onClick={save}>Lưu thiết lập</button>
@@ -206,7 +207,7 @@ async function saveSettings(s: Partial<Settings>) {
   const { data: { user } } = await supabase.auth.getUser();
   const row: Record<string, unknown> = {};
   if (s.budget != null) row.budget = s.budget; if (s.buyTime) row.buy_time = s.buyTime; if (s.avoidPopular != null) row.avoid_popular = s.avoidPopular;
-  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.feePct != null) row.fee_pct = s.feePct; if (s.plan) row.plan = s.plan;
+  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.feePct != null) row.fee_pct = s.feePct; if (s.jackpotCap != null) row.jackpot_cap = s.jackpotCap; if (s.plan) row.plan = s.plan;
   return supabase.from('vietlott_settings').update(row).eq('owner', user!.id);
 }
 

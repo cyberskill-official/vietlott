@@ -57,14 +57,14 @@ test('parseResult: canonical format or null', async () => {
 
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
   const run = (date: string, h: number, jackpots: any) => ({ at: msFromVN(date, h), jackpots });
-  const plan = { ...DEFAULT_PLAN, power655: { on: true, target: null, minJackpot: 40e9 }, lotto535: { on: true, target: null, splitTickets: 4 } };
+  const plan = { ...DEFAULT_PLAN, lotto535: { on: true, target: null, splitTickets: 4 } };
   const ctx = { ...base, tickets: [], settings: { ...base.settings, budget: 1_020_000, plan }, jackpotRuns: [
-    run('2026-11-01', 7, { power655: { jackpot1: 31e9, jackpot2: 3e9 }, mega645: { jackpot: 20e9 }, lotto535: { jackpot: 7e9, split_next: false } }),
-    run('2026-11-09', 7, { power655: { jackpot1: 31e9, jackpot2: 3e9 }, mega645: { jackpot: 20e9 }, lotto535: { jackpot: 12.5e9, split_next: true } }),
+    run('2026-11-01', 7, { power655: { jackpot1: 31e9, jackpot2: 3e9 }, mega645: { jackpot: 60e9 }, lotto535: { jackpot: 7e9, split_next: false } }),
+    run('2026-11-09', 7, { power655: { jackpot1: 31e9, jackpot2: 3e9 }, mega645: { jackpot: 60e9 }, lotto535: { jackpot: 12.5e9, split_next: true } }),
   ] } as any;
   const L = ledger(ctx, msFromVN('2026-11-12', 9, 0));
   const skipped = L.rows.filter((r) => r.kind === 'skipped') as Extract<LedgerRow, { kind: 'skipped' }>[];
-  assert.ok(!skipped.some((r) => r.game === 'power655'), 'Power draws released by the jackpot rule are not "không chơi"');
+  assert.ok(!skipped.some((r) => r.game === 'power655'), 'Power draws released by the return rule are not "không chơi"');
   assert.ok(skipped.some((r) => r.game === 'mega645'));
   assert.ok(skipped.filter((r) => r.game === 'lotto535' && r.slot.date === '2026-11-09').length === 4, 'the split draw\'s 4 unbought tickets are "không chơi"');
   const rows = todayRows(ctx, msFromVN('2026-11-09', 10, 0));

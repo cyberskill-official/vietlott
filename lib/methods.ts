@@ -145,3 +145,43 @@ export function signalOf(fam: { max3d: Result; max3dpro: Result }) {
   const one = (r: Result) => (r.active ? { unit: r.unitsHot!, weak: !!r.active.weak, z: r.active.z, pooledZ: r.active.pooledZ ?? null, mean: r.active.mean } : null);
   return { max3d: one(fam.max3d), max3dpro: one(fam.max3dpro) };
 }
+
+// ---- Market: what the planner and split-draw picks read (rules, not predictions). Fitted on vietlott_draws.prizes.
+export type PrizeDraw = { id: number; res: any[]; date?: string; time?: string; prizes: { tier: string; winners: number; value: number }[] | null };
+const C = (n: number, k: number) => { let r = 1; for (let i = 0; i < k; i++) r = (r * (n - i)) / (i + 1); return r; };
+const tierOf = (d: PrizeDraw, t: string) => d.prizes?.find((x) => x.tier === t);
+const afterTax = (v: number) => (v <= 20_000_000 ? v : v - 0.1 * (v - 20_000_000));
+// Tickets sold ≈ winners of a fixed tier ÷ its odds: 3 of 6 (Power/Mega), 3 of 5 without the special (Lotto 5/35 Giải Năm).
+const P3 = { power655: (C(6, 3) * C(49, 3)) / C(55, 6), mega645: (C(6, 3) * C(39, 3)) / C(45, 6) };
+const P_G5 = ((C(5, 3) * C(30, 2)) / C(35, 5)) * (11 / 12);
+const P_KK = (C(30, 5) + 5 * C(30, 4) + C(5, 2) * C(30, 3)) / C(35, 5) / 12; // special number, at most 2 of 5
+
+/** sales: log-log fit of tickets on the jackpot over the last 600 unwon draws. splitReturn: realised return after tax of the
+ *  last 6 split-day draws (21:00 draws after an unwon jackpot above 12 tỷ). special: the least-picked Lotto special number,
+ *  from Khuyến khích winners ÷ expected (median per number; only split draws use it, where prizes are shared). */
+export function evalMarket(d: { power655: PrizeDraw[]; mega645: PrizeDraw[]; lotto535: PrizeDraw[] }) {
+  const sales: Record<string, [number, number]> = {};
+  for (const g of ['power655', 'mega645'] as const) {
+    const pts = d[g].flatMap((x) => { const j = tierOf(x, 'J.pot'), t3 = tierOf(x, 'G.3'); return j && t3 && j.winners === 0 && j.value > 0 && t3.winners > 0 ? [[Math.log(j.value), Math.log(t3.winners / P3[g])]] : []; }).slice(-600);
+    const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length, my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const b = pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) / pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0);
+    if (pts.length >= 50 && Number.isFinite(b)) sales[g] = [Math.exp(my - b * mx), b];
+  }
+  // Split day: the 21:00 draw of the day after an unwon jackpot passed 12 tỷ (same rule as crawler split_date).
+  const rets: number[] = []; const kk: Record<number, number[]> = {}; let cross: string | null = null;
+  const nextDay = (d: string) => new Date(Date.parse(d + 'T00:00:00Z') + 86400_000).toISOString().slice(0, 10);
+  for (const x of d.lotto535) {
+    const g5 = tierOf(x, 'G.5'), k = tierOf(x, 'KK'), j = tierOf(x, 'J.pot'); const S = g5?.winners ? g5.winners / P_G5 : 0;
+    if (S && k) (kk[x.res[5]] ??= []).push(k.winners / (S * P_KK));
+    const splitDay: boolean = cross != null && x.date === nextDay(cross) && !!x.time?.startsWith('21');
+    if (S && splitDay) rets.push(x.prizes!.reduce((a, t) => a + (t.winners || 0) * afterTax(t.value || 0), 0) / S / 10000);
+    if (j) cross = j.winners || j.value <= 12e9 || splitDay ? null : cross ?? x.date ?? null;
+  }
+  const med = (v: number[]) => v.slice().sort((a, b) => a - b)[v.length >> 1];
+  const pop = Object.entries(kk).filter(([, v]) => v.length >= 30).map(([n, v]) => ({ special: Number(n), ratio: med(v) })).sort((a, b) => a.ratio - b.ratio);
+  const last = rets.slice(-6);
+  return {
+    market: { sales, splitReturn: last.length >= 3 ? last.reduce((a, b) => a + b, 0) / last.length : 1.0, splitN: last.length },
+    special: pop[0] ?? null,
+  };
+}
