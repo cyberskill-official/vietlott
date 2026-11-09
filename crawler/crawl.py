@@ -49,10 +49,23 @@ def normalise(game, raw):
         return list(res) if len(res) == 3 and all(1 <= x <= 6 for x in res) else None
 
 
-def draw_time(game, draw_id, date):
+def bingo_ref(rows):
+    """Latest (date 'YYYY-MM-DD', first id of that day) the data proves: a day whose lowest id is the previous day-with-draws'
+    highest id + 1. Ids run on across breaks (Tết) while the days off have no draws, so this re-anchors after a break; a draw
+    missing at either end of the boundary just leaves the previous anchor in force. rows: [{'draw_id', 'draw_date'}]."""
+    by = collections.defaultdict(list)
+    for r in rows: by[str(r['draw_date'])].append(r['draw_id'])
+    days = sorted(by); ref = None
+    for a, b in zip(days, days[1:]):
+        if min(by[b]) == max(by[a]) + 1: ref = (b, min(by[b]))
+    return ref
+
+
+def draw_time(game, draw_id, date, ref=None):
     if game == 'lotto535': return '13:00' if draw_id % 2 == 1 else '21:00'   # observed pattern; override from an official source when available
     if game == 'bingo18':
         ref_date, ref_first, per_day = BINGO_REF
+        if ref and datetime.date.fromisoformat(ref[0]) <= date: ref_date, ref_first = datetime.date.fromisoformat(ref[0]), ref[1]
         off = draw_id - (ref_first + per_day * (date - ref_date).days); k = max(0, min(per_day - 1, off))
         m = 6 * 60 + 6 + 6 * k; return f'{m // 60:02d}:{m % 60:02d}'  # first draw 06:06 (see lib/schedule.ts)
     return DRAW_TIME[game]
@@ -358,10 +371,15 @@ def run(db):
         if game == 'power655' and extra:  # xskt shows no current Jackpot 2: the latest draw's unwon Jackpot 2 carries over, a won one restarts at 3 tỷ
             j2 = next((p for p in extra[max(extra)].get('prizes') or [] if p['tier'] == 'Jpot2'), None)
             if j2: summary['jackpots'][game]['jackpot2'] = j2['value'] if j2['winners'] == 0 else 3_000_000_000
+        bref = None
+        if game == 'bingo18':  # this run's draws plus the stored ones: enough days to see the latest day boundary
+            seen = [{'draw_id': did, 'draw_date': next(iter(o.values()))['date'].isoformat()} for did, o in obs.items() if o]
+            bref = bingo_ref((db.get('draws', {'select': 'draw_id,draw_date', 'game': 'eq.bingo18', 'order': 'draw_id.desc', 'limit': 800}) if db else []) + seen)
+            if bref: summary['bingo_ref'] = {'date': bref[0], 'first_id': bref[1]}  # read by the app's Bingo18 ids (setBingoRefs)
         draws, sources = [], []; st = collections.Counter()
         for did in sorted(obs):
             status, best, note = consensus(obs[did], game); st[status] += 1
-            t = draw_time(game, did, best['date']); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
+            t = draw_time(game, did, best['date'], bref); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
             draws.append({'game': game, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': draw_at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': datetime.datetime.now(VN).isoformat()})
             for src, o in obs[did].items():
                 sources.append({'game': game, 'draw_id': did, 'source': src, 'numbers': o['numbers'], 'draw_date': o['date'].isoformat(), 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
@@ -532,6 +550,11 @@ def selftest():
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
     assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:06'
     assert draw_time('bingo18', 195384, datetime.date(2026, 11, 9)) == '18:18'  # seen on MoMo
+    day = lambda d, first, n=159: [{'draw_id': first + k, 'draw_date': d} for k in range(n)]
+    assert bingo_ref(day('2026-11-08', 195103) + day('2026-11-09', 195262, 40)) == ('2026-11-09', 195262)
+    brk = day('2027-02-05', 230000) + day('2027-02-10', 230159, 30)  # Tết: no draws 06–09/02, ids run on
+    assert bingo_ref(brk) == ('2027-02-10', 230159) and draw_time('bingo18', 230159, datetime.date(2027, 2, 10), bingo_ref(brk)) == '06:06'
+    assert bingo_ref(day('2026-11-08', 195103, 158) + day('2026-11-09', 195262, 40)) is None  # 08/11's last draw missing: not proven
     L = lambda d, t, v, w=0: {'draw_date': d, 'draw_time': t, 'prizes': [{'tier': 'J.pot', 'winners': w, 'value': v}]}
     assert split_date([L('2026-09-06', '21:00:00', 11.9e9), L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9)]) == '2026-09-08'  # #871-#874: not the same evening
     assert split_date([L('2026-07-16', '21:00:00', 12.2e9), L('2026-07-17', '13:00:00', 13.6e9)]) == '2026-07-17'  # crossed at 21:00: next day

@@ -37,7 +37,7 @@ test('bit-exact with reference JS on 2000 keys, sha256 matches node:crypto', () 
   }
 });
 
-test('schedule: expected ids and Bingo18 mapping', () => {
+test('schedule: expected ids and Bingo18 mapping', async () => {
   assert.equal(expectedIdForSlot('power655', '2026-11-10', 0, { id: 1421, date: '2026-11-07' }), 1422);
   assert.equal(expectedIdForSlot('lotto535', '2026-11-08', 0, { id: 994, date: '2026-11-07' }), 995);
   assert.equal(expectedIdForSlot('lotto535', '2026-11-08', 1, { id: 994, date: '2026-11-07' }), 996);
@@ -50,6 +50,16 @@ test('schedule: expected ids and Bingo18 mapping', () => {
   const b = bingoSlotFor('2026-11-08', '17:30');
   assert.equal(b.drawAt, msFromVN('2026-11-08', 17, 36));
   assert.equal(b.key, String(194944 + 159 + 115));
+  // A break (Tết 06–09/02/2027): ids run on, so the crawler's anchor moves only the days from 10/02 on.
+  const { setBingoRefs } = await import('./schedule.ts');
+  const formula = 194944 + 159 * 95, anchored = formula - 4 * 159; // 10/02 is day 95 after 07/11; 4 days without draws
+  try {
+    setBingoRefs([{ date: '2026-11-09', firstId: 195262 }, { date: '2027-02-10', firstId: anchored }]);
+    assert.equal(bingoSlotFor('2027-02-10', '17:30').key, String(anchored + 115));
+    assert.equal(bingoSlotFor('2027-02-05', '17:30').key, String(194944 + 159 * 90 + 115)); // before the break: unchanged
+    assert.equal(bingoSlotFor('2026-11-08', '17:30').key, String(194944 + 159 + 115));
+    assert.equal(bingoIdToTime(anchored), msFromVN('2027-02-10', 6, 6));
+  } finally { setBingoRefs([]); }
 });
 
 test('planner: default 1,000,000 đ in Nov 2026 = 100 tickets', () => {

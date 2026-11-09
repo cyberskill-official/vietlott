@@ -4,6 +4,7 @@
   python crawler/maintain.py backup DIR      dump the data that cannot be re-crawled (settings and their history, tickets, settlements, pools and members, profiles, reactions, manual results) to DIR/*.json
   python crawler/maintain.py restore DIR     upsert those files back (service key: bypasses RLS, so past tickets restore too)
   python crawler/maintain.py crawl-failed RUN_URL LOG...   email the end of each log (crawl.yml runs it when a step fails)
+  python crawler/maintain.py deploy-check SITE SHA COMMITTED_AT   email when SITE/version is not main's head an hour after its commit
 Draws are not backed up: data/*.csv + crawler/seed.py + crawl.py rebuild them from public mirrors."""
 import datetime, json, os, sys
 import requests
@@ -60,6 +61,21 @@ def crawl_failed(run_url, logs):
     return body
 
 
+def deploy_check(site, sha, committed_at, now=None, fetch=None):
+    """Vercel twice skipped deploying a merge to main without a word. An hour after main's head was committed, the site's
+    /version must report it; otherwise email how to fix it. Returns True when in sync (or too early, or not reported)."""
+    now = now if now is not None else datetime.datetime.now(datetime.timezone.utc).timestamp()
+    if now - committed_at < 3600: print('main is under 1 h old: the deploy may still be running'); return True
+    live = (fetch or (lambda u: requests.get(u, timeout=30).json()))(site.rstrip('/') + '/version').get('commit')
+    print(f'live {live}, main {sha}')
+    if not live: print('the site reports no commit (VERCEL_GIT_COMMIT_SHA unset): cannot check'); return True
+    if live == sha: return True
+    email('Vietlott Fortune: Vercel chưa deploy bản mới nhất', f'{site} đang chạy commit {live[:7]}, nhưng main đã ở {sha[:7]} hơn 1 giờ.\n'
+          'Cách sửa: Vercel → project vietlott → Deployments → Redeploy bản mới nhất của main, hoặc đẩy một commit rỗng lên main:\n'
+          '  git commit --allow-empty -m "Retrigger Vercel deploy" && git push origin main')
+    return False
+
+
 def backup(db, out):
     os.makedirs(out, exist_ok=True)
     for name, (table, flt, order, _) in TABLES.items():
@@ -79,6 +95,7 @@ def restore(db, src):
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     if cmd == 'crawl-failed': crawl_failed(sys.argv[2], sys.argv[3:]); sys.exit(0)
+    if cmd == 'deploy-check': deploy_check(sys.argv[2], sys.argv[3], int(sys.argv[4])); sys.exit(0)  # it emails; the crawl run stays green
     db = Supa(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_KEY'])
     if cmd == 'watchdog': sys.exit(0 if watchdog(db) else 1)
     elif cmd == 'backup': backup(db, sys.argv[2])
