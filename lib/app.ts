@@ -225,6 +225,15 @@ export function countdown(ms: number) {
   if (h) return `${h} giờ ${m} phút ${s % 60} giây`;
   return `${m} phút ${s % 60} giây`;
 }
+/** The pick read aloud the way it is typed in the Vietlott app: lotto numbers one by one, Max 3D digit by digit. */
+export function spoken(game: GameCode, pick: Pick): string {
+  const name = GAMES[game].name.replace('/', ' trên ');
+  if ('nums' in pick) return `${name}: ${pick.nums.join(', ')}${pick.special != null ? `, số đặc biệt ${pick.special}` : ''}.`;
+  if ('num' in pick) return `${name}: ${[...pick.num].join(' ')}.`;
+  if ('a' in pick) return `${name}: ${[...pick.a].join(' ')}, rồi ${[...pick.b].join(' ')}.`;
+  return `${name}: cược 1 số, số ${pick.bet.num}.`;
+}
+
 export function pickText(p: Pick) {
   if ('nums' in p) return p.nums.map(pad).join(' ') + (p.special != null ? ` ĐB ${pad(p.special)}` : '');
   if ('num' in p) return p.num;

@@ -91,3 +91,11 @@ test('state machines: slotState, resultOf, accountState, isPaused', async () => 
   assert.equal(accountState({ user: { user_metadata: {} } }), 'unregistered'); assert.equal(accountState({ user: { user_metadata: { app: 'vietlott' } } }), 'registered');
   assert.equal(isPaused('2026-11-15', '2026-11-10'), true); assert.equal(isPaused('2026-11-10', '2026-11-10'), false); assert.equal(isPaused(null, '2026-11-10'), false);
 });
+
+test('spoken: numbers read one by one, Max 3D digit by digit', async () => {
+  const { spoken } = await import('./app.ts');
+  assert.equal(spoken('power655', { nums: [5, 14, 27, 28, 33, 36] }), 'Power 6 trên 55: 5, 14, 27, 28, 33, 36.');
+  assert.equal(spoken('lotto535', { nums: [3, 21, 27, 29, 30], special: 8 }), 'Lotto 5 trên 35: 3, 21, 27, 29, 30, số đặc biệt 8.');
+  assert.equal(spoken('max3dplus', { a: '056', b: '696' }), 'Max 3D+: 0 5 6, rồi 6 9 6.');
+  assert.equal(spoken('bingo18', { bet: { type: 'one', num: 4 } }), 'Bingo18: cược 1 số, số 4.');
+});

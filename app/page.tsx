@@ -13,7 +13,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
+import { PICK_HINT, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -32,6 +32,32 @@ function Pay({ momo, setMomo, fee, setFee, each }: { momo: boolean; setMomo: (v:
       </div>
       {!momo && <label className="buy__k"><span className="meta">{each ? 'Phí mỗi vé (nếu có)' : 'Phí (nếu có)'}</span><input className="input num w-s" inputMode="numeric" value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))} aria-label="Phí (đ)" /><span className="meta">đ</span></label>}
     </div>
+  );
+}
+
+/** Sao chép (to paste into MoMo or a note) and Đọc to (the phone's Vietnamese voice) for a ticket's numbers. */
+function PickTools({ row }: { row: Row }) {
+  const [copied, setCopied] = useState(false); const [canSpeak, setCanSpeak] = useState(false);
+  useEffect(() => setCanSpeak('speechSynthesis' in window), []);
+  async function copy() {
+    const text = pickText(row.pick);
+    let ok = await navigator.clipboard?.writeText(text).then(() => true, () => false);
+    if (!ok) { // older or embedded browsers: select a hidden field and copy
+      const f = Object.assign(document.createElement('textarea'), { value: text }); f.style.cssText = 'position:fixed;opacity:0'; document.body.append(f); f.select();
+      ok = document.execCommand('copy'); f.remove();
+    }
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
+  }
+  function speak() {
+    const u = new SpeechSynthesisUtterance(spoken(row.game, row.pick)); u.lang = 'vi-VN'; u.rate = 0.85;
+    const v = speechSynthesis.getVoices().find((x) => x.lang.startsWith('vi')); if (v) u.voice = v;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+  return (
+    <span className="picktools">
+      <button className="iconbtn sm" type="button" onClick={copy} aria-label={copied ? 'Đã chép bộ số' : 'Sao chép bộ số'} title={copied ? 'Đã chép' : 'Sao chép bộ số'}><Icon name={copied ? 'check' : 'copy'} /></button>
+      {canSpeak && <button className="iconbtn sm" type="button" onClick={speak} aria-label="Đọc to bộ số" title="Đọc to bộ số"><Icon name="speak" /></button>}
+    </span>
   );
 }
 
@@ -112,7 +138,7 @@ export default function Plan() {
         <section className="next" key={`${next.game}_${next.slot.key}`} data-game={next.game} aria-label="Vé cần mua tiếp theo">
           <div className="next__info">
             <div className="ticket__head"><span className="game lg">{GAMES[next.game].name}</span><span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}{next.game === 'bingo18' && next.slot.expectedId != null ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}` : ''}</span></div>
-            <Balls pick={next.pick} />
+            <div className="pickrow"><Balls pick={next.pick} /><PickTools row={next} /></div>
             <BuyForm ctx={ctx} row={next} act={act} busy={!!busy} primary />
           </div>
           <div className="next__clock">
@@ -252,7 +278,7 @@ function Day({ ctx, rows, date, now, busy, act, top, pausedUntil }: { ctx: Ctx; 
             <li key={`${r.game}_${r.slot.key}`} data-game={r.game} className={`dayrow${st === 'bought' ? ' is-done' : st === 'missed' || st === 'paused' ? ' is-closed' : ''}`}>
               <span className="game">{GAMES[r.game].name}</span>
               <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}{r.game === 'bingo18' && r.slot.expectedId != null ? ` · kỳ ${fmtId(r.game, r.slot.expectedId)}` : ''}</span>
-              <Balls pick={t?.pick ?? r.pick} mini />
+              {st === 'open' || st === 'later' ? <div className="pickrow"><Balls pick={r.pick} mini /><PickTools row={r} /></div> : <Balls pick={t?.pick ?? r.pick} mini />}
               <span className="dayrow__act">
                 {t && st === 'bought' ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}</>

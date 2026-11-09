@@ -676,3 +676,11 @@ html[data-text="lg"] { font-size: 112.5%; }
 .textsize { font-weight: 700; font-size: 1rem; letter-spacing: -0.02em; }
 .textsize small { font-size: .7em; }
 .textsize[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
+/* Sao chép / Đọc to beside a ticket's numbers */
+.pickrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.picktools { display: inline-flex; gap: 4px; }
+.iconbtn.sm { width: 32px; height: 32px; }
+.iconbtn.sm svg { width: 16px; height: 16px; }
+.dayrow > .pickrow { grid-column: 1 / -1; }
+@media (min-width: 48.01rem) { .dayrow > .pickrow { grid-column: auto; } }
+@media (max-width: 48rem) { .dayrow > .pickrow { grid-row: 2; } .dayrow:has(> .dayrow__act > .linkish:only-child) > .pickrow { grid-column: 1 / 3; } }
