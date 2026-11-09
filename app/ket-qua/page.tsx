@@ -40,7 +40,7 @@ export default function Results() {
       {ctx?.user && <MyTickets ctx={ctx} reload={reload} now={now} />}
       <h2 id="draws-h">Kết quả các kỳ quay</h2>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
-        {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ' và 3D+' : ''}</button>)}
+        {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}
       </div>
       {draws?.[0] && (
         <section className="next latest" key={`${game}_${draws[0].draw_id}`} aria-label="Kỳ mới nhất">

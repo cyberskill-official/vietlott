@@ -117,7 +117,7 @@ export default function Plan() {
             <span className="next__l">Hạn mua {fmtTime(next.slot.closeAt)}, còn</span>
             <Clock ms={next.slot.closeAt - now} big />
           </div>
-          <div className="next__why"><HowTo row={next} /><Why row={next} /></div>
+          <Info row={next} />
         </section>
       ) : rows.length > 0 && (
         <section className="next is-clear">
@@ -184,10 +184,19 @@ export function Steps({ guest }: { guest?: boolean }) {
   );
 }
 
-/** "Vì sao": the method and the money back per 10.000 đ, folded. */
-function Why({ row }: { row: Row }) {
+/** The top card's "Cách mua vé này" and "Vì sao bộ số này": two toggles that stay where they are; the open one's text shows
+ *  below both (two <details> side by side made the second jump to a new line when the first opened). */
+function Info({ row }: { row: Row }) {
+  const [open, setOpen] = useState<'how' | 'why' | null>(null);
+  const t = (k: 'how' | 'why', label: string) => <button type="button" className="info__t" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>{label}</button>;
   const jt = jackpotText(row.game, row.jackpots);
-  return <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Trung bình mỗi 10.000 đ tiền vé nhận lại {per10k(row.rtp)}.</p></details>;
+  return (
+    <div className="next__why">
+      <div className="info__tabs">{t('how', 'Cách mua vé này')}{t('why', 'Vì sao bộ số này')}</div>
+      {open === 'how' && <ol className="howto__steps">{howTo(row).map((x, i) => <li key={i}>{x}</li>)}</ol>}
+      {open === 'why' && <p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Trung bình mỗi 10.000 đ tiền vé nhận lại {per10k(row.rtp)}.</p>}
+    </div>
+  );
 }
 
 /** The day strip: swipe on touch, drag with a mouse, or the ‹ › buttons (a mouse wheel scrolls it only sideways with shift). */

@@ -354,7 +354,7 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .btn { width: 100%; }
   .btn.sm, .chips .btn { width: auto; }
   .fold-sec > summary .meta { display: none; }
-  .tally { grid-template-columns: 1fr 1fr; gap: var(--space-sm) var(--space-md); }
+  .tally { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-sm) var(--space-md); }
   .hero { grid-template-columns: 1fr; }
   .hero h1 { font-size: var(--text-2xl); }
   .next .stub { min-width: 72px; height: 46px; }
@@ -371,9 +371,11 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .fold td:not([data-l])::before { content: none; }
   .fold td.full { display: block; } .fold td.full::before { content: none; }
   .fold td[colspan] { display: block; }
-  /* Kết quả: game chips scroll in one row; per-draw source names are desktop-only */
-  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  .chips button { flex: none; }
+  /* Kết quả: game chips wrap (a hidden sideways scroll could not be dragged with a mouse and hid games); compact on phones */
+  .chips { gap: 6px; }
+  .chips button { min-height: 36px; padding: 0 10px 0 8px; gap: 6px; }
+  .chips button::before { width: 10px; height: 10px; }
+  /* per-draw source names are desktop-only */
   .fold td.src { display: none; }
   /* Kế hoạch: a switched-off game shrinks to its checkbox and name */
   .fold .plan td:empty, .fold .plan tr.dim td:not(.full) { display: none; }
@@ -436,7 +438,6 @@ details.method > summary .game { flex: none; }
 .cards h3 { margin: 0; font-size: var(--text-md); }
 .cards__vis { display: grid; gap: var(--space-xs); }
 @media (max-width: 30rem) { .bars li { grid-template-columns: 1fr auto; } .bars__b { grid-column: 1 / -1; grid-row: 2; } }
-.chips.plain { flex-wrap: wrap; overflow: visible; }
 /* ---- Lịch chơi: one-tap buying with options, month calendar, the chosen day */
 .buy { display: grid; gap: var(--space-xs); justify-items: start; }
 .buy__row { display: inline-flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
@@ -633,3 +634,16 @@ details.method > summary .game { flex: none; }
 .stub.is-hit { background: var(--game-fill); color: var(--color-card); box-shadow: 0 0 0 2px var(--game-fill); }
 details.tk__res { display: block; }
 details.tk__res > .tiers { margin-top: var(--space-2xs); }
+/* top card: the two toggles stay put, their text opens below both */
+.next__why { display: grid; gap: var(--space-2xs); }
+.info__tabs { display: flex; flex-wrap: wrap; gap: 0 var(--space-lg); }
+.info__t { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 32px; padding: 0; border: 0; background: none; color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.info__t::after { content: ""; width: 7px; height: 7px; margin-left: 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform var(--dur-short) var(--ease-out); }
+.info__t:hover, .info__t[aria-expanded="true"] { color: var(--color-ink); }
+.info__t[aria-expanded="true"]::after { transform: translateY(1px) rotate(-135deg); }
+.next__why .howto__steps { margin-top: 0; }
+/* top card's buy action: one row (button, price, options); on a phone the button takes its own full-width line */
+.next .buy { justify-self: stretch; justify-items: stretch; }
+.next .buy__row { display: flex; }
+.next .buy__row .btn { width: auto; flex: none; padding-inline: var(--space-xl); }
+@media (max-width: 30rem) { .next .buy__row .btn { flex: 1 0 100%; } }
