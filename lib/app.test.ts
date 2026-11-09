@@ -119,3 +119,21 @@ test('climbs: each rise past the threshold counted once, with the last day above
   assert.deepEqual(climbs(s, 46e9), { n: 2, last: '2026-10-05' });
   assert.deepEqual(climbs(s, 60e9), { n: 0, last: null });
 });
+
+test('spokenResult: a draw read aloud', async () => {
+  const { spokenResult } = await import('./app.ts');
+  assert.equal(spokenResult('power655', 1421, [5, 19, 20, 26, 44, 53, 39]), 'Power 6 trên 55, kỳ 01421: 5, 19, 20, 26, 44, 53, số đặc biệt 39.');
+  assert.equal(spokenResult('bingo18', 195391, [6, 3, 2]), 'Bingo18, kỳ 195391: 6, 3, 2, tổng 11.');
+  assert.match(spokenResult('max3d', 1156, ['131', '822', ...Array(18).fill('000')]), /^Max 3D, kỳ 01156: giải đặc biệt: 1 3 1, 8 2 2; giải nhất: 0 0 0/);
+});
+
+test('planLink / readPlanLink: a shared plan round-trips, junk is refused', async () => {
+  const { planLink, readPlanLink } = await import('./app.ts');
+  const { suggestPlan } = await import('./planner.ts');
+  const s = { budget: 500_000, buyTime: '12:00', plan: suggestPlan('steady', 500_000) };
+  assert.deepEqual(readPlanLink(planLink(s, 'steady')), s);
+  const custom = { budget: 300_000, buyTime: '20:00', plan: { max3d: { on: true, target: 5 }, bingo18: { on: false, target: null } } };
+  assert.deepEqual(readPlanLink(planLink(custom as any, null)), custom);
+  for (const bad of [null, '', 'xyz', planLink({ budget: -1, buyTime: '12:00', plan: {} } as any, 'return'), planLink({ budget: 1, buyTime: '9h', plan: {} } as any, 'return')])
+    assert.equal(readPlanLink(bad), null);
+});

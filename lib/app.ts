@@ -234,6 +234,36 @@ export function spoken(game: GameCode, pick: Pick): string {
   return `${name}: cược 1 số, số ${pick.bet.num}.`;
 }
 
+/** A draw's result read aloud: the game, the draw, then the numbers as on the results page (Max 3D prize by prize, digit
+ *  by digit; Bingo18 with its sum). */
+export function spokenResult(g: DataGame, id: number, r: any[]): string {
+  const name = GAMES[g].name.replace('/', ' trên '), d = (x: string) => [...x].join(' ');
+  const body = g === 'power655' ? `${r.slice(0, 6).join(', ')}, số đặc biệt ${r[6]}` : g === 'mega645' ? r.join(', ')
+    : g === 'lotto535' ? `${r.slice(0, 5).join(', ')}, số đặc biệt ${r[5]}` : g === 'bingo18' ? `${r.join(', ')}, tổng ${r[0] + r[1] + r[2]}`
+    : [['đặc biệt', 0, 2], ['nhất', 2, 6], ['nhì', 6, 12], ['ba', 12, 20]].map(([l, a, z]) => `giải ${l}: ${r.slice(a as number, z as number).map(d).join(', ')}`).join('; ');
+  return `${name}, kỳ ${fmtId(g, id).replace('#', '')}: ${body}.`;
+}
+/** A plan shared as a link (Thiết lập → Chia sẻ kế hoạch): budget, buying time and the strategy, or the per-game plan
+ *  when it was changed from the suggestion, as base64url JSON in ?ke-hoach=. readPlanLink accepts only what it can check. */
+const STRATEGY_KEYS = ['return', 'steady', 'jackpot'] as const;
+const b64u = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
+export function planLink(s: PlanSettings, strategy: string | null): string {
+  return b64u(JSON.stringify(strategy ? { b: s.budget, t: s.buyTime, s: strategy } : { b: s.budget, t: s.buyTime, p: s.plan }));
+}
+export function readPlanLink(token: string | null): PlanSettings | null {
+  try {
+    const o = JSON.parse(unb64u(token ?? ''));
+    if (!Number.isInteger(o.b) || o.b < 0 || o.b > 100_000_000 || !/^\d\d:\d\d$/.test(o.t)) return null;
+    if (STRATEGY_KEYS.includes(o.s)) return { budget: o.b, buyTime: o.t, plan: suggestPlan(o.s, o.b) };
+    const plan: PlanSettings['plan'] = {};
+    for (const [g, v] of Object.entries(o.p ?? {}) as [GameCode, any][]) {
+      if (!GAME_ORDER.includes(g) || typeof v?.on !== 'boolean' || !(v.target == null || Number.isInteger(v.target))) return null;
+      plan[g] = { on: v.on, target: v.target ?? null, ...(Number.isInteger(v.splitTickets) ? { splitTickets: v.splitTickets } : {}) };
+    }
+    return Object.keys(plan).length ? { budget: o.b, buyTime: o.t, plan } : null;
+  } catch { return null; }
+}
 export function pickText(p: Pick) {
   if ('nums' in p) return p.nums.map(pad).join(' ') + (p.special != null ? ` ĐB ${pad(p.special)}` : '');
   if ('num' in p) return p.num;

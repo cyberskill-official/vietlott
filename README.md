@@ -31,6 +31,8 @@ decisions that changed it along the way.
 - **Guests** get a public home page (how it works, next draws, money back per game), Kết quả and Phương pháp.
 - `/chinh-sach-rieng-tu` is the privacy policy (Google sign-in needs it) and `/ung-ho` is "Ủng hộ tác giả" (the author's
   MoMo fund QR, `public/momo-qr.jpg`). Both are linked at the bottom of the guest home page and of Thiết lập.
+- With no connection, the app opens today's and tomorrow's tickets as Lịch chơi last saved them on the device
+  (`public/sw.js`, Cache API `/__vf-today`). Thiết lập can share the plan as a link (`?ke-hoach=`) that opens ready to apply.
 - Phones get a bottom tab bar, and the app installs to the home screen (manifest plus icons drawn from the logo,
   shortcuts Vé hôm nay / Dò vé / Kết quả on a long press).
 
