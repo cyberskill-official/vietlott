@@ -1,7 +1,7 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
-import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
+import { GAMES, GAME_ORDER, addDays, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 import { expectedReturn, suggestPlan, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
@@ -190,7 +190,7 @@ export function ledger(ctx: Ctx, now: number) {
     const s = ctx.settlements[t.id]; const at = Date.parse(t.draw_at);
     const status = s?.status ?? (at > now ? 'open' : 'unverified');
     let got = 0;
-    if (s && (status === 'settled' || status === 'provisional')) got = s.prize_rule == null ? t.actual_won ?? 0 : t.actual_won ?? s.prize_after_tax ?? 0;
+    if (s && hasResult(status)) got = s.prize_rule == null ? t.actual_won ?? 0 : t.actual_won ?? s.prize_after_tax ?? 0;
     cost += t.stake + (t.fee ?? 0); actual += got; n[status]++;
     rows.push({ kind: 'ticket', at, t, status, label: s?.prize_label ?? null, got });
   }
@@ -231,6 +231,43 @@ export function pickText(p: Pick) {
   if ('a' in p) return `${p.a} ${p.b}`;
   return `1 số: ${p.bet.num}`;
 }
+// ---- state machines: each answers "what is this thing now?" in one place, rules checked in the order listed
+/** A planned (or off-plan) ticket on Lịch chơi:
+ *  bought (a ticket is recorded) → skip (released: its jackpot is too small, never bought) → missed (sale closed, not
+ *  bought) → paused (a break covers its day) → open (on sale today or tomorrow: buy button) → later (on sale after
+ *  tomorrow: "Tôi đã mua trước"). The top card, the day's rows and the strip's dots all read this. */
+export type SlotState = 'bought' | 'skip' | 'missed' | 'paused' | 'open' | 'later';
+export function slotState(r: Pick_<Row, 'ticket' | 'slot'>, now: number, pauseUntil: string | null): SlotState {
+  if (r.ticket) return 'bought';
+  if (r.slot.released) return 'skip';
+  if (now >= r.slot.closeAt) return 'missed';
+  if (pauseUntil && r.slot.date < pauseUntil) return 'paused';
+  return r.slot.date <= addDays(vnDate(now), 1) ? 'open' : 'later';
+}
+type Pick_<T, K extends keyof T> = { [P in K]: T[P] };
+/** A break (Thiết lập → Tạm nghỉ chơi) is on while its end date is after today; the player plays again on that day. */
+export const isPaused = (pauseUntil: string | null, today: string) => !!pauseUntil && pauseUntil > today;
+
+/** A bought ticket's result (Vé của tôi), from its settlement status:
+ *  waiting (open: not drawn yet) → checking (unverified: drawn, no result yet) → conflict (sources disagree, being
+ *  checked) | won / lost, either one provisional (one source only) or final (settled). */
+export type ResultState = { stage: 'waiting' | 'checking' | 'conflict' | 'won' | 'lost'; provisional: boolean; text: string };
+export function resultOf(status: Settlement['status'], label: string | null): ResultState {
+  if (status === 'settled' || status === 'provisional') {
+    const won = !!label && label !== 'Không trúng', provisional = status === 'provisional';
+    return { stage: won ? 'won' : 'lost', provisional, text: `${label ?? 'Có kết quả'}${provisional ? ' (tạm tính)' : ''}` };
+  }
+  return { stage: status === 'open' ? 'waiting' : status === 'conflict' ? 'conflict' : 'checking', provisional: false, text: STATUS_WORD[status] ?? status };
+}
+/** Has a result, so money received counts (won or lost, provisional or final). */
+export const hasResult = (status: Settlement['status']) => status === 'settled' || status === 'provisional';
+
+/** The signed-in account here: loading (session not read yet) → guest (signed out) → unregistered (signed in to another
+ *  app on the shared Auth, not tagged for this one: "Dùng tài khoản này?") → registered (user_metadata.app = 'vietlott'). */
+export type AccountState = 'loading' | 'guest' | 'unregistered' | 'registered';
+export const accountState = (session: { user: { user_metadata?: Record<string, unknown> } } | null | undefined): AccountState =>
+  session === undefined ? 'loading' : !session ? 'guest' : session.user.user_metadata?.app === APP ? 'registered' : 'unregistered';
+
 export const STATUS_WORD: Record<string, string> = {
   open: 'chờ quay', unverified: 'đã quay, đang chờ kết quả', provisional: 'tạm tính', settled: 'đã có kết quả', conflict: 'đang kiểm tra kết quả', skipped: 'không mua',
 };

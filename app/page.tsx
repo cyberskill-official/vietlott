@@ -13,7 +13,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, todayRows, undo, undoMany, type Ctx, type Row } from '@/lib/app';
+import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -79,8 +79,9 @@ export default function Plan() {
 
   const today = vnDate(now), p = vnParts(now);
   const rows = todayRows(ctx, now);
-  const open = rows.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt); const next = open.find((r) => !r.slot.split);
-  const pausedUntil = ctx.settings.pauseUntil, paused = !!pausedUntil && pausedUntil > today;
+  // on sale and not bought; a break is shown by its own card instead of the next ticket (paused below)
+  const open = rows.filter((r) => ['open', 'later'].includes(slotState(r, now, null))); const next = open.find((r) => !r.slot.split);
+  const pausedUntil = ctx.settings.pauseUntil, paused = isPaused(pausedUntil, today);
   const split = rows.filter((r) => r.slot.split);
   // Count from the day the ledger starts (Thiết lập "Sổ vé tính từ ngày", else the first purchase): earlier planned draws were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = ctx.settings.startDate ?? first ?? today;
@@ -139,12 +140,12 @@ export default function Plan() {
                 aria-label={`${dayLabel(d, now)}: ${rs.length ? `${rs.length} vé, đã mua ${rs.filter((r) => r.ticket).length}` : 'không có vé'}${rs.some((r) => r.slot.split) ? ', ngày Lotto chia giải' : ''}`}>
                 <span className="strip__w">{d === today ? 'Nay' : WEEK[(new Date(Date.parse(d)).getUTCDay() + 6) % 7]}</span>
                 <span className="strip__n num">{Number(d.slice(8))}</span>
-                <Dots rows={rs} now={now} />
+                <Dots rows={rs} now={now} pausedUntil={paused ? pausedUntil : null} />
               </button></li>
             );
           })}
         </Strip>
-        <p className="cal__legend meta" aria-hidden="true"><span><i className="dot is-open" /> cần mua</span><span><i className="dot is-bought" /> đã mua</span><span><i className="dot is-missed" /> bỏ lỡ</span><span><span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</span></p>
+        <p className="cal__legend meta" aria-hidden="true"><span><i className="dot is-open" /> cần mua</span><span><i className="dot is-bought" /> đã mua</span><span><i className="dot is-missed" /> bỏ lỡ</span>{paused && <span><i className="dot is-paused" /> tạm nghỉ</span>}<span><span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</span></p>
       </section>
       <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} top={next && `${next.game}_${next.slot.key}`} pausedUntil={paused ? pausedUntil : null} />
     </>
@@ -213,8 +214,9 @@ function Strip({ children }: { children: React.ReactNode }) {
 }
 
 /** One dot per game for a day: ring = to buy, filled = bought, grey = missed; a star on a Lotto split day. */
-function Dots({ rows, now }: { rows: Row[]; now: number }) {
-  const state = (rs: Row[]) => rs.every((r) => r.ticket) ? 'is-bought' : rs.some((r) => !r.ticket && r.slot.closeAt > now) ? 'is-open' : 'is-missed';
+function Dots({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUntil: string | null }) {
+  const state = (rs: Row[]) => { const s = rs.map((r) => slotState(r, now, pausedUntil)), has = (...x: SlotState[]) => s.some((v) => x.includes(v));
+    return s.every((v) => v === 'bought') ? 'is-bought' : has('open', 'later') ? 'is-open' : has('paused') ? 'is-paused' : 'is-missed'; };
   const games = [...new Set(rows.map((r) => r.game))];
   return <span className="cal__dots">{games.map((g) => <i key={g} data-game={g} className={`dot ${state(rows.filter((r) => r.game === g))}`} />)}{rows.some((r) => r.slot.split) && <span className="cal__star"><Icon name="star" /></span>}</span>;
 }
@@ -239,26 +241,25 @@ function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now:
 function Day({ ctx, rows, date, now, busy, act, top, pausedUntil }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string; pausedUntil: string | null }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
-  const soon = date <= addDays(vnDate(now), 1); // today and tomorrow: the buy button; later days: only on request (bought in advance)
   return (
     <section className="section day" aria-labelledby="day-h">
       <h2 id="day-h">{dayLabel(date, now)}{date !== vnDate(now) && date !== addDays(vnDate(now), 1) ? '' : `, ${dayVN.format(Date.parse(date))}`}</h2>
       {rows.length === 0 && <p className="meta">Không có vé nào trong kế hoạch ngày này.</p>}
       <ul className="dayrows">
         {list.map((r) => {
-          const closed = now >= r.slot.closeAt, t = r.ticket;
+          const st = slotState(r, now, pausedUntil), closed = now >= r.slot.closeAt, t = r.ticket;
           return (
-            <li key={`${r.game}_${r.slot.key}`} data-game={r.game} className={`dayrow${t ? ' is-done' : closed || (pausedUntil && r.slot.date < pausedUntil) ? ' is-closed' : ''}`}>
+            <li key={`${r.game}_${r.slot.key}`} data-game={r.game} className={`dayrow${st === 'bought' ? ' is-done' : st === 'missed' || st === 'paused' ? ' is-closed' : ''}`}>
               <span className="game">{GAMES[r.game].name}</span>
               <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}{r.game === 'bingo18' && r.slot.expectedId != null ? ` · kỳ ${fmtId(r.game, r.slot.expectedId)}` : ''}</span>
               <Balls pick={t?.pick ?? r.pick} mini />
               <span className="dayrow__act">
-                {t ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
+                {t && st === 'bought' ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}</>
-                  : closed ? <span className="status off"><Icon name="clock" />Bỏ lỡ</span>
-                  : pausedUntil && r.slot.date < pausedUntil ? <span className="status off"><Icon name="clock" />Tạm nghỉ</span>
+                  : st === 'missed' ? <span className="status off"><Icon name="clock" />Bỏ lỡ</span>
+                  : st === 'paused' ? <span className="status off"><Icon name="clock" />Tạm nghỉ</span>
                   : top === `${r.game}_${r.slot.key}` ? <><span className="tag open">Cần mua trước {fmtTime(r.slot.closeAt)}</span><button className="linkish" type="button" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>Mua ở ô trên cùng</button></>
-                  : soon ? <><BuyForm ctx={ctx} row={r} act={act} busy={busy} /><HowTo row={r} /></>
+                  : st === 'open' ? <><BuyForm ctx={ctx} row={r} act={act} busy={busy} /><HowTo row={r} /></>
                   : <Later><BuyForm ctx={ctx} row={r} act={act} busy={busy} /></Later>}
               </span>
             </li>

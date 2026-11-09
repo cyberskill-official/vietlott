@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, download, isPaused, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
@@ -290,7 +290,7 @@ function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
  *  day). Wins are still checked and emailed. Saved at once, apart from the plan's "Áp dụng". */
 function Pause({ until, onSaved }: { until: string | null; onSaved: () => void }) {
   const today = vnDate(Date.now()); const [day, setDay] = useState(''); const [err, setErr] = useState('');
-  const paused = !!until && until > today;
+  const paused = isPaused(until, today);
   async function save(v: string | null) { const { error } = await saveSettings({ pauseUntil: v }); if (error) setErr(error.message); else { setErr(''); onSaved(); } }
   const plus = (n: number) => { const t = new Date(Date.parse(today) + n * 86400_000); return t.toISOString().slice(0, 10); };
   return (

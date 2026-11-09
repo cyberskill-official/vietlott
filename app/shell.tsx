@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
-import { APP, supabase } from '@/lib/app';
+import { accountState, supabase, APP } from '@/lib/app';
 import { openAuth } from './hooks';
 import { GoogleG, Icon } from './icons';
 import { Logo } from './brand-icon';
@@ -14,7 +14,7 @@ const TABS = [['/', 'Lịch chơi', 'today'], ['/ket-qua', 'Kết quả', 'resul
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const path = usePathname(); const dlg = useRef<HTMLDialogElement>(null);
-  const registered = session?.user.user_metadata?.app === APP;
+  const account = accountState(session), registered = account === 'registered';
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
@@ -47,9 +47,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
       </nav>
       <main className="panel">{children}</main>
-      <dialog ref={dlg} className="modal" aria-label={session && !registered ? 'Dùng tài khoản này' : 'Đăng nhập'}>
+      <dialog ref={dlg} className="modal" aria-label={account === 'unregistered' ? 'Dùng tài khoản này' : 'Đăng nhập'}>
         <button className="iconbtn modal__x" type="button" aria-label="Đóng" onClick={() => dlg.current?.close()}><Icon name="close" /></button>
-        {session && !registered ? <Register email={session.user.email ?? ''} /> : <Login />}
+        {account === 'unregistered' && session ? <Register email={session.user.email ?? ''} /> : <Login />}
       </dialog>
     </div>
   );

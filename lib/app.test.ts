@@ -73,3 +73,21 @@ test('jackpots: released draws are not "không chơi", split draw shows one row 
   const power = rows.find((r) => r.game === 'power655')!;
   assert.ok(power.slot.released && power.jackpots?.power655?.jackpot1 === 31e9);
 });
+
+test('state machines: slotState, resultOf, accountState, isPaused', async () => {
+  const { slotState, resultOf, accountState, isPaused } = await import('./app.ts');
+  const now = msFromVN('2026-11-10', 10, 0), slot = (date: string, h: number, extra = {}) => ({ ticket: null, slot: { date, closeAt: msFromVN(date, h, 0), ...extra } }) as any;
+  assert.equal(slotState({ ...slot('2026-11-10', 8), ticket: {} } as any, now, null), 'bought');      // bought wins over everything
+  assert.equal(slotState(slot('2026-11-10', 18, { released: true }), now, null), 'skip');
+  assert.equal(slotState(slot('2026-11-10', 8), now, '2026-11-20'), 'missed');                         // closed before the break counts
+  assert.equal(slotState(slot('2026-11-12', 18), now, '2026-11-15'), 'paused');
+  assert.equal(slotState(slot('2026-11-15', 18), now, '2026-11-15'), 'later');                         // plays again on the end date
+  assert.equal(slotState(slot('2026-11-11', 18), now, null), 'open');                                  // tomorrow
+  assert.equal(slotState(slot('2026-11-12', 18), now, null), 'later');
+  assert.deepEqual(resultOf('provisional', 'Giải Nhất'), { stage: 'won', provisional: true, text: 'Giải Nhất (tạm tính)' });
+  assert.equal(resultOf('settled', 'Không trúng').stage, 'lost');
+  assert.equal(resultOf('open', null).stage, 'waiting'); assert.equal(resultOf('unverified', null).stage, 'checking'); assert.equal(resultOf('conflict', null).stage, 'conflict');
+  assert.equal(accountState(undefined), 'loading'); assert.equal(accountState(null), 'guest');
+  assert.equal(accountState({ user: { user_metadata: {} } }), 'unregistered'); assert.equal(accountState({ user: { user_metadata: { app: 'vietlott' } } }), 'registered');
+  assert.equal(isPaused('2026-11-15', '2026-11-10'), true); assert.equal(isPaused('2026-11-10', '2026-11-10'), false); assert.equal(isPaused(null, '2026-11-10'), false);
+});

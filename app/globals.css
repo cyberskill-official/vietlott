@@ -667,3 +667,5 @@ a.btn { text-decoration: none; }
 /* Thông báo trên điện thoại (Thiết lập) */
 .push { display: grid; gap: var(--space-xs); justify-items: start; margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
 .push h3 { margin: 0; }
+/* strip dot for a day inside a break: hollow and faded (slotState 'paused') */
+.dot.is-paused { background: transparent; border-color: var(--color-muted); opacity: .45; }

@@ -5,7 +5,7 @@ import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
 import { MonthReport } from './month';
 import type { Pick } from '@/lib/picks';
-import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
+import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
@@ -39,7 +39,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
               <div className="tk__body">
                 <span className="tk__pick"><Balls pick={r.t.pick} mini hit={out && hitsOf(g, out)} />{r.t.method === 'Tự chọn' ? <span className="meta">(tự chọn)</span> : null}</span>
                 <span className="tk__money"><span className="meta">Chi</span> <span className="num">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</span>
-                  {(r.status === 'settled' || r.status === 'provisional') && <><span className="meta"> · Nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
+                  {hasResult(r.status) && <><span className="meta"> · Nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
               </div>
               {out && <Drawn g={g} r={out} pick={r.t.pick} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
@@ -62,13 +62,10 @@ function Drawn({ g, r, pick }: { g: DataGame; r: any[]; pick: Pick }) {
   return <details className="more tk__res" open={mine.some((x) => r.includes(x))}><summary>Xem các số giải kỳ này</summary><ResultBalls game={g} r={r} mini mark={mine} /></details>;
 }
 
-/** The result as one coloured badge: the prize (or "Không trúng") once drawn, otherwise where it stands. */
-function badge(status: string, label: string | null): { text: string; cls: string } {
-  if (status === 'settled' || status === 'provisional') {
-    const won = !!label && label !== 'Không trúng';
-    return { text: `${label ?? 'Có kết quả'}${status === 'provisional' ? ' (tạm tính)' : ''}`, cls: won ? 'ok' : '' };
-  }
-  return { text: STATUS_WORD[status] ?? status, cls: status === 'conflict' ? 'wait' : 'open' };
+/** The result as one coloured badge (resultOf in lib/app.ts): green once won, amber while sources disagree. */
+const TONE = { won: 'ok', lost: '', conflict: 'wait', waiting: 'open', checking: 'open' } as const;
+function badge(status: Parameters<typeof resultOf>[0], label: string | null): { text: string; cls: string } {
+  const r = resultOf(status, label); return { text: r.text, cls: TONE[r.stage] };
 }
 
 /** Money received for a settled ticket: shown as text; "Sửa" only on a winning ticket (or one already corrected) opens an
