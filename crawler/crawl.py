@@ -425,7 +425,7 @@ def run(db):
     if db:
         sd = split_date(db.get('draws', {'select': 'draw_date,draw_time,prizes', 'game': 'eq.lotto535', 'order': 'draw_id.desc', 'limit': 12})[::-1])
         summary['jackpots']['lotto535']['split_date'] = sd  # the planner buys split tickets on that day's 21:00 draw only
-        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd); db.upsert('sync_runs', [{'summary': summary}], 'id')
+        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd, summary.get('jackpots')); db.upsert('sync_runs', [{'summary': summary}], 'id')
     return summary
 
 
@@ -485,13 +485,27 @@ def month_report(tickets, now):
             for o, (n, sp, g) in out.items()}
 
 
+def worth_alerts(jackpots, worth, settings):
+    """Pure: {owner: {'worth:game:jackpot': text}} when a Power/Mega jackpot is at or above the smallest jackpot worth buying
+    (summary.worth, from scripts/methods.ts), for players whose plan has that game and who are not on a break."""
+    out = {}
+    for g, cur in (('power655', (jackpots.get('power655') or {}).get('jackpot1')), ('mega645', (jackpots.get('mega645') or {}).get('jackpot'))):
+        need = (worth or {}).get(g)
+        if not (cur and need and cur >= need): continue
+        ty = lambda v: f'{v / 1e9:.1f}'.replace('.', ',') + ' tỷ'
+        for r in settings:
+            if ((r.get('plan') or {}).get(g) or {}).get('on'):
+                out.setdefault(r['owner'], {})[f'worth:{g}:{cur}'] = f'{NAMES[g]} đáng mua: jackpot đang {ty(cur)}, vượt mức khoảng {ty(need)}. Kế hoạch của bạn có vé {NAMES[g]} ở kỳ tới.'
+    return out
+
+
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
     and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
     return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
-def notify(db, jp=None, split=None):
+def notify(db, jp=None, split=None, jackpots=None):
     """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
     now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
     tickets = db.get('tickets', {'select': 'id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'})
@@ -516,13 +530,14 @@ def notify(db, jp=None, split=None):
         for did, tier, want, paid in prize_mismatches(game, db.get('draws', {'select': 'draw_id,prizes', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 3})):
             ops[f'prizes:{game}:{tier}:{paid}'] = (f'Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. '
                                                     'Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py.').replace(',', '.')
-    settings = db.get('settings', {'select': 'owner,email,pause_until'}); emails = {r['owner']: r['email'] for r in settings}
+    settings = db.get('settings', {'select': 'owner,email,pause_until,plan'}); emails = {r['owner']: r['email'] for r in settings}
     paused = {r['owner'] for r in settings if (r.get('pause_until') or '') > now.date().isoformat()}  # no buying alerts while on a break
+    last = db.get('sync_runs', {'select': 'summary->alerts,summary->worth', 'order': 'id.desc', 'limit': 1})
+    for o, a in worth_alerts(jackpots or {}, (last[0].get('worth') if last else None), [r for r in settings if r['owner'] not in paused]).items(): wins[o].update(a)
     members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
     alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
     for o in paused & alerts.keys(): alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
-    prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
-    prev = (prev[0].get('alerts') if prev else None) or {}
+    prev = (last[0].get('alerts') if last else None) or {}
     if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
     key, out = os.environ.get('RESEND_API_KEY'), {}
     for o, a in alerts.items():
@@ -644,6 +659,9 @@ def selftest():
                        {'owner': 'b', 'draw_date': '2026-11-01', 'stake': 10000, 'fee': 0, 'actual_won': None, 'settlements': {}}], datetime.datetime(2026, 11, 2, 8, tzinfo=VN))
     assert mr == {'a': {'month:2026-10': 'Tổng kết tháng 10/2026: mua 2 vé, chi 30.300 đ, nhận 100.000 đ, lãi 69.700 đ.'}}, mr
     assert month_report([], datetime.datetime(2026, 11, 4, tzinfo=VN)) == {}
+    wa = worth_alerts({'power655': {'jackpot1': 30e9}, 'mega645': {'jackpot': 47_000_000_000}}, {'power655': 129e9, 'mega645': 46e9},
+                      [{'owner': 'a', 'plan': {'mega645': {'on': True}}}, {'owner': 'b', 'plan': {'mega645': {'on': False}}}])
+    assert wa == {'a': {'worth:mega645:47000000000': 'Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới.'}}, wa
     assert per_user({'a': {'win:1': 'x'}}, {'split': 's'}, {'a': 'a@x', 'b': None}, {'missing:k': 'm'}, {'a'}) == {'a': {'split': 's', 'missing:k': 'm', 'win:1': 'x'}, 'b': {'split': 's'}}  # wins per owner, split for all, ops for admins
     fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
     lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
