@@ -186,7 +186,7 @@ If the dev server keeps serving an old version of a file after an edit, stop and
     (`vietlott_settings.pause_until`) gets no buying alerts, only wins.
   - **Phone notifications** (web push): the same new alerts go to every device a player turned on in Thiết lập
     (`vietlott_push`, `public/sw.js`). Needs the GitHub secret `VAPID_PRIVATE_KEY` and the Vercel env var
-    `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen.
+    `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen (from Safari or Chrome, iOS 16.4+).
   - Reminders: the .ics from Thiết lập, one event a day at the buying time.
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key
