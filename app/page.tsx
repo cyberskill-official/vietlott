@@ -8,14 +8,13 @@ import { Clock } from './clock';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import type { GameCode, Pick } from '@/lib/picks';
 import { Cells, Coverage, Feed, Upcoming, budgetLine, communityCells, upcoming } from './community';
+import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, jackpotText, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, todayRows, undo, undoMany, type Ctx, type Row } from '@/lib/app';
+import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, jackpotText, jackpotsAt, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, todayRows, undo, undoMany, type Ctx, type Row } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
 const dayLabel = (day: string, now: number) => day === vnDate(now) ? 'Hôm nay' : day === addDays(vnDate(now), 1) ? 'Ngày mai' : dayVN.format(Date.parse(day));
-/** A return ratio as money back per 10.000 đ ticket, rounded to 10 đ: easier to read than a percentage. */
-const per10k = (r: number) => fmtMoney(Math.round(r * 1000) * 10);
 const dateVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
 const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 type Act = (id: string, f: () => Promise<void>) => void;
@@ -266,7 +265,7 @@ function Guest({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void
       <div className="hero">
         <div className="hero__text">
           <h1>Mua vé Vietlott theo ngân sách, biết trước hoàn trả thật</h1>
-          <p className="lede">Đặt một ngân sách mỗi tháng, ứng dụng chia thành từng vé với bộ số cố định và nhắc giờ mua. Hoàn trả kỳ vọng của vé chỉ từ 13% đến 57%: không có cơ sở để kỳ vọng có lãi.</p>
+          <p className="lede">Đặt ngân sách tháng: ứng dụng xếp lịch vé, chọn số và nhắc giờ mua.</p>
           <div className="done"><button className="btn" type="button" onClick={openAuth}>Bắt đầu lập kế hoạch</button></div>
         </div>
         {first && <div className="next hero__draw" data-game={first.g}>
@@ -279,6 +278,11 @@ function Guest({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void
         </div>}
       </div>
       <Upcoming ctx={ctx} now={now} from={1} />
+      <section className="section" aria-labelledby="back-h">
+        <h2 id="back-h">Mỗi 10.000 đ tiền vé trả lại bao nhiêu</h2>
+        <p className="meta">Trung bình lâu dài, sau thuế. Dưới 10.000 đ là lỗ.</p>
+        <ReturnBars cur={jackpotsAt(ctx)(now)} />
+      </section>
       <h2>Cả nhà</h2>
       <div className="band"><div className="band__group"><Cells items={communityCells(ctx.community)} /></div><p className="meta band__foot">{budgetLine(ctx.community)}</p></div>
       <div className="duo"><Feed ctx={ctx} reload={reload} /><Coverage c={ctx.community} /></div>

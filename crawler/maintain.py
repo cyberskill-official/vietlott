@@ -23,6 +23,10 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
 }
 
 
+# Columns dropped since older backups were taken (Hội, the fee and cap settings): left out on restore, or the upsert fails.
+GONE = {'tickets': ('pool_id',), 'settings': ('fee_pct', 'jackpot_cap')}
+
+
 def email(subject, body):
     key, to = os.environ.get('RESEND_API_KEY'), os.environ.get('NOTIFY_EMAIL')
     if not (key and to): return print('email skipped (no RESEND_API_KEY/NOTIFY_EMAIL)')
@@ -86,7 +90,7 @@ def restore(db, src):
     for name, (table, _, _, conflict) in TABLES.items():
         path = os.path.join(src, f'{name}.json')
         if not os.path.exists(path): print(f'{name}: no file (older backup), skipped'); continue
-        with open(path) as f: rows = json.load(f)
+        with open(path) as f: rows = [{k: v for k, v in r.items() if k not in GONE.get(name, ())} for r in json.load(f)]
         db.upsert(table, rows, conflict); print(f'{name}: {len(rows)} rows upserted')
 
 

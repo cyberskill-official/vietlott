@@ -376,5 +376,26 @@ $$;
 -- Plan by expected return (applied 2026-11-09): at most jackpot_cap % of the monthly budget on Power 6/55 + Mega 6/45 tickets.
 alter table vietlott_settings add column jackpot_cap smallint not null default 30 check (jackpot_cap between 0 and 100);
 
--- 2026-11-10: fee_pct and jackpot_cap are no longer read (fee chosen per purchase, cap dropped); drop them once the
--- previous frontend is gone: alter table vietlott_settings drop column fee_pct, drop column jackpot_cap;
+
+-- ==== Hội removed (supabase/drop_pools.sql, applied 2026-11-09) ====
+-- Hội removed from the app (11/2026). Apply only after the frontend without Hội is live (the old one reads these tables).
+-- The ticket insert policy refers to vietlott_my_pool_ids(), so it is rewritten first.
+alter policy "vietlott tickets buy" on vietlott_tickets
+  with check (owner = (select auth.uid()) and now() < vietlott_close_at(game, draw_at));
+drop trigger if exists vietlott_pool_lock on vietlott_tickets;
+drop function if exists vietlott_pool_lock();
+alter table vietlott_tickets drop column if exists pool_id;
+drop function if exists vietlott_pool_tickets(uuid);
+drop function if exists vietlott_pool_roster(uuid);
+drop function if exists vietlott_create_pool(text);
+drop function if exists vietlott_join_pool(text);
+drop trigger if exists vietlott_pool_left on vietlott_pool_members;
+drop function if exists vietlott_pool_left();
+drop table if exists vietlott_pool_members;
+drop table if exists vietlott_pools;
+drop function if exists vietlott_my_pool_ids();
+
+-- ==== Unused settings columns (supabase/drop_unused_settings.sql, applied 2026-11-09) ====
+-- 11/2026: the payment fee is chosen per purchase (stored on the ticket) and the Power + Mega cap was dropped; no frontend
+-- has read these columns since the plan wizard. Apply after that frontend is live.
+alter table vietlott_settings drop column if exists fee_pct, drop column if exists jackpot_cap;
