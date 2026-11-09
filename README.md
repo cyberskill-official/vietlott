@@ -103,8 +103,8 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
 - **Buying** (Lịch chơi): "Đã mua" records the ticket with the defaults in one tap; the options button opens the price
   (Max 3D family, Bingo18), the payment (MoMo +3%, or another way with any fee in đ, 0 by default; the first choice is
   the latest purchase's), the player's own numbers (`parsePick`, method 'Tự chọn'; settled like any ticket) and a note.
-  The fee is stored on the ticket; plans count tickets at their price. Columns `fee_pct` and `jackpot_cap` of
-  `vietlott_settings` are no longer read.
+  The fee is stored on the ticket; plans count tickets at their price. (`vietlott_settings.fee_pct` and `jackpot_cap`
+  were dropped, `supabase/drop_unused_settings.sql`; `maintain.py restore` leaves dropped columns out of old backups.)
 - **Settlement uses what Vietlott paid**: for a won jackpot (share per winner) and every Lotto 5/35 tier, the amount
   comes from the draw's prize table (`paid()`), so split-day and jackpot wins need no typing; Kết quả shows Nhận as text
   with "Sửa" on winning tickets only.

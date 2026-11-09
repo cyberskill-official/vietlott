@@ -8,14 +8,13 @@ import { openAuth } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
 
-const RTP = 'kỳ vọng 13% đến 57%';
 export const linesOf = (c: Community) => Object.values(c.lines_today).reduce((a, x) => a + (x?.lines ?? 0), 0);
 
 /** The three Cả nhà cells. Below 3 players the return ratio would reveal one person's money, so the text says so instead. */
 export function communityCells(c: Community) {
-  const ret = c.players < 3 ? { v: c.players ? `Mới có ${c.players} người chơi` : 'Chưa có ai chơi', l: `tỷ lệ nhận lại hiện khi có từ 3 người; ${RTP}` }
-    : !c.spent_settled ? { v: 'Chưa có vé quyết toán', l: `nhận lại so với số đã chi; ${RTP}` }
-    : { v: `Nhận lại ${fmtPct((c.returned_total ?? 0) / c.spent_settled)}`, l: `số đã chi cho vé đã quyết toán (${RTP})` };
+  const ret = c.players < 3 ? { v: c.players ? `Mới có ${c.players} người chơi` : 'Chưa có ai chơi', l: 'tiền nhận lại hiện khi có từ 3 người' }
+    : !c.spent_settled ? { v: 'Chưa có vé có kết quả', l: 'tiền nhận lại so với tiền đã chi' }
+    : { v: `${fmtMoney(Math.round(((c.returned_total ?? 0) / c.spent_settled) * 1000) * 10)} / 10.000 đ`, l: 'cả nhà nhận lại trên vé đã có kết quả' };
   return [
     { v: `${c.active_today} người`, l: `mua hôm nay, ${c.tickets_today} vé` },
     { v: `${linesOf(c)} dòng số`, l: 'cả nhà phủ cho các kỳ còn mở hôm nay' },
