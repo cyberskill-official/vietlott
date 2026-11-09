@@ -7,6 +7,7 @@ import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText
 import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
+import { GoogleG } from '../icons';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -23,6 +24,9 @@ export default function SettingsPage() {
   const { ctx, err, reload } = useCtx();
   const [d, setD] = useState<Settings | null>(null); const [st, setSt] = useState<Strategy | null>(null); const [base, setBase] = useState<Strategy>('return');
   const [msg, setMsg] = useState<Msg>(null);
+  /** How this account signs in ('email' = with a password, 'google'), for Đổi/Đặt mật khẩu and Liên kết Google. */
+  const [prov, setProv] = useState<string[] | null>(null);
+  useEffect(() => { if (ctx?.user) supabase.auth.getUserIdentities().then(({ data }) => setProv(data?.identities.map((i) => i.provider) ?? [])); }, [ctx?.user?.id]);
   useEffect(() => {
     if (!ctx) return; const s = structuredClone(ctx.settings); const found = strategyOf(s.plan, s.budget);
     setD(s); setSt(found); setBase(found ?? 'return');
@@ -197,8 +201,8 @@ export default function SettingsPage() {
       </section>
 
       <details className="more fold-sec">
-        <summary><h2>Đổi mật khẩu</h2></summary>
-        <ChangePassword />
+        <summary><h2>{prov && !prov.includes('email') ? 'Đặt mật khẩu' : 'Đổi mật khẩu'}</h2></summary>
+        <ChangePassword hasPassword={!prov || prov.includes('email')} />
       </details>
 
       <details className="more fold-sec">
@@ -216,6 +220,7 @@ export default function SettingsPage() {
       </details>
       <div className="done signout">
         <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
+        {prov && <GoogleLink linked={prov.includes('google')} />}
         <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
       </div>
     </>
@@ -247,27 +252,43 @@ function Community({ profile, onSaved }: { profile: { nickname: string | null; s
 }
 
 /** Old password proves identity (re-sign-in), then the new one is set. No email round-trip. */
-function ChangePassword() {
+/** hasPassword false: an account made with Google sets a first password (then email + password signs in too), no old one. */
+function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
   const [old, setOld] = useState(''); const [next, setNext] = useState(''); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const [busy, setBusy] = useState(false);
   async function change() {
     setBusy(true); setMsg(null);
-    const { data: { user } } = await supabase.auth.getUser();
-    const check = await supabase.auth.signInWithPassword({ email: user!.email!, password: old });
-    if (check.error) { setBusy(false); return setMsg({ ok: false, text: 'Mật khẩu hiện tại không đúng.' }); }
+    if (hasPassword) {
+      const { data: { user } } = await supabase.auth.getUser();
+      const check = await supabase.auth.signInWithPassword({ email: user!.email!, password: old });
+      if (check.error) { setBusy(false); return setMsg({ ok: false, text: 'Mật khẩu hiện tại không đúng.' }); }
+    }
     const { error } = await supabase.auth.updateUser({ password: next }); setBusy(false);
     if (error) return setMsg({ ok: false, text: error.message });
-    setOld(''); setNext(''); setMsg({ ok: true, text: 'Đã đổi mật khẩu.' });
+    setOld(''); setNext(''); setMsg({ ok: true, text: hasPassword ? 'Đã đổi mật khẩu.' : 'Đã đặt mật khẩu: từ giờ bạn đăng nhập được bằng email và mật khẩu này.' });
   }
   return (
     <form onSubmit={(e) => { e.preventDefault(); change(); }}>
       <div className="form">
-        <label className="field"><span>Mật khẩu hiện tại</span><input className="input" type="password" autoComplete="current-password" required value={old} onChange={(e) => setOld(e.target.value)} /></label>
+        {hasPassword && <label className="field"><span>Mật khẩu hiện tại</span><input className="input" type="password" autoComplete="current-password" required value={old} onChange={(e) => setOld(e.target.value)} /></label>}
         <label className="field"><span>Mật khẩu mới (từ 6 ký tự)</span><input className="input" type="password" autoComplete="new-password" required minLength={6} value={next} onChange={(e) => setNext(e.target.value)} /></label>
-        <div className="done"><button className="btn ghost" type="submit" disabled={busy || !old || next.length < 6}>Đổi mật khẩu</button></div>
+        <div className="done"><button className="btn ghost" type="submit" disabled={busy || (hasPassword && !old) || next.length < 6}>{hasPassword ? 'Đổi mật khẩu' : 'Đặt mật khẩu'}</button></div>
       </div>
       {msg && <p className={`notice${msg.ok ? '' : ' is-error'}`} role={msg.ok ? 'status' : 'alert'}><Icon name={msg.ok ? 'check' : 'alert'} /><span>{msg.text}</span></p>}
     </form>
   );
+}
+
+/** An account made with email and password can also sign in with Google: same email or another one. Needs "Allow manual
+ *  linking" in Supabase Auth; Google brings the player back to this page. */
+function GoogleLink({ linked }: { linked: boolean }) {
+  const [err, setErr] = useState('');
+  if (linked) return <span className="tag ok">Đã liên kết Google</span>;
+  async function link() {
+    setErr('');
+    const { error } = await supabase.auth.linkIdentity({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+    if (error) setErr(/manual linking/i.test(error.message) ? 'Chưa bật liên kết Google, bạn thử lại sau.' : error.message);
+  }
+  return <><button className="btn ghost google" type="button" onClick={link}><GoogleG />Liên kết Google</button>{err && <span className="error">{err}</span>}</>;
 }
 
 /** Auth email only; the alert email above is a separate setting. Auth is shared with other apps in the Supabase project. */

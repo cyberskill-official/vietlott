@@ -621,3 +621,8 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .policy { max-width: 46rem; }
 .policy .section > p, .policy .section > ul { margin: var(--space-xs) 0 0; line-height: 1.6; }
 .policy .plain li { margin: var(--space-xs) 0; }
+/* Google sign-in: a plain button with Google's G; "hoặc dùng email" between it and the email form */
+.btn.google { gap: var(--space-xs); }
+.btn .gg { width: 18px; height: 18px; }
+.auth__or { display: flex; align-items: center; gap: var(--space-sm); margin: var(--space-2xs) 0 0; }
+.auth__or::before, .auth__or::after { content: ""; flex: 1; height: 1px; background: var(--color-rule); }
