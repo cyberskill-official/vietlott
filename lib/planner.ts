@@ -4,11 +4,9 @@ import { GAMES, addDays, bingoSlotFor, minutesOf, msFromVN, pad, slotsBetween, v
 
 /** splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
 export type GamePlan = { on: boolean; target?: number | null; splitTickets?: number | null };
-/** feePct: payment fee in % of the ticket price (MoMo 3%), counted in cost and budget.
- *  jackpotCap: at most this % of the budget on Power 6/55 + Mega 6/45 tickets (default 30), so a long jackpot run cannot
- *  turn the month into a 1-in-millions bet. */
-export type PlanSettings = { budget: number; buyTime: string; feePct?: number; jackpotCap?: number; plan: Partial<Record<GameCode, GamePlan>> };
-export const DEFAULT_JACKPOT_CAP = 30;
+/** The payment fee is not a plan setting: it is chosen per purchase (MoMo 3% or none) and stored on the ticket, so the plan
+ *  counts tickets at their price and the ledger shows what was actually paid. */
+export type PlanSettings = { budget: number; buyTime: string; plan: Partial<Record<GameCode, GamePlan>> };
 /** Fixed-prize games: their return does not depend on jackpots. The best of them is the floor a jackpot draw must beat. */
 export const FIXED: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'max3dplus'];
 /** Jackpot games, in base-plan order only: whether a draw is actually bought depends on its expected return (see monthPlan). */
@@ -17,6 +15,24 @@ export const DEFAULT_PLAN: PlanSettings['plan'] = {
   bingo18: { on: true, target: null }, max3d: { on: true, target: null }, max3dpro: { on: true, target: null }, power655: { on: true, target: null },
   mega645: { on: true, target: null }, lotto535: { on: true, target: null }, max3dplus: { on: false, target: null },
 };
+
+// ---- Strategies offered by the wizard in Thiết lập: a suggested plan the user can apply as is or adjust first.
+export type Strategy = 'return' | 'steady' | 'jackpot';
+const PLAN_GAMES: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
+/** Split-draw tickets for a budget: ~30 per 1 tr (a split day returns ≈ 100%), at least 5, at most 30. */
+export const splitFor = (budget: number) => Math.max(5, Math.min(30, Math.round(budget / 33_000)));
+/** return: every game, jackpot draws only when they beat fixed prizes, split days funded. steady: fixed prizes and split days,
+ *  never Power/Mega. jackpot: Power, Mega and Lotto every draw (no fixed-prize game, so no return floor). */
+export function suggestPlan(st: Strategy, budget: number): PlanSettings['plan'] {
+  const games: GameCode[] = st === 'jackpot' ? ['lotto535', 'power655', 'mega645']
+    : st === 'steady' ? ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535'] : PLAN_GAMES;
+  return Object.fromEntries(PLAN_GAMES.map((g) => [g, { on: games.includes(g), target: null, ...(g === 'lotto535' ? { splitTickets: splitFor(budget) } : {}) }]));
+}
+/** The strategy a plan is exactly the suggestion of (for its budget), or null when it was adjusted. */
+export function strategyOf(plan: PlanSettings['plan'], budget: number): Strategy | null {
+  const key = (p: PlanSettings['plan']) => JSON.stringify(PLAN_GAMES.map((g) => [!!p[g]?.on, p[g]?.target ?? null, g === 'lotto535' ? p[g]?.splitTickets ?? 10 : 0]));
+  return (['return', 'steady', 'jackpot'] as const).find((st) => key(suggestPlan(st, budget)) === key(plan)) ?? null;
+}
 
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
@@ -94,16 +110,14 @@ export type MonthPlan = { y: number; m: number; total: number; cost: number; los
 
 /** The month's tickets, by expected return (rules, not predictions).
  *  Base plan: fixed-prize games first, best return first, then the jackpot games; each spread evenly over its eligible draws
- *  within the budget, Power + Mega within jackpotCap. With jackpot data (jk) every decision uses what was in force at that
+ *  within the budget. With jackpot data (jk) every decision uses what was in force at that
  *  draw's sale close, so a past decision never changes and ledger() never calls a released draw "không chơi":
  *  1. a jackpot draw returning less than the best fixed-prize game is released; its budget can buy draws closing later;
  *  2. a Lotto 5/35 split draw that beats that floor gets splitTickets tickets;
  *  3. unplanned draws are then bought in time order: fixed-prize ones with free or released budget; jackpot ones only when
  *     they beat the floor, also by dropping the lowest-return later ticket that returns less (never a past one). */
 export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSource): MonthPlan {
-  const f = (s.feePct ?? 0) / 100, unit = Math.round(10000 * (1 + f));
-  let remaining = Math.max(0, Math.floor((s.budget || 0) / unit));
-  const capN = Math.floor(((s.budget || 0) * (s.jackpotCap ?? DEFAULT_JACKPOT_CAP)) / 100 / unit);
+  let remaining = Math.max(0, Math.floor((s.budget || 0) / 10000));
   const plan: MonthPlan = { y, m, total: 0, cost: 0, loss: 0, games: {} };
   const at = (ms: number) => jkAt(jk, ms);
   const isSplit = (sl: Slot) => { // Lotto 5/35 jackpot > 12 tỷ unclaimed: the next day's 21:00 draw shares the whole pool out
@@ -113,13 +127,12 @@ export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSou
     return !!L.split_next && (j!.at == null || (j!.at > msFromVN(addDays(sl.date, -1), 21) && j!.at <= sl.closeAt)); // older runs
   };
   const ret = (g: GameCode, sl: Slot) => expectedReturn(g, at(sl.closeAt), sl.split || isSplit(sl));
-  const PM = (g: GameCode) => g === 'power655' || g === 'mega645';
   const start = at(msFromVN(`${y}-${pad(m)}-01`, 0));
   const order = [...FIXED.filter((g) => s.plan[g]?.on).sort((a, b) => expectedReturn(b, start) - expectedReturn(a, start)), ...JACKPOT.filter((g) => s.plan[g]?.on)];
-  const E: Partial<Record<GameCode, Slot[]>> = {}; let pm = 0;
+  const E: Partial<Record<GameCode, Slot[]>> = {};
   for (const g of order) {
     const e = (E[g] = eligibleSlots(g, y, m, s.buyTime));
-    const n = Math.max(0, Math.min(s.plan[g]!.target ?? e.length, e.length, remaining, PM(g) ? capN - pm : Infinity)); remaining -= n; if (PM(g)) pm += n;
+    const n = Math.max(0, Math.min(s.plan[g]!.target ?? e.length, e.length, remaining)); remaining -= n;
     plan.games[g] = { slots: pickEven(e, n), eligible: e.length, n, released: 0 };
   }
 
@@ -158,7 +171,6 @@ export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSou
       if (G.slots.some((x) => x.key === sl.key)) continue;
       if (s.plan[g]!.target != null && live(g) >= s.plan[g]!.target!) continue;
       if (!JACKPOT.includes(g)) { if (take(sl.closeAt)) G.slots.push({ ...sl }); continue; }
-      if (PM(g) && live('power655') + live('mega645') >= capN) continue;
       if (mainJackpot(g, at(sl.closeAt)) != null && beats(g, sl) && pay(sl.closeAt, ret(g, sl))) G.slots.push({ ...sl });
     }
   }
@@ -167,7 +179,7 @@ export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSou
     const G = plan.games[g]!;
     G.slots.sort((a, b) => a.closeAt - b.closeAt || a.key.length - b.key.length || (a.key < b.key ? -1 : 1)); // #2 … #10 in order
     G.released = G.slots.filter((x) => x.released).length; G.n = G.slots.length - G.released; plan.total += G.n;
-    for (const sl of G.slots) if (!sl.released) { plan.cost += GAMES[g].stake * (1 + f); plan.loss += GAMES[g].stake * (1 + f - ret(g, sl)); }
+    for (const sl of G.slots) if (!sl.released) { plan.cost += GAMES[g].stake; plan.loss += GAMES[g].stake * (1 - ret(g, sl)); }
   }
   return plan;
 }

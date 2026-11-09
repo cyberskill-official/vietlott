@@ -27,7 +27,7 @@ supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy
 
 ## How it fits together
 - **Web app** (`app/`): client-only Next.js using the anon key. RLS in Postgres is the security boundary. Tabs: Hôm nay,
-  Sổ vé, Kết quả, Phương pháp, Thiết lập (bottom bar on phones).
+  Kết quả (Vé của tôi + draw results; `/so-ve` redirects there), Hội, Phương pháp, Thiết lập (bottom bar on phones).
 - **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/`),
   `schedule.ts` (VN-time calendar, expected draw ids, Bingo18 ids), `planner.ts` (monthly budget plan, jackpot rules),
   `methods.ts` (strategy evaluation), `pool.ts` (Hội split rule), `app.ts` (data loading, ledger, formatting).
@@ -42,8 +42,8 @@ supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy
 - Auth is shared with the other apps in the project. Signing in is not enough: an account is **registered** here when
   `user_metadata.app = 'vietlott'`. "Tạo tài khoản" sets it. For an email that already exists in Auth, the sign-in modal
   shows "Chưa đăng ký" with a button that sets it (`app/shell.tsx`).
-- **Guests** (signed out, or not registered) see the public dashboard on `/`, Kết quả and Phương pháp. Sổ vé and
-  Thiết lập show an empty state that opens the sign-in modal. Anon can read only `vietlott_draws`,
+- **Guests** (signed out, or not registered) see the public dashboard on `/`, Kết quả (draw results only) and
+  Phương pháp. Hội and Thiết lập show an empty state that opens the sign-in modal. Anon can read only `vietlott_draws`,
   `vietlott_draw_sources` and `vietlott_sync_runs`, plus the aggregate functions below.
 - A **registered account** reads and writes only its own tickets, settlements, settings, settings history, profile and
   reactions (`owner = auth.uid()`). The first sign-in creates the settings row with its own random salt.
@@ -67,7 +67,7 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   (`vietlott_reactions`). No comments, no leaderboard.
 - **Bản đồ phủ số**: which numbers the household covers for draws still open today (Power/Mega/Lotto numbers,
   Max 3D by hundreds, Bingo18 by bet number).
-- **Hội** (Sổ vé): create a pool (`vietlott_create_pool`), share its invite code, join by code (`vietlott_join_pool`),
+- **Hội** (own tab, `/hoi`): create a pool (`vietlott_create_pool`), share its invite code, join by code (`vietlott_join_pool`),
   leave (deletes your membership; open contributions are taken back, closed ones stay in the ledger). A bought ticket
   can be contributed on Hôm nay before sale close (trigger `vietlott_pool_lock`). Members see contributed tickets only
   (`vietlott_pool_tickets`) and the member list (`vietlott_pool_roster`). Split rule (`lib/pool.ts`): within one draw,
@@ -88,7 +88,7 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   `--no-fetch` only re-reconciles).
 
 ## Planner rules
-- **Settings history** (`vietlott_settings_history`): each save records `{budget, buyTime, feePct, jackpotCap, plan}` from
+- **Settings history** (`vietlott_settings_history`): each save records `{budget, buyTime, plan}` from
   that day. Each month uses the entry in force on its last day, so a change never re-plans a past month.
 - **Jackpots and market**: every crawl writes `summary.jackpots = {power655: {jackpot1, jackpot2}, mega645: {jackpot},
   lotto535: {jackpot, split_next, split_date}}` (VND or null); CI then adds `summary.signal` and `summary.market`
@@ -102,8 +102,17 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
 - **Order by return** (`monthPlan`): fixed-prize games (Bingo18, Max 3D family) first, best return first; a Power, Mega or
   Lotto draw is bought only when its return beats the best enabled fixed-prize game (`returnFloor`), otherwise released (not
   bought, not "không chơi") and its budget can buy later draws. Unplanned draws that beat the floor are bought in time
-  order, if needed by dropping the lowest-return later ticket. Power + Mega stay within `jackpotCap` % of the budget
-  (default 30). With no jackpot data the base plan is unchanged.
+  order, if needed by dropping the lowest-return later ticket. With no jackpot data the base plan is unchanged. One
+  ticket per draw, so the budget is a ceiling: what is not scheduled is kept for split days or unused (Thiết lập shows it).
+- **Plan wizard** (Thiết lập): budget, buying time, then a strategy (`suggestPlan`: Hoàn trả cao nhất, Ổn định, Săn
+  jackpot) shown as a live plan for the month that can be adjusted before "Áp dụng kế hoạch"; `strategyOf` recognises an
+  unchanged suggestion. Split tickets scale with the budget (`splitFor`: ~30 per 1 tr, 5 to 30).
+- **Payment fee**: chosen per purchase ("Trả qua MoMo (+3%)" next to "Đã mua", starting on the latest purchase's choice)
+  and stored on the ticket; plans count tickets at their price. Columns `fee_pct` and `jackpot_cap` of
+  `vietlott_settings` are no longer read.
+- **Settlement uses what Vietlott paid**: for a won jackpot (share per winner) and every Lotto 5/35 tier, the amount
+  comes from the draw's prize table (`paid()`), so split-day and jackpot wins need no typing; Kết quả shows Nhận as text
+  with "Sửa" on winning tickets only.
 - **Bingo18 ids**: counted from the latest anchor (first id of a day) on or before each day. The crawler publishes
   `summary.bingo_ref` when a day's lowest id follows the previous day-with-draws' highest id, so ids stay right after a
   break (Tết: ids run on, the days off have no draws) and an anchor never moves an earlier day's keys (`setBingoRefs`).

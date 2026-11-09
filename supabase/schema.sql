@@ -375,3 +375,6 @@ $$;
 -- ==== Plan by return (supabase/plan_by_return.sql, applied 2026-11-09) ====
 -- Plan by expected return (applied 2026-11-09): at most jackpot_cap % of the monthly budget on Power 6/55 + Mega 6/45 tickets.
 alter table vietlott_settings add column jackpot_cap smallint not null default 30 check (jackpot_cap between 0 and 100);
+
+-- 2026-11-10: fee_pct and jackpot_cap are no longer read (fee chosen per purchase, cap dropped); drop them once the
+-- previous frontend is gone: alter table vietlott_settings drop column fee_pct, drop column jackpot_cap;

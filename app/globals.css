@@ -405,3 +405,39 @@ details.method > summary .game { flex: none; }
 .split__group li { display: flex; align-items: center; gap: var(--space-xs); }
 .split__group li.is-done { opacity: .55; }
 .split__l { width: 1.2em; font-weight: 600; color: var(--color-muted); }
+/* ---- Thiết lập: plan wizard (numbered questions, strategy cards, live plan) */
+.chips.plain button::before { content: none; }
+.chips.plain { align-items: center; }
+.steps { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-lg); }
+.step { display: grid; gap: var(--space-xs); }
+.step h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); }
+.step__n { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--color-accent-soft); color: var(--color-accent); font-size: var(--text-sm); font-weight: 700; flex: none; }
+.choices { display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.choice { position: relative; display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-sm) var(--space-sm) calc(var(--space-sm) + 1.6em); border: 1.5px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-card); cursor: pointer; transition: border-color var(--dur-micro), background-color var(--dur-micro); }
+.choice:hover { background: var(--color-paper-2); }
+.choice.is-on { border-color: var(--color-accent); background: var(--color-accent-soft); }
+.choice input { position: absolute; left: var(--space-sm); top: calc(var(--space-sm) + .2em); margin: 0; accent-color: var(--color-accent); }
+.choice__t { display: flex; align-items: center; gap: var(--space-xs); font-weight: 700; }
+.choice__n { font-size: var(--text-sm); color: var(--color-ink-2); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+/* ---- Hôm nay: a draw the plan skips is one short line, not a full ticket */
+.ticket.is-skip { grid-template-columns: 1fr; gap: var(--space-2xs); padding-block: var(--space-sm); }
+.ticket.is-skip .meta { margin: 0; }
+.budget { list-style: none; margin: 0; padding: 0; display: grid; font-size: var(--text-sm); max-width: 44rem; }
+.budget li { display: flex; justify-content: space-between; gap: var(--space-md); padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-rule); }
+.budget li .num { white-space: nowrap; }
+.budget__sum { font-weight: 700; border-bottom: 0 !important; }
+/* ---- Kết quả: money received, editable only where it matters */
+.received { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
+/* ---- Phương pháp: money back per 10.000 đ as bars, then plain cards */
+.bars { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
+.bars li { display: grid; grid-template-columns: minmax(8rem, 13rem) 1fr auto; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
+.bars__b { height: 12px; border-radius: var(--radius-pill); background: var(--game-fill); width: calc(var(--w) * 100%); min-width: 4px; }
+.bars__v { font-weight: 600; white-space: nowrap; }
+.bars__hi .bars__l { font-weight: 700; }
+.cards { list-style: none; margin: var(--space-sm) 0; padding: 0; display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); counter-reset: card; }
+.cards li { padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-card); counter-increment: card; }
+.cards h3 { margin: 0 0 var(--space-2xs); font-size: var(--text-md); }
+.cards h3::before { content: counter(card) ". "; color: var(--color-accent); }
+@media (max-width: 30rem) { .bars li { grid-template-columns: 1fr auto; } .bars__b { grid-column: 1 / -1; grid-row: 2; } }
+.chips.plain { flex-wrap: wrap; overflow: visible; }

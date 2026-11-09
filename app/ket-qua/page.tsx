@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES, pad } from '@/lib/schedule';
-import { DATA_GAMES, MANUAL_SOURCES, RESULT_HINT, fmtId, fmtVN, missingDraws, parseResult, resText, supabase, type DataGame } from '@/lib/app';
+import { DATA_GAMES, fmtId, fmtVN, missingDraws, resText, supabase, type DataGame } from '@/lib/app';
+import { MyTickets } from './mine';
 import { useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 
@@ -11,10 +12,9 @@ type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[
 const PENDING = 'đang xác minh';
 
 export default function Results() {
-  const { ctx, err } = useCtx(); const now = useNow();
+  const { ctx, err, reload } = useCtx(); const now = useNow();
   const [game, setGame] = useState<DataGame>('power655'); const [n, setN] = useState(30);
-  const [draws, setDraws] = useState<Draw[] | null>(null); const [v, setV] = useState(0); const [member, setMember] = useState(false);
-  useEffect(() => { if (ctx?.user) supabase.rpc('vietlott_is_member').then(({ data }) => setMember(data === true)); }, [ctx?.user]);
+  const [draws, setDraws] = useState<Draw[] | null>(null);
 
   useEffect(() => {
     let live = true; setDraws(null);
@@ -23,7 +23,7 @@ export default function Results() {
       if (live) setDraws(data ?? []);
     })();
     return () => { live = false; };
-  }, [game, n, v]);
+  }, [game, n]);
 
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   const missing = ctx && game !== 'bingo18' ? missingDraws(game, ctx.last[game], now) : [];
@@ -31,6 +31,8 @@ export default function Results() {
   return (
     <div data-game={game}>
       <h1>Kết quả</h1>
+      {ctx?.user && <MyTickets ctx={ctx} reload={reload} now={now} />}
+      <h2 id="draws-h">Kết quả các kỳ quay</h2>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-md)' }}>
         {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => setGame(g)}>{GAMES[g].name}{g === 'max3d' ? ' và 3D+' : ''}</button>)}
       </div>
@@ -63,36 +65,7 @@ export default function Results() {
           </tbody>
         </table>
       </div>
-      {member && <ManualEntry game={game} onSaved={() => setV((x) => x + 1)} />}
     </div>
-  );
-}
-
-function ManualEntry({ game, onSaved }: { game: DataGame; onSaved: () => void }) {
-  const [id, setId] = useState(''); const [date, setDate] = useState(''); const [text, setText] = useState('');
-  const [src, setSrc] = useState<string>(MANUAL_SOURCES[0]); const [msg, setMsg] = useState(''); const [bad, setBad] = useState(false);
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    const numbers = parseResult(game, text);
-    if (!numbers || !Number(id) || !date) { setBad(true); setMsg('Cần số kỳ, ngày và kết quả đúng định dạng; chưa lưu.'); return; }
-    const { error } = await supabase.from('vietlott_draw_sources').insert({ game, draw_id: Number(id), source: src, numbers, draw_date: date });
-    setBad(!!error);
-    if (error) setMsg(error.code === '23505' ? `Kỳ #${id} đã có kết quả từ nguồn ${src}.` : error.message);
-    else { setMsg(`Đã lưu kỳ #${id} với nguồn ${src}. Lần đồng bộ kế tiếp sẽ đối chiếu và cập nhật trạng thái.`); setText(''); onSaved(); }
-  }
-  return (
-    <form className="section" onSubmit={save}>
-      <h2>Nhập kết quả từ nguồn chính thức</h2>
-      <p className="meta">Kết quả nhập tay là một nguồn nữa, không ghi đè: nếu khác các bản cào, kỳ đó thành “nguồn mâu thuẫn”. {RESULT_HINT[game]}.</p>
-      <div className="form">
-        <label className="field"><span>Số kỳ</span><input className="input num" inputMode="numeric" value={id} onChange={(e) => setId(e.target.value)} /></label>
-        <label className="field"><span>Ngày quay</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label className="field"><span>Nguồn</span><select className="input" value={src} onChange={(e) => setSrc(e.target.value)}>{MANUAL_SOURCES.map((s) => <option key={s}>{s}</option>)}</select></label>
-      </div>
-      <label className="field" style={{ marginTop: 'var(--space-sm)' }}><span>Kết quả ({GAMES[game].name})</span><input className="input num" value={text} onChange={(e) => setText(e.target.value)} placeholder={RESULT_HINT[game].split(': ')[1] ?? ''} /></label>
-      <div className="done" style={{ marginTop: 'var(--space-md)' }}><button className="btn ghost" type="submit">Lưu kết quả</button></div>
-      {msg && <p className={`notice ${bad ? 'is-error' : 'is-ok'}`} role="status"><Icon name={bad ? 'alert' : 'check'} /><span>{msg}</span></p>}
-    </form>
   );
 }
 

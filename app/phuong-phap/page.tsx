@@ -1,30 +1,85 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
-import { fmtVN, supabase } from '@/lib/app';
+import { fmtMoney, fmtPct, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
-import type { Market } from '@/lib/planner';
+import { expectedReturn, returnFloor, type Jackpots, type Market } from '@/lib/planner';
+import type { GameCode } from '@/lib/picks';
+import { useCtx } from '../hooks';
 import { Icon } from '../icons';
 
 const ORDER = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'] as const;
 const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
 const dec = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
 
-export default function Methods() {
-  const [m, setM] = useState<(Record<string, Result> & { computedAt: string; market?: Market; special?: { special: number; ratio: number } | null }) | null | undefined>(undefined); const [err, setErr] = useState('');
+/** Money back per 10.000 đ ticket, rounded to 10 đ. */
+const per10k = (r: number) => fmtMoney(Math.round(r * 1000) * 10);
+const BARS: GameCode[] = ['max3dpro', 'max3dplus', 'max3d', 'bingo18', 'lotto535', 'mega645', 'power655'];
+/** Smallest main jackpot (đ) at which a ticket of g returns at least `floor`, everything else as now; null if never (≤ 1.000 tỷ). */
+function breakEven(g: 'power655' | 'mega645', cur: Jackpots | null, floor: number): number | null {
+  const at = (J: number): Jackpots => ({ ...cur, ...(g === 'power655' ? { power655: { jackpot1: J, jackpot2: cur?.power655?.jackpot2 ?? null } } : { mega645: { jackpot: J } }) });
+  let lo = 0, hi = 1e12; if (expectedReturn(g, at(hi)) < floor) return null;
+  for (let k = 0; k < 50; k++) { const mid = (lo + hi) / 2; if (expectedReturn(g, at(mid)) >= floor) hi = mid; else lo = mid; }
+  return Math.ceil(hi / 1e9) * 1e9;
+}
+type Methods = Record<string, Result> & { computedAt: string; market?: Market; special?: { special: number; ratio: number } | null };
+
+export default function MethodsPage() {
+  const { ctx, err: cerr } = useCtx();
+  const [m, setM] = useState<Methods | null | undefined>(undefined); const [err, setErr] = useState('');
   useEffect(() => {
     supabase.from('vietlott_sync_runs').select('methods:summary->methods').not('summary->methods', 'is', null).order('id', { ascending: false }).limit(1)
       .then(({ data, error }) => (error ? setErr(error.message) : setM((data?.[0] as any)?.methods ?? null)));
   }, []);
-  if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
-  if (m === undefined) return <p className="loading" role="status">Đang tải bảng kiểm định…</p>;
-  if (m === null) return <><h1>Phương pháp</h1><p className="meta lede">Chưa có lần tính nào. Bảng được tính lại sau mỗi lần đồng bộ.</p></>;
+  if (err || cerr) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err || cerr}</span></p>;
+  if (m === undefined || !ctx) return <p className="loading" role="status">Đang tải…</p>;
+
+  const cur = jackpotsAt(ctx)(Date.now()); const floor = returnFloor(ctx.settings, cur);
+  const bars = BARS.map((g) => ({ g, r: expectedReturn(g, cur) })).sort((a, b) => b.r - a.r);
+  const split = expectedReturn('lotto535', cur, true); const top = Math.max(split, ...bars.map((b) => b.r), 1);
+  const sig = ctx.signal.max3dpro ?? ctx.signal.max3d; const special = ctx.signal.lotto535;
+  const need = (g: 'power655' | 'mega645', now: number | null | undefined) => {
+    const be = breakEven(g, cur, floor);
+    return be == null ? `${GAMES[g].name}: không mức jackpot nào đủ` : `${GAMES[g].name} cần jackpot khoảng ${fmtTy(be)} (đang ${now ? fmtTy(now) : 'chưa rõ'})`;
+  };
+  const tested = m ? (['power655', 'mega645', 'lotto535'] as const).reduce((a, g) => a + (m[g]?.tested ?? 0), 0) : 0;
 
   return (
     <>
       <h1>Phương pháp</h1>
-      <p className="meta lede">Mỗi trò đang chọn số theo cách nào, và vì sao. Tính lại lúc {fmtVN(Date.parse(m.computedAt))}.</p>
-      <details className="more hint"><summary>Đọc kết luận thế nào</summary><p className="meta">Bảng tính trên các kỳ đã có kết quả. Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p></details>
+      <p className="lede">Xổ số là ngẫu nhiên: không có cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số. Nó làm bốn việc để mỗi đồng bạn chi trả lại nhiều nhất có thể.</p>
+
+      <section className="section" aria-labelledby="back-h">
+        <h2 id="back-h">Mỗi 10.000 đ tiền vé trả lại bao nhiêu</h2>
+        <p className="meta">Trung bình về lâu dài, đã trừ thuế, theo jackpot hiện tại. Một tháng cụ thể có thể hơn hoặc kém nhiều, nhưng mọi trò đều trả lại ít hơn số tiền bỏ ra, trừ ngày Lotto chia giải.</p>
+        <ul className="bars">
+          <li data-game="lotto535" className="bars__hi"><span className="bars__l">Lotto 5/35 ngày chia giải</span><span className="bars__b" style={{ '--w': split / top } as React.CSSProperties} /><span className="bars__v num">{per10k(split)}</span></li>
+          {bars.map(({ g, r }) => (
+            <li key={g} data-game={g}><span className="bars__l">{GAMES[g].name}</span><span className="bars__b" style={{ '--w': r / top } as React.CSSProperties} /><span className="bars__v num">{per10k(r)}</span></li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="section" aria-labelledby="do-h">
+        <h2 id="do-h">Ứng dụng làm gì</h2>
+        <ol className="cards">
+          <li><h3>Mua trò trả lại nhiều trước</h3><p className="meta">Max 3D và Bingo18 có giải cố định và trả lại khoảng {per10k(floor)} mỗi 10.000 đ, gần gấp đôi Power, Mega, Lotto ngày thường. Kế hoạch tháng mua chúng trước.</p></li>
+          <li><h3>Chỉ mua Power, Mega khi jackpot đủ lớn</h3><p className="meta">Jackpot càng lớn thì vé càng đáng, dù càng nhiều người cùng mua và có thể phải chia giải. Ứng dụng chỉ mua khi vé trả lại nhiều hơn Max 3D, Bingo18: hiện {need('mega645', cur?.mega645?.jackpot)}, {need('power655', cur?.power655?.jackpot1)}. Kỳ chưa đủ thì bỏ qua, tiền để dành.</p></li>
+          <li><h3>Mua nhiều vé ngày Lotto chia giải</h3><p className="meta">Khi jackpot Lotto 5/35 vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết quỹ cho các giải nhỏ. Những lần gần đây mỗi 10.000 đ trả lại khoảng {per10k(split)}: tốt nhất trong mọi trò, nên ngày đó ứng dụng mua nhiều vé.{special ? ` Vé ngày đó chọn số đặc biệt ${String(special.special).padStart(2, '0')}, số ít người đánh nhất (bằng ${fmtPct(special.ratio)} mức trung bình), để khi trúng được chia phần lớn hơn.` : ''}</p></li>
+          <li><h3>Chọn đuôi 6 cho Max 3D</h3><p className="meta">{sig?.mean
+            ? `Đây là điều bất thường duy nhất tìm thấy: trong các kỳ gần đây, số trúng Max 3D có chữ số cuối là ${sig.unit} chiếm ${fmtPct(sig.mean)}, thay vì 10% như ngẫu nhiên. Ứng dụng chọn số có đuôi ${sig.unit}. Giải Max 3D cố định nên nếu điều này hết, chọn đuôi ${sig.unit} cũng không thiệt gì.`
+            : 'Hiện không có chữ số cuối nào ra nhiều bất thường, nên Max 3D chọn ngẫu nhiên.'}</p></li>
+        </ol>
+        <p className="meta">Ngoài ra Power và Mega tránh bộ số nhiều người hay chọn (toàn số dưới 32, dãy liên tiếp): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn.</p>
+      </section>
+
+      <section className="section" aria-labelledby="no-h">
+        <h2 id="no-h">Những cách không có tác dụng</h2>
+        <p className="meta">Số nóng, số lạnh, số lâu chưa ra, lặp lại kỳ trước, cặp số hay đi cùng, mô hình học máy: ứng dụng thử từng cách trên {tested ? `${tested.toLocaleString('vi-VN')} kỳ Power, Mega, Lotto` : 'toàn bộ lịch sử'}, mỗi kỳ chỉ dùng kết quả trước kỳ đó. Không cách nào trúng nhiều hơn chọn ngẫu nhiên, nên ứng dụng không dùng chúng.</p>
+      </section>
+
+      {m && <details className="more fold-sec"><summary><h2>Số liệu kiểm định chi tiết</h2></summary>
+      <p className="meta">Tính lại sau mỗi lần cập nhật kết quả, lần gần nhất {fmtVN(Date.parse(m.computedAt))}. Một cách chọn số chỉ được dùng khi khác ngẫu nhiên rất rõ (z ≥ 3,3), đủ số kỳ và đúng ở cả nửa đầu lẫn nửa sau lịch sử; nếu không còn đúng thì tự quay về ngẫu nhiên.</p>
       <ul className="methods">
       {ORDER.map((g) => {
         const e = m[g]; if (!e) return null; const fv = (v: number) => (e.kind === 'lotto' ? dec(v, 3) : pct(v)); const fh = (v: number) => (v > 0 ? '+' : '') + fv(v);
@@ -58,19 +113,7 @@ export default function Methods() {
         );
       })}
       </ul>
-      <details className="more fold-sec"><summary><h2>Chọn kỳ nào để mua</h2></summary>
-      <ul className="plain meta">
-        <li>Mỗi kỳ được xếp theo hoàn trả kỳ vọng sau thuế. Vé giải cố định (Bingo18, Max 3D) mua trước; Power, Mega, Lotto chỉ mua khi hoàn trả kỳ vọng cao hơn vé giải cố định tốt nhất, tức là khi jackpot đủ lớn.</li>
-        <li>Jackpot càng lớn càng nhiều người mua, nên khả năng phải chia jackpot với người cùng trúng được tính từ số vé bán ra ước tính theo số người trúng các giải nhỏ, tính lại sau mỗi lần cập nhật kết quả.</li>
-        {m.market && <li>Kỳ chia giải Lotto 5/35 (kỳ 21:00 ngày sau khi jackpot vượt 12 tỷ): {m.market.splitN ?? 0} kỳ chia giải gần nhất trả lại trung bình {pct(m.market.splitReturn)} tiền vé sau thuế, cao nhất trong mọi trò.</li>}
-        {m.special && <li>Vé kỳ chia giải chọn số đặc biệt {String(m.special.special).padStart(2, '0')}: số này chỉ được đánh bằng {pct(m.special.ratio)} mức trung bình, nên khi trúng các giải phải chia (Nhì, Tư) được phần lớn hơn. Xác suất trúng không đổi.</li>}
-      </ul></details>
-      <details className="more fold-sec"><summary><h2>Quy tắc đổi phương pháp</h2></summary>
-      <p>
-        Sau mỗi lần đồng bộ, bảng trên được tính lại walk-forward (kỳ t chỉ dùng kỳ trước t). Một chiến lược được dùng khi z ≥ 3,3 so với mốc ngẫu nhiên, đủ số kỳ
-        (Power, Mega, Lotto từ 300 kỳ; chữ số Max 3D từ 3.000 số quay; Bingo18 từ 2.000 kỳ) và lệch dương ở cả hai nửa. Ngưỡng cố định trước để bù cho việc thử khoảng
-        mười chiến lược và theo dõi liên tục. Đang dùng mà nửa sau chuyển âm hoặc z tụt dưới ngưỡng thì tự quay về ngẫu nhiên. Một chuỗi thua ngắn không đổi được phương pháp.
-      </p></details>
+      </details>}
     </>
   );
 }

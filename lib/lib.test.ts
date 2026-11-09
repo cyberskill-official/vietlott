@@ -121,7 +121,7 @@ test('expected return: after tax, jackpot sharing, digit boost, split days', asy
   assert.equal(returnFloor({ budget: 1, buyTime: '17:30', plan: { power655: { on: true } } }, null), 0);
 });
 
-test('return rule: jackpot draws below the best fixed-prize return are released; Power + Mega stay within the cap', () => {
+test('return rule: jackpot draws below the best fixed-prize return are released', () => {
   const s = { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN };
   const low = { power655: { jackpot1: 30e9, jackpot2: 3e9 }, mega645: { jackpot: 20e9 }, lotto535: { jackpot: 7e9, split_next: false } };
   const megaHigh = { ...low, mega645: { jackpot: 60e9 } };
@@ -132,7 +132,6 @@ test('return rule: jackpot draws below the best fixed-prize return are released;
   const q = monthPlan(2026, 11, s, megaHigh);
   assert.equal(q.games.mega645!.n, 13); assert.equal(q.total, 68);
   assert.ok(q.loss < p.loss + 13 * 10000 * (1 - 0.6), 'a good Mega draw costs less than its price in expectation');
-  assert.equal(monthPlan(2026, 11, { ...s, jackpotCap: 5 }, megaHigh).games.mega645!.n, 5); // cap 5% of 1 tr = 5 tickets
   // Time-dependent: Mega is good only from 15/11; earlier decisions stay as they were.
   const jk = (ms: number) => (ms < msFromVN('2026-11-15') ? low : megaHigh);
   const r = monthPlan(2026, 11, s, jk);
@@ -177,4 +176,19 @@ test('market: sales fit, split-day return and least-picked special number from p
   assert.equal(m.market.splitN, 1);
   assert.equal(m.special!.special, 1); assert.ok(m.special!.ratio < 0.5);
   assert.deepEqual(m.market.sales, {}); // too few Power/Mega draws to fit
+});
+
+test('strategies: suggestions, recognising an unchanged suggestion, what each buys', async () => {
+  const { suggestPlan, strategyOf, splitFor } = await import('./planner.ts');
+  assert.deepEqual([splitFor(100_000), splitFor(500_000), splitFor(1_000_000), splitFor(5_000_000)], [5, 15, 30, 30]);
+  const r = suggestPlan('return', 1_000_000);
+  assert.equal(strategyOf(r, 1_000_000), 'return'); assert.equal(strategyOf(suggestPlan('steady', 500_000), 500_000), 'steady');
+  assert.equal(strategyOf(r, 500_000), null, 'split tickets no longer match the budget: adjusted');
+  assert.equal(strategyOf({ ...r, mega645: { on: false, target: null } }, 1_000_000), null);
+  const low = { power655: { jackpot1: 30e9, jackpot2: 3e9 }, mega645: { jackpot: 20e9 }, lotto535: { jackpot: 7e9, split_date: null } };
+  const plan = (st: 'return' | 'steady' | 'jackpot') => monthPlan(2026, 12, { budget: 1_000_000, buyTime: '17:30', plan: suggestPlan(st, 1_000_000) }, low);
+  const j = plan('jackpot'), st = plan('steady');
+  assert.equal(j.games.power655!.n, j.games.power655!.eligible); assert.ok(!j.games.bingo18, 'săn jackpot: no fixed-prize game, every jackpot draw');
+  assert.ok(!st.games.power655 && st.games.lotto535!.n === 0, 'ổn định: Lotto only on split days');
+  assert.ok(1 - st.loss / st.cost > 0.55 && 1 - j.loss / j.cost < 0.4);
 });
