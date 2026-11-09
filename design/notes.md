@@ -67,3 +67,12 @@ Chỉ dùng token màu; không chấm trạng thái trang trí (chấm trong `.g
 - Bỏ Hội hoàn toàn (tab, góp vé, cột Hội).
 - Phương pháp: thẻ có số lớn `.cards__big`, thanh tiến độ jackpot `.meter` (hiện tại / cần), cách không tác dụng là chip gạch ngang `.nope`.
 - Thiết lập: kiểu chơi có chấm màu các trò và một con số lớn; trò mua được là chip `.reach` kèm số kỳ.
+
+## Bản 7: soát lại theo người dùng phổ thông (11/2026)
+- Nút mua là "Tôi đã mua" (hành động, không phải trạng thái); chỉ hiện cho hôm nay và ngày mai, ngày sau có liên kết "Tôi đã mua trước". Mỗi vé có "Cách mua vé này" (mở ứng dụng nào, bấm gì, số nào). Bingo18 ghi số kỳ ngay cạnh giờ quay.
+- Tài khoản chưa có vé và trang khách: thẻ "Bắt đầu trong 3 bước" / "Cách dùng" (`.steps3`). Tài khoản mới bắt đầu với kế hoạch gợi ý "Trả lại nhiều nhất".
+- Lịch chơi trên máy tính: lịch và ngày đang chọn đặt cạnh nhau (`.plan2`), ô lịch vuông hơn, chấm 11px, vòng tiến độ có nhãn.
+- Thiết lập: trò chơi là danh sách công tắc `.gamerow` (số vé tới cuối tháng, thanh tiền trả lại mỗi 10.000 đ, đầy = hòa vốn); số vé tối đa và vé ngày chia giải nằm trong "Tùy chỉnh thêm".
+- Kết quả: Vé của tôi là thẻ gọn `.tk` (trò, giờ, kỳ, nhãn kết quả, bộ số, chi và nhận); kỳ không chơi gộp một dòng gấp.
+- Phương pháp: 4 thẻ cùng cấu trúc (tiêu đề, một hình hoặc con số, một dòng), lưới 2×2.
+- Bỏ thuật ngữ còn sót: "hoàn trả", "dòng số", "phủ", "tài khoản" → "trả lại", "bộ số", "đã chọn", "người dùng".

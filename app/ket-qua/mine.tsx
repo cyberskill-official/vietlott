@@ -6,6 +6,7 @@ import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, pickText, supabase, type C
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
+  const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : [])), skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
   return (
     <section className="section" aria-labelledby="mine-h">
       <h2 id="mine-h">Vé của tôi</h2>
@@ -15,38 +16,36 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
         <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">lãi/lỗ</span></div>
       </div>
       <details className="more hint"><summary>Cách tính tiền chi và tiền nhận</summary><p className="meta">Chi là giá vé cộng phí MoMo nếu trả qua MoMo; kỳ có trong kế hoạch mà không mua trước giờ khóa ghi là “không chơi”, chi 0 đ. Nhận là tiền thưởng sau thuế, tính tự động theo số tiền Vietlott đã trả cho mỗi vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” để ghi số đúng.</p></details>
-      <div className="scroll fold">
-        <table>
-          <thead><tr><th>Trò và giờ quay</th><th>Kỳ</th><th>Bộ số</th><th>Trạng thái</th><th>Giải</th><th className="num">Chi</th><th className="num">Nhận</th></tr></thead>
-          <tbody>
-            {L.rows.length === 0 && <tr><td colSpan={8} className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Đã mua” ở Lịch chơi.</td></tr>}
-            {L.rows.map((r) => r.kind === 'ticket' ? (
-              <tr key={r.t.id} data-game={r.t.game}>
-                <td className="full"><span className="game">{GAMES[r.t.game].name}</span> <span className="num nowrap">{fmtVN(r.at)}</span></td>
-                <td className="num" data-l="Kỳ">{fmtId(r.t.game, r.t.draw_id)}</td>
-                <td className="num" data-l="Bộ số">{pickText(r.t.pick)}</td>
-                <td data-l="Trạng thái">{STATUS_WORD[r.status]}</td>
-                <td data-l="Giải">{r.label ?? '—'}</td>
-                <td className="num nowrap" data-l="Chi">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</td>
-                <td className="num" data-l="Nhận">{r.status === 'settled' || r.status === 'provisional'
-                  ? <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /> : '—'}</td>
-              </tr>
-            ) : (
-              <tr key={`${r.game}_${r.slot.key}`} className="dim" data-game={r.game}>
-                <td className="full"><span className="game">{GAMES[r.game].name}</span> <span className="num nowrap">{fmtVN(r.at)}</span></td>
-                <td className="num" data-l="Kỳ">{fmtId(r.game, r.slot.expectedId)}</td>
-                <td data-l="Bộ số">—</td>
-                <td data-l="Trạng thái">{STATUS_WORD.skipped}</td>
-                <td data-l="Giải">—</td>
-                <td className="num nowrap" data-l="Chi">{fmtMoney(0)}</td>
-                <td className="num" data-l="Nhận">—</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="tks">
+        {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}
+        {tickets.map((r) => {
+          const b = badge(r.status, r.label);
+          return (
+            <li key={r.t.id} className="tk" data-game={r.t.game}>
+              <div className="tk__head"><span className="game">{GAMES[r.t.game].name}</span><span className="meta num">{fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}</span><span className={`tag ${b.cls}`}>{b.text}</span></div>
+              <div className="tk__body">
+                <span className="num tk__pick">{pickText(r.t.pick)}{r.t.method === 'Tự chọn' ? <span className="meta"> (tự chọn)</span> : null}</span>
+                <span className="tk__money"><span className="meta">Chi</span> <span className="num">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</span>
+                  {(r.status === 'settled' || r.status === 'provisional') && <><span className="meta"> · Nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
+              </div>
+              {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
+            </li>
+          );
+        })}
+      </ul>
+      {skipped.length > 0 && <details className="more"><summary>{skipped.length} kỳ không chơi (có trong kế hoạch nhưng chưa mua, chi 0 đ)</summary>
+        <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>
   );
+}
+
+/** The result as one coloured badge: the prize (or "Không trúng") once drawn, otherwise where it stands. */
+function badge(status: string, label: string | null): { text: string; cls: string } {
+  if (status === 'settled' || status === 'provisional') {
+    const won = !!label && label !== 'Không trúng';
+    return { text: `${label ?? 'Có kết quả'}${status === 'provisional' ? ' (tạm tính)' : ''}`, cls: won ? 'ok' : '' };
+  }
+  return { text: STATUS_WORD[status] ?? status, cls: status === 'conflict' ? 'wait' : 'open' };
 }
 
 /** Money received for a settled ticket: shown as text; "Sửa" only on a winning ticket (or one already corrected) opens an

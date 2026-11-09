@@ -5,15 +5,15 @@ import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, str
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
+import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
-const NOTE: Partial<Record<GameCode, string>> = { bingo18: 'cược “1 số”, cửa hoàn trả cao nhất của Bingo18', max3dplus: 'cùng kỳ quay với Max 3D' };
 const BUDGETS = [300_000, 500_000, 1_000_000, 2_000_000];
 const TIMES: [string, string][] = [['12:00', 'Trưa'], ['17:30', 'Chiều'], ['20:00', 'Tối']];
 const STRATEGIES: { st: Strategy; name: string; text: string }[] = [
-  { st: 'return', name: 'Hoàn trả cao nhất', text: 'Jackpot chỉ khi đủ lớn' },
+  { st: 'return', name: 'Trả lại nhiều nhất', text: 'Jackpot chỉ khi đủ lớn' },
   { st: 'steady', name: 'Ổn định', text: 'Trúng nhỏ đều, không Power, Mega' },
   { st: 'jackpot', name: 'Săn jackpot', text: 'Mọi kỳ jackpot, gần như chắc lỗ' },
 ];
@@ -128,29 +128,31 @@ export default function SettingsPage() {
               {st ? <span className="tag ok">Theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”</span>
                 : <><span className="tag wait">Đã chỉnh tay</span><button className="btn ghost sm" type="button" onClick={() => choose(base)}>Về gợi ý “{STRATEGIES.find((x) => x.st === base)!.name}”</button></>}
             </div>
-            <div className="scroll fold">
-              <table className="plan">
-                <thead><tr><th>Trò (chơi)</th><th className="num">Kỳ mua được</th><th className="num">Số vé tối đa</th><th className="num">Vé ngày chia giải</th><th className="num">Theo kế hoạch</th><th className="num">Hoàn trả kỳ vọng</th><th>Ghi chú</th></tr></thead>
-                <tbody>
-                  {PLAN_ORDER.map((g) => {
-                    const ps = d.plan[g] ?? { on: false, target: null }; const E = eligibleSlots(g, p.y, p.m, d.buyTime).length; const cfg = GAMES[g] as { name: string };
-                    return (
-                      <tr key={g} data-game={g} className={ps.on ? '' : 'dim'}>
-                        <td className="full"><label className="done" style={{ gap: 'var(--space-xs)' }}><input type="checkbox" checked={ps.on} onChange={(e) => setPlan(g, { on: e.target.checked })} aria-label={`Chơi ${cfg.name}`} /><span className="game">{cfg.name}</span></label></td>
-                        <td className="num" data-l="Kỳ mua được">{E}</td>
-                        <td className="num" data-l="Số vé tối đa"><input className="input num w-s" type="number" min={0} max={E} value={ps.target ?? ''} placeholder="tất cả" aria-label={`Số vé tối đa ${cfg.name}`}
-                          onChange={(e) => setPlan(g, { target: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} /></td>
-                        {g === 'lotto535' ? <td className="num" data-l="Vé ngày chia giải"><input className="input num w-s" type="number" min={1} max={100} value={ps.splitTickets ?? ''} placeholder="10" aria-label="Số vé ngày Lotto 5/35 chia giải"
-                          onChange={(e) => setPlan(g, { splitTickets: e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value))) })} /></td> : <td className="num" />}
-                        <td className="num" data-l="Theo kế hoạch">{mp.games[g]?.n ?? 0}{mp.games[g]?.released ? ` (bỏ ${mp.games[g]!.released})` : ''}</td>
-                        <td className="num" data-l="Hoàn trả kỳ vọng">{fmtPct(expectedReturn(g, cur))}{jackpotText(g, cur) ? ` (${jackpotText(g, cur)!.toLowerCase()})` : ''}</td>
-                        {NOTE[g] ? <td className="meta" data-l="Ghi chú">{NOTE[g]}</td> : <td />}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ul className="games" aria-label="Trò chơi trong kế hoạch">
+              {PLAN_ORDER.map((g) => {
+                const ps = d.plan[g] ?? { on: false, target: null }; const n = sched.filter((x) => x.g === g).length; const r = expectedReturn(g, cur);
+                return (
+                  <li key={g} data-game={g} className={`gamerow${ps.on ? '' : ' is-off'}`}>
+                    <label className="switch"><input type="checkbox" role="switch" checked={ps.on} onChange={(e) => setPlan(g, { on: e.target.checked })} aria-label={`Chơi ${GAMES[g].name}`} /><span aria-hidden="true" /></label>
+                    <span className="game">{GAMES[g].name}</span>
+                    <span className="gamerow__n num">{ps.on ? `${n} vé` : 'tắt'}</span>
+                    <span className="gamerow__r" title="Trả lại trung bình mỗi 10.000 đ"><span className="gamerow__bar" aria-hidden="true"><i style={{ '--w': Math.min(1, r) } as React.CSSProperties} /></span><span className="num">{per10k(r)}</span></span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="meta games__note">Số vé từ hôm nay đến hết tháng; thanh là tiền trả lại trung bình mỗi 10.000 đ (đầy = hòa vốn).</p>
+            <details className="more"><summary>Tùy chỉnh thêm</summary>
+              <div className="form">
+                {d.plan.lotto535?.on && <label className="field"><span>Vé mỗi ngày Lotto chia giải</span><input className="input num" type="number" min={1} max={100} value={d.plan.lotto535.splitTickets ?? ''} placeholder="10"
+                  onChange={(e) => setPlan('lotto535', { splitTickets: e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value))) })} /></label>}
+                {PLAN_ORDER.filter((g) => d.plan[g]?.on).map((g) => {
+                  const E = eligibleSlots(g, p.y, p.m, d.buyTime).length;
+                  return <label key={g} className="field"><span>Tối đa vé {GAMES[g].name} mỗi tháng</span><input className="input num" type="number" min={0} max={E} value={d.plan[g]?.target ?? ''} placeholder={`tất cả (${E})`}
+                    onChange={(e) => setPlan(g, { target: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} /></label>;
+                })}
+              </div>
+            </details>
           </li>
         </ol>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
@@ -159,10 +161,10 @@ export default function SettingsPage() {
         </div>
         {note('plan')}
         <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Ứng dụng chọn kỳ nào để mua thế nào</summary><ul className="plain meta">
-          <li>Mỗi kỳ được so theo hoàn trả kỳ vọng: trung bình mỗi 10.000 đ tiền vé nhận lại bao nhiêu, đã trừ thuế (10% phần giải trên 20 triệu) và khả năng phải chia jackpot. Vé giải cố định (Bingo18, Max 3D) mua trước.</li>
-          <li>Power, Mega, Lotto chỉ được mua khi hoàn trả kỳ vọng cao hơn vé giải cố định tốt nhất (hiện {fmtPct(returnFloor(d, cur))}), tức là khi jackpot đủ lớn. Kỳ không đạt thì bỏ qua.</li>
-          <li>Ngày Lotto 5/35 chia giải (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia hết quỹ cho các giải nhỏ): các lần gần đây trả lại ≈ {fmtPct(expectedReturn('lotto535', cur, true))} tiền vé, cao nhất trong mọi trò. Vé ngày đó chọn số đặc biệt ít người đánh nhất để khi trúng được chia phần lớn hơn.</li>
-          <li>Power và Mega tránh bộ số nhiều người chọn (toàn số ≤ 31, dãy liên tiếp): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn.</li>
+          <li>Mỗi kỳ được so theo tiền trả lại trung bình mỗi 10.000 đ, đã trừ thuế và khả năng phải chia jackpot. Max 3D, Bingo18 (giải cố định) mua trước.</li>
+          <li>Power, Mega, Lotto chỉ mua khi trả lại nhiều hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ), tức là khi jackpot đủ lớn. Kỳ chưa đủ thì bỏ qua.</li>
+          <li>Ngày Lotto 5/35 chia giải (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia hết cho các giải nhỏ): những lần gần đây trả lại khoảng {per10k(expectedReturn('lotto535', cur, true))} mỗi 10.000 đ, nên ngày đó mua nhiều vé, chọn số đặc biệt ít người đánh.</li>
+          <li>Power, Mega tránh bộ số nhiều người chọn (toàn số dưới 32, dãy liên tiếp): trúng jackpot thì ít phải chia hơn.</li>
           <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_date ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải` : ''}.` : 'Chưa có số jackpot hiện tại.'}</li>
         </ul></details>
       </section>
