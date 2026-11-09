@@ -45,10 +45,11 @@ test('schedule: expected ids and Bingo18 mapping', () => {
   assert.equal(expectedIdForSlot('power655', '2026-11-07', 0, { id: 1421, date: '2026-11-07' }), 1421); // the last known draw itself
   assert.equal(expectedIdForSlot('power655', '2026-11-03', 0, { id: 1421, date: '2026-11-07' }), 1419); // past "không chơi" slot: count back
   assert.equal(expectedIdForSlot('lotto535', '2026-11-07', 0, { id: 994, date: '2026-11-07' }), 993);
-  assert.equal(bingoIdToTime(194944), msFromVN('2026-11-07', 6, 0));
+  assert.equal(bingoIdToTime(194944), msFromVN('2026-11-07', 6, 6));
+  assert.equal(bingoIdToTime(195384), msFromVN('2026-11-09', 18, 18)); // MoMo sold #195384 until ≈18:17
   const b = bingoSlotFor('2026-11-08', '17:30');
   assert.equal(b.drawAt, msFromVN('2026-11-08', 17, 36));
-  assert.equal(b.key, String(194944 + 159 + 116));
+  assert.equal(b.key, String(194944 + 159 + 115));
 });
 
 test('planner: default 1,000,000 đ in Nov 2026 = 100 tickets', () => {

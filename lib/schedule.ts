@@ -4,7 +4,7 @@ import type { GameCode } from './picks.ts';
 
 type DrawGame = { days: number[]; times: [number, number][]; cutoffMin: number; stake: number; rtp: number; name: string; jackpot?: boolean };
 export const GAMES: Record<Exclude<GameCode, 'bingo18'>, DrawGame> & {
-  bingo18: { name: string; perDay: number; firstHour: number; stepMin: number; cutoffMin: number; stake: number; rtp: number; refDate: string; refFirstId: number };
+  bingo18: { name: string; perDay: number; firstMin: number; stepMin: number; cutoffMin: number; stake: number; rtp: number; refDate: string; refFirstId: number };
 } = {
   power655: { name: 'Power 6/55', days: [2, 4, 6], times: [[18, 0]], cutoffMin: 15, stake: 10000, rtp: 0.1345, jackpot: true },
   mega645: { name: 'Mega 6/45', days: [3, 5, 0], times: [[18, 0]], cutoffMin: 15, stake: 10000, rtp: 0.137, jackpot: true },
@@ -12,8 +12,9 @@ export const GAMES: Record<Exclude<GameCode, 'bingo18'>, DrawGame> & {
   max3d: { name: 'Max 3D', days: [1, 3, 5], times: [[18, 0]], cutoffMin: 15, stake: 10000, rtp: 0.546 },
   max3dplus: { name: 'Max 3D+', days: [1, 3, 5], times: [[18, 0]], cutoffMin: 15, stake: 10000, rtp: 0.548 },
   max3dpro: { name: 'Max 3D Pro', days: [2, 4, 6], times: [[18, 0]], cutoffMin: 15, stake: 10000, rtp: 0.551 },
-  // Bingo18 ids are estimated from one reference point (id 194944 = 06:00 on 2026-11-07); holidays can shift them.
-  bingo18: { name: 'Bingo18', perDay: 159, firstHour: 6, stepMin: 6, cutoffMin: 1, stake: 10000, rtp: 0.5694, refDate: '2026-11-07', refFirstId: 194944 },
+  // Bingo18 ids are estimated from one reference point (id 194944 = first draw, 06:06, on 2026-11-07).
+  // First draw 06:06, not 06:00: MoMo sold #195384 until ≈18:17 on 2026-11-09 (draw 18:18 = 06:06 + 122 × 6 min).; holidays can shift them.
+  bingo18: { name: 'Bingo18', perDay: 159, firstMin: 6 * 60 + 6, stepMin: 6, cutoffMin: 1, stake: 10000, rtp: 0.5694, refDate: '2026-11-07', refFirstId: 194944 },
 };
 export const GAME_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
 export const dataGameOf = (g: GameCode) => (g === 'max3dplus' ? 'max3d' : g);
@@ -60,10 +61,10 @@ export function expectedIdForSlot(game: NonBingo, date: string, ti: number, last
   return last.id + slotsBetween(g, last.date, date).filter((s) => s.drawAt > lastAt && s.drawAt <= target).length;
 }
 
-// ---- Bingo18: 159 draws a day, 06:00 then every 6 minutes.
+// ---- Bingo18: 159 draws a day, 06:06 to 21:54, every 6 minutes.
 const B = GAMES.bingo18;
 export const bingoFirstId = (date: string) => B.refFirstId + B.perDay * daysBetween(B.refDate, date);
-export function bingoTime(date: string, k: number) { const total = (k - 1) * B.stepMin; return msFromVN(date, B.firstHour + Math.floor(total / 60), total % 60); }
+export function bingoTime(date: string, k: number) { const total = B.firstMin + (k - 1) * B.stepMin; return msFromVN(date, Math.floor(total / 60), total % 60); }
 export function bingoIdToTime(id: number) {
   const off = id - B.refFirstId; const days = Math.floor(off / B.perDay);
   return bingoTime(addDays(B.refDate, days), off - days * B.perDay + 1);
@@ -71,7 +72,7 @@ export function bingoIdToTime(id: number) {
 export const minutesOf = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 /** The Bingo18 draw bought in the daily session: the first one drawn after buyTime + 3 minutes. */
 export function bingoSlotFor(date: string, buyTime: string): Slot {
-  const k = Math.min(B.perDay, Math.max(1, Math.ceil((minutesOf(buyTime) + 3 - B.firstHour * 60) / B.stepMin) + 1));
+  const k = Math.min(B.perDay, Math.max(1, Math.ceil((minutesOf(buyTime) + 3 - B.firstMin) / B.stepMin) + 1));
   const drawAt = bingoTime(date, k); const expectedId = bingoFirstId(date) + k - 1;
   return { game: 'bingo18', date, ti: 0, drawAt, closeAt: drawAt - B.cutoffMin * 60_000, expectedId, key: String(expectedId), estimated: true };
 }

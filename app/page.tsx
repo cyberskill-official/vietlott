@@ -25,10 +25,11 @@ export function Balls({ pick }: { pick: Pick }) {
   return <div className="balls"><span className="ball">{pick.bet.num}</span><span className="cap">cược “1 số”</span></div>;
 }
 
-/** "Đã mua vé này". Max 3D family sells in multiples of 10.000 đ, so it asks the price; the fee in Thiết lập is stored with the ticket. */
-function BuyBtn({ ctx, game, onBuy, disabled, ghost }: { ctx: Ctx; game: GameCode; onBuy: (stake: number, feePct: number) => void; disabled: boolean; ghost?: boolean }) {
+/** "Đã mua vé này". Max 3D family and Bingo18 sell in multiples of 10.000 đ, so it asks the price; the fee in Thiết lập is stored with the ticket.
+ *  Bingo18 on MoMo sells only the current draw, so the card names the draw to buy (id = draw the ticket settles against). */
+function BuyBtn({ ctx, game, id, onBuy, disabled, ghost }: { ctx: Ctx; game: GameCode; id?: number | null; onBuy: (stake: number, feePct: number) => void; disabled: boolean; ghost?: boolean }) {
   const [k, setK] = useState(1); const fee = ctx.settings.feePct ?? 0;
-  const multi = game === 'max3d' || game === 'max3dplus' || game === 'max3dpro';
+  const multi = game === 'max3d' || game === 'max3dplus' || game === 'max3dpro' || game === 'bingo18';
   const stake = GAMES[game].stake * k, paid = Math.round(stake * (1 + fee / 100));
   return (<span className="buy">
     {multi && <label className="buy__k"><span className="meta">Mệnh giá</span>
@@ -37,6 +38,7 @@ function BuyBtn({ ctx, game, onBuy, disabled, ghost }: { ctx: Ctx; game: GameCod
       </select></label>}
     <button className={ghost ? 'btn ghost' : 'btn'} type="button" disabled={disabled} onClick={() => onBuy(stake, fee)}>Đã mua vé này</button>
     {(multi || fee > 0) && <span className="meta">{fee > 0 ? `Trả ${fmtMoney(paid)} gồm phí ${fee}%` : `Trả ${fmtMoney(paid)}`}</span>}
+    {game === 'bingo18' && id != null && <span className="meta">Chỉ mua khi ứng dụng đang bán kỳ {fmtId(game, id)}: kỳ khác sẽ đối chiếu sai.</span>}
   </span>);
 }
 
@@ -101,7 +103,7 @@ export default function Today() {
               </div>
             ) : slot.released ? <p className="meta">Không mua: jackpot {fmtTy(mainJackpot(game, jackpots) ?? 0)} dưới ngưỡng {fmtTy(min ?? 0)} đã đặt, ngân sách dồn cho trò sau trong tháng.</p>
             : closed ? <span className="status off"><Icon name="clock" />Hết hạn, không chơi kỳ này</span>
-              : <BuyBtn ctx={ctx} game={game} ghost disabled={!!busy} onBuy={(st, f) => act(game, () => buy(ctx.user!.id, game, slot, pick, method, st, f))} />}
+              : <BuyBtn ctx={ctx} game={game} id={slot.expectedId} ghost disabled={!!busy} onBuy={(st, f) => act(game, () => buy(ctx.user!.id, game, slot, pick, method, st, f))} />}
           </div>
         </div>
       </li>
@@ -123,7 +125,7 @@ export default function Today() {
             </div>
             <span className="next__t">Kỳ {fmtId(next.game, next.slot.expectedId)}{next.slot.estimated ? ' (ước tính)' : ''}, quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}</span>
             <Balls pick={next.pick} />
-            <div className="act done"><BuyBtn ctx={ctx} game={next.game} disabled={!!busy} onBuy={(st, f) => act(next.game, () => buy(ctx.user!.id, next.game, next.slot, next.pick, next.method, st, f))} /><span className="meta">Mua trong ứng dụng Vietlott, rồi bấm để ghi sổ.</span></div>
+            <div className="act done"><BuyBtn ctx={ctx} game={next.game} id={next.slot.expectedId} disabled={!!busy} onBuy={(st, f) => act(next.game, () => buy(ctx.user!.id, next.game, next.slot, next.pick, next.method, st, f))} /><span className="meta">Mua trong ứng dụng Vietlott, rồi bấm để ghi sổ.</span></div>
           </div>
           <div className="next__clock">
             <span className="next__l">Khóa bán lúc {fmtTime(next.slot.closeAt)}, còn</span>

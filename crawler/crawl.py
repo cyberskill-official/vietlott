@@ -54,7 +54,7 @@ def draw_time(game, draw_id, date):
     if game == 'bingo18':
         ref_date, ref_first, per_day = BINGO_REF
         off = draw_id - (ref_first + per_day * (date - ref_date).days); k = max(0, min(per_day - 1, off))
-        m = 6 * 60 + 6 * k; return f'{m // 60:02d}:{m % 60:02d}'
+        m = 6 * 60 + 6 + 6 * k; return f'{m // 60:02d}:{m % 60:02d}'  # first draw 06:06 (see lib/schedule.ts)
     return DRAW_TIME[game]
 
 
@@ -447,7 +447,8 @@ def selftest():
     assert settle('lotto535', {'nums': [6, 10, 23, 25, 34], 'special': 5}, [6, 10, 23, 25, 33, 5]) == ('Giải Nhì', 5_000_000)
     assert settle('lotto535', {'nums': [1, 2, 3, 4, 5], 'special': 5}, [6, 10, 23, 25, 33, 5]) == ('Khuyến khích', 10_000)
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
-    assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:00'
+    assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:06'
+    assert draw_time('bingo18', 195384, datetime.date(2026, 11, 9)) == '18:18'  # seen on MoMo
     assert after_tax(50_000_000) == 46_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order

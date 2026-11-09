@@ -57,7 +57,7 @@ docs/scheduled_task_prompt.md   ← tùy chọn: tác vụ định kỳ của Cl
 | max3d | T2 T4 T6 18:00 | 17:45 | 1 bộ 3 chữ số | riêng (20 số/kỳ: ĐB 2, Nhất 4, Nhì 6, Ba 8) |
 | max3dplus | như max3d | 17:45 | 2 bộ 3 chữ số | **dùng draws của max3d** |
 | max3dpro | T3 T5 T7 18:00 | 17:45 | 2 bộ 3 chữ số A, B (thứ tự quan trọng ở giải ĐB) | riêng |
-| bingo18 | 06:00 → ~21:53, 6 phút/kỳ, 159 kỳ/ngày | ngay trước kỳ | cược "1 số" (1–6) | riêng; ID kỳ ước lượng từ mốc #194944 = 06:00 ngày 07/11/2026 |
+| bingo18 | 06:06 → 21:54, 6 phút/kỳ, 159 kỳ/ngày | ngay trước kỳ | cược "1 số" (1–6) | riêng; ID kỳ ước lượng từ mốc #194944 = 06:06 ngày 07/11/2026 (đã kiểm trên MoMo 09/11: #195384 quay 18:18) |
 
 Giờ khóa 17:45 là quy định kênh Vietlott SMS; ứng dụng ngân hàng/ví được giả định giống. Phiên mua mặc định 17:30.
 

@@ -9,7 +9,7 @@
 | Max 3D | T2/T4/T6 18:00 | 17:45 | 1 bộ 3 số; ĐB 1tr, Nhất 350k, Nhì 210k, Ba 100k (210k/100k chưa thấy trên trang chính thức) | vietlott.vn/vi/choi/max3d |
 | Max 3D+ | dò trên kết quả Max 3D | 17:45 | 2 bộ 3 số; ĐB 1 tỷ (cả hai trùng 2 ĐB, không cần thứ tự), Nhất 40tr, Nhì 10tr, Ba 5tr, Tư 1tr (cả hai trong 20 số), Năm 150k, Sáu 40k (tính từng số, cộng dồn) | vietlott.vn/vi/choi/max3d; Tuổi Trẻ |
 | Max 3D Pro | T3/T5/T7 18:00 | 17:45 | 2 bộ 3 số; ĐB 2 tỷ (đúng thứ tự), Phụ ĐB 400tr (ngược), Nhất 30tr, Nhì 10tr, Ba 4tr, Tư 1tr, Năm 100k, Sáu 40k | vietlott.vn/vi/choi/max3dpro |
-| Bingo18 | 6 phút/kỳ, 159 kỳ/ngày, 06:00 → ~21:53 | ngay trước kỳ (chưa có quy định theo giây) | 3 số 1–6; tối đa 1.000.000 đ/kỳ; bảng thưởng đã khớp trang Vietlott và VNPAY | vietlott.vn/vi/choi/bingo; 24h.com.vn (18/09/2024) |
+| Bingo18 | 6 phút/kỳ, 159 kỳ/ngày, 06:06 → 21:54 (MoMo 09/11/2026: #195384 bán đến ≈18:17, quay 18:18) | ngay trước kỳ (chưa có quy định theo giây) | 3 số 1–6; mệnh giá bội 10.000 đ, tối đa 1.000.000 đ/kỳ; bảng thưởng đã khớp trang Vietlott và VNPAY | vietlott.vn/vi/choi/bingo; 24h.com.vn (18/09/2024) |
 
 Lotto 5/35 "Chia Giải Độc Đắc": khi Độc đắc vượt 12 tỷ mà không ai trúng, kỳ 21:00 của ngày liền sau chia toàn bộ quỹ: Nhất 2/6, Nhì/Ba/Tư/Năm mỗi giải 1/6 (giải không có người trúng thì chia tiếp cho giải khác). Ví dụ kỳ #00874 (08/09/2026): mỗi giải Nhất 1.286.224.500 đ. Vì vậy phải lưu số tiền thực tế theo kỳ (cột `draws.prizes`) thay vì chỉ bảng cố định.
 
