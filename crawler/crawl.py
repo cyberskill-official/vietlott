@@ -520,6 +520,21 @@ def push(db, new):
             if code in (404, 410): db.delete('push', {'endpoint': f"eq.{s['endpoint']}"})
 
 
+def split_soon_alerts(jp, split, settings):
+    """Pure: {owner: {'lotto_soon:jackpot': text}} while the Lotto 5/35 jackpot is 11 tỷ or more and no split day is set yet
+    (at 12 tỷ unwon, the next day's 21:00 draw shares it out), for players whose plan has Lotto 5/35, with what to set aside
+    for their split-day tickets (plan splitTickets, 10 by default)."""
+    if split or not jp or jp < 11_000_000_000: return {}
+    out = {}
+    for r in settings:
+        lp = (r.get('plan') or {}).get('lotto535') or {}
+        if not lp.get('on'): continue
+        n = lp.get('splitTickets') or 10
+        out[r['owner']] = {f'lotto_soon:{jp}': f"Lotto 5/35 sắp có ngày chia giải: jackpot đang {jp / 1e9:.1f} tỷ, mốc là 12 tỷ. ".replace('.', ',', 1)
+                           + f"Nếu jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau là ngày chia giải, ngày đáng mua nhất. Kế hoạch của bạn mua {n} vé hôm đó: nên để dành khoảng {n * 10000:,} đ.".replace(',', '.')}
+    return out
+
+
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
     and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
@@ -555,6 +570,7 @@ def notify(db, jp=None, split=None, jackpots=None):
     paused = {r['owner'] for r in settings if (r.get('pause_until') or '') > now.date().isoformat()}  # no buying alerts while on a break
     last = db.get('sync_runs', {'select': 'summary->alerts,summary->worth', 'order': 'id.desc', 'limit': 1})
     for o, a in worth_alerts(jackpots or {}, (last[0].get('worth') if last else None), [r for r in settings if r['owner'] not in paused]).items(): wins[o].update(a)
+    for o, a in split_soon_alerts(jp, split, [r for r in settings if r['owner'] not in paused]).items(): wins[o].update(a)
     members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
     alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
     for o in paused & alerts.keys(): alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
@@ -681,6 +697,10 @@ def selftest():
                        {'owner': 'b', 'draw_date': '2026-11-01', 'stake': 10000, 'fee': 0, 'actual_won': None, 'settlements': {}}], datetime.datetime(2026, 11, 2, 8, tzinfo=VN))
     assert mr == {'a': {'month:2026-10': 'Tổng kết tháng 10/2026: mua 2 vé, chi 30.300 đ, nhận 100.000 đ, lãi 69.700 đ.'}}, mr
     assert month_report([], datetime.datetime(2026, 11, 4, tzinfo=VN)) == {}
+    ss = split_soon_alerts(11_400_000_000, None, [{'owner': 'a', 'plan': {'lotto535': {'on': True, 'splitTickets': 20}}}, {'owner': 'b', 'plan': {'lotto535': {'on': False}}}])
+    assert list(ss) == ['a'] and '11,4 tỷ' in ss['a']['lotto_soon:11400000000'] and '20 vé' in ss['a']['lotto_soon:11400000000'] and '200.000 đ' in ss['a']['lotto_soon:11400000000'], ss
+    assert split_soon_alerts(11_400_000_000, '2026-11-12', [{'owner': 'a', 'plan': {'lotto535': {'on': True}}}]) == {}   # split day known: the split alert says it
+    assert split_soon_alerts(9_000_000_000, None, [{'owner': 'a', 'plan': {'lotto535': {'on': True}}}]) == {}
     wa = worth_alerts({'power655': {'jackpot1': 30e9}, 'mega645': {'jackpot': 47_000_000_000}}, {'power655': 129e9, 'mega645': 46e9},
                       [{'owner': 'a', 'plan': {'mega645': {'on': True}}}, {'owner': 'b', 'plan': {'mega645': {'on': False}}}])
     assert wa == {'a': {'worth:mega645:47000000000': 'Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới.'}}, wa

@@ -148,6 +148,7 @@ export default function Plan() {
           <div><span className="next__t">Không còn vé nào cần mua lúc này</span></div>
         </section>
       )}
+      {!paused && <SplitSoon ctx={ctx} now={now} />}
       {split.length > 0 && !paused && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
       {actErr && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{actErr}</span></p>}
 
@@ -241,6 +242,17 @@ function Dots({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUnti
     return s.every((v) => v === 'bought') ? 'is-bought' : has('open', 'later') ? 'is-open' : has('paused') ? 'is-paused' : 'is-missed'; };
   const games = [...new Set(rows.map((r) => r.game))];
   return <span className="cal__dots">{games.map((g) => <i key={g} data-game={g} className={`dot ${state(rows.filter((r) => r.game === g))}`} />)}{rows.some((r) => r.slot.split) && <span className="cal__star"><Icon name="star" /></span>}</span>;
+}
+
+/** "Sắp có ngày chia giải": the Lotto 5/35 jackpot is 11 tỷ or more and no split day is set yet; at 12 tỷ unwon the next
+ *  day's 21:00 draw shares it out. Only when the plan has Lotto 5/35; says what to set aside. The crawler emails the same. */
+function SplitSoon({ ctx, now }: { ctx: Ctx; now: number }) {
+  const L = jackpotsAt(ctx)(now)?.lotto535, lp = ctx.settings.plan.lotto535;
+  if (!lp?.on || !L?.jackpot || L.jackpot < 11_000_000_000 || L.split_date) return null;
+  const n = lp.splitTickets ?? 10;
+  return (
+    <p className="notice split-soon" data-game="lotto535"><Icon name="star" /><span><b>Lotto 5/35 sắp có ngày chia giải.</b> Jackpot đang {fmtTy(L.jackpot)}, mốc là 12 tỷ. Nếu vượt mốc mà không ai trúng, kỳ 21:00 hôm sau là ngày đáng mua nhất. Kế hoạch của bạn mua {n} vé hôm đó: nên để dành khoảng {fmtMoney(n * 10000)}.</span></p>
+  );
 }
 
 /** Keeps today's and tomorrow's tickets on this device (Cache API, /__vf-today) for public/sw.js to show when the app is
