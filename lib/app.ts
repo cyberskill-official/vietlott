@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 import type { PoolTicket } from './pool.ts';
-import { DEFAULT_JACKPOT_CAP, DEFAULT_PLAN, expectedReturn, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
+import { DEFAULT_PLAN, expectedReturn, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -39,7 +39,7 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 
 /** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
 export const APP = 'vietlott';
-const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, feePct: 0, jackpotCap: DEFAULT_JACKPOT_CAP, plan: DEFAULT_PLAN };
+const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, plan: DEFAULT_PLAN };
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
 export async function loadCtx(): Promise<Ctx> {
@@ -82,7 +82,7 @@ export async function loadCtx(): Promise<Ctx> {
   const [[runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
   setBingoRefs((jruns as any[]).flatMap((r) => (r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [])));
   const s = srow as Record<string, any> | null;
-  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, feePct: s.fee_pct ?? 0, jackpotCap: s.jackpot_cap ?? DEFAULT_JACKPOT_CAP, plan: s.plan } : DEFAULT_SETTINGS;
+  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
   if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {
@@ -99,7 +99,7 @@ export async function loadCtx(): Promise<Ctx> {
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, feePct: s.feePct ?? 0, jackpotCap: s.jackpotCap ?? DEFAULT_JACKPOT_CAP, plan: s.plan });
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
@@ -142,7 +142,11 @@ const lastOf = (ctx: Ctx, g: GameCode) => { const l = ctx.last[dataGameOf(g) as 
 export const ticketFor = (ctx: Ctx, game: GameCode, key: string) => ctx.tickets.find((t) => t.game === game && t.draw_key === key) ?? null;
 
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
-/** stake: ticket price (Max 3D family: any multiple of 10.000 đ); feePct: payment fee in force, stored per ticket. */
+/** Paying through MoMo adds 3% to the ticket price; other ways to pay are taken as free. Chosen per purchase. */
+export const MOMO_FEE_PCT = 3;
+/** The payment choice to offer first: the one used for the latest purchase (MoMo when it carried a fee). */
+export const lastPaidByMomo = (ctx: Ctx) => { const t = ctx.tickets.reduce<Ticket | null>((a, x) => (!a || x.confirmed_at > a.confirmed_at ? x : a), null); return !!t && (t.fee ?? 0) > 0; };
+/** stake: ticket price (Max 3D family and Bingo18: any multiple of 10.000 đ); feePct: the fee of this purchase, stored per ticket. */
 export async function buy(owner: string, game: GameCode, slot: Slot, pick: Pick, method: string, stake: number = GAMES[game].stake, feePct = 0) {
   return buyMany(owner, [{ game, slot, pick, method, stake }], feePct);
 }
@@ -229,7 +233,7 @@ export function pickText(p: Pick) {
   return `1 số: ${p.bet.num}`;
 }
 export const STATUS_WORD: Record<string, string> = {
-  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính', settled: 'đã quyết toán', conflict: 'đang xác minh kết quả', skipped: 'không chơi',
+  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính', settled: 'đã có kết quả', conflict: 'đang xác minh kết quả', skipped: 'không chơi',
 };
 
 // ---- results (Kết quả) and manual entry

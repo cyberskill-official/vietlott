@@ -287,6 +287,20 @@ def prize_mismatches(game, draws):
     return out
 
 
+# settle() labels -> prize-table tiers whose paid amount can differ from PRIZES: a won jackpot's share per winner, and every
+# Lotto 5/35 tier on a split day (the pool is shared out). None of these needs typing in by hand any more.
+PAID_TIER = {'lotto535': {'Độc đắc': 'J.pot', 'Giải Nhất': 'G.1', 'Giải Nhì': 'G.2', 'Giải Ba': 'G.3', 'Giải Tư': 'G.4', 'Giải Năm': 'G.5', 'Khuyến khích': 'KK'},
+             'power655': {'Jackpot 1': 'J.pot', 'Jackpot 2': 'Jpot2'}, 'mega645': {'Jackpot': 'J.pot'}}
+
+
+def paid(game, label, prizes):
+    """What Vietlott paid each winning 10.000 đ ticket of that tier at that draw (its prize table), or None if not published.
+    A tier nobody won shows the pot, not a payment, so it is ignored."""
+    tier = PAID_TIER.get(game, {}).get(label)
+    t = next((p for p in prizes or [] if p['tier'] == tier), None) if tier else None
+    return t['value'] if t and t.get('winners') and t.get('value') else None
+
+
 def settle(game, pick, numbers, stake=10000):
     """-> (label, amount or None for jackpot-type prizes). PRIZES are per 10.000 đ; Max 3D family sells multiples, prizes scale."""
     label, amt = _settle(game, pick, numbers)
@@ -430,7 +444,10 @@ def settle_tickets(db):
         d = rows[0]
         if d['status'] == 'conflict': out.append({'ticket_id': t['id'], 'status': 'conflict', 'draw_status': 'conflict'}); continue
         if game == 'bingo18': label, amt = settle_bingo(t['pick']['bet'], d['numbers'], t['stake'])
-        else: label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
+        else:
+            label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
+            v = paid(game, label, d.get('prizes'))
+            if v is not None: amt = v * t['stake'] // 10000
         out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt, t['draw_date']), 'draw_status': d['status']})
     db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
 
@@ -525,7 +542,8 @@ def selftest_settle_notify():
     tk = lambda i, o, g, d, at, pick, stake=10000: {'id': i, 'owner': o, 'game': g, 'draw_date': d, 'draw_ti': 0, 'draw_id': None, 'draw_at': at, 'pick': pick, 'stake': stake, 'actual_won': None}
     tickets = [tk('m3', 'a', 'max3d', '2026-11-09', '2026-11-09T18:00:00+07:00', {'num': '516'}, 20000),
                tk('pw', 'b', 'power655', later.date().isoformat(), later.isoformat(), {'nums': [1, 2, 3, 4, 5, 6]}),
-               tk('mg', 'b', 'mega645', '2026-11-08', '2026-11-08T18:00:00+07:00', {'nums': [1, 2, 3, 4, 5, 6]})]
+               tk('mg', 'b', 'mega645', '2026-11-08', '2026-11-08T18:00:00+07:00', {'nums': [1, 2, 3, 4, 5, 6]}),
+               {**tk('lt', 'a', 'lotto535', '2026-11-09', '2026-11-09T21:00:00+07:00', {'nums': [1, 2, 3, 10, 11], 'special': 7}), 'draw_ti': 1}]
     m3 = ['111', '222', '516'] + [f'{n:03d}' for n in range(300, 317)]
     db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}], 'members': [{'email': 'A@x'}],
                  'sync_runs': [{'id': 1, 'alerts': {}}],
@@ -539,6 +557,7 @@ def selftest_settle_notify():
     st = {r['ticket_id']: r for r in db.posted['settlements']}
     assert st['m3']['status'] == 'settled' and st['m3']['prize_label'] == 'Giải Nhất' and st['m3']['prize_rule'] == 700_000, st['m3']  # 20.000 đ stake: 2 × 350k
     assert st['pw']['status'] == 'open' and st['pw']['prize_rule'] is None and st['mg']['status'] == 'conflict', st
+    assert st['lt']['prize_label'] == 'Giải Năm' and st['lt']['prize_rule'] == 40_000, st['lt']  # paid by the prize table, not PRIZES' 30k
     for t in tickets: t['settlements'] = st[t['id']]
     key = os.environ.pop('RESEND_API_KEY', None)  # never email from a test
     try: out = notify(db, 13_000_000_000, '2026-11-12')
@@ -591,6 +610,8 @@ def selftest():
     assert prize_mismatches('power655', [pz(1, 30e9, G_1=40_000_000, G_3=50_000)]) == []
     assert prize_mismatches('mega645', [pz(2, 20e9, G_3=40_000)]) == [(2, 'G.3', 30_000, 40_000)]
     assert prize_mismatches('lotto535', [pz(3, 25e9, G_1=3_000_000_000)]) == []  # split day: the pool is shared out
+    assert paid('power655', 'Jackpot 1', [{'tier': 'J.pot', 'winners': 2, 'value': 22_636_747_050}]) == 22_636_747_050  # #1421: share per winner
+    assert paid('mega645', 'Jackpot', [{'tier': 'J.pot', 'winners': 0, 'value': 15e9}]) is None and paid('max3d', 'Giải Nhất', []) is None
     assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order

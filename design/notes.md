@@ -52,3 +52,11 @@ Chỉ dùng token màu; không chấm trạng thái trang trí (chấm trong `.g
 - **Lưới phủ số** `.cover__grid`: ô nhỏ `--game-soft` chưa phủ, `--game-fill` + `--game-on` đã phủ, chữ ẩn "đã phủ/chưa phủ" cho trình đọc màn hình; số cột qua `--cols` (Power 11, Mega 9, Lotto 7 + ĐB 6, Max 3D 5 nhóm trăm có số đếm, Bingo18 6). Là mục cuối của "Cả nhà", nằm dưới các thẻ vé.
 - **Hội** (Sổ vé, `.pool`): câu bắt buộc về kỳ vọng và quy tắc chia ở đầu mục, mã mời `.code` (chọn cả bằng một chạm), danh sách thành viên theo biệt danh, bảng theo kỳ `.scroll.fold` (vé góp, tổng trúng, phần mỗi người); tạo/vào hội là hai form ghost. Trên thẻ vé đã mua: "Góp vào hội …" ghost (một hội: nút; nhiều hội: `select.input.sm`), sau khi góp hiện trạng thái kèm biểu tượng `users` và "Bỏ góp" trước giờ khóa.
 - **Điện thoại nhỏ (≤ 22,5rem / 360px)**: wordmark chỉ còn biểu tượng (tên vẫn có cho trình đọc màn hình) để nút Đăng nhập/Đăng xuất và nút theme vừa một hàng; trong bảng gấp, ô nhiều dòng (`.stack-sm`, bảng Hội) đặt nhãn lên dòng riêng, input co lại cạnh nhãn dài thay vì đẩy bảng tràn; số tiền dùng khoảng trắng không ngắt trước "đ". Đã quét tràn ngang mọi trang ở 320, 375 và 820px (khách và đã đăng nhập).
+
+## Bản 5: dễ hiểu cho người không rành kỹ thuật (11/2026)
+- Tab: Hôm nay, Kết quả (Vé của tôi + kết quả kỳ quay; Sổ vé gộp vào đây, `/so-ve` chuyển hướng), Hội (tab riêng), Phương pháp, Thiết lập.
+- Hoàn trả nói bằng tiền thay vì %: "mỗi 10.000 đ trả lại trung bình … đ".
+- Hôm nay: kỳ bị bỏ qua là thẻ một dòng `.ticket.is-skip` (tên trò, kỳ, nhãn "Không mua", lý do), không bộ số, không cột bên. Cạnh "Đã mua" có ô "Trả qua MoMo (+3%)".
+- Thiết lập: trình hướng dẫn `.steps` (câu hỏi đánh số `.step__n`, chip không chấm màu `.chips.plain`, thẻ lựa chọn `.choice`), bảng "ngân sách đi đâu" `.budget`, một nút filled "Áp dụng kế hoạch"; Thông báo và nhắc lịch là mục riêng với nút ghost "Lưu".
+- Phương pháp: câu trả lời thẳng ở đầu trang, biểu đồ thanh `.bars` (tiền trả lại mỗi 10.000 đ), bốn thẻ `.cards` "Ứng dụng làm gì", "Những cách không có tác dụng"; bảng kiểm định gấp ở cuối.
+- Kết quả: cột Nhận là chữ, nút "Sửa" chỉ ở vé trúng; bỏ form nhập kết quả tay.
