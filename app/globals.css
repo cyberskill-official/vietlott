@@ -634,3 +634,10 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .links a { display: inline-flex; align-items: center; gap: 6px; }
 .links svg { width: 16px; height: 16px; }
 a.btn { text-decoration: none; }
+/* Dò vé: game, draw and numbers in one row on desktop, stacked on phones; the result under it */
+.check__form { display: grid; grid-template-columns: 11rem 15rem minmax(0, 1fr) auto; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
+.check__res { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
+.check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
+.check__verdict { margin: 0; font-weight: 600; }
+.check__verdict.is-win { color: var(--color-success); }
+@media (max-width: 48rem) { .check__form { grid-template-columns: 1fr 1fr; } .check__nums, .check__form .btn { grid-column: 1 / -1; } .check__row { grid-template-columns: 1fr; gap: 4px; } }

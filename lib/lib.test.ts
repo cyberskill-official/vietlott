@@ -199,3 +199,9 @@ test('breakEven: the smallest whole-tỷ jackpot at which a Mega ticket returns 
   assert.ok(expectedReturn('mega645', { mega645: { jackpot: J - 1e9 } } as any) < floor);
   assert.equal(breakEven('mega645', null, 100), null); // 100× the stake: no jackpot up to 1.000 tỷ reaches it
 });
+
+test('prizes: the TypeScript settle() matches the crawler on 400 random tickets of every game', async () => {
+  const { settle } = await import('./prizes.ts');
+  const vectors = JSON.parse(readFileSync(new URL('./prize_vectors.json', import.meta.url), 'utf8'));
+  for (const v of vectors) assert.deepEqual(settle(v.game, v.pick, v.r, v.stake), { label: v.label, amount: v.amount }, JSON.stringify(v));
+});
