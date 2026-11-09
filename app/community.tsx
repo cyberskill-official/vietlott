@@ -57,7 +57,7 @@ export function Upcoming({ ctx, now, from = 0 }: { ctx: Ctx; now: number; from?:
       <h2 id="up-h">Kỳ sắp quay</h2>
       <ul className="sync up">
         {rows.map(({ g, slot, id, jt }) => (
-          <li key={g} data-game={g}><span className="game">{GAMES[g].name}</span><span>Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}{jt ? `, ${jt.charAt(0).toLowerCase()}${jt.slice(1)}` : ''}</span><Clock ms={slot.drawAt - now} /></li>
+          <li key={g} data-game={g}><span className="game">{GAMES[g].name}</span><span>Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}{jt ? `, ${jt.replaceAll('Jackpot', 'jackpot')}` : ''}</span><Clock ms={slot.drawAt - now} /></li>
         ))}
         <li data-game="bingo18"><span className="game">{GAMES.bingo18.name}</span><span>quay mỗi 6 phút từ 06:06 đến 21:54</span></li>
       </ul>
