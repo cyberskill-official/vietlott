@@ -1,7 +1,7 @@
 'use client';
 // Lịch chơi (was Hôm nay): the next ticket to buy, the split-day card, the month as a calendar of tickets, the chosen day's
 // tickets with one-tap buying. Guests get the public dashboard.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
@@ -137,7 +137,7 @@ export default function Plan() {
 
       <Summary ctx={ctx} rows={thisMonth} m={p.m} now={now} />
       <section className="section strip" aria-label="Hai tuần tới">
-        <ol className="strip__days">
+        <Strip key={stripStart}>
           {strip.map((d) => {
             const rs = all.filter((r) => r.slot.date === d && (r.ticket || !r.slot.released));
             return (
@@ -149,8 +149,8 @@ export default function Plan() {
               </button></li>
             );
           })}
-        </ol>
-        <p className="cal__legend meta" aria-hidden="true"><i className="dot is-open" /> cần mua <i className="dot is-bought" /> đã mua <i className="dot is-missed" /> bỏ lỡ <span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</p>
+        </Strip>
+        <p className="cal__legend meta" aria-hidden="true"><span><i className="dot is-open" /> cần mua</span><span><i className="dot is-bought" /> đã mua</span><span><i className="dot is-missed" /> bỏ lỡ</span><span><span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</span></p>
       </section>
       <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} />
       <details className="more fold-sec" open={monthOpen} onToggle={(e) => setMonthOpen((e.target as HTMLDetailsElement).open)}>
@@ -197,8 +197,28 @@ function Why({ row }: { row: Row }) {
   return <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Trung bình mỗi 10.000 đ tiền vé nhận lại {per10k(row.rtp)}.</p></details>;
 }
 
-/** The month as a calendar: per day, one dot per game (ring = to buy, filled = bought, faded = missed), a star on split
- *  days; a ring shows tickets bought out of the plan, with money spent and received. */
+/** The day strip: swipe on touch, drag with a mouse, or the ‹ › buttons (a mouse wheel scrolls it only sideways with shift). */
+function Strip({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLOListElement>(null); const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const [edge, setEdge] = useState({ start: true, end: false });
+  const measure = () => { const el = ref.current; if (el) setEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 }); };
+  useEffect(() => { measure(); addEventListener('resize', measure); return () => removeEventListener('resize', measure); }, []);
+  const by = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: 'smooth' });
+  return (
+    <div className="strip__wrap">
+      <button className="iconbtn strip__btn" type="button" onClick={() => by(-1)} disabled={edge.start} aria-label="Các ngày trước"><Icon name="left" /></button>
+      <ol ref={ref} className="strip__days" onScroll={measure}
+        onPointerDown={(e) => { if (e.pointerType === 'mouse') drag.current = { x: e.clientX, left: ref.current!.scrollLeft, moved: false }; }}
+        onPointerMove={(e) => { const d = drag.current; if (!d) return; const dx = e.clientX - d.x; if (Math.abs(dx) > 4) d.moved = true; ref.current!.scrollLeft = d.left - dx; }}
+        onPointerUp={() => setTimeout(() => { drag.current = null; }, 0)} onPointerLeave={() => { drag.current = null; }}
+        onClickCapture={(e) => { if (drag.current?.moved) { e.stopPropagation(); e.preventDefault(); } }}>
+        {children}
+      </ol>
+      <button className="iconbtn strip__btn" type="button" onClick={() => by(1)} disabled={edge.end} aria-label="Các ngày sau"><Icon name="right" /></button>
+    </div>
+  );
+}
+
 /** One dot per game for a day: ring = to buy, filled = bought, grey = missed; a star on a Lotto split day. */
 function Dots({ rows, now }: { rows: Row[]; now: number }) {
   const state = (rs: Row[]) => rs.every((r) => r.ticket) ? 'is-bought' : rs.some((r) => !r.ticket && r.slot.closeAt > now) ? 'is-open' : 'is-missed';

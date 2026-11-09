@@ -6,6 +6,7 @@ import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, pickText, supabase, type C
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
+  const [all, setAll] = useState(false);
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : [])), skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
   return (
     <section className="section" aria-labelledby="mine-h">
@@ -18,7 +19,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
       <details className="more hint"><summary>Tiền chi và tiền nhận được tính thế nào?</summary><p className="meta">Tiền chi là giá vé, cộng phí nếu bạn trả qua MoMo. Tiền nhận là tiền thưởng sau thuế, ứng dụng tự tính theo số tiền Vietlott đã trả cho vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” cạnh số tiền để ghi lại.</p></details>
       <ul className="tks">
         {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}
-        {tickets.map((r) => {
+        {(all ? tickets : tickets.slice(0, 5)).map((r) => {
           const b = badge(r.status, r.label);
           return (
             <li key={r.t.id} className="tk" data-game={r.t.game}>
@@ -33,6 +34,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
           );
         })}
       </ul>
+      {tickets.length > 5 && <button className="linkish more-btn" type="button" onClick={() => setAll(!all)}>{all ? 'Thu gọn' : `Xem tất cả ${tickets.length} vé`}</button>}
       {skipped.length > 0 && <details className="more"><summary>{skipped.length} vé trong kế hoạch bạn không mua (không tốn tiền)</summary>
         <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>
