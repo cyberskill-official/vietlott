@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { bingoNum, derivePick, lotto535Pick, lottoPick, pick3d, seedOf, sha256u32 } from './picks.ts';
 import { bingoIdToTime, bingoSlotFor, expectedIdForSlot, msFromVN } from './schedule.ts';
-import { DEFAULT_PLAN, monthPlan, nextPlanned } from './planner.ts';
+import { DEFAULT_PLAN, breakEven, expectedReturn, monthPlan, nextPlanned } from './planner.ts';
 
 const V = JSON.parse(readFileSync(new URL('../reference/test_vectors.json', import.meta.url), 'utf8'));
 const ref = createRequire(import.meta.url)('../reference/picks_reference.js');
@@ -191,4 +191,11 @@ test('strategies: suggestions, recognising an unchanged suggestion, what each bu
   assert.equal(j.games.power655!.n, j.games.power655!.eligible); assert.ok(!j.games.bingo18, 'săn jackpot: no fixed-prize game, every jackpot draw');
   assert.ok(!st.games.power655 && st.games.lotto535!.n === 0, 'ổn định: Lotto only on split days');
   assert.ok(1 - st.loss / st.cost > 0.55 && 1 - j.loss / j.cost < 0.4);
+});
+
+test('breakEven: the smallest whole-tỷ jackpot at which a Mega ticket returns the floor', () => {
+  const floor = 0.569, J = breakEven('mega645', null, floor)!;
+  assert.ok(expectedReturn('mega645', { mega645: { jackpot: J } } as any) >= floor);
+  assert.ok(expectedReturn('mega645', { mega645: { jackpot: J - 1e9 } } as any) < floor);
+  assert.equal(breakEven('mega645', null, 100), null); // 100× the stake: no jackpot up to 1.000 tỷ reaches it
 });

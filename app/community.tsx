@@ -1,35 +1,18 @@
 'use client';
-// "Cả nhà": community aggregates, the feed with 🎉, the coverage map, upcoming draws. Data only from vietlott_community / vietlott_feed.
+// Shared wins (Kết quả, "Cả nhà trúng thưởng") and the next draws (guest dashboard). Data from vietlott_feed and the schedule.
 import { useState } from 'react';
 import { GAMES, addDays, expectedIdForSlot, slotsBetween, vnDate } from '@/lib/schedule';
-import type { GameCode } from '@/lib/picks';
-import { cheer, fmtId, fmtMoney, fmtPct, fmtTy, fmtVN, jackpotText, jackpotsAt, resText, type Community, type Covered, type Ctx, type DataGame } from '@/lib/app';
+import { cheer, fmtId, fmtMoney, fmtVN, jackpotText, jackpotsAt, type Ctx } from '@/lib/app';
 import { openAuth } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
 
-export const linesOf = (c: Community) => Object.values(c.lines_today).reduce((a, x) => a + (x?.lines ?? 0), 0);
-
-/** The three Cả nhà cells. Below 3 players the return ratio would reveal one person's money, so the text says so instead. */
-export function communityCells(c: Community) {
-  const ret = c.players < 3 ? { v: c.players ? `Mới có ${c.players} người chơi` : 'Chưa có ai chơi', l: 'tiền nhận lại hiện khi có từ 3 người' }
-    : !c.spent_settled ? { v: 'Chưa có vé có kết quả', l: 'tiền nhận lại so với tiền đã chi' }
-    : { v: `${fmtMoney(Math.round(((c.returned_total ?? 0) / c.spent_settled) * 1000) * 10)} / 10.000 đ`, l: 'cả nhà nhận lại trên vé đã có kết quả' };
-  return [
-    { v: `${c.active_today} người`, l: `mua hôm nay, ${c.tickets_today} vé` },
-    { v: `${linesOf(c)} bộ số`, l: 'cả nhà đã chọn cho các kỳ hôm nay' },
-    ret,
-  ];
-}
-export const budgetLine = (c: Community) => `${c.members} người dùng ứng dụng` + (c.on_budget ? `; ${c.on_budget.n}/${c.on_budget.of} người chi trong ngân sách tháng này` : '') + '.';
-
-export function Cells({ items }: { items: { v: string; l: string; cls?: string }[] }) {
-  return <>{items.map((x, i) => <div className="band__item" key={i}><span className={`band__v num ${x.cls ?? ''}`}>{x.v}</span><span className="band__l">{x.l}</span></div>)}</>;
-}
-
-/** Shared wins (opt-in) and recent jackpot-game results. One 🎉 per signed-in person; guests get the sign-in modal. */
-export function Feed({ ctx, reload }: { ctx: Ctx; reload: () => void }) {
+/** The newest wins people chose to share ("Chia sẻ khi trúng" in Thiết lập), with 🎉: one per signed-in person; guests get
+ *  the sign-in modal. Nothing at all until someone has shared a win. */
+export function Wins({ ctx, reload }: { ctx: Ctx; reload: () => void }) {
   const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
+  const wins = ctx.feed.filter((f) => f.kind === 'win').slice(0, 5);
+  if (!wins.length) return null;
   async function toggle(key: string, on: boolean) {
     if (!ctx.user) return openAuth();
     setBusy(key); setErr('');
@@ -37,72 +20,26 @@ export function Feed({ ctx, reload }: { ctx: Ctx; reload: () => void }) {
     setBusy('');
   }
   return (
-    <section className="section" aria-labelledby="feed-h">
-      <h2 id="feed-h">Bảng tin</h2>
-      <p className="meta">Giải trúng của người bật “Chia sẻ khi trúng”, và kết quả các kỳ gần đây.</p>
-      {ctx.feed.length === 0 ? <p className="meta">Chưa có tin nào.</p> : (
-        <ul className="feed">
-          {ctx.feed.map((f) => (
-            <li key={f.key} data-game={f.game}>
-              <div className="feed__body">
-                <span className="game">{GAMES[f.game].name}</span>
-                {f.kind === 'win' ? <span><strong>{f.nickname}</strong> trúng {f.prize_label ?? 'giải'} kỳ {fmtId(f.game, f.draw_id)}: <span className="num">{fmtMoney(f.amount)}</span></span>
-                  : <span>Kỳ {fmtId(f.game, f.draw_id)} quay {fmtVN(Date.parse(f.at)).slice(0, 5)}: <span className="num">{resText(f.game as DataGame, f.numbers ?? [])}</span>{f.amount ? <>, jackpot <span className="num">{fmtTy(f.amount)}</span></> : ''}</span>}
-              </div>
-              <button className="btn ghost sm cheer" type="button" aria-pressed={f.mine} disabled={busy === f.key} aria-label={`Chúc mừng, ${f.cheers} lượt`} onClick={() => toggle(f.key, !f.mine)}>
-                <span aria-hidden="true">🎉</span><span className="num">{f.cheers}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section className="section" aria-labelledby="wins-h">
+      <h2 id="wins-h">Cả nhà trúng thưởng</h2>
+      <ul className="feed">
+        {wins.map((f) => (
+          <li key={f.key} data-game={f.game}>
+            <div className="feed__body">
+              <span className="game">{GAMES[f.game].name}</span>
+              <span><strong>{f.nickname}</strong> trúng {f.prize_label ?? 'giải'} kỳ {fmtId(f.game, f.draw_id)}: <span className="num">{fmtMoney(f.amount)}</span></span>
+            </div>
+            <button className="btn ghost sm cheer" type="button" aria-pressed={f.mine} disabled={busy === f.key} aria-label={`Chúc mừng, ${f.cheers} lượt`} onClick={() => toggle(f.key, !f.mine)}>
+              <span aria-hidden="true">🎉</span><span className="num">{f.cheers}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
       {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
     </section>
   );
 }
 
-const D3 = Array.from({ length: 10 }, (_, k) => `${k}00–${k}99`);
-const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
-
-/** Which numbers the household covers for draws still open today: lotto numbers as cells, Max 3D by hundreds, Bingo18 by bet. */
-export function Coverage({ c }: { c: Community }) {
-  const games = (Object.keys(c.lines_today) as GameCode[]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
-  return (
-    <section className="section" aria-labelledby="cov-h">
-      <h2 id="cov-h">Số cả nhà đã chọn</h2>
-      {games.length === 0 ? <p className="meta">Hôm nay chưa ai mua vé cho kỳ còn mở.</p> : games.map((g) => {
-        const x = c.lines_today[g]!; const name = GAMES[g].name;
-        return <div className="cover" data-game={g} key={g}>{grid(g, name, x.covered, x.lines)}</div>;
-      })}
-    </section>
-  );
-}
-const ORDER: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplus', 'max3dpro', 'bingo18'];
-
-function grid(g: GameCode, name: string, cov: Covered, lines: number) {
-  if (g === 'power655' || g === 'mega645') {
-    const n = g === 'power655' ? 55 : 45; const set = new Set(cov as number[]);
-    return <><h3>{name}: cả nhà đã chọn {set.size}/{n} số</h3><Cells2 cols={g === 'power655' ? 11 : 9} cells={range(n).map((k) => ({ t: String(k).padStart(2, '0'), on: set.has(k) }))} /><p className="meta">{lines} bộ số khác nhau.</p></>;
-  }
-  if (g === 'lotto535') {
-    const { nums, special } = cov as { nums: number[]; special: number[] }; const a = new Set(nums), b = new Set(special);
-    return <><h3>{name}: cả nhà đã chọn {a.size}/35 số và {b.size}/12 số ĐB</h3><Cells2 cols={7} cells={range(35).map((k) => ({ t: String(k).padStart(2, '0'), on: a.has(k) }))} />
-      <Cells2 cols={6} label="Số đặc biệt" cells={range(12).map((k) => ({ t: String(k).padStart(2, '0'), on: b.has(k) }))} /><p className="meta">{lines} bộ số khác nhau.</p></>;
-  }
-  const counts = cov as number[];
-  if (g === 'bingo18') return <><h3>Tối nay cả nhà cược {counts.filter(Boolean).length}/6 số {name}</h3><Cells2 cols={6} cells={counts.map((k, i) => ({ t: String(i + 1), sub: `${k} vé`, on: k > 0 }))} /></>;
-  return <><h3>{name}: cả nhà đã chọn {counts.filter(Boolean).length}/10 nhóm trăm</h3><Cells2 cols={5} cells={counts.map((k, i) => ({ t: D3[i], sub: `${k} số`, on: k > 0 }))} /></>;
-}
-
-function Cells2({ cols, cells, label }: { cols: number; cells: { t: string; sub?: string; on: boolean }[]; label?: string }) {
-  return (
-    <ul className="cover__grid" style={{ '--cols': cols } as React.CSSProperties} aria-label={label}>
-      {cells.map((x) => <li key={x.t} className={x.on ? 'on' : ''}><span className="num">{x.t}</span>{x.sub && <small className="num">{x.sub}</small>}<span className="visually-hidden">{x.on ? 'đã phủ' : 'chưa phủ'}</span></li>)}
-    </ul>
-  );
-}
-
-/** Next draw of each game with the current jackpot (guest dashboard; signed-in users see it on their ticket cards). */
 /** Next draw of each jackpot game, soonest first. */
 export function upcoming(ctx: Ctx, now: number) {
   const jk = jackpotsAt(ctx)(now); const today = vnDate(now);

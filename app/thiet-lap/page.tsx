@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
-import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
+import { breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
@@ -13,9 +13,9 @@ const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lo
 const BUDGETS = [300_000, 500_000, 1_000_000, 2_000_000];
 const TIMES: [string, string][] = [['12:00', 'Trưa'], ['17:30', 'Chiều'], ['20:00', 'Tối']];
 const STRATEGIES: { st: Strategy; name: string; text: string }[] = [
-  { st: 'return', name: 'Trả lại nhiều nhất', text: 'Jackpot chỉ khi đủ lớn' },
-  { st: 'steady', name: 'Ổn định', text: 'Trúng nhỏ đều, không Power, Mega' },
-  { st: 'jackpot', name: 'Săn jackpot', text: 'Mọi kỳ jackpot, gần như chắc lỗ' },
+  { st: 'return', name: 'Ít lỗ nhất', text: 'Mua các trò ít lỗ nhất. Power, Mega chỉ mua khi jackpot rất lớn.' },
+  { st: 'steady', name: 'Trúng nhỏ đều', text: 'Chỉ Bingo18 và Max 3D: hay trúng giải nhỏ. Không mua Power, Mega.' },
+  { st: 'jackpot', name: 'Săn jackpot', text: 'Mua Power, Mega, Lotto mọi kỳ để mong trúng lớn. Lỗ nhiều nhất.' },
 ];
 type Msg = { where: 'plan' | 'notify'; text: string; bad: boolean } | null;
 
@@ -39,6 +39,9 @@ export default function SettingsPage() {
     for (const [g, G] of Object.entries(m.games)) for (const sl of G!.slots) if (!sl.released && sl.closeAt > now) { n++; r += expectedReturn(g as GameCode, jk(sl.closeAt), sl.split); }
     return { n, per10k: n ? Math.round((r / n) * 1000) * 10 : 0 };
   };
+  // "Ít lỗ nhất" says how big a jackpot must be, as of now: where a Power/Mega ticket returns as much as Max 3D/Bingo18.
+  const be = (g: 'power655' | 'mega645') => { const J = breakEven(g, cur, returnFloor({ ...d, plan: suggestPlan('return', d.budget) }, cur)); return J ? `từ khoảng ${fmtTy(J)}` : 'không mua'; };
+  const returnText = `Mua các trò ít lỗ nhất. Power chỉ mua khi jackpot ${be('power655')}, Mega ${be('mega645')} (hiện tại).`;
   const mp = planOf(d.plan);
   // This month from the day the ledger starts (as Lịch chơi counts): draws before it were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = d.startDate ?? first ?? vnDate(now);
@@ -47,11 +50,12 @@ export default function SettingsPage() {
   // Budget left after the scheduled tickets: one split day's tickets kept back (if Lotto is on), the rest unused.
   const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - schedCost), (d.plan.lotto535.splitTickets ?? 10) * 10000) : 0;
   const spare = Math.max(0, d.budget - schedCost - reserve);
+  const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
   const setBudget = (budget: number) => setD({ ...d, budget, plan: st ? suggestPlan(st, budget) : d.plan });
+  const revert = () => { const f = strategyOf(saved.plan, saved.budget); setD({ ...d, budget: saved.budget, buyTime: saved.buyTime, plan: structuredClone(saved.plan) }); setSt(f); setBase(f ?? 'return'); };
   const choose = (s: Strategy) => { setSt(s); setBase(s); setD({ ...d, plan: suggestPlan(s, d.budget) }); };
   const setPlan = (g: GameCode, patch: Partial<GamePlan>) => { setSt(null); set({ plan: { ...d.plan, [g]: { on: false, target: null, ...d.plan[g], ...patch } } }); };
-  const saved = ctx.settings;
   const dirty = d.budget !== saved.budget || d.buyTime !== saved.buyTime || JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
   const reach = PLAN_ORDER.map((g) => [g, eligibleSlots(g, p.y, p.m, d.buyTime).length] as const).filter(([, n]) => n > 0);
   const say = (where: 'plan' | 'notify', text: string, bad = false) => setMsg({ where, text, bad });
@@ -61,7 +65,7 @@ export default function SettingsPage() {
     const { error } = await saveSettings({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan });
     if (error) return say('plan', error.message, true);
     try { await saveHistory(d!, vnDate(Date.now())); } catch (e) { return say('plan', (e as Error).message, true); }
-    say('plan', `Đã áp dụng. Lịch chơi từ hôm nay theo kế hoạch mới; những ngày đã qua giữ nguyên.`); reload();
+    say('plan', `Đã lưu. Lịch chơi từ hôm nay dùng kế hoạch mới; các ngày đã qua giữ nguyên.`); reload();
   }
   async function saveNotify() {
     const { error } = await saveSettings({ startDate: d!.startDate, email: d!.email, reminderMin: d!.reminderMin });
@@ -80,15 +84,15 @@ export default function SettingsPage() {
       <h1>Thiết lập</h1>
       <section className="section wizard" aria-labelledby="plan-h">
         <h2 id="plan-h">Kế hoạch chơi</h2>
-        <p className="meta lede">Trả lời ba câu, xem kế hoạch gợi ý, chỉnh nếu muốn rồi bấm Áp dụng. Kế hoạch dùng cho tháng này và mọi tháng sau cho tới khi bạn đổi; mỗi tháng ứng dụng tự xếp lại lịch theo các kỳ quay của tháng đó (xem ở Lịch chơi).</p>
+        <p className="meta lede">Trả lời 3 câu hỏi, ứng dụng sẽ gợi ý kế hoạch. Bạn có thể chỉnh rồi bấm “Áp dụng kế hoạch”. Kế hoạch dùng luôn cho các tháng sau, tới khi bạn đổi.</p>
         <ol className="steps">
           <li className="step">
             <h3><span className="step__n">1</span>Mỗi tháng chi tối đa bao nhiêu?</h3>
             <div className="chips plain" role="group" aria-label="Ngân sách mỗi tháng">
               {BUDGETS.map((b) => <button key={b} type="button" aria-pressed={d.budget === b} onClick={() => setBudget(b)}>{fmtMoney(b)}</button>)}
-              <label className="buy__k"><span className="meta">Khác</span><input className="input num" type="number" min={0} step={10000} value={d.budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} aria-label="Ngân sách khác (đ)" /></label>
+              <label className="buy__k"><span className="meta">Khác</span><input className="input num w-s" inputMode="numeric" value={d.budget.toLocaleString('vi-VN')} onChange={(e) => setBudget(Number(e.target.value.replace(/\D/g, '')) || 0)} aria-label="Ngân sách khác (đ)" /><span className="meta">đ</span></label>
             </div>
-            <p className="meta">Mức trần, không phải chỉ tiêu.</p>
+            <p className="meta">Đây là số tiền tối đa. Ứng dụng không bắt bạn tiêu hết.</p>
           </li>
           <li className="step">
             <h3><span className="step__n">2</span>Bạn thường mua vé lúc nào trong ngày?</h3>
@@ -96,7 +100,8 @@ export default function SettingsPage() {
               {TIMES.map(([t, l]) => <button key={t} type="button" aria-pressed={d.buyTime === t} onClick={() => set({ buyTime: t })}>{l} ({t})</button>)}
               <label className="buy__k"><span className="meta">Giờ khác</span><input className="input num" type="time" value={d.buyTime} onChange={(e) => e.target.value && set({ buyTime: e.target.value })} aria-label="Giờ mua khác" /></label>
             </div>
-            <div className="reach" aria-label={`Mua được trong tháng ${p.m}`}>{reach.map(([g, n]) => <span key={g} className="game" data-game={g}>{GAMES[g].name} <b className="num">{n}</b></span>)}</div>
+            <p className="meta">Mua vào giờ này, tháng {p.m} bạn mua được số kỳ sau:</p>
+            <div className="reach" aria-label={`Số kỳ mua được trong tháng ${p.m}`}>{reach.map(([g, n]) => <span key={g} className="game" data-game={g}>{GAMES[g].name} <b className="num">{n} kỳ</b></span>)}</div>
           </li>
           <li className="step">
             <h3><span className="step__n">3</span>Bạn muốn chơi kiểu nào?</h3>
@@ -107,26 +112,27 @@ export default function SettingsPage() {
                   <label key={x.st} className={`choice${base === x.st ? ' is-on' : ''}`}>
                     <input type="radio" name="strategy" checked={base === x.st} onChange={() => choose(x.st)} />
                     <span className="choice__t">{x.name}{x.st === 'return' && <span className="tag ok">Gợi ý</span>}</span>
-                    <span className="meta">{x.text}</span>
+                    <span className="meta">{x.st === 'return' ? returnText : x.text}</span>
                     <span className="choice__games">{PLAN_ORDER.filter((g) => suggestPlan(x.st, d.budget)[g]?.on).map((g) => <i key={g} className="dot is-bought" data-game={g} title={GAMES[g].name} />)}</span>
-                    <span className="choice__n"><b className="num">{fmtMoney(m.per10k)}</b> / 10.000 đ<span className="meta">, {m.n} vé tới cuối tháng</span></span>
+                    <span className="choice__n">Bỏ 10.000 đ, nhận lại trung bình <b className="num">{fmtMoney(m.per10k)}</b></span>
+                    <span className="meta">{m.n} vé từ nay đến cuối tháng</span>
                   </label>
                 );
               })}
             </div>
           </li>
           <li className="step">
-            <h3><span className="step__n">4</span>Kế hoạch tháng {p.m}</h3>
+            <h3><span className="step__n">4</span>Kế hoạch của bạn tháng {p.m}</h3>
             <ul className="budget" aria-label="Ngân sách đi đâu">
-              <li><span>Vé đã lên lịch: {sched.length} vé</span><span className="num">{fmtMoney(schedCost)}</span></li>
-              {reserve > 0 && <li><span>Để dành cho ngày Lotto chia giải: {d.plan.lotto535?.splitTickets ?? 10} vé mỗi lần, thường 1–2 lần mỗi tháng</span><span className="num">{fmtMoney(reserve)}</span></li>}
-              <li><span>Không dùng: mỗi trò chỉ một vé mỗi kỳ, kỳ jackpot chưa đủ lớn thì bỏ qua</span><span className="num">{fmtMoney(spare)}</span></li>
-              <li className="budget__sum"><span>Ngân sách</span><span className="num">{fmtMoney(d.budget)}</span></li>
+              <li><span>Vé sẽ mua từ nay đến cuối tháng ({sched.length} vé)</span><span className="num">{fmtMoney(schedCost)}</span></li>
+              {reserve > 0 && <li><span>Để dành cho ngày Lotto chia giải (thường 1–2 lần mỗi tháng, {d.plan.lotto535?.splitTickets ?? 10} vé mỗi lần)</span><span className="num">{fmtMoney(reserve)}</span></li>}
+              <li><span>Còn dư, không phải tiêu (mỗi kỳ chỉ mua 1 vé; jackpot nhỏ thì bỏ qua)</span><span className="num">{fmtMoney(spare)}</span></li>
+              <li className="budget__sum"><span>Tổng số tiền tối đa</span><span className="num">{fmtMoney(d.budget)}</span></li>
             </ul>
-            <p className="meta">Trả lại trung bình {fmtMoney(Math.round(schedBack * 1000) * 10)} / 10.000 đ, chưa tính phí MoMo.</p>
+            <p className="meta">Trung bình mỗi 10.000 đ tiền vé nhận lại {fmtMoney(Math.round(schedBack * 1000) * 10)} (chưa tính phí MoMo). Về lâu dài vẫn lỗ.</p>
             <div className="done" style={{ margin: 'var(--space-xs) 0' }}>
-              {st ? <span className="tag ok">Theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”</span>
-                : <><span className="tag wait">Đã chỉnh tay</span><button className="btn ghost sm" type="button" onClick={() => choose(base)}>Về gợi ý “{STRATEGIES.find((x) => x.st === base)!.name}”</button></>}
+              {st ? <span className="tag ok">Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”</span>
+                : <><span className="tag wait">Bạn đã chỉnh khác gợi ý</span><button className="btn ghost sm" type="button" onClick={() => choose(base)}>Dùng lại gợi ý “{STRATEGIES.find((x) => x.st === base)!.name}”</button></>}
             </div>
             <ul className="games" aria-label="Trò chơi trong kế hoạch">
               {PLAN_ORDER.map((g) => {
@@ -135,52 +141,53 @@ export default function SettingsPage() {
                   <li key={g} data-game={g} className={`gamerow${ps.on ? '' : ' is-off'}`}>
                     <label className="switch"><input type="checkbox" role="switch" checked={ps.on} onChange={(e) => setPlan(g, { on: e.target.checked })} aria-label={`Chơi ${GAMES[g].name}`} /><span aria-hidden="true" /></label>
                     <span className="game">{GAMES[g].name}</span>
-                    <span className="gamerow__n num">{ps.on ? `${n} vé` : 'tắt'}</span>
-                    <span className="gamerow__r" title="Trả lại trung bình mỗi 10.000 đ"><span className="gamerow__bar" aria-hidden="true"><i style={{ '--w': Math.min(1, r) } as React.CSSProperties} /></span><span className="num">{per10k(r)}</span></span>
+                    <span className="gamerow__n num">{ps.on ? `${n} vé` : 'không chơi'}</span>
+                    <span className="gamerow__r" title="Bỏ 10.000 đ, trung bình nhận lại"><span className="gamerow__bar" aria-hidden="true"><i style={{ '--w': Math.min(1, r) } as React.CSSProperties} /></span><span className="num">nhận lại {per10k(r)}</span></span>
                   </li>
                 );
               })}
             </ul>
-            <p className="meta games__note">Số vé từ hôm nay đến hết tháng; thanh là tiền trả lại trung bình mỗi 10.000 đ (đầy = hòa vốn).</p>
-            <details className="more"><summary>Tùy chỉnh thêm</summary>
+            <p className="meta games__note">Bật hoặc tắt từng trò. Số vé tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì nhận lại trung bình bao nhiêu: thanh càng dài càng ít lỗ, đầy thanh là hòa vốn.</p>
+            <details className="more"><summary>Chỉnh chi tiết (không bắt buộc)</summary>
               <div className="form">
-                {d.plan.lotto535?.on && <label className="field"><span>Vé mỗi ngày Lotto chia giải</span><input className="input num" type="number" min={1} max={100} value={d.plan.lotto535.splitTickets ?? ''} placeholder="10"
+                {d.plan.lotto535?.on && <label className="field"><span>Số vé mua mỗi ngày Lotto chia giải</span><input className="input num" type="number" min={1} max={100} value={d.plan.lotto535.splitTickets ?? ''} placeholder="10"
                   onChange={(e) => setPlan('lotto535', { splitTickets: e.target.value === '' ? null : Math.max(1, Math.floor(Number(e.target.value))) })} /></label>}
                 {PLAN_ORDER.filter((g) => d.plan[g]?.on).map((g) => {
                   const E = eligibleSlots(g, p.y, p.m, d.buyTime).length;
-                  return <label key={g} className="field"><span>Tối đa vé {GAMES[g].name} mỗi tháng</span><input className="input num" type="number" min={0} max={E} value={d.plan[g]?.target ?? ''} placeholder={`tất cả (${E})`}
+                  return <label key={g} className="field"><span>Tối đa bao nhiêu vé {GAMES[g].name} mỗi tháng</span><input className="input num" type="number" min={0} max={E} value={d.plan[g]?.target ?? ''} placeholder={`không giới hạn (${E} kỳ)`}
                     onChange={(e) => setPlan(g, { target: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) })} /></label>;
                 })}
               </div>
             </details>
           </li>
         </ol>
-        <div className="done" style={{ marginTop: 'var(--space-md)' }}>
+        <div className={`done apply${dirty ? ' is-dirty' : ''}`}>
           <button className="btn" type="button" disabled={!dirty} onClick={apply}>Áp dụng kế hoạch</button>
-          <span className="meta">{dirty ? 'Chưa áp dụng.' : 'Đang dùng kế hoạch này.'}</span>
+          {dirty ? <><span className="meta">Bạn đã đổi kế hoạch, chưa áp dụng.</span><button className="linkish" type="button" onClick={revert}>Bỏ thay đổi</button></>
+            : <span className="meta">Đang dùng kế hoạch này.</span>}
         </div>
         {note('plan')}
-        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Ứng dụng chọn kỳ nào để mua thế nào</summary><ul className="plain meta">
-          <li>Mỗi kỳ được so theo tiền trả lại trung bình mỗi 10.000 đ, đã trừ thuế và khả năng phải chia jackpot. Max 3D, Bingo18 (giải cố định) mua trước.</li>
-          <li>Power, Mega, Lotto chỉ mua khi trả lại nhiều hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ), tức là khi jackpot đủ lớn. Kỳ chưa đủ thì bỏ qua.</li>
-          <li>Ngày Lotto 5/35 chia giải (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia hết cho các giải nhỏ): những lần gần đây trả lại khoảng {per10k(expectedReturn('lotto535', cur, true))} mỗi 10.000 đ, nên ngày đó mua nhiều vé, chọn số đặc biệt ít người đánh.</li>
-          <li>Power, Mega tránh bộ số nhiều người chọn (toàn số dưới 32, dãy liên tiếp): trúng jackpot thì ít phải chia hơn.</li>
+        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Vì sao ứng dụng chọn như vậy?</summary><ul className="plain meta">
+          <li>Ứng dụng so từng kỳ: bỏ 10.000 đ thì trung bình nhận lại bao nhiêu (đã trừ thuế, và tính cả khả năng phải chia jackpot với người cùng trúng). Max 3D và Bingo18 có giải cố định nên được mua trước.</li>
+          <li>Power, Mega, Lotto chỉ được mua khi nhận lại nhiều hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ). Điều đó chỉ xảy ra khi jackpot rất lớn.</li>
+          <li>Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải nhỏ. Những lần gần đây, mỗi 10.000 đ nhận lại khoảng {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó ứng dụng mua nhiều vé và chọn số đặc biệt ít người đánh.</li>
+          <li>Power, Mega tránh các bộ số nhiều người hay chọn (ví dụ toàn số dưới 32, dãy số liên tiếp): nếu trúng jackpot thì ít phải chia với người khác.</li>
           <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_date ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải` : ''}.` : 'Chưa có số jackpot hiện tại.'}</li>
         </ul></details>
       </section>
 
       <section className="section" aria-labelledby="notify-h">
-        <h2 id="notify-h">Thông báo và nhắc lịch</h2>
+        <h2 id="notify-h">Nhắc giờ mua và thông báo</h2>
         <div className="form">
-          <label className="field"><span>Email nhận thông báo trúng thưởng và nhắc lịch</span><input className="input" type="email" value={d.email ?? ''} onChange={(e) => set({ email: e.target.value || null })} /></label>
-          <label className="field"><span>Nhắc trước giờ mua (phút)</span><input className="input num" type="number" min={0} value={d.reminderMin} onChange={(e) => set({ reminderMin: Math.max(0, Number(e.target.value) || 0) })} /></label>
-          <label className="field"><span>Sổ vé tính từ ngày</span><input className="input" type="date" value={d.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value || null })} /></label>
+          <label className="field"><span>Email nhận tin khi trúng thưởng</span><input className="input" type="email" value={d.email ?? ''} onChange={(e) => set({ email: e.target.value || null })} /></label>
+          <label className="field"><span>Nhắc trước giờ mua bao nhiêu phút</span><input className="input num" type="number" min={0} value={d.reminderMin} onChange={(e) => set({ reminderMin: Math.max(0, Number(e.target.value) || 0) })} /></label>
+          <label className="field"><span>Bắt đầu tính tiền từ ngày</span><input className="input" type="date" value={d.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value || null })} /></label>
         </div>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn ghost" type="button" onClick={saveNotify}>Lưu</button>
-          <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Tải lịch nhắc .ics</button>
+          <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Thêm nhắc giờ mua vào lịch điện thoại</button>
         </div>
-        <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Tệp .ics là sự kiện lặp hằng ngày lúc {d.buyTime}, nhắc trước {d.reminderMin} phút; mở để thêm vào Lịch Google, Apple hoặc Outlook.</p>
+        <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Tải tệp về rồi mở: lịch trên điện thoại (Google, Apple, Outlook) sẽ nhắc bạn mỗi ngày lúc {d.buyTime}, trước {d.reminderMin} phút.</p>
         {note('notify')}
       </section>
 
@@ -200,13 +207,17 @@ export default function SettingsPage() {
       </details>
 
       <details className="more fold-sec">
-        <summary><h2>Sao lưu</h2></summary>
-        <p className="meta">Xuất vé và thiết lập ra .json. Vé của kỳ đã qua giờ khóa không nhập lại được (quy tắc khóa bán).</p>
+        <summary><h2>Sao lưu dữ liệu</h2></summary>
+        <p className="meta">Tải về một tệp chứa vé và kế hoạch của bạn để cất giữ, hoặc khôi phục từ tệp đó. Vé của kỳ đã hết hạn mua không khôi phục được.</p>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
-          <button className="btn ghost" type="button" onClick={exportJson}><Icon name="download" />Xuất .json</button>
-          <label className="btn ghost"><Icon name="upload" />Nhập .json<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
+          <button className="btn ghost" type="button" onClick={exportJson}><Icon name="download" />Tải bản sao lưu</button>
+          <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
         </div>
       </details>
+      <div className="done signout">
+        <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
+        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+      </div>
     </>
   );
 }
@@ -224,11 +235,11 @@ function Community({ profile, onSaved }: { profile: { nickname: string | null; s
   }
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <p className="meta">Biệt danh hiện trong hội của bạn và, nếu bật, trên Bảng tin khi bạn trúng. Không có bảng xếp hạng; số tiền và vé của bạn không hiện ở đâu khác.</p>
+      <p className="meta">Biệt danh hiện ở mục “Cả nhà trúng thưởng” (trang Kết quả) khi bạn trúng, nếu bạn bật “Chia sẻ khi trúng”. Số tiền và vé của bạn không hiện ở nơi nào khác.</p>
       <div className="form">
         <label className="field"><span>Biệt danh (2 đến 24 ký tự)</span><input className="input" minLength={2} maxLength={24} value={nick} onChange={(e) => setNick(e.target.value)} /></label>
         <label className="done"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /><span>Chia sẻ khi trúng</span></label>
-        <div className="done"><button className="btn ghost" type="submit">Lưu mục cộng đồng</button></div>
+        <div className="done"><button className="btn ghost" type="submit">Lưu</button></div>
       </div>
       {msg && <p className={`notice ${msg.ok ? 'is-ok' : 'is-error'}`} role="status"><Icon name={msg.ok ? 'check' : 'alert'} /><span>{msg.text}</span></p>}
     </form>
@@ -264,11 +275,11 @@ function ChangeLoginEmail() {
   const [email, setEmail] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   async function change() {
     setBusy(true); const { error } = await supabase.auth.updateUser({ email }); setBusy(false);
-    setMsg(error ? error.message : `Đã gửi liên kết xác nhận tới ${email}. Liên kết sẽ mở trang của một ứng dụng khác (hệ thống đăng nhập dùng chung); bỏ qua trang đó, việc đổi email vẫn có hiệu lực.`);
+    setMsg(error ? error.message : `Đã gửi liên kết xác nhận tới ${email}. Mở email và bấm liên kết; trang mở ra sau đó có thể trông lạ, cứ bỏ qua, email vẫn được đổi.`);
   }
   return (
     <form onSubmit={(e) => { e.preventDefault(); change(); }}>
-      <p className="meta">Chỉ đổi email dùng để đăng nhập; email nhận thông báo ở trên là thiết lập riêng. Liên kết xác nhận mở trang của một ứng dụng khác vì hệ thống đăng nhập dùng chung; việc đổi email vẫn có hiệu lực.</p>
+      <p className="meta">Chỉ đổi email dùng để đăng nhập. Email nhận tin trúng thưởng ở mục trên là riêng, không bị đổi theo.</p>
       <div className="form">
         <label className="field"><span>Email đăng nhập mới</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <div className="done"><button className="btn ghost" type="submit" disabled={busy || !email}>Gửi liên kết xác nhận</button></div>

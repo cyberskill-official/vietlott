@@ -1,42 +1,63 @@
 'use client';
 // "Vé của tôi" on Kết quả (was the Sổ vé tab): every ticket bought, its result and what it paid; planned draws not bought.
-import { useState } from 'react';
-import { GAMES } from '@/lib/schedule';
-import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, pickText, supabase, type Ctx } from '@/lib/app';
+import { useEffect, useState } from 'react';
+import { GAMES, dataGameOf } from '@/lib/schedule';
+import { Balls, ResultBalls, hitsOf } from '../balls';
+import type { Pick } from '@/lib/picks';
+import { STATUS_WORD, fmtId, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
+  const [all, setAll] = useState(false); const [drawn, setDrawn] = useState<Record<string, any[]>>({});
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : [])), skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
+  const shown = all ? tickets : tickets.slice(0, 5);
+  const want = shown.filter((r) => r.status !== 'open').map((r) => ({ g: dataGameOf(r.t.game), id: r.t.draw_id })), wantKey = want.map((w) => `${w.g}_${w.id}`).join();
+  useEffect(() => {
+    if (!want.length) return; let live = true;
+    supabase.from('vietlott_draws').select('game,draw_id,numbers').in('game', [...new Set(want.map((w) => w.g))]).in('draw_id', [...new Set(want.map((w) => w.id))]).neq('status', 'conflict')
+      .then(({ data }) => { if (live) setDrawn(Object.fromEntries((data ?? []).map((d) => [`${d.game}_${d.draw_id}`, d.numbers]))); });
+    return () => { live = false; };
+  }, [wantKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="section" aria-labelledby="mine-h">
       <h2 id="mine-h">Vé của tôi</h2>
       <div className="tally">
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.cost)}</span><span className="tally__l">đã chi</span></div>
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.actual)}</span><span className="tally__l">đã nhận</span></div>
-        <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">lãi/lỗ</span></div>
+        <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">{L.net < 0 ? 'đang lỗ' : L.net > 0 ? 'đang lãi' : 'hòa vốn'}</span></div>
       </div>
-      <details className="more hint"><summary>Cách tính tiền chi và tiền nhận</summary><p className="meta">Chi là giá vé cộng phí MoMo nếu trả qua MoMo; kỳ có trong kế hoạch mà không mua trước giờ khóa ghi là “không chơi”, chi 0 đ. Nhận là tiền thưởng sau thuế, tính tự động theo số tiền Vietlott đã trả cho mỗi vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” để ghi số đúng.</p></details>
+      <details className="more hint"><summary>Tiền chi và tiền nhận được tính thế nào?</summary><p className="meta">Tiền chi là giá vé, cộng phí nếu bạn trả qua MoMo. Tiền nhận là tiền thưởng sau thuế, ứng dụng tự tính theo số tiền Vietlott đã trả cho vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” cạnh số tiền để ghi lại.</p></details>
       <ul className="tks">
         {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}
-        {tickets.map((r) => {
-          const b = badge(r.status, r.label);
+        {shown.map((r) => {
+          const b = badge(r.status, r.label), g = dataGameOf(r.t.game), out = drawn[`${g}_${r.t.draw_id}`];
           return (
             <li key={r.t.id} className="tk" data-game={r.t.game}>
               <div className="tk__head"><span className="game">{GAMES[r.t.game].name}</span><span className="meta num">{fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}</span><span className={`tag ${b.cls}`}>{b.text}</span></div>
               <div className="tk__body">
-                <span className="num tk__pick">{pickText(r.t.pick)}{r.t.method === 'Tự chọn' ? <span className="meta"> (tự chọn)</span> : null}</span>
+                <span className="tk__pick"><Balls pick={r.t.pick} mini hit={out && hitsOf(g, out)} />{r.t.method === 'Tự chọn' ? <span className="meta">(tự chọn)</span> : null}</span>
                 <span className="tk__money"><span className="meta">Chi</span> <span className="num">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</span>
                   {(r.status === 'settled' || r.status === 'provisional') && <><span className="meta"> · Nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
               </div>
+              {out && <Drawn g={g} r={out} pick={r.t.pick} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
             </li>
           );
         })}
       </ul>
-      {skipped.length > 0 && <details className="more"><summary>{skipped.length} kỳ không chơi (có trong kế hoạch nhưng chưa mua, chi 0 đ)</summary>
+      {tickets.length > 5 && <button className="linkish more-btn" type="button" onClick={() => setAll(!all)}>{all ? 'Thu gọn' : `Xem tất cả ${tickets.length} vé`}</button>}
+      {skipped.length > 0 && <details className="more"><summary>{skipped.length} vé trong kế hoạch bạn không mua (không tốn tiền)</summary>
         <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>
   );
+}
+
+/** The draw under a ticket: the lotto and Bingo18 balls in one line; Max 3D's 20 prize numbers folded (open when the
+ *  ticket's number is among them, lit up in its prize row). */
+function Drawn({ g, r, pick }: { g: DataGame; r: any[]; pick: Pick }) {
+  if (g !== 'max3d' && g !== 'max3dpro') return <div className="tk__res"><span className="meta">Kỳ này ra</span><ResultBalls game={g} r={r} mini /></div>;
+  const mine = 'num' in pick ? [pick.num] : 'a' in pick ? [pick.a, pick.b] : [];
+  return <details className="more tk__res" open={mine.some((x) => r.includes(x))}><summary>Xem các số giải kỳ này</summary><ResultBalls game={g} r={r} mini mark={mine} /></details>;
 }
 
 /** The result as one coloured badge: the prize (or "Không trúng") once drawn, otherwise where it stands. */

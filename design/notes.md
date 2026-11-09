@@ -70,9 +70,18 @@ Chỉ dùng token màu; không chấm trạng thái trang trí (chấm trong `.g
 
 ## Bản 7: soát lại theo người dùng phổ thông (11/2026)
 - Nút mua là "Tôi đã mua" (hành động, không phải trạng thái); chỉ hiện cho hôm nay và ngày mai, ngày sau có liên kết "Tôi đã mua trước". Mỗi vé có "Cách mua vé này" (mở ứng dụng nào, bấm gì, số nào). Bingo18 ghi số kỳ ngay cạnh giờ quay.
-- Tài khoản chưa có vé và trang khách: thẻ "Bắt đầu trong 3 bước" / "Cách dùng" (`.steps3`). Tài khoản mới bắt đầu với kế hoạch gợi ý "Trả lại nhiều nhất".
+- Tài khoản chưa có vé và trang khách: thẻ "Bắt đầu trong 3 bước" / "Cách dùng" (`.steps3`). Tài khoản mới bắt đầu với kế hoạch gợi ý "Ít lỗ nhất".
 - Lịch chơi trên máy tính: lịch và ngày đang chọn đặt cạnh nhau (`.plan2`), ô lịch vuông hơn, chấm 11px, vòng tiến độ có nhãn.
 - Thiết lập: trò chơi là danh sách công tắc `.gamerow` (số vé tới cuối tháng, thanh tiền trả lại mỗi 10.000 đ, đầy = hòa vốn); số vé tối đa và vé ngày chia giải nằm trong "Tùy chỉnh thêm".
 - Kết quả: Vé của tôi là thẻ gọn `.tk` (trò, giờ, kỳ, nhãn kết quả, bộ số, chi và nhận); kỳ không chơi gộp một dòng gấp.
 - Phương pháp: 4 thẻ cùng cấu trúc (tiêu đề, một hình hoặc con số, một dòng), lưới 2×2.
 - Bỏ thuật ngữ còn sót: "hoàn trả", "dòng số", "phủ", "tài khoản" → "trả lại", "bộ số", "đã chọn", "người dùng".
+
+## Bản 8: chữ nghĩa dễ hiểu (11/2026)
+- Kiểu chơi: "Ít lỗ nhất", "Trúng nhỏ đều", "Săn jackpot", mỗi kiểu một câu nói rõ sẽ mua gì; con số luôn viết "Bỏ 10.000 đ, nhận lại trung bình … đ".
+- Mọi con số có nhãn ("30 kỳ", "22 vé", "nhận lại 5.690 đ"); bảng ngân sách: vé sẽ mua, để dành cho ngày chia giải, còn dư không phải tiêu, tổng tối đa.
+- "Khóa bán" thành "Hạn mua"; vé lỡ là "Bỏ lỡ"; ghi chú "Vì sao bộ số này" bằng lời thường; bỏ ".ics", ".json", "Sổ vé", "hệ thống đăng nhập dùng chung"; thống nhất dùng "ứng dụng".
+
+## Bản 9: Lịch chơi gọn, Phương pháp dễ đọc (11/2026)
+- Lịch chơi: một dòng tóm tắt tháng (đã mua x/y vé, thanh mảnh, đã chi, đã nhận) `.summary`; dải 2 tuần `.strip` (nút ngày nhỏ, chấm theo trò, cuộn ngang trên điện thoại); vé của ngày đang chọn; lịch cả tháng gấp trong "Xem cả tháng". Bỏ vòng tròn lớn và bố cục hai cột.
+- Phương pháp: lời thường ("xổ số là may rủi", "chọn bừa", "11 / 100 số trúng có đuôi 6", "đang 15,7 tỷ, cần 46 tỷ"); phần số liệu chi tiết đổi nhãn (Cách chọn, Số lần thử, Chọn bừa, Độ lệch z, có tác dụng / chưa chắc / như chọn bừa); tên các cách chọn số trong lib/methods.ts bằng lời thường.

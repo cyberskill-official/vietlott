@@ -91,6 +91,14 @@ export function returnFloor(s: PlanSettings, jk: Jackpots | null | undefined): n
   return Math.max(0, ...FIXED.filter((g) => s.plan[g]?.on).map((g) => expectedReturn(g, jk)));
 }
 
+/** Smallest main jackpot (đ) at which a ticket of g returns at least `floor`, everything else as now; null if never (≤ 1.000 tỷ). */
+export function breakEven(g: 'power655' | 'mega645', cur: Jackpots | null, floor: number): number | null {
+  const at = (J: number): Jackpots => ({ ...cur, ...(g === 'power655' ? { power655: { jackpot1: J, jackpot2: cur?.power655?.jackpot2 ?? null } } : { mega645: { jackpot: J } }) });
+  let lo = 0, hi = 1e12; if (expectedReturn(g, at(hi)) < floor) return null;
+  for (let k = 0; k < 50; k++) { const mid = (lo + hi) / 2; if (expectedReturn(g, at(mid)) >= floor) hi = mid; else lo = mid; }
+  return Math.ceil(hi / 1e9) * 1e9;
+}
+
 /** Every slot in the month that the single daily buying session (buyTime) can still buy: sale closes ≥ buyTime + 2 min. */
 export function eligibleSlots(game: GameCode, y: number, m: number, buyTime: string): Slot[] {
   const first = `${y}-${pad(m)}-01`, last = `${y}-${pad(m)}-${pad(lastDay(y, m))}`;
