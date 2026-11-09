@@ -353,6 +353,7 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         <p className="meta">Trung bình lâu dài, sau thuế. Dưới 10.000 đ là lỗ.</p>
         <ReturnBars cur={jackpotsAt(ctx)(now)} />
       </section>
+      <p className="meta fine"><Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link></p>
     </>
   );
 }

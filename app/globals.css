@@ -617,3 +617,7 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
   .tally__item:last-child { order: -1; grid-column: 1 / -1; }
 }
 .buy__k .input.w-s { width: 7.5em; }
+/* Chính sách quyền riêng tư: readable line length, the usual sections */
+.policy { max-width: 46rem; }
+.policy .section > p, .policy .section > ul { margin: var(--space-xs) 0 0; line-height: 1.6; }
+.policy .plain li { margin: var(--space-xs) 0; }
