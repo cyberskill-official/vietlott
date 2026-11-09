@@ -470,6 +470,21 @@ def due_missing(last_at, now):
 NAMES = {'power655': 'Power 6/55', 'mega645': 'Mega 6/45', 'lotto535': 'Lotto 5/35', 'max3d': 'Max 3D', 'max3dplus': 'Max 3D+', 'max3dpro': 'Max 3D Pro', 'bingo18': 'Bingo18'}
 
 
+def month_report(tickets, now):
+    """Pure: during the first 3 days of a month, {owner: {'month:YYYY-MM': text}} summing each owner's tickets of the month
+    before (count, spent incl. fee, received as the ledger counts it: actual_won, else the prize after tax once settled)."""
+    if now.day > 3: return {}
+    last = (now.replace(day=1) - datetime.timedelta(days=1)); ym = f'{last.year}-{last.month:02d}'; out = {}
+    for t in tickets:
+        if not t['draw_date'].startswith(ym): continue
+        s = t.get('settlements') or {}; o = out.setdefault(t['owner'], [0, 0, 0])
+        o[0] += 1; o[1] += t.get('stake', 10000) + (t.get('fee') or 0)
+        if s.get('status') in ('settled', 'provisional'): o[2] += t['actual_won'] if t.get('actual_won') is not None else (s.get('prize_after_tax') or 0)
+    def vnd(v): return f'{v:,} đ'.replace(',', '.')
+    return {o: {f'month:{ym}': f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, " + (f'lỗ {vnd(sp - g)}.' if g < sp else f'lãi {vnd(g - sp)}.' if g > sp else 'hòa vốn.')}
+            for o, (n, sp, g) in out.items()}
+
+
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
     and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
@@ -479,7 +494,9 @@ def per_user(wins, shared, emails, ops=None, admins=()):
 def notify(db, jp=None, split=None):
     """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
     now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
-    for t in db.get('tickets', {'select': 'id,game,draw_date,owner,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
+    tickets = db.get('tickets', {'select': 'id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'})
+    for o, m in month_report(tickets, now).items(): wins[o].update(m)
+    for t in tickets:
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
             amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
@@ -620,6 +637,11 @@ def selftest():
     assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3d')[0] == 'verified'
     m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
     assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
+    mr = month_report([{'owner': 'a', 'draw_date': '2026-10-05', 'stake': 10000, 'fee': 300, 'actual_won': None, 'settlements': {'status': 'settled', 'prize_after_tax': 100000}},
+                       {'owner': 'a', 'draw_date': '2026-10-20', 'stake': 20000, 'fee': 0, 'actual_won': None, 'settlements': {'status': 'open'}},
+                       {'owner': 'b', 'draw_date': '2026-11-01', 'stake': 10000, 'fee': 0, 'actual_won': None, 'settlements': {}}], datetime.datetime(2026, 11, 2, 8, tzinfo=VN))
+    assert mr == {'a': {'month:2026-10': 'Tổng kết tháng 10/2026: mua 2 vé, chi 30.300 đ, nhận 100.000 đ, lãi 69.700 đ.'}}, mr
+    assert month_report([], datetime.datetime(2026, 11, 4, tzinfo=VN)) == {}
     assert per_user({'a': {'win:1': 'x'}}, {'split': 's'}, {'a': 'a@x', 'b': None}, {'missing:k': 'm'}, {'a'}) == {'a': {'split': 's', 'missing:k': 'm', 'win:1': 'x'}, 'b': {'split': 's'}}  # wins per owner, split for all, ops for admins
     fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
     lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
