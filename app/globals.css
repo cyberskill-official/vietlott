@@ -641,3 +641,12 @@ a.btn { text-decoration: none; }
 .check__verdict { margin: 0; font-weight: 600; }
 .check__verdict.is-win { color: var(--color-success); }
 @media (max-width: 48rem) { .check__form { grid-template-columns: 1fr 1fr; } .check__nums, .check__form .btn { grid-column: 1 / -1; } .check__row { grid-template-columns: 1fr; gap: 4px; } }
+/* Nếu chơi 1 năm: the usual money back, a bar of where 9 in 10 years land against break-even */
+.sim__body { display: grid; gap: var(--space-xs); padding-top: var(--space-2xs); max-width: 40rem; }
+.sim__big { margin: 0; }
+.sim__bar { position: relative; height: 14px; margin: var(--space-sm) 0 var(--space-md); border-radius: var(--radius-pill); background: var(--color-paper-3); }
+.sim__range { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-accent) 45%, transparent); }
+.sim__mid { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--color-accent); }
+.sim__even { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--color-ink); }
+.sim__even small { position: absolute; top: 100%; right: 0; transform: translateX(50%); padding-top: 2px; font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; }
+.sim .plain { margin: 0; }

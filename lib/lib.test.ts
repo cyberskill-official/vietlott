@@ -205,3 +205,16 @@ test('prizes: the TypeScript settle() matches the crawler on 400 random tickets 
   const vectors = JSON.parse(readFileSync(new URL('./prize_vectors.json', import.meta.url), 'utf8'));
   for (const v of vectors) assert.deepEqual(settle(v.game, v.pick, v.r, v.stake), { label: v.label, amount: v.amount }, JSON.stringify(v));
 });
+
+test('simulateYear: the average money back matches Max 3D and Bingo18\'s known return, and split-day Lotto ≈ 100%', async () => {
+  const { simulateYear } = await import('./simulate.ts');
+  const { GAMES } = await import('./schedule.ts');
+  // Max 3D+/Pro are left out: most of their return is a 1–2 tỷ prize won about once in 250.000 tickets, too rare to average here.
+  for (const g of ['max3d', 'bingo18'] as const) {
+    const r = simulateYear({ [g]: { n: 200 } }, null, 600, 3), back = r.mean / r.spent;
+    assert.ok(Math.abs(back - GAMES[g].rtp) < 0.06, `${g}: ${back.toFixed(3)} vs ${GAMES[g].rtp}`);
+    assert.equal(r.pJackpot, 0);
+  }
+  const L = simulateYear({ lotto535: { n: 100, split: 100 } }, null, 400, 5);
+  assert.ok(Math.abs(L.mean / L.spent - 1) < 0.15, `split-day lotto ≈ 100%: ${(L.mean / L.spent).toFixed(3)}`);
+});

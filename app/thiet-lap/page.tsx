@@ -9,6 +9,7 @@ import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
 import { GoogleG } from '../icons';
+import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -153,6 +154,7 @@ export default function SettingsPage() {
               })}
             </ul>
             <p className="meta games__note">Bật hoặc tắt từng trò. Số vé tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì nhận lại trung bình bao nhiêu: thanh càng dài càng ít lỗ, đầy thanh là hòa vốn.</p>
+            <YearSim mp={mp} cur={cur} />
             <details className="more"><summary>Chỉnh chi tiết (không bắt buộc)</summary>
               <div className="form">
                 {d.plan.lotto535?.on && <label className="field"><span>Số vé mua mỗi ngày Lotto chia giải</span><input className="input num" type="number" min={1} max={100} value={d.plan.lotto535.splitTickets ?? ''} placeholder="10"
@@ -277,6 +279,45 @@ function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
       </div>
       {msg && <p className={`notice${msg.ok ? '' : ' is-error'}`} role={msg.ok ? 'status' : 'alert'}><Icon name={msg.ok ? 'check' : 'alert'} /><span>{msg.text}</span></p>}
     </form>
+  );
+}
+
+/** "Nếu chơi như vậy 1 năm thì sao?": this month's plan repeated 12 times, played 400 times with random draws and the real
+ *  prize rules (lib/simulate.ts). Runs only while open, so the wizard stays quick. */
+function YearSim({ mp, cur }: { mp: MonthPlan; cur: ReturnType<ReturnType<typeof jackpotsAt>> }) {
+  const [open, setOpen] = useState(false); const [r, setR] = useState<YearResult | null>(null);
+  const plan: YearPlan = Object.fromEntries(Object.entries(mp.games).map(([g, G]) => { const s = G!.slots.filter((x) => !x.released); return [g, { n: s.length * 12, split: s.filter((x) => x.split).length * 12 }]; }));
+  const key = JSON.stringify(plan);
+  useEffect(() => {
+    if (!open) return; setR(null);
+    const t = setTimeout(() => setR(simulateYear(plan, cur, 400, 7)), 30); return () => clearTimeout(t);
+  }, [open, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = (f: number) => r!.got[Math.min(r!.got.length - 1, Math.floor(f * r!.got.length))];
+  const times = (p: number) => (p >= 0.995 ? 'gần như chắc chắn' : p < 0.005 ? 'gần như không' : `khoảng ${Math.round(p * 100)} trên 100 lần`);
+  const top = r ? Math.max(r.spent, q(0.9)) * 1.08 : 1, at = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
+  return (
+    <details className="more sim" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>Nếu chơi như vậy 1 năm thì sao?</summary>
+      {!r ? <p className="meta">{open ? 'Đang tính…' : ''}</p> : r.tickets === 0 ? <p className="meta">Kế hoạch chưa có vé nào.</p> : (
+        <div className="sim__body">
+          <p className="meta">Kế hoạch tháng này lặp lại 12 tháng: {r.tickets} vé, tiền vé {fmtMoney(r.spent)}.</p>
+          <p className="sim__big">Thường nhận lại khoảng <b className="num">{fmtMoney(q(0.5))}</b>, tức lỗ khoảng <b className="num">{fmtMoney(r.spent - q(0.5))}</b>.</p>
+          <div className="sim__bar" role="img" aria-label={`9 trên 10 lần nhận lại từ ${fmtMoney(q(0.1))} đến ${fmtMoney(q(0.9))}; tiền vé ${fmtMoney(r.spent)}`}>
+            <span className="sim__range" style={{ left: at(q(0.1)), width: `calc(${at(q(0.9))} - ${at(q(0.1))})` }} />
+            <span className="sim__mid" style={{ left: at(q(0.5)) }} />
+            <span className="sim__even" style={{ left: at(r.spent) }}><small>hòa vốn</small></span>
+          </div>
+          <ul className="plain meta">
+            <li>9 trên 10 lần: nhận lại từ {fmtMoney(q(0.1))} đến {fmtMoney(q(0.9))}.</li>
+            <li>Trung bình, tính cả những năm trúng lớn: nhận lại {fmtMoney(r.mean)}. Con số “thường” thấp hơn vì giải lớn hiếm khi đến.</li>
+            <li>Có lời sau 1 năm: {times(r.pProfit)}.</li>
+            <li>Trúng ít nhất một giải từ 1 triệu trở lên: {times(r.pBig)}.</li>
+            {r.pJackpot > 0 && <li>Trúng jackpot: khoảng 1 trên {Math.round(1 / r.pJackpot).toLocaleString('vi-VN')}.</li>}
+          </ul>
+          <p className="meta">Ứng dụng chơi thử 400 năm với kết quả quay ngẫu nhiên và đúng luật trả thưởng; jackpot tính theo mức hiện tại.</p>
+        </div>
+      )}
+    </details>
   );
 }
 
