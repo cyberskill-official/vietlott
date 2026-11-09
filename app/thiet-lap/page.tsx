@@ -17,7 +17,7 @@ export default function SettingsPage() {
   useEffect(() => { if (ctx) setD(structuredClone(ctx.settings)); }, [ctx]);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   if (ctx && !ctx.user) return <NeedsLogin title="Thiết lập" text="Thiết lập ngân sách tháng, giờ mua, trò chơi, nhắc lịch và biệt danh cộng đồng của bạn. Đăng nhập để lập kế hoạch." />;
-  if (!ctx || !d) return <p className="meta">Đang tải thiết lập…</p>;
+  if (!ctx || !d) return <p className="loading" role="status">Đang tải thiết lập…</p>;
 
   const now = Date.now(), p = vnParts(now), jk = jackpotsAt(ctx), mp = monthPlan(p.y, p.m, d, jk), cur = jk(now);
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
@@ -53,18 +53,18 @@ export default function SettingsPage() {
           <label className="field"><span>Email nhận thông báo và nhắc lịch</span><input className="input" type="email" value={d.email ?? ''} onChange={(e) => set({ email: e.target.value || null })} /></label>
           <label className="field"><span>Nhắc trước (phút)</span><input className="input num" type="number" min={0} value={d.reminderMin} onChange={(e) => set({ reminderMin: Math.max(0, Number(e.target.value) || 0) })} /></label>
         </div>
-        <ul className="plain meta" style={{ marginTop: 'var(--space-md)' }}>
+        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Giờ mua, email và bộ số hoạt động thế nào</summary><ul className="plain meta">
           <li>Giờ mua quyết định kỳ nào mua được trong phiên duy nhất mỗi ngày: trước 12:28 mua được cả Lotto 13:00; từ 12:30 đến 17:43 mua được mọi kỳ 18:00 và Lotto 21:00; sau 17:45 chỉ còn Lotto 21:00 và Bingo18. Bảng kế hoạch bên dưới cập nhật theo giờ này.</li>
           <li>Email nhận thông báo khi trúng thưởng hoặc thiếu kết quả, và là địa chỉ trong tệp nhắc lịch .ics.</li>
           <li>Power và Mega luôn tránh bộ số phổ biến (toàn số ≤ 31, dãy liên tiếp, cấp số cộng): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn. Mã sinh bộ số: {d.salt}.</li>
-        </ul>
+        </ul></details>
       </section>
 
       <section className="section">
         <h2>Kế hoạch tháng {p.m}</h2>
         <p className="meta">Tháng {p.m}: {mp.total} vé = {fmtMoney(mp.cost)} trong ngân sách {fmtMoney(d.budget)}; kỳ vọng mất ≈ {fmtMoney(mp.loss)} chưa kể jackpot. Không có cơ sở để kỳ vọng có lãi.</p>
         <div className="scroll fold" style={{ marginTop: 'var(--space-md)' }}>
-          <table>
+          <table className="plan">
             <thead><tr><th>Trò (chơi)</th><th className="num">Kỳ mua được</th><th className="num">Số vé tối đa</th><th className="num">Jackpot tối thiểu (tỷ)</th><th className="num">Vé kỳ chia giải</th><th className="num">Theo ngân sách</th><th className="num">Hoàn trả kỳ vọng</th><th>Ghi chú</th></tr></thead>
             <tbody>
               {PLAN_ORDER.map((g) => {
@@ -88,12 +88,12 @@ export default function SettingsPage() {
             </tbody>
           </table>
         </div>
-        <ul className="plain meta" style={{ marginTop: 'var(--space-md)' }}>
+        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Số vé tối đa, jackpot tối thiểu và kỳ chia giải</summary><ul className="plain meta">
           <li>Để trống “số vé tối đa” = mọi kỳ mua được, theo thứ tự ưu tiên hoàn trả; hết ngân sách thì trò xếp sau được chia đều các kỳ còn lại.</li>
           <li>Jackpot tối thiểu: khi jackpot hiện tại thấp hơn ngưỡng, các kỳ còn lại trong tháng của trò đó không mua và ngân sách đó dồn cho trò xếp sau (kỳ đã qua giữ nguyên).</li>
           <li>Kỳ chia giải Lotto 5/35 (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia toàn bộ quỹ cho giải Nhất đến Năm): mua số vé đã đặt cho kỳ đó, lấy từ ngân sách còn trống rồi từ các kỳ Lotto cuối tháng.</li>
           <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có dữ liệu jackpot từ crawler: hai quy tắc này chưa tác động.'}</li>
-        </ul>
+        </ul></details>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn" type="button" onClick={save}>Lưu thiết lập</button>
         </div>
@@ -111,24 +111,24 @@ export default function SettingsPage() {
         <div className="done" style={{ marginTop: 'var(--space-md)' }}><button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Tải tệp .ics</button></div>
       </section>
 
-      <section className="section">
-        <h2>Đổi mật khẩu</h2>
+      <details className="more fold-sec">
+        <summary><h2>Đổi mật khẩu</h2></summary>
         <ChangePassword />
-      </section>
+      </details>
 
-      <section className="section">
-        <h2>Đổi email đăng nhập</h2>
+      <details className="more fold-sec">
+        <summary><h2>Đổi email đăng nhập</h2></summary>
         <ChangeLoginEmail />
-      </section>
+      </details>
 
-      <section className="section">
-        <h2>Sao lưu</h2>
+      <details className="more fold-sec">
+        <summary><h2>Sao lưu</h2></summary>
         <p className="meta">Xuất vé, kết quả nhập tay và thiết lập ra .json. Nhập nhận cả tệp sao lưu của artifact cũ. Vé của kỳ đã qua giờ khóa không nhập lại được (quy tắc khóa bán).</p>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn ghost" type="button" onClick={exportJson}><Icon name="download" />Xuất .json</button>
           <label className="btn ghost"><Icon name="upload" />Nhập .json<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
         </div>
-      </section>
+      </details>
     </>
   );
 }

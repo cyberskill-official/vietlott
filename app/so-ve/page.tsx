@@ -12,7 +12,7 @@ export default function Tickets() {
   const { ctx, err, reload } = useCtx(); const now = useNow();
   const [game, setGame] = useState('all');
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
-  if (!ctx) return <p className="meta">Đang tải sổ vé…</p>;
+  if (!ctx) return <p className="loading" role="status">Đang tải sổ vé…</p>;
   if (!ctx.user) return <NeedsLogin title="Sổ vé" text="Sổ vé ghi mọi vé bạn đã bấm “Đã mua”, kết quả, số tiền nhận và các hội bạn góp vé. Đăng nhập để xem sổ của bạn." />;
 
   const L = ledger(ctx, now); const pt = myPoolTotals(ctx.pools.flatMap((x) => poolDraws(x.tickets)));
@@ -21,12 +21,12 @@ export default function Tickets() {
   return (
     <>
       <h1>Sổ vé</h1>
-      <p className="meta lede">Chỉ vé đã bấm “Đã mua” mới tính chi phí. Kỳ trong kế hoạch không mua trước giờ khóa là “không chơi”, chi phí 0. Cột Nhận là số tiền sau thuế theo bảng giải; trúng Jackpot hoặc kỳ Lotto chia giải thì nhập số tiền thực nhận.</p>
+      <details className="more hint"><summary>Cách tính chi phí và tiền nhận</summary><p className="meta">Chỉ vé đã bấm “Đã mua” mới tính chi phí. Kỳ trong kế hoạch không mua trước giờ khóa là “không chơi”, chi phí 0. Cột Nhận là số tiền sau thuế theo bảng giải; trúng Jackpot hoặc kỳ Lotto chia giải thì nhập số tiền thực nhận.</p></details>
       <div className="tally">
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.cost)}</span><span className="tally__l">đã chi</span></div>
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.actual)}</span><span className="tally__l">thực nhận</span></div>
         <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">lãi/lỗ</span></div>
-        {ctx.pools.length > 0 && <div className="tally__item"><span className="tally__v num">{fmtMoney(pt.share)}</span><span className="tally__l">nhận từ hội (vé góp của tôi trúng {fmtMoney(pt.won)})</span></div>}
+        {ctx.pools.length > 0 && <div className="tally__item"><span className="tally__v num">{fmtMoney(pt.share)}</span><span className="tally__l">nhận từ hội{pt.won > 0 && `, vé góp của tôi trúng ${fmtMoney(pt.won)}`}</span></div>}
       </div>
       <Pools ctx={ctx} reload={reload} />
       <div className="chips" role="group" aria-label="Lọc theo trò chơi">
@@ -96,8 +96,8 @@ function Pools({ ctx, reload }: { ctx: Ctx; reload: () => void }) {
   return (
     <section className="section" aria-labelledby="pool-h">
       <h2 id="pool-h">Hội</h2>
-      <p className="meta">Góp vé vào hội không đổi kỳ vọng hoàn trả; chỉ chia đều may rủi: nhóm có nhiều dòng số khác nhau nên hay trúng giải nhỏ hơn, nhưng mỗi lần trúng chia nhỏ hơn.</p>
-      <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Quy tắc chia: Trong một kỳ, toàn bộ tiền trúng của các vé đã góp vào hội được gộp lại và chia cho các thành viên có vé góp trong kỳ đó, theo số vé mỗi người góp. Ứng dụng chỉ ghi sổ: tiền do các bạn tự chuyển cho nhau. Góp hoặc bỏ góp một vé ở Hôm nay, trước giờ khóa bán.</p>
+      <p className="meta">Góp vé chung để chia đều may rủi với người cùng chơi.</p>
+      <details className="more"><summary>Quy tắc chia tiền trúng</summary><p className="meta">Góp vé vào hội không đổi kỳ vọng hoàn trả: nhóm có nhiều dòng số khác nhau nên hay trúng giải nhỏ hơn, nhưng mỗi lần trúng chia nhỏ hơn. Trong một kỳ, toàn bộ tiền trúng của các vé đã góp vào hội được gộp lại và chia cho các thành viên có vé góp trong kỳ đó, theo số vé mỗi người góp. Ứng dụng chỉ ghi sổ: tiền do các bạn tự chuyển cho nhau. Góp hoặc bỏ góp một vé ở Hôm nay, trước giờ khóa bán.</p></details>
       {ctx.pools.map((p) => <PoolCard key={p.id} p={p} onLeave={() => run(() => supabase.from('vietlott_pool_members').delete().eq('pool_id', p.id).eq('owner', ctx.user!.id), `Đã rời hội ${p.name}.`)} />)}
       <div className="form">
         <form className="field" onSubmit={(e) => { e.preventDefault(); run(() => supabase.rpc('vietlott_create_pool', { p_name: name }), `Đã tạo hội ${name}. Gửi mã mời cho người cùng chơi.`); }}>

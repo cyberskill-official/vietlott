@@ -16,25 +16,28 @@ export default function Methods() {
       .then(({ data, error }) => (error ? setErr(error.message) : setM((data?.[0] as any)?.methods ?? null)));
   }, []);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
-  if (m === undefined) return <p className="meta">Đang tải bảng kiểm định…</p>;
+  if (m === undefined) return <p className="loading" role="status">Đang tải bảng kiểm định…</p>;
   if (m === null) return <><h1>Phương pháp</h1><p className="meta lede">Chưa có lần tính nào. Bảng được tính lại sau mỗi lần đồng bộ.</p></>;
 
   return (
     <>
       <h1>Phương pháp</h1>
-      <p className="meta lede">Tính lại lúc {fmtVN(Date.parse(m.computedAt))} trên các kỳ đã có kết quả (không tính kỳ nguồn mâu thuẫn). Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p>
+      <p className="meta lede">Mỗi trò đang chọn số theo cách nào, và vì sao. Tính lại lúc {fmtVN(Date.parse(m.computedAt))}.</p>
+      <details className="more hint"><summary>Đọc kết luận thế nào</summary><p className="meta">Bảng tính trên các kỳ đã có kết quả (không tính kỳ nguồn mâu thuẫn). Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p></details>
+      <ul className="methods">
       {ORDER.map((g) => {
         const e = m[g]; if (!e) return null; const fv = (v: number) => (e.kind === 'lotto' ? dec(v, 3) : pct(v)); const fh = (v: number) => (v > 0 ? '+' : '') + fv(v);
         return (
-          <section key={g} data-game={g}>
-            <h2><span className="game lg">{GAMES[g].name}</span>{g === 'max3d' && <span className="meta"> dùng chung cho Max 3D+</span>}</h2>
-            <p className="meta" style={{ margin: 'var(--space-xs) 0' }}>
+          <li key={g} data-game={g}><details className="more method">
+            <summary><span className="game lg">{GAMES[g].name}</span>
+              {e.active ? <span className="tag ok">{e.active.name}</span> : <span className="tag">{g === 'bingo18' ? 'Không có tín hiệu' : 'Ngẫu nhiên'}</span>}</summary>
+            <p className="meta" style={{ margin: 'var(--space-xs) 0' }}>{g === 'max3d' && 'Dùng chung cho Max 3D+. '}
               {e.tested.toLocaleString('vi-VN')} kỳ ngoài mẫu. Mốc: {e.baselineText}.{' '}
               {e.active ? `Đang dùng: ${e.active.name}${e.unitsHot != null ? ` (đuôi ${e.unitsHot})` : ''}${e.active.weak ? ', yếu: đạt ngưỡng nhờ gộp Max 3D và 3D Pro' : ''}.`
                 : g === 'bingo18' ? 'Không tín hiệu nào đạt ngưỡng; chỉ loại cược quyết định mức lỗ.' : 'Không tín hiệu nào đạt ngưỡng; dùng ngẫu nhiên.'}
               {e.pooled && ` Gộp hai sản phẩm: chữ số hàng đơn vị nóng ra ${pct(e.pooled.mean)} (z ${dec(e.pooled.z)}, ${e.pooled.n.toLocaleString('vi-VN')} số).`}
             </p>
-            <div className="scroll fold">
+            <details className="more" style={{ marginBottom: 'var(--space-sm)' }}><summary>Bảng kiểm định {e.table.length} chiến lược</summary><div className="scroll fold">
               <table>
                 <thead><tr><th>Chiến lược</th><th className="num">n</th><th className="num">Kết quả</th><th className="num">Mốc</th><th className="num">z</th><th className="num">Nửa đầu, nửa sau</th>{e.kind === 'bingo' && <th className="num">Hoàn trả thực, lý thuyết</th>}<th>Kết luận</th></tr></thead>
                 <tbody>
@@ -49,16 +52,17 @@ export default function Methods() {
                   ))}
                 </tbody>
               </table>
-            </div>
-          </section>
+            </div></details>
+          </details></li>
         );
       })}
-      <h2>Quy tắc đổi phương pháp</h2>
-      <p style={{ marginTop: 'var(--space-xs)' }}>
+      </ul>
+      <details className="more fold-sec"><summary><h2>Quy tắc đổi phương pháp</h2></summary>
+      <p>
         Sau mỗi lần đồng bộ, bảng trên được tính lại walk-forward (kỳ t chỉ dùng kỳ trước t). Một chiến lược được dùng khi z ≥ 3,3 so với mốc ngẫu nhiên, đủ số kỳ
         (Power, Mega, Lotto từ 300 kỳ; chữ số Max 3D từ 3.000 số quay; Bingo18 từ 2.000 kỳ) và lệch dương ở cả hai nửa. Ngưỡng cố định trước để bù cho việc thử khoảng
         mười chiến lược và theo dõi liên tục. Đang dùng mà nửa sau chuyển âm hoặc z tụt dưới ngưỡng thì tự quay về ngẫu nhiên. Một chuỗi thua ngắn không đổi được phương pháp.
-      </p>
+      </p></details>
     </>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { GAMES } from '@/lib/schedule';
+import { GAMES, pad } from '@/lib/schedule';
 import { DATA_GAMES, MANUAL_SOURCES, RESULT_HINT, fmtId, fmtVN, missingDraws, parseResult, resText, supabase, type DataGame } from '@/lib/app';
 import { useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
@@ -39,7 +39,7 @@ export default function Results() {
   return (
     <div data-game={game}>
       <h1>Kết quả</h1>
-      <p className="meta lede">Một kỳ chỉ có trong kho khi có nguồn. “Khớp 2 nguồn” cần 2 nguồn độc lập khớp nhau, trong đó ít nhất một trang web (xskt.com.vn, ketquadientoan.com, nhập tay); chỉ các kho GitHub khớp nhau là “khớp kho GitHub, chưa có web” (tạm tính như 1 nguồn). Nguồn mâu thuẫn thì không dùng để tính vé.</p>
+      <details className="more hint"><summary>Cách xác minh kết quả</summary><p className="meta">Một kỳ chỉ có trong kho khi có nguồn. “Khớp 2 nguồn” cần 2 nguồn độc lập khớp nhau, trong đó ít nhất một trang web (xskt.com.vn, ketquadientoan.com, nhập tay); chỉ các kho GitHub khớp nhau là “khớp kho GitHub, chưa có web” (tạm tính như 1 nguồn). Nguồn mâu thuẫn thì không dùng để tính vé.</p></details>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-md)' }}>
         {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => setGame(g)}>{GAMES[g].name}{g === 'max3d' ? ' và 3D+' : ''}</button>)}
       </div>
@@ -49,10 +49,19 @@ export default function Results() {
           <select className="input w-s" value={n} onChange={(e) => setN(Number(e.target.value))}>{[30, 100, 300].map((x) => <option key={x}>{x}</option>)}</select>
         </label>
       </div>
-      <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>
-        {total.toLocaleString('vi-VN')} kỳ trong kho: {counts.official ?? 0} chính thức, {(counts.verified ?? 0).toLocaleString('vi-VN')} khớp 2 nguồn, {(counts.mirror ?? 0).toLocaleString('vi-VN')} khớp kho GitHub chưa có web, {(counts.single ?? 0).toLocaleString('vi-VN')} mới 1 nguồn, {counts.conflict ?? 0} mâu thuẫn.
-        {missing.length > 0 && ` Còn ${missing.length} kỳ đã quay chưa có kết quả.`}
-      </p>
+      {draws?.[0] && (
+        <section className="next latest" key={`${game}_${draws[0].draw_id}`} aria-label="Kỳ mới nhất">
+          <div className="next__info">
+            <span className="next__t">Kỳ {fmtId(game, draws[0].draw_id)}, quay {fmtVN(Date.parse(draws[0].draw_at))}</span>
+            <ResultBalls game={game} r={draws[0].numbers} />
+            <span className={`tag ${STATUS_CLS[draws[0].status]}`}>{STATUS_WORD[draws[0].status]}</span>
+          </div>
+        </section>
+      )}
+      <details className="more hint">
+        <summary>{total.toLocaleString('vi-VN')} kỳ trong kho{missing.length > 0 ? `, ${missing.length} kỳ chưa có kết quả` : ''}</summary>
+        <p className="meta">{counts.official ?? 0} chính thức, {(counts.verified ?? 0).toLocaleString('vi-VN')} khớp 2 nguồn, {(counts.mirror ?? 0).toLocaleString('vi-VN')} khớp kho GitHub chưa có web, {(counts.single ?? 0).toLocaleString('vi-VN')} mới 1 nguồn, {counts.conflict ?? 0} mâu thuẫn.</p>
+      </details>
       <div className="scroll fold" style={{ marginTop: 'var(--space-sm)' }}>
         <table>
           <thead><tr><th>Kỳ</th><th>Quay</th><th>Kết quả</th><th>Trạng thái</th><th>Nguồn</th></tr></thead>
@@ -62,9 +71,9 @@ export default function Results() {
               <tr key={d.draw_id}>
                 <td className="num nowrap" data-l="Kỳ"><strong>{fmtId(game, d.draw_id)}</strong></td>
                 <td className="num nowrap" data-l="Quay">{fmtVN(Date.parse(d.draw_at))}</td>
-                <td className="num" data-l="Kết quả"><span className="result">{resText(game, d.numbers)}</span></td>
+                <td className="num" data-l="Kết quả"><ResultBalls game={game} r={d.numbers} mini /></td>
                 <td data-l="Trạng thái"><span><span className={`tag ${STATUS_CLS[d.status]}`}>{STATUS_WORD[d.status]}</span>{d.note && <><br /><span className="meta">{d.note}</span></>}</span></td>
-                <td className="meta" data-l="Nguồn">{(srcs[d.draw_id] ?? []).join(', ') || '—'}</td>
+                <td className="meta src" data-l="Nguồn">{(srcs[d.draw_id] ?? []).join(', ') || '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -101,4 +110,16 @@ function ManualEntry({ game, onSaved }: { game: DataGame; onSaved: () => void })
       {msg && <p className={`notice ${bad ? 'is-error' : 'is-ok'}`} role="status"><Icon name={bad ? 'alert' : 'check'} /><span>{msg}</span></p>}
     </form>
   );
+}
+
+/** A draw's numbers as the ticket shows them: balls for the lotto games and Bingo18, printed stubs for Max 3D tiers. */
+function ResultBalls({ game, r, mini = false }: { game: DataGame; r: any[]; mini?: boolean }) {
+  const cls = `balls${mini ? ' mini' : ''}`; const b = (n: number | string, i: number, sp = false) => <span key={i} className={`ball${sp ? ' special' : ''}`} style={{ '--i': i } as React.CSSProperties}>{sp && <small>ĐB</small>}{typeof n === 'number' ? pad(n) : n}</span>;
+  if (game === 'power655') return <div className={cls}>{r.slice(0, 6).map((n, i) => b(n, i))}{b(r[6], 6, true)}</div>;
+  if (game === 'mega645') return <div className={cls}>{r.map((n, i) => b(n, i))}</div>;
+  if (game === 'lotto535') return <div className={cls}>{r.slice(0, 5).map((n, i) => b(n, i))}{b(r[5], 5, true)}</div>;
+  if (game === 'bingo18') return <div className={cls}>{r.map((n, i) => b(String(n), i))}<span className="cap">tổng {r[0] + r[1] + r[2]}</span></div>;
+  if (mini) return <span className="result">{resText(game, r)}</span>;
+  const tier = (l: string, a: number, z: number) => <div className={`tier${a ? ' sm' : ''}`}><span className="cap">{l}</span><div className="balls">{r.slice(a, z).map((n, i) => <span key={i} className="stub">{n}</span>)}</div></div>;
+  return <div className="tiers">{tier('Đặc biệt', 0, 2)}{tier('Nhất', 2, 6)}{tier('Nhì', 6, 12)}{tier('Ba', 12, 20)}</div>;
 }
