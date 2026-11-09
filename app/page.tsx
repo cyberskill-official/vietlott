@@ -36,7 +36,7 @@ function Pay({ momo, setMomo, fee, setFee, each }: { momo: boolean; setMomo: (v:
         <button type="button" aria-pressed={momo} onClick={() => setMomo(true)}>MoMo +3%</button>
         <button type="button" aria-pressed={!momo} onClick={() => setMomo(false)}>Cách khác</button>
       </div>
-      {!momo && <label className="buy__k"><span className="meta">{each ? 'Phí mỗi vé' : 'Phí'}</span><input className="input num w-s" inputMode="numeric" value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))} aria-label="Phí (đ)" /><span className="meta">đ</span></label>}
+      {!momo && <label className="buy__k"><span className="meta">{each ? 'Phí mỗi vé (nếu có)' : 'Phí (nếu có)'}</span><input className="input num w-s" inputMode="numeric" value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))} aria-label="Phí (đ)" /><span className="meta">đ</span></label>}
     </div>
   );
 }
@@ -59,13 +59,13 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
       <div className="buy__row">
         <button className={primary ? 'btn' : 'btn ghost'} type="button" disabled={busy} onClick={submit}>Tôi đã mua</button>
         <span className="buy__sum"><span className="num">{fmtMoney(stake + paidFee)}</span><span className="meta">{momo ? 'qua MoMo' : paidFee ? 'gồm phí' : ''}{own.trim() ? ', số tự chọn' : ''}</span></span>
-        <button className="iconbtn" type="button" aria-expanded={open} aria-label="Tùy chọn khi mua: mệnh giá, cách trả, số tự chọn, ghi chú" onClick={() => setOpen(!open)}><Icon name="sliders" /></button>
+        <button className="iconbtn" type="button" aria-expanded={open} aria-label="Thêm lựa chọn: mệnh giá, cách trả tiền, số bạn tự chọn, ghi chú" onClick={() => setOpen(!open)}><Icon name="sliders" /></button>
       </div>
       {open && (
         <div className="buy__opts">
           {multi && <div className="seg" role="group" aria-label="Mệnh giá">{[1, 2, 5, 10].map((x) => <button key={x} type="button" aria-pressed={k === x} onClick={() => setK(x)}>{x * 10}k</button>)}</div>}
           <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} />
-          <label className="field"><span>Số đã đánh (để trống = số gợi ý)</span><input className="input num" value={own} placeholder={'bet' in pick ? String(pick.bet.num) : pickText(pick)} onChange={(e) => setOwn(e.target.value)} aria-describedby={`h_${game}_${slot.key}`} /></label>
+          <label className="field"><span>Nếu bạn đánh số khác, nhập vào đây (để trống nếu mua đúng số gợi ý)</span><input className="input num" value={own} placeholder={'bet' in pick ? String(pick.bet.num) : pickText(pick)} onChange={(e) => setOwn(e.target.value)} aria-describedby={`h_${game}_${slot.key}`} /></label>
           <span className="meta" id={`h_${game}_${slot.key}`}>{PICK_HINT[game]}</span>
           <label className="field"><span>Ghi chú (không bắt buộc)</span><input className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         </div>
@@ -103,7 +103,7 @@ export default function Plan() {
   return (
     <>
       <div className="page-head"><h1>Lịch chơi</h1><span className="date">{dateVN.format(now)}</span></div>
-      {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa cập nhật hơn 36 giờ.</span></p>}
+      {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa được cập nhật hơn 36 giờ, vé đã quay sẽ được dò sau.</span></p>}
       {ctx.tickets.length === 0 && <section className="section" aria-labelledby="start-h"><h2 id="start-h">Bắt đầu trong 3 bước</h2><Steps /></section>}
 
       {next ? (
@@ -114,7 +114,7 @@ export default function Plan() {
             <BuyForm ctx={ctx} row={next} act={act} busy={!!busy} primary />
           </div>
           <div className="next__clock">
-            <span className="next__l">Khóa bán {fmtTime(next.slot.closeAt)}</span>
+            <span className="next__l">Hạn mua {fmtTime(next.slot.closeAt)}, còn</span>
             <Clock ms={next.slot.closeAt - now} big />
           </div>
           <div className="next__why"><HowTo row={next} /><Why row={next} /></div>
@@ -169,7 +169,7 @@ export function Steps({ guest }: { guest?: boolean }) {
 /** "Vì sao": the method and the money back per 10.000 đ, folded. */
 function Why({ row }: { row: Row }) {
   const jt = jackpotText(row.game, row.jackpots);
-  return <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Mỗi 10.000 đ trả lại trung bình {per10k(row.rtp)}.</p></details>;
+  return <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Trung bình mỗi 10.000 đ tiền vé nhận lại {per10k(row.rtp)}.</p></details>;
 }
 
 /** The month as a calendar: per day, one dot per game (ring = to buy, filled = bought, faded = missed), a star on split
@@ -209,7 +209,7 @@ function Calendar({ ctx, rows, y, m, now, sel, onSel, prev, next }: { ctx: Ctx; 
           );
         })}
       </ol>
-      <p className="cal__legend meta" aria-hidden="true"><i className="dot is-open" /> cần mua <i className="dot is-bought" /> đã mua <i className="dot is-missed" /> bỏ lỡ <span className="cal__star"><Icon name="star" /></span> chia giải</p>
+      <p className="cal__legend meta" aria-hidden="true"><i className="dot is-open" /> cần mua <i className="dot is-bought" /> đã mua <i className="dot is-missed" /> bỏ lỡ <span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</p>
     </section>
   );
 }
@@ -234,7 +234,7 @@ function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date:
               <span className="dayrow__act">
                 {t ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}</>
-                  : closed ? <span className="status off"><Icon name="clock" />Không chơi</span>
+                  : closed ? <span className="status off"><Icon name="clock" />Bỏ lỡ</span>
                   : soon ? <><BuyForm ctx={ctx} row={r} act={act} busy={busy} /><HowTo row={r} /></>
                   : <Later><BuyForm ctx={ctx} row={r} act={act} busy={busy} /></Later>}
               </span>
@@ -244,7 +244,7 @@ function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date:
         {splitRows.length > 0 && <li data-game="lotto535" className="dayrow"><span className="game">{GAMES.lotto535.name}</span><span className="dayrow__t num">{fmtTime(splitRows[0].slot.drawAt)}</span>
           <span className="tag wait"><Icon name="star" />Chia giải: {splitRows.length} vé, đã mua {splitRows.filter((r) => r.ticket).length}</span></li>}
       </ul>
-      {skipped.length > 0 && <p className="meta skipline">Bỏ qua: {skipped.map((r) => `${GAMES[r.game].name} ${per10k(r.rtp)}/10.000 đ`).join(', ')} (jackpot chưa đủ lớn).</p>}
+      {skipped.length > 0 && <p className="meta skipline">Không mua: {skipped.map((r) => GAMES[r.game].name).join(', ')}. Jackpot còn nhỏ nên chưa đáng mua (mỗi 10.000 đ chỉ nhận lại khoảng {per10k(Math.max(...skipped.map((r) => r.rtp)))}).</p>}
     </section>
   );
 }
@@ -267,7 +267,7 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
     <section className="next split" data-game="lotto535" aria-label="Kỳ chia giải Lotto 5/35">
       <div className="next__info">
         <div className="ticket__head"><span className="game lg">{GAMES.lotto535.name}</span><span className="tag wait"><Icon name="star" />Chia giải</span><span className="next__t">quay {fmtTime(s.drawAt)} {dayLabel(vnDate(s.drawAt), now).toLowerCase()}: {rows.length} vé</span></div>
-        <p className="meta">Mỗi 10.000 đ trả lại khoảng {per10k(rows[0].rtp)}. Nhập theo từng lần đặt (6 dãy A–F).</p>
+        <p className="meta">Ngày này mỗi 10.000 đ nhận lại khoảng {per10k(rows[0].rtp)}, tốt nhất trong mọi trò. Trong ứng dụng Vietlott, mỗi lần đặt nhập được 6 dãy (A–F): nhập lần lượt từng nhóm dưới đây.</p>
         <div className="split__groups">
           {groups.map((g, i) => (
             <div key={i} className="split__group"><span className="cap">Lần đặt {i + 1}</span>
@@ -278,16 +278,16 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
         <div className="act done">
           {todo.length > 0 && !closed && <>
             <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} each />
-            <label className="buy__k"><span className="meta">Đã mua</span><input className="input num w-s" type="number" min={1} max={todo.length} value={k} onChange={(e) => setN(Number(e.target.value) || 1)} aria-label="Số vé đã mua" /><span className="meta">/ {todo.length}</span></label>
+            <label className="buy__k"><span className="meta">Số vé đã mua</span><input className="input num w-s" type="number" min={1} max={todo.length} value={k} onChange={(e) => setN(Number(e.target.value) || 1)} aria-label="Số vé đã mua" /><span className="meta">/ {todo.length}</span></label>
             <button className="btn" type="button" disabled={busy} onClick={() => act('split', () => buyMany(ctx.user!.id, todo.slice(0, k).map((r) => ({ game: r.game, slot: r.slot, pick: r.pick, method: r.method })), () => each))}>{k === todo.length ? `Tôi đã mua cả ${k} vé` : `Tôi đã mua ${k} vé đầu`}</button>
             <span className="buy__sum num">{fmtMoney(k * (GAMES.lotto535.stake + each))}</span>
           </>}
           {done > 0 && <span className="status ok"><Icon name="check" />Đã mua {done}/{rows.length}</span>}
           {done > 0 && !closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act('split', () => undoMany(rows.flatMap((r) => (r.ticket ? [r.ticket.id] : []))))}>Hoàn tác</button>}
-          {closed && todo.length > 0 && <span className="status off"><Icon name="clock" />Hết hạn: {todo.length} vé không mua</span>}
+          {closed && todo.length > 0 && <span className="status off"><Icon name="clock" />Đã hết hạn mua: {todo.length} vé chưa mua</span>}
         </div>
       </div>
-      {!closed && <div className="next__clock"><span className="next__l">Khóa bán {fmtTime(s.closeAt)}</span><Clock ms={s.closeAt - now} big /></div>}
+      {!closed && <div className="next__clock"><span className="next__l">Hạn mua {fmtTime(s.closeAt)}, còn</span><Clock ms={s.closeAt - now} big /></div>}
     </section>
   );
 }

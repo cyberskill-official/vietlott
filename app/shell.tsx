@@ -39,7 +39,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
       </nav>
       <main className="panel">{children}</main>
-      <dialog ref={dlg} className="modal" aria-label={session && !registered ? 'Chưa đăng ký' : 'Đăng nhập'}>
+      <dialog ref={dlg} className="modal" aria-label={session && !registered ? 'Dùng tài khoản này' : 'Đăng nhập'}>
         <button className="iconbtn modal__x" type="button" aria-label="Đóng" onClick={() => dlg.current?.close()}><Icon name="close" /></button>
         {session && !registered ? <Register email={session.user.email ?? ''} /> : <Login />}
       </dialog>
@@ -74,15 +74,15 @@ function Login() {
     const { data, error } = kind === 'in' ? await supabase.auth.signInWithPassword({ email, password }) : await supabase.auth.signUp({ email, password, options: { data: { app: APP } } });
     setBusy(false);
     if (error) setMsg(error.message);
-    else if (kind === 'up' && data.user?.identities?.length === 0) setMsg('Email này đã có tài khoản (hệ thống đăng nhập dùng chung với ứng dụng khác). Đăng nhập bằng mật khẩu của nó rồi bấm “Đăng ký tài khoản này”.');
-    else if (kind === 'up' && !data.session) setMsg('Đã tạo tài khoản. Mở email xác nhận (bỏ qua trang mà liên kết mở ra), rồi quay lại đây đăng nhập.');
+    else if (kind === 'up' && data.user?.identities?.length === 0) setMsg('Email này đã có tài khoản ở một ứng dụng khác của chúng tôi. Hãy bấm “Đăng nhập” bằng mật khẩu của tài khoản đó, rồi bấm “Dùng tài khoản này”.');
+    else if (kind === 'up' && !data.session) setMsg('Đã tạo tài khoản. Mở email và bấm liên kết xác nhận (trang mở ra sau đó có thể trông lạ, cứ bỏ qua), rồi quay lại đây đăng nhập.');
   }
   const bad = !!msg && !msg.startsWith('Đã tạo');
   return (
     <form className="auth" onSubmit={(e) => { e.preventDefault(); run('in'); }}>
       <div className="balls" aria-hidden="true"><span className="ball" data-game="power655">6</span><span className="ball" data-game="mega645">4</span><span className="ball" data-game="lotto535">5</span><span className="ball" data-game="max3d">3</span><span className="ball" data-game="bingo18">18</span></div>
       <h1>Đăng nhập</h1>
-      <p className="meta">Một tài khoản riêng cho sổ vé và thiết lập của bạn. Chưa có? Điền email và mật khẩu (từ 6 ký tự) rồi bấm “Tạo tài khoản”.</p>
+      <p className="meta">Đăng nhập để lưu vé và kế hoạch của bạn. Chưa có tài khoản? Điền email và mật khẩu (ít nhất 6 ký tự) rồi bấm “Tạo tài khoản”.</p>
       <label className="field"><span>Email</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label className="field"><span>Mật khẩu</span><input className="input" type="password" autoComplete="current-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       {msg && <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status"><Icon name={bad ? 'alert' : 'check'} /><span>{AUTH_VI[msg] ?? msg}</span></p>}
@@ -102,10 +102,10 @@ function Register({ email }: { email: string }) {
   }
   return (
     <div className="auth">
-      <h1>Chưa đăng ký</h1>
-      <p className="meta">Tài khoản {email} đăng nhập được vì hệ thống đăng nhập dùng chung với ứng dụng khác, nhưng chưa đăng ký Vietlott Fortune.</p>
+      <h1>Dùng tài khoản này?</h1>
+      <p className="meta">Tài khoản {email} đang dùng cho một ứng dụng khác của chúng tôi. Bấm bên dưới để dùng luôn tài khoản này cho Vietlott Fortune.</p>
       <div className="done">
-        <button className="btn" type="button" onClick={register}>Đăng ký tài khoản này</button>
+        <button className="btn" type="button" onClick={register}>Dùng tài khoản này</button>
         <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
       </div>
       {msg && <p className="notice is-error" role="status"><Icon name="alert" /><span>{msg}</span></p>}

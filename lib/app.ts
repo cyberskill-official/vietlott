@@ -113,10 +113,10 @@ function rowOf(ctx: Ctx, g: GameCode, slot: Slot, jk: (ms: number) => Jackpots |
   const sg = fam ? ctx.signal[g === 'max3dpro' ? 'max3dpro' : 'max3d'] : null;
   const sp = slot.split ? ctx.signal.lotto535 ?? null : null; // split draw: prizes are shared, so the least-picked special number
   const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null, special: sp?.special ?? null });
-  const method = sg ? `Đuôi ${sg.unit} theo tín hiệu chữ số hàng đơn vị${sg.weak ? ' (tín hiệu yếu)' : ''}`
-    : g === 'bingo18' ? 'Cược “1 số”, cửa hoàn trả cao nhất của Bingo18'
-    : sp ? `Kỳ chia giải: số đặc biệt ${pad(sp.special)} là số ít người đánh nhất (${fmtPct(sp.ratio)} mức trung bình), trúng thì được chia phần lớn hơn`
-    : 'Ngẫu nhiên' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
+  const method = sg ? `Số có đuôi ${sg.unit}: gần đây đuôi ${sg.unit} ra nhiều hơn các đuôi khác${sg.weak ? ' (chưa chắc chắn)' : ''}`
+    : g === 'bingo18' ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
+    : sp ? `Ngày chia giải: số đặc biệt ${pad(sp.special)} ít người chọn nhất, nếu trúng thì được chia nhiều hơn`
+    : 'Chọn ngẫu nhiên' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh các bộ số nhiều người hay chọn' : '');
   return { game: g, slot, pick, method, rtp: expectedReturn(g, jk(slot.closeAt), slot.split), ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) };
 }
 
@@ -240,7 +240,7 @@ export function pickText(p: Pick) {
   return `1 số: ${p.bet.num}`;
 }
 export const STATUS_WORD: Record<string, string> = {
-  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính', settled: 'đã có kết quả', conflict: 'đang xác minh kết quả', skipped: 'không chơi',
+  open: 'chờ quay', unverified: 'đã quay, đang chờ kết quả', provisional: 'tạm tính', settled: 'đã có kết quả', conflict: 'đang kiểm tra kết quả', skipped: 'không mua',
 };
 
 // ---- results (Kết quả) and manual entry

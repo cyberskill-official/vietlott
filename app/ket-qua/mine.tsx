@@ -13,9 +13,9 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
       <div className="tally">
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.cost)}</span><span className="tally__l">đã chi</span></div>
         <div className="tally__item"><span className="tally__v num">{fmtMoney(L.actual)}</span><span className="tally__l">đã nhận</span></div>
-        <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">lãi/lỗ</span></div>
+        <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">{L.net < 0 ? 'đang lỗ' : L.net > 0 ? 'đang lãi' : 'hòa vốn'}</span></div>
       </div>
-      <details className="more hint"><summary>Cách tính tiền chi và tiền nhận</summary><p className="meta">Chi là giá vé cộng phí MoMo nếu trả qua MoMo; kỳ có trong kế hoạch mà không mua trước giờ khóa ghi là “không chơi”, chi 0 đ. Nhận là tiền thưởng sau thuế, tính tự động theo số tiền Vietlott đã trả cho mỗi vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” để ghi số đúng.</p></details>
+      <details className="more hint"><summary>Tiền chi và tiền nhận được tính thế nào?</summary><p className="meta">Tiền chi là giá vé, cộng phí nếu bạn trả qua MoMo. Tiền nhận là tiền thưởng sau thuế, ứng dụng tự tính theo số tiền Vietlott đã trả cho vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” cạnh số tiền để ghi lại.</p></details>
       <ul className="tks">
         {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}
         {tickets.map((r) => {
@@ -33,7 +33,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
           );
         })}
       </ul>
-      {skipped.length > 0 && <details className="more"><summary>{skipped.length} kỳ không chơi (có trong kế hoạch nhưng chưa mua, chi 0 đ)</summary>
+      {skipped.length > 0 && <details className="more"><summary>{skipped.length} vé trong kế hoạch bạn không mua (không tốn tiền)</summary>
         <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>
   );

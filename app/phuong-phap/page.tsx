@@ -45,42 +45,42 @@ export default function MethodsPage() {
   return (
     <>
       <h1>Phương pháp</h1>
-      <p className="lede">Xổ số là ngẫu nhiên: không có cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số. Nó làm bốn việc để mỗi đồng bạn chi trả lại nhiều nhất có thể.</p>
+      <p className="lede">Xổ số là ngẫu nhiên: không cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số mà làm 4 việc dưới đây để bạn ít lỗ nhất.</p>
 
       <section className="section" aria-labelledby="back-h">
-        <h2 id="back-h">Mỗi 10.000 đ tiền vé trả lại bao nhiêu</h2>
-        <p className="meta">Trung bình lâu dài, sau thuế. Dưới 10.000 đ là lỗ.</p>
+        <h2 id="back-h">Mỗi 10.000 đ tiền vé nhận lại bao nhiêu</h2>
+        <p className="meta">Tính trung bình về lâu dài, đã trừ thuế. Dưới 10.000 đ nghĩa là lỗ.</p>
         <ReturnBars cur={cur} />
       </section>
 
       <section className="section" aria-labelledby="do-h">
         <h2 id="do-h">Ứng dụng làm gì</h2>
         <ul className="cards">
-          <li><h3>Mua Max 3D, Bingo18 trước</h3><span className="cards__big num">{per10k(floor)}</span><p className="meta">mỗi 10.000 đ, gần gấp đôi Power, Mega, Lotto ngày thường.</p></li>
-          <li><h3>Power, Mega: chờ jackpot đủ lớn</h3>
+          <li><h3>Mua Max 3D, Bingo18 trước</h3><span className="cards__big num">{per10k(floor)}</span><p className="meta">nhận lại trên mỗi 10.000 đ, gần gấp đôi Power, Mega, Lotto ngày thường.</p></li>
+          <li><h3>Power, Mega: đợi jackpot đủ lớn</h3>
             <div className="cards__vis">{(['mega645', 'power655'] as const).map((g) => {
               const nowJ = g === 'mega645' ? cur?.mega645?.jackpot : cur?.power655?.jackpot1; const be = breakEven(g, cur, floor);
               return be == null ? null : (
                 <div key={g} className="meter" data-game={g}>
-                  <span className="meter__l"><span className="game">{GAMES[g].name}</span><span className="num">{nowJ ? fmtTy(nowJ) : '?'} / {fmtTy(be)}</span></span>
+                  <span className="meter__l"><span className="game">{GAMES[g].name}</span><span className="num">đang {nowJ ? fmtTy(nowJ) : '?'}, cần {fmtTy(be)}</span></span>
                   <span className="meter__b" role="img" aria-label={`Jackpot ${nowJ ? fmtTy(nowJ) : 'chưa rõ'}, cần ${fmtTy(be)}`}><i style={{ '--w': Math.min(1, (nowJ ?? 0) / be) } as React.CSSProperties} /></span>
                 </div>
               );
             })}</div>
-            <p className="meta">Thanh đầy là lúc đáng mua hơn Max 3D.</p></li>
-          <li><h3>Ngày Lotto chia giải: mua nhiều</h3><span className="cards__big num">{per10k(split)}</span><p className="meta">mỗi 10.000 đ. Jackpot vượt 12 tỷ không ai trúng thì 21:00 hôm sau chia hết cho giải nhỏ{special ? `; số đặc biệt ${String(special.special).padStart(2, '0')} ít người đánh nhất` : ''}.</p></li>
-          <li><h3>{sig?.mean ? `Max 3D chọn đuôi ${sig.unit}` : 'Max 3D chọn ngẫu nhiên'}</h3><span className="cards__big num">{sig?.mean ? fmtPct(sig.mean) : '10%'}</span><p className="meta">{sig?.mean ? `số trúng có đuôi ${sig.unit}, thay vì 10%. Giải cố định nên hết lệch cũng không thiệt.` : 'không chữ số cuối nào ra nhiều bất thường.'}</p></li>
+            <p className="meta">Khi thanh đầy, vé đáng mua hơn Max 3D.</p></li>
+          <li><h3>Ngày Lotto chia giải: mua nhiều</h3><span className="cards__big num">{per10k(split)}</span><p className="meta">nhận lại trên mỗi 10.000 đ. Khi jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết cho các giải nhỏ{special ? `; vé ngày đó chọn số đặc biệt ${String(special.special).padStart(2, '0')}, số ít người đánh nhất` : ''}.</p></li>
+          <li><h3>{sig?.mean ? `Max 3D: chọn số đuôi ${sig.unit}` : 'Max 3D: chọn ngẫu nhiên'}</h3><span className="cards__big num">{sig?.mean ? fmtPct(sig.mean) : '10%'}</span><p className="meta">{sig?.mean ? `các số trúng gần đây có chữ số cuối là ${sig.unit} (bình thường chỉ 10%). Chọn đuôi ${sig.unit} không tốn thêm gì.` : 'gần đây không chữ số cuối nào ra nhiều bất thường.'}</p></li>
         </ul>
-        <p className="meta">Power, Mega còn tránh bộ số nhiều người chọn: trúng thì ít phải chia.</p>
+        <p className="meta">Power, Mega còn tránh các bộ số nhiều người hay chọn, để nếu trúng jackpot thì ít phải chia.</p>
       </section>
 
       <section className="section" aria-labelledby="no-h">
         <h2 id="no-h">Những cách không có tác dụng</h2>
         <ul className="nope">{['Số nóng', 'Số lạnh', 'Số lâu chưa ra', 'Lặp kỳ trước', 'Cặp số hay đi cùng', 'Học máy'].map((x) => <li key={x}><Icon name="close" />{x}</li>)}</ul>
-        <p className="meta">Đã thử trên {tested ? `${tested.toLocaleString('vi-VN')} kỳ` : 'toàn bộ lịch sử'}: không cách nào trúng nhiều hơn chọn ngẫu nhiên.</p>
+        <p className="meta">Đã thử trên {tested ? `${tested.toLocaleString('vi-VN')} kỳ` : 'toàn bộ lịch sử'}: không cách nào giúp trúng nhiều hơn chọn ngẫu nhiên.</p>
       </section>
 
-      {m && <details className="more fold-sec"><summary><h2>Số liệu kiểm định chi tiết</h2></summary>
+      {m && <details className="more fold-sec"><summary><h2>Số liệu chi tiết (cho người muốn kiểm tra)</h2></summary>
       <p className="meta">Tính lại sau mỗi lần cập nhật kết quả, lần gần nhất {fmtVN(Date.parse(m.computedAt))}. Một cách chọn số chỉ được dùng khi khác ngẫu nhiên rất rõ (z ≥ 3,3), đủ số kỳ và đúng ở cả nửa đầu lẫn nửa sau lịch sử; nếu không còn đúng thì tự quay về ngẫu nhiên.</p>
       <ul className="methods">
       {ORDER.map((g) => {

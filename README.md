@@ -97,7 +97,7 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   bought, not "không chơi") and its budget can buy later draws. Unplanned draws that beat the floor are bought in time
   order, if needed by dropping the lowest-return later ticket. With no jackpot data the base plan is unchanged. One
   ticket per draw, so the budget is a ceiling: what is not scheduled is kept for split days or unused (Thiết lập shows it).
-- **Plan wizard** (Thiết lập): budget, buying time, then a strategy (`suggestPlan`: Hoàn trả cao nhất, Ổn định, Săn
+- **Plan wizard** (Thiết lập): budget, buying time, then a strategy (`suggestPlan`: Ít lỗ nhất, Trúng nhỏ đều, Săn
   jackpot) shown as a live plan for the month that can be adjusted before "Áp dụng kế hoạch"; `strategyOf` recognises an
   unchanged suggestion. Split tickets scale with the budget (`splitFor`: ~30 per 1 tr, 5 to 30).
 - **Buying** (Lịch chơi): "Đã mua" records the ticket with the defaults in one tap; the options button opens the price

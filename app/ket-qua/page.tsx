@@ -9,7 +9,7 @@ import { Icon } from '../icons';
 type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string };
 /** Sources and verification status are internal (crawler, members' manual entry); a player sees the numbers, or "đang xác minh"
  *  while sources disagree, since the stored numbers of a conflicting draw may be the wrong version. */
-const PENDING = 'đang xác minh';
+const PENDING = 'đang kiểm tra';
 
 export default function Results() {
   const { ctx, err, reload } = useCtx(); const now = useNow();
@@ -38,8 +38,8 @@ export default function Results() {
       </div>
       <div className="page-head" style={{ marginTop: 'var(--space-lg)' }}>
         <h2 style={{ marginTop: 0 }}><span className="game lg">{GAMES[game].name}</span></h2>
-        <label className="field" style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 'var(--space-xs)' }}><span>Số kỳ</span>
-          <select className="input w-s" value={n} onChange={(e) => setN(Number(e.target.value))}>{[30, 100, 300].map((x) => <option key={x}>{x}</option>)}</select>
+        <label className="field" style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 'var(--space-xs)' }}><span>Xem</span>
+          <select className="input w-s" value={n} onChange={(e) => setN(Number(e.target.value))}>{[30, 100, 300].map((x) => <option key={x} value={x}>{x} kỳ gần nhất</option>)}</select>
         </label>
       </div>
       {draws?.[0] && (
@@ -54,7 +54,7 @@ export default function Results() {
         <table>
           <thead><tr><th>Kỳ</th><th>Quay</th><th>Kết quả</th></tr></thead>
           <tbody>
-            {missing.map((m) => <tr key={m.key} className="dim"><td className="num nowrap" data-l="Kỳ">{fmtId(game, m.expectedId)} dự kiến</td><td className="num nowrap" data-l="Quay">{fmtVN(m.drawAt)}</td><td data-l="Kết quả"><span className="tag open">chưa có kết quả</span></td></tr>)}
+            {missing.map((m) => <tr key={m.key} className="dim"><td className="num nowrap" data-l="Kỳ">{fmtId(game, m.expectedId)}</td><td className="num nowrap" data-l="Quay">{fmtVN(m.drawAt)}</td><td data-l="Kết quả"><span className="tag open">chưa có kết quả</span></td></tr>)}
             {draws === null ? <tr><td colSpan={3} className="meta">Đang tải…</td></tr> : draws.length === 0 ? <tr><td colSpan={3} className="meta">Chưa có kết quả {GAMES[game].name}.</td></tr> : draws.map((d) => (
               <tr key={d.draw_id}>
                 <td className="num nowrap" data-l="Kỳ"><strong>{fmtId(game, d.draw_id)}</strong></td>
