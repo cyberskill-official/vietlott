@@ -17,11 +17,11 @@ export function communityCells(c: Community) {
     : { v: `${fmtMoney(Math.round(((c.returned_total ?? 0) / c.spent_settled) * 1000) * 10)} / 10.000 đ`, l: 'cả nhà nhận lại trên vé đã có kết quả' };
   return [
     { v: `${c.active_today} người`, l: `mua hôm nay, ${c.tickets_today} vé` },
-    { v: `${linesOf(c)} dòng số`, l: 'cả nhà phủ cho các kỳ còn mở hôm nay' },
+    { v: `${linesOf(c)} bộ số`, l: 'cả nhà đã chọn cho các kỳ hôm nay' },
     ret,
   ];
 }
-export const budgetLine = (c: Community) => `${c.members} tài khoản` + (c.on_budget ? `; giữ ngân sách tháng này: ${c.on_budget.n}/${c.on_budget.of} người` : '') + '.';
+export const budgetLine = (c: Community) => `${c.members} người dùng ứng dụng` + (c.on_budget ? `; ${c.on_budget.n}/${c.on_budget.of} người chi trong ngân sách tháng này` : '') + '.';
 
 export function Cells({ items }: { items: { v: string; l: string; cls?: string }[] }) {
   return <>{items.map((x, i) => <div className="band__item" key={i}><span className={`band__v num ${x.cls ?? ''}`}>{x.v}</span><span className="band__l">{x.l}</span></div>)}</>;
@@ -69,8 +69,8 @@ export function Coverage({ c }: { c: Community }) {
   const games = (Object.keys(c.lines_today) as GameCode[]).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
   return (
     <section className="section" aria-labelledby="cov-h">
-      <h2 id="cov-h">Bản đồ phủ số</h2>
-      {games.length === 0 ? <p className="meta">Hôm nay chưa ai mua vé cho kỳ còn mở, bản đồ còn trống.</p> : games.map((g) => {
+      <h2 id="cov-h">Số cả nhà đã chọn</h2>
+      {games.length === 0 ? <p className="meta">Hôm nay chưa ai mua vé cho kỳ còn mở.</p> : games.map((g) => {
         const x = c.lines_today[g]!; const name = GAMES[g].name;
         return <div className="cover" data-game={g} key={g}>{grid(g, name, x.covered, x.lines)}</div>;
       })}
@@ -82,16 +82,16 @@ const ORDER: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplu
 function grid(g: GameCode, name: string, cov: Covered, lines: number) {
   if (g === 'power655' || g === 'mega645') {
     const n = g === 'power655' ? 55 : 45; const set = new Set(cov as number[]);
-    return <><h3>Tối nay cả nhà phủ {set.size}/{n} số {name}</h3><Cells2 cols={g === 'power655' ? 11 : 9} cells={range(n).map((k) => ({ t: String(k).padStart(2, '0'), on: set.has(k) }))} /><p className="meta">{lines} dòng số khác nhau.</p></>;
+    return <><h3>{name}: cả nhà đã chọn {set.size}/{n} số</h3><Cells2 cols={g === 'power655' ? 11 : 9} cells={range(n).map((k) => ({ t: String(k).padStart(2, '0'), on: set.has(k) }))} /><p className="meta">{lines} bộ số khác nhau.</p></>;
   }
   if (g === 'lotto535') {
     const { nums, special } = cov as { nums: number[]; special: number[] }; const a = new Set(nums), b = new Set(special);
-    return <><h3>Tối nay cả nhà phủ {a.size}/35 số và {b.size}/12 số ĐB {name}</h3><Cells2 cols={7} cells={range(35).map((k) => ({ t: String(k).padStart(2, '0'), on: a.has(k) }))} />
-      <Cells2 cols={6} label="Số đặc biệt" cells={range(12).map((k) => ({ t: String(k).padStart(2, '0'), on: b.has(k) }))} /><p className="meta">{lines} dòng số khác nhau.</p></>;
+    return <><h3>{name}: cả nhà đã chọn {a.size}/35 số và {b.size}/12 số ĐB</h3><Cells2 cols={7} cells={range(35).map((k) => ({ t: String(k).padStart(2, '0'), on: a.has(k) }))} />
+      <Cells2 cols={6} label="Số đặc biệt" cells={range(12).map((k) => ({ t: String(k).padStart(2, '0'), on: b.has(k) }))} /><p className="meta">{lines} bộ số khác nhau.</p></>;
   }
   const counts = cov as number[];
   if (g === 'bingo18') return <><h3>Tối nay cả nhà cược {counts.filter(Boolean).length}/6 số {name}</h3><Cells2 cols={6} cells={counts.map((k, i) => ({ t: String(i + 1), sub: `${k} vé`, on: k > 0 }))} /></>;
-  return <><h3>Tối nay cả nhà phủ {counts.filter(Boolean).length}/10 nhóm trăm {name}</h3><Cells2 cols={5} cells={counts.map((k, i) => ({ t: D3[i], sub: `${k} số`, on: k > 0 }))} /></>;
+  return <><h3>{name}: cả nhà đã chọn {counts.filter(Boolean).length}/10 nhóm trăm</h3><Cells2 cols={5} cells={counts.map((k, i) => ({ t: D3[i], sub: `${k} số`, on: k > 0 }))} /></>;
 }
 
 function Cells2({ cols, cells, label }: { cols: number; cells: { t: string; sub?: string; on: boolean }[]; label?: string }) {

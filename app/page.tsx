@@ -2,6 +2,7 @@
 // Lịch chơi (was Hôm nay): the next ticket to buy, the split-day card, the month as a calendar of tickets, the chosen day's
 // tickets with one-tap buying. Guests get the public dashboard.
 import { useState } from 'react';
+import Link from 'next/link';
 import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
@@ -56,8 +57,8 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
   return (
     <div className="buy">
       <div className="buy__row">
-        <button className={primary ? 'btn' : 'btn ghost'} type="button" disabled={busy} onClick={submit}>Đã mua</button>
-        <span className="buy__sum num">{fmtMoney(stake + paidFee)}{momo && <span className="tag">MoMo</span>}{own.trim() && <span className="tag wait">số tự chọn</span>}</span>
+        <button className={primary ? 'btn' : 'btn ghost'} type="button" disabled={busy} onClick={submit}>Tôi đã mua</button>
+        <span className="buy__sum"><span className="num">{fmtMoney(stake + paidFee)}</span><span className="meta">{momo ? 'qua MoMo' : paidFee ? 'gồm phí' : ''}{own.trim() ? ', số tự chọn' : ''}</span></span>
         <button className="iconbtn" type="button" aria-expanded={open} aria-label="Tùy chọn khi mua: mệnh giá, cách trả, số tự chọn, ghi chú" onClick={() => setOpen(!open)}><Icon name="sliders" /></button>
       </div>
       {open && (
@@ -70,7 +71,6 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
         </div>
       )}
       {bad && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{bad}</span></p>}
-      {game === 'bingo18' && slot.expectedId != null && <span className="meta">Mua đúng kỳ {fmtId(game, slot.expectedId)}</span>}
     </div>
   );
 }
@@ -104,11 +104,12 @@ export default function Plan() {
     <>
       <div className="page-head"><h1>Lịch chơi</h1><span className="date">{dateVN.format(now)}</span></div>
       {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa cập nhật hơn 36 giờ.</span></p>}
+      {ctx.tickets.length === 0 && <section className="section" aria-labelledby="start-h"><h2 id="start-h">Bắt đầu trong 3 bước</h2><Steps /></section>}
 
       {next ? (
         <section className="next" key={`${next.game}_${next.slot.key}`} data-game={next.game} aria-label="Vé cần mua tiếp theo">
           <div className="next__info">
-            <div className="ticket__head"><span className="game lg">{GAMES[next.game].name}</span><span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}</span></div>
+            <div className="ticket__head"><span className="game lg">{GAMES[next.game].name}</span><span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}{next.game === 'bingo18' && next.slot.expectedId != null ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}` : ''}</span></div>
             <Balls pick={next.pick} />
             <BuyForm ctx={ctx} row={next} act={act} busy={!!busy} primary />
           </div>
@@ -116,7 +117,7 @@ export default function Plan() {
             <span className="next__l">Khóa bán {fmtTime(next.slot.closeAt)}</span>
             <Clock ms={next.slot.closeAt - now} big />
           </div>
-          <Why row={next} />
+          <div className="next__why"><HowTo row={next} /><Why row={next} /></div>
         </section>
       ) : rows.length > 0 && (
         <section className="next is-clear">
@@ -127,8 +128,10 @@ export default function Plan() {
       {split.length > 0 && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
       {actErr && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{actErr}</span></p>}
 
-      <Calendar ctx={ctx} rows={month} y={y} m={m} now={now} sel={sel} onSel={setDay} prev={thisYm > minYm ? () => shift(-1) : undefined} next={() => shift(1)} />
-      <Day ctx={ctx} rows={month.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} />
+      <div className="plan2">
+        <Calendar ctx={ctx} rows={month} y={y} m={m} now={now} sel={sel} onSel={setDay} prev={thisYm > minYm ? () => shift(-1) : undefined} next={() => shift(1)} />
+        <Day ctx={ctx} rows={month.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} />
+      </div>
 
       <details className="more fold-sec">
         <summary><h2>Cả nhà</h2><span className="meta">{communityCells(ctx.community)[0].v} mua hôm nay</span></summary>
@@ -139,10 +142,34 @@ export default function Plan() {
   );
 }
 
+/** Where to tap in the Vietlott app (or MoMo) to buy this exact ticket, for someone who has never done it. */
+function howTo({ game, slot, pick }: Row): string[] {
+  const nums = 'nums' in pick ? pick.nums.map(pad).join(' ') : '';
+  const mid = 'bet' in pick ? [`Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`, `Chỉ mua khi ứng dụng đang bán kỳ ${fmtId(game, slot.expectedId)} (mỗi kỳ 6 phút).`]
+    : 'num' in pick ? [`Chọn Max 3D → nhập bộ số ${pick.num}.`]
+    : 'a' in pick ? [`Chọn ${GAMES[game].name} → nhập hai bộ số ${pick.a} và ${pick.b}.`]
+    : pick.special != null ? [`Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`, `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`]
+    : [`Chọn ${GAMES[game].name} → chọn 6 số ${nums}.`];
+  return ['Mở ứng dụng Vietlott SMS (hoặc MoMo → Vietlott).', ...mid, 'Mệnh giá 10.000 đ → Xác nhận và trả tiền.', 'Quay lại đây bấm “Tôi đã mua”.'];
+}
+function HowTo({ row }: { row: Row }) {
+  return <details className="more howto"><summary>Cách mua vé này</summary><ol className="howto__steps">{howTo(row).map((x, i) => <li key={i}>{x}</li>)}</ol></details>;
+}
+/** The three steps, for a guest and for an account with no ticket yet. */
+export function Steps({ guest }: { guest?: boolean }) {
+  return (
+    <ol className="steps3">
+      <li><b>Chọn kế hoạch</b><span>Chi tối đa bao nhiêu mỗi tháng, mua lúc nào trong ngày. {guest ? '' : <Link href="/thiet-lap">Mở Thiết lập</Link>}</span></li>
+      <li><b>Mua vé theo gợi ý</b><span>Mỗi ngày ứng dụng chỉ vé nên mua và bộ số, bạn mua trong ứng dụng Vietlott trước giờ khóa bán.</span></li>
+      <li><b>Bấm “Tôi đã mua”</b><span>Ứng dụng tự dò kết quả, tính tiền trúng và báo cho bạn.</span></li>
+    </ol>
+  );
+}
+
 /** "Vì sao": the method and the money back per 10.000 đ, folded. */
 function Why({ row }: { row: Row }) {
   const jt = jackpotText(row.game, row.jackpots);
-  return <details className="more next__why"><summary>Vì sao</summary><p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Mỗi 10.000 đ trả lại trung bình {per10k(row.rtp)}.</p></details>;
+  return <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{row.method}. {jt ? `${jt}. ` : ''}Mỗi 10.000 đ trả lại trung bình {per10k(row.rtp)}.</p></details>;
 }
 
 /** The month as a calendar: per day, one dot per game (ring = to buy, filled = bought, faded = missed), a star on split
@@ -162,7 +189,7 @@ function Calendar({ ctx, rows, y, m, now, sel, onSel, prev, next }: { ctx: Ctx; 
         <button className="iconbtn" type="button" onClick={next} aria-label="Tháng sau"><Icon name="right" /></button>
       </div>
       <div className="cal__stats">
-        <span className="ring" style={{ '--p': share } as React.CSSProperties} role="img" aria-label={`Đã mua ${bought.length} trên ${live.length} vé`}><span className="num">{bought.length}<small>/{live.length}</small></span></span>
+        <span className="cal__stat"><span className="ring" style={{ '--p': share } as React.CSSProperties} role="img" aria-label={`Đã mua ${bought.length} trên ${live.length} vé`}><span className="num">{bought.length}<small>/{live.length}</small></span></span><span className="meta">vé đã mua</span></span>
         <span className="cal__stat"><span className="num">{fmtMoney(spent)}</span><span className="meta">đã chi</span></span>
         <span className="cal__stat"><span className="num">{fmtMoney(got)}</span><span className="meta">đã nhận</span></span>
       </div>
@@ -191,6 +218,7 @@ function Calendar({ ctx, rows, y, m, now, sel, onSel, prev, next }: { ctx: Ctx; 
 function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  const soon = date <= addDays(vnDate(now), 1); // today and tomorrow: the buy button; later days: only on request (bought in advance)
   return (
     <section className="section day" aria-labelledby="day-h">
       <h2 id="day-h">{dayLabel(date, now)}{date !== vnDate(now) && date !== addDays(vnDate(now), 1) ? '' : `, ${dayVN.format(Date.parse(date))}`}</h2>
@@ -201,13 +229,14 @@ function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date:
           return (
             <li key={`${r.game}_${r.slot.key}`} data-game={r.game} className={`dayrow${t ? ' is-done' : closed ? ' is-closed' : ''}`}>
               <span className="game">{GAMES[r.game].name}</span>
-              <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}</span>
+              <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}{r.game === 'bingo18' && r.slot.expectedId != null ? ` · kỳ ${fmtId(r.game, r.slot.expectedId)}` : ''}</span>
               <Balls pick={t?.pick ?? r.pick} mini />
               <span className="dayrow__act">
                 {t ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}</>
                   : closed ? <span className="status off"><Icon name="clock" />Không chơi</span>
-                  : <BuyForm ctx={ctx} row={r} act={act} busy={busy} />}
+                  : soon ? <><BuyForm ctx={ctx} row={r} act={act} busy={busy} /><HowTo row={r} /></>
+                  : <Later><BuyForm ctx={ctx} row={r} act={act} busy={busy} /></Later>}
               </span>
             </li>
           );
@@ -218,6 +247,12 @@ function Day({ ctx, rows, date, now, busy, act }: { ctx: Ctx; rows: Row[]; date:
       {skipped.length > 0 && <p className="meta skipline">Bỏ qua: {skipped.map((r) => `${GAMES[r.game].name} ${per10k(r.rtp)}/10.000 đ`).join(', ')} (jackpot chưa đủ lớn).</p>}
     </section>
   );
+}
+
+/** Days after tomorrow: tickets are usually bought on the day, so the buy form opens only on request. */
+function Later({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return open ? <>{children}</> : <button className="linkish" type="button" onClick={() => setOpen(true)}>Tôi đã mua trước</button>;
 }
 
 /** Every ticket of a Lotto 5/35 split draw on one card: the lines grouped by 6 as the Vietlott app takes them (A–F per order),
@@ -244,7 +279,7 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
           {todo.length > 0 && !closed && <>
             <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} each />
             <label className="buy__k"><span className="meta">Đã mua</span><input className="input num w-s" type="number" min={1} max={todo.length} value={k} onChange={(e) => setN(Number(e.target.value) || 1)} aria-label="Số vé đã mua" /><span className="meta">/ {todo.length}</span></label>
-            <button className="btn" type="button" disabled={busy} onClick={() => act('split', () => buyMany(ctx.user!.id, todo.slice(0, k).map((r) => ({ game: r.game, slot: r.slot, pick: r.pick, method: r.method })), () => each))}>{k === todo.length ? `Đã mua cả ${k} vé` : `Đã mua ${k} vé đầu`}</button>
+            <button className="btn" type="button" disabled={busy} onClick={() => act('split', () => buyMany(ctx.user!.id, todo.slice(0, k).map((r) => ({ game: r.game, slot: r.slot, pick: r.pick, method: r.method })), () => each))}>{k === todo.length ? `Tôi đã mua cả ${k} vé` : `Tôi đã mua ${k} vé đầu`}</button>
             <span className="buy__sum num">{fmtMoney(k * (GAMES.lotto535.stake + each))}</span>
           </>}
           {done > 0 && <span className="status ok"><Icon name="check" />Đã mua {done}/{rows.length}</span>}
@@ -264,8 +299,8 @@ function Guest({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void
     <>
       <div className="hero">
         <div className="hero__text">
-          <h1>Mua vé Vietlott theo ngân sách, biết trước hoàn trả thật</h1>
-          <p className="lede">Đặt ngân sách tháng: ứng dụng xếp lịch vé, chọn số và nhắc giờ mua.</p>
+          <h1>Chơi Vietlott có kế hoạch</h1>
+          <p className="lede">Đặt mức chi mỗi tháng. Ứng dụng chọn vé đáng mua nhất, nhắc giờ mua và tự dò kết quả.</p>
           <div className="done"><button className="btn" type="button" onClick={openAuth}>Bắt đầu lập kế hoạch</button></div>
         </div>
         {first && <div className="next hero__draw" data-game={first.g}>
@@ -277,6 +312,7 @@ function Guest({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void
           </div>
         </div>}
       </div>
+      <section className="section" aria-labelledby="how-h"><h2 id="how-h">Cách dùng</h2><Steps guest /></section>
       <Upcoming ctx={ctx} now={now} from={1} />
       <section className="section" aria-labelledby="back-h">
         <h2 id="back-h">Mỗi 10.000 đ tiền vé trả lại bao nhiêu</h2>

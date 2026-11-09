@@ -55,10 +55,10 @@ export default function MethodsPage() {
 
       <section className="section" aria-labelledby="do-h">
         <h2 id="do-h">Ứng dụng làm gì</h2>
-        <ol className="cards">
-          <li><span className="cards__big num">{per10k(floor)}</span><h3>Mua Max 3D, Bingo18 trước</h3><p className="meta">Giải cố định, trả lại gần gấp đôi Power, Mega, Lotto ngày thường.</p></li>
-          <li><h3>Chỉ mua Power, Mega khi jackpot đủ lớn</h3>
-            {(['mega645', 'power655'] as const).map((g) => {
+        <ul className="cards">
+          <li><h3>Mua Max 3D, Bingo18 trước</h3><span className="cards__big num">{per10k(floor)}</span><p className="meta">mỗi 10.000 đ, gần gấp đôi Power, Mega, Lotto ngày thường.</p></li>
+          <li><h3>Power, Mega: chờ jackpot đủ lớn</h3>
+            <div className="cards__vis">{(['mega645', 'power655'] as const).map((g) => {
               const nowJ = g === 'mega645' ? cur?.mega645?.jackpot : cur?.power655?.jackpot1; const be = breakEven(g, cur, floor);
               return be == null ? null : (
                 <div key={g} className="meter" data-game={g}>
@@ -66,11 +66,11 @@ export default function MethodsPage() {
                   <span className="meter__b" role="img" aria-label={`Jackpot ${nowJ ? fmtTy(nowJ) : 'chưa rõ'}, cần ${fmtTy(be)}`}><i style={{ '--w': Math.min(1, (nowJ ?? 0) / be) } as React.CSSProperties} /></span>
                 </div>
               );
-            })}
-            <p className="meta">Thanh đầy là lúc vé đáng mua hơn Max 3D.</p></li>
-          <li><span className="cards__big num">{per10k(split)}</span><h3>Ngày Lotto chia giải: mua nhiều</h3><p className="meta">Jackpot vượt 12 tỷ không ai trúng thì 21:00 hôm sau chia hết cho giải nhỏ.{special ? ` Số đặc biệt ${String(special.special).padStart(2, '0')}: ít người đánh nhất.` : ''}</p></li>
-          <li><span className="cards__big num">{sig?.mean ? fmtPct(sig.mean) : '10%'}</span><h3>{sig?.mean ? `Max 3D chọn đuôi ${sig.unit}` : 'Max 3D chọn ngẫu nhiên'}</h3><p className="meta">{sig?.mean ? `Đuôi ${sig.unit} ra nhiều hơn mức 10% của ngẫu nhiên. Nếu hết lệch cũng không thiệt: giải cố định.` : 'Không chữ số cuối nào ra nhiều bất thường.'}</p></li>
-        </ol>
+            })}</div>
+            <p className="meta">Thanh đầy là lúc đáng mua hơn Max 3D.</p></li>
+          <li><h3>Ngày Lotto chia giải: mua nhiều</h3><span className="cards__big num">{per10k(split)}</span><p className="meta">mỗi 10.000 đ. Jackpot vượt 12 tỷ không ai trúng thì 21:00 hôm sau chia hết cho giải nhỏ{special ? `; số đặc biệt ${String(special.special).padStart(2, '0')} ít người đánh nhất` : ''}.</p></li>
+          <li><h3>{sig?.mean ? `Max 3D chọn đuôi ${sig.unit}` : 'Max 3D chọn ngẫu nhiên'}</h3><span className="cards__big num">{sig?.mean ? fmtPct(sig.mean) : '10%'}</span><p className="meta">{sig?.mean ? `số trúng có đuôi ${sig.unit}, thay vì 10%. Giải cố định nên hết lệch cũng không thiệt.` : 'không chữ số cuối nào ra nhiều bất thường.'}</p></li>
+        </ul>
         <p className="meta">Power, Mega còn tránh bộ số nhiều người chọn: trúng thì ít phải chia.</p>
       </section>
 

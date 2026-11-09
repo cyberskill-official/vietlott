@@ -2,7 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
-import { DEFAULT_PLAN, expectedReturn, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
+import { expectedReturn, suggestPlan, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -37,7 +37,7 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 
 /** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
 export const APP = 'vietlott';
-const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, plan: DEFAULT_PLAN };
+const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, plan: suggestPlan('return', 1_000_000) };
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
 export async function loadCtx(): Promise<Ctx> {
@@ -62,7 +62,7 @@ export async function loadCtx(): Promise<Ctx> {
   if (me) {
     srow = await q(supabase.from('vietlott_settings').select('*').maybeSingle());
     if (!srow) { // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
-      await q(supabase.from('vietlott_settings').upsert({ owner: me.id, email: me.email, start_date: today }, { onConflict: 'owner', ignoreDuplicates: true }));
+      await q(supabase.from('vietlott_settings').upsert({ owner: me.id, email: me.email, start_date: today, plan: suggestPlan('return', DEFAULT_SETTINGS.budget) }, { onConflict: 'owner', ignoreDuplicates: true }));
       srow = await q(supabase.from('vietlott_settings').select('*').single());
     }
   }
