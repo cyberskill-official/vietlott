@@ -294,8 +294,11 @@ def settle_bingo(bet, numbers, stake):
     c = numbers.count(bet['num']); mult = [0, 1.2, 2.0, 3.0][c]; return (f'Trúng x{mult}' if mult else 'Không trúng'), round(mult * stake)
 
 
-def after_tax(amount):
-    return amount if amount is None or amount <= 10_000_000 else round(amount - 0.1 * (amount - 10_000_000))
+def after_tax(amount, day=None):
+    """10% personal income tax on the part of one ticket's prize above the threshold: 10 tr until 30/6/2026,
+    20 tr from 1/7/2026 (Luật Thuế TNCN 109/2025/QH15). day: draw date 'YYYY-MM-DD' (None = today's law)."""
+    free = 10_000_000 if day and day < '2026-07-01' else 20_000_000
+    return amount if amount is None or amount <= free else round(amount - 0.1 * (amount - free))
 
 
 # ----------------------------------------------------------------------------- main
@@ -364,7 +367,7 @@ def settle_tickets(db):
         if d['status'] == 'conflict': out.append({'ticket_id': t['id'], 'status': 'conflict', 'draw_status': 'conflict'}); continue
         if game == 'bingo18': label, amt = settle_bingo(t['pick']['bet'], d['numbers'], t['stake'])
         else: label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
-        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt), 'draw_status': d['status']})
+        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt, t['draw_date']), 'draw_status': d['status']})
     db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
 
 
@@ -383,31 +386,37 @@ def due_missing(last_at, now):
     return out
 
 
-def per_user(wins, shared, emails):
-    """Pure: {owner: {key: text}} for every owner in `emails` — that owner's wins plus every shared alert (missing/conflict/split)."""
-    return {o: {**shared, **wins.get(o, {})} for o in emails}
+NAMES = {'power655': 'Power 6/55', 'mega645': 'Mega 6/45', 'lotto535': 'Lotto 5/35', 'max3d': 'Max 3D', 'max3dplus': 'Max 3D+', 'max3dpro': 'Max 3D Pro', 'bingo18': 'Bingo18'}
+
+
+def per_user(wins, shared, emails, ops=None, admins=()):
+    """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
+    and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
+    return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
 def notify(db, jp=None):
     """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
-    now = datetime.datetime.now(VN); wins, shared = collections.defaultdict(dict), {}
+    now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
     for t in db.get('tickets', {'select': 'id,game,draw_date,owner,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
             amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
-            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {t['game']} ngày {t['draw_date']}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính, chưa có nguồn web xác nhận)')
+            day = '/'.join(reversed(t['draw_date'].split('-')))
+            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính)')
     last_at = {}
     for game in DRAW_TIME | {'lotto535': ''}:
         r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
         if r: last_at[game] = datetime.datetime.fromisoformat(r[0]['draw_at'])
-    for k in due_missing(last_at, now): shared[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
+    for k in due_missing(last_at, now): ops[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
     # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely).
     if (jp or 0) > 12_000_000_000:  # above 12 tỷ the Lotto 5/35 jackpot is shared out ("kỳ chia giải"), lower tiers pay far more
         shared['lotto_split'] = f'Lotto 5/35 jackpot hiện {jp:,} đ (> 12 tỷ): kỳ tới có thể là kỳ chia giải.'.replace(',', '.')
     for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
-        shared[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
+        ops[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
     emails = {r['owner']: r['email'] for r in db.get('settings', {'select': 'owner,email'})}
-    alerts = per_user(wins, shared, emails)
+    members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
+    alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
     prev = db.get('sync_runs', {'select': 'summary->alerts', 'order': 'id.desc', 'limit': 1})
     prev = (prev[0].get('alerts') if prev else None) or {}
     if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
@@ -449,7 +458,7 @@ def selftest():
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
     assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:06'
     assert draw_time('bingo18', 195384, datetime.date(2026, 11, 9)) == '18:18'  # seen on MoMo
-    assert after_tax(50_000_000) == 46_000_000
+    assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order
     assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': q}}, 'max3dpro')[0] == 'verified'
@@ -457,7 +466,7 @@ def selftest():
     assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3d')[0] == 'verified'
     m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
     assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
-    assert per_user({'a': {'win:1': 'x'}}, {'missing:k': 'm'}, {'a': 'a@x', 'b': None}) == {'a': {'missing:k': 'm', 'win:1': 'x'}, 'b': {'missing:k': 'm'}}  # wins stay per owner, shared alerts reach everyone
+    assert per_user({'a': {'win:1': 'x'}}, {'split': 's'}, {'a': 'a@x', 'b': None}, {'missing:k': 'm'}, {'a'}) == {'a': {'split': 's', 'missing:k': 'm', 'win:1': 'x'}, 'b': {'split': 's'}}  # wins per owner, split for all, ops for admins
     fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
     lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
     assert lt[993]['numbers'] == [6, 10, 23, 25, 33, 5] and lt[994]['date'] == datetime.date(2026, 11, 7) and lt[994]['jackpot'] == 7_025_242_500 and cur == 6_929_145_000, (lt, cur)

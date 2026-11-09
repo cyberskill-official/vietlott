@@ -26,7 +26,7 @@ export type Community = {
   spent_total: number | null; spent_settled: number | null; returned_total: number | null; on_budget: { n: number; of: number } | null;
 };
 export type FeedItem = { key: string; kind: 'win' | 'draw'; nickname: string | null; game: GameCode; draw_id: number | null; prize_label: string | null; amount: number | null; at: string; numbers: any[] | null; cheers: number; mine: boolean };
-export type Ctx = { user: User | null; profile: Profile; pools: Pool[]; community: Community; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; conflicts: Record<string, number>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
+export type Ctx = { user: User | null; profile: Profile; pools: Pool[]; community: Community; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = { at: number; jackpots: Jackpots };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
@@ -51,7 +51,6 @@ export async function loadCtx(): Promise<Ctx> {
   const me = user?.user_metadata?.app === APP ? user : null;
   const today = vnDate(Date.now());
   const pub = Promise.all([
-    q(supabase.from('vietlott_draws').select('game').eq('status', 'conflict')),
     q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
     // ponytail: last 1000 crawls with jackpots (≈ 11 months at 3/day); older released draws would show as "không chơi" again.
@@ -79,7 +78,7 @@ export async function loadCtx(): Promise<Ctx> {
       roster: await q(supabase.rpc('vietlott_pool_roster', { p_pool: x.id })) as Pool['roster'],
     })))),
   ]) : Promise.resolve([[], [], [], null, []] as const);
-  const [[conflicts, runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
+  const [[runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
   const s = srow as Record<string, any> | null;
   const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, feePct: s.fee_pct ?? 0, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
@@ -92,7 +91,6 @@ export async function loadCtx(): Promise<Ctx> {
     tickets: tickets as Ticket[],
     settlements: Object.fromEntries((settlements as Settlement[]).map((x) => [x.ticket_id, x])),
     last: Object.fromEntries(DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(([, v]) => v)),
-    conflicts: (conflicts as { game: string }[]).reduce<Record<string, number>>((a, r) => ((a[r.game] = (a[r.game] ?? 0) + 1), a), {}),
     lastSync: (runs as any[])[0]?.ran_at ?? null,
     signal: (sig as any[])[0]?.signal ?? { max3d: null, max3dpro: null },
     jackpotRuns: (jruns as any[]).map((r) => ({ at: Date.parse(r.ran_at), jackpots: r.jackpots as Jackpots })).reverse(),
@@ -190,18 +188,6 @@ export function ledger(ctx: Ctx, now: number) {
   return { rows, cost, actual, net: actual - cost, n };
 }
 
-/** Per data game: last known draw and how many scheduled draws since then still have no result (handoff §4.5). */
-export function syncState(ctx: Ctx, now: number) {
-  return DATA_GAMES.map((g) => {
-    const l = ctx.last[g]; let missing = 0;
-    if (l && g !== 'bingo18') {
-      const lastAt = slotOf(g, l.draw_date, slotIndexOfDraw(g, l.draw_id)).drawAt;
-      missing = slotsBetween(g, l.draw_date, vnDate(now)).filter((s) => s.drawAt > lastAt && s.drawAt <= now).length;
-    }
-    return { game: g, last: l, missing, conflicts: ctx.conflicts[g] ?? 0 };
-  });
-}
-
 // ---- formatting
 export const fmtVN = (ms: number, sec = false) => { const p = vnParts(ms); return `${pad(p.d)}/${pad(p.m)}/${p.y} ${pad(p.h)}:${pad(p.mi)}${sec ? ':' + pad(p.s) : ''}`; };
 export const fmtTime = (ms: number) => fmtVN(ms).slice(11);
@@ -229,7 +215,7 @@ export function pickText(p: Pick) {
   return `1 số: ${p.bet.num}`;
 }
 export const STATUS_WORD: Record<string, string> = {
-  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính (chưa có nguồn web xác nhận)', settled: 'đã quyết toán', conflict: 'nguồn mâu thuẫn', skipped: 'không chơi',
+  open: 'chờ quay', unverified: 'đã quay, chưa có kết quả', provisional: 'tạm tính', settled: 'đã quyết toán', conflict: 'đang xác minh kết quả', skipped: 'không chơi',
 };
 
 // ---- results (Kết quả) and manual entry

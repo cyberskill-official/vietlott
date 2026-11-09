@@ -58,7 +58,7 @@ export default function SettingsPage() {
           <li>Giờ mua quyết định kỳ nào mua được trong phiên duy nhất mỗi ngày: trước 12:28 mua được cả Lotto 13:00; từ 12:30 đến 17:43 mua được mọi kỳ 18:00 và Lotto 21:00; sau 17:45 chỉ còn Lotto 21:00 và Bingo18. Bảng kế hoạch bên dưới cập nhật theo giờ này.</li>
           <li>Phí thanh toán: MoMo thu 3% trên tiền vé (vé 10.000 đ trả 10.300 đ). Phí được tính vào chi phí và ngân sách, ghi theo từng vé lúc bấm “Đã mua”.</li>
           <li>Email nhận thông báo khi trúng thưởng hoặc thiếu kết quả, và là địa chỉ trong tệp nhắc lịch .ics.</li>
-          <li>Power và Mega luôn tránh bộ số phổ biến (toàn số ≤ 31, dãy liên tiếp, cấp số cộng): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn. Mã sinh bộ số: {d.salt}.</li>
+          <li>Power và Mega luôn tránh bộ số phổ biến (toàn số ≤ 31, dãy liên tiếp, cấp số cộng): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn.</li>
         </ul></details>
       </section>
 
@@ -94,7 +94,7 @@ export default function SettingsPage() {
           <li>Để trống “số vé tối đa” = mọi kỳ mua được, theo thứ tự ưu tiên hoàn trả; hết ngân sách thì trò xếp sau được chia đều các kỳ còn lại.</li>
           <li>Jackpot tối thiểu: khi jackpot hiện tại thấp hơn ngưỡng, các kỳ còn lại trong tháng của trò đó không mua và ngân sách đó dồn cho trò xếp sau (kỳ đã qua giữ nguyên).</li>
           <li>Kỳ chia giải Lotto 5/35 (jackpot vượt 12 tỷ không ai trúng, kỳ 21:00 hôm sau chia toàn bộ quỹ cho giải Nhất đến Năm): mua số vé đã đặt cho kỳ đó, lấy từ ngân sách còn trống rồi từ các kỳ Lotto cuối tháng.</li>
-          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có dữ liệu jackpot từ crawler: hai quy tắc này chưa tác động.'}</li>
+          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_next ? '; kỳ Lotto 21:00 sắp tới là kỳ chia giải' : ''}.` : 'Chưa có số jackpot hiện tại: hai quy tắc này chưa tác động.'}</li>
         </ul></details>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn" type="button" onClick={save}>Lưu thiết lập</button>
@@ -125,7 +125,7 @@ export default function SettingsPage() {
 
       <details className="more fold-sec">
         <summary><h2>Sao lưu</h2></summary>
-        <p className="meta">Xuất vé, kết quả nhập tay và thiết lập ra .json. Nhập nhận cả tệp sao lưu của artifact cũ. Vé của kỳ đã qua giờ khóa không nhập lại được (quy tắc khóa bán).</p>
+        <p className="meta">Xuất vé, kết quả nhập tay và thiết lập ra .json. Vé của kỳ đã qua giờ khóa không nhập lại được (quy tắc khóa bán).</p>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn ghost" type="button" onClick={exportJson}><Icon name="download" />Xuất .json</button>
           <label className="btn ghost"><Icon name="upload" />Nhập .json<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>

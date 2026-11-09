@@ -23,7 +23,7 @@ export default function Methods() {
     <>
       <h1>Phương pháp</h1>
       <p className="meta lede">Mỗi trò đang chọn số theo cách nào, và vì sao. Tính lại lúc {fmtVN(Date.parse(m.computedAt))}.</p>
-      <details className="more hint"><summary>Đọc kết luận thế nào</summary><p className="meta">Bảng tính trên các kỳ đã có kết quả (không tính kỳ nguồn mâu thuẫn). Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p></details>
+      <details className="more hint"><summary>Đọc kết luận thế nào</summary><p className="meta">Bảng tính trên các kỳ đã có kết quả. Không có cơ sở để kỳ vọng có lãi: ngay cả tín hiệu đạt ngưỡng cũng chỉ giảm mức lỗ kỳ vọng.</p></details>
       <ul className="methods">
       {ORDER.map((g) => {
         const e = m[g]; if (!e) return null; const fv = (v: number) => (e.kind === 'lotto' ? dec(v, 3) : pct(v)); const fh = (v: number) => (v > 0 ? '+' : '') + fv(v);
