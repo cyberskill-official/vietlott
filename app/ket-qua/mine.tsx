@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
 import { MonthReport } from './month';
+import { MyStats } from './stats';
 import type { Pick } from '@/lib/picks';
 import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
 
@@ -28,6 +29,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
         <div className="tally__item"><span className={`tally__v num ${L.net < 0 ? 'neg' : L.net > 0 ? 'pos' : ''}`}>{fmtMoney(L.net)}</span><span className="tally__l">{L.net < 0 ? 'đang lỗ' : L.net > 0 ? 'đang lãi' : 'hòa vốn'}</span></div>
       </div>
       <MonthReport ctx={ctx} rows={L.rows} now={now} />
+      <MyStats ctx={ctx} rows={L.rows} now={now} />
       <details className="more hint"><summary>Tiền chi và tiền nhận được tính thế nào?</summary><p className="meta">Tiền chi là giá vé, cộng phí nếu bạn trả qua MoMo. Tiền nhận là tiền thưởng sau thuế, ứng dụng tự tính theo số tiền Vietlott đã trả cho vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” cạnh số tiền để ghi lại.</p></details>
       <ul className="tks">
         {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}

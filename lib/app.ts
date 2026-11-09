@@ -240,6 +240,25 @@ export function pickText(p: Pick) {
   if ('a' in p) return `${p.a} ${p.b}`;
   return `1 số: ${p.bet.num}`;
 }
+/** "Thống kê của tôi" from the ledger: months in a row within budget (counting back from this month, a month with no tickets
+ *  counts as within), the biggest prize, and per game: tickets with a result, how many won, and money back per 10.000 đ
+ *  (the page sets it against the game's average from expectedReturn, as Phương pháp shows it). */
+export function myStats(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, rows: LedgerRow[], now: number) {
+  const mine = rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
+  const first = mine.map((r) => r.t.draw_date).sort()[0];
+  let streak = 0;
+  if (first) for (let { y, m } = vnParts(now); `${y}-${pad(m)}` >= first.slice(0, 7); m === 1 ? (y--, m = 12) : m--) {
+    const key = `${y}-${pad(m)}`, spent = mine.filter((r) => r.t.draw_date.startsWith(key)).reduce((a, r) => a + r.t.stake + (r.t.fee ?? 0), 0);
+    if (spent > settingsFor(ctx.history, y, m, ctx.settings).budget) break; streak++;
+  }
+  const best = mine.reduce<(typeof mine)[number] | null>((b, r) => (r.got > (b?.got ?? 0) ? r : b), null);
+  const games = GAME_ORDER.map((g) => {
+    const done = mine.filter((r) => r.t.game === g && hasResult(r.status)), spent = done.reduce((a, r) => a + r.t.stake, 0), got = done.reduce((a, r) => a + r.got, 0);
+    return { game: g, n: done.length, won: done.filter((r) => r.got > 0).length, back: spent ? Math.round((got / spent) * 1000) * 10 : null };
+  }).filter((x) => x.n > 0);
+  return { streak, best, games, tickets: mine.length };
+}
+
 // ---- state machines: each answers "what is this thing now?" in one place, rules checked in the order listed
 /** A planned (or off-plan) ticket on Lịch chơi:
  *  bought (a ticket is recorded) → skip (released: its jackpot is too small, never bought) → missed (sale closed, not
