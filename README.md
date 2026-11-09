@@ -22,7 +22,8 @@ decisions that changed it along the way.
   30 draws, guests too), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
   every game, 30 at a time with "Xem thêm". `/so-ve` redirects here.
 - **Phương pháp**: money back per 10.000 đ for each game, the four things the app does about it (with 3 years of
-  Power and Mega jackpots against the size worth buying), the number-picking
+  Power and Mega jackpots against the size worth buying), "Nếu 22 tháng qua chơi theo từng kiểu" (each strategy
+  replayed on the real draws: money back against the expected level), the number-picking
   methods tested and rejected, and the full statistics folded.
 - **Thiết lập**: the plan wizard (budget, buying time, strategy, per-game switches; the "Áp dụng kế hoạch" bar follows
   the screen while there are unapplied changes; "Nếu chơi như vậy 1 năm thì sao?" plays the plan's year 400 times),
@@ -197,7 +198,8 @@ Each has one function or type that answers "what state is this in now?". Change 
 ## Alerts and maintenance
 - **Emails** (Resend, optional):
   - One message per user per crawl, to that user's `vietlott_settings.email`, with only the alerts new since the last
-    run (`summary.alerts`): their wins and the Lotto split-draw warning.
+    run (`summary.alerts`): their wins, the Lotto split-draw warning, and "sắp có ngày chia giải" once the Lotto jackpot reaches 11 tỷ (with how
+    much to set aside for the plan's split-day tickets; Lịch chơi shows the same notice).
   - Operator alerts go only to emails in `vietlott_members`: results missing after 3 h, source conflicts, and
     prize-table mismatches (a fixed tier of Power, Mega or Lotto paid ≠ `PRIZES`, last 3 draws, Lotto split days
     excluded; `prize_mismatches`).
@@ -226,6 +228,10 @@ Each has one function or type that answers "what state is this in now?". Change 
   1 h old and the site still runs another commit (Vercel skipped two merges silently in 11/2026).
 - **Watchdog** (`.github/workflows/maintenance.yml`, daily): fails the job and emails `NOTIFY_EMAIL` when the last crawl
   is more than 36 h old. Players see a plain "Kết quả chưa được cập nhật" notice.
+- **Backtest** (`maintenance.yml`, with the backup): `scripts/backtest.ts` replays each strategy on the last 24 complete
+  months (from 1/2025) with 1.000.000 đ a month, buying at 17:30 and the app's own picks, settles with `lib/prizes.ts`
+  (and the paid prize table for jackpots and Lotto split days), and stores `summary.backtest` on the newest sync run.
+  `--dry-run` prints without writing.
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch):
   - They cover settings and their history, tickets, settlements, profiles, reactions and manual results.
   - `maintain.py restore DIR` upserts them back; older backups without the newer files are skipped per file.

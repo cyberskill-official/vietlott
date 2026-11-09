@@ -25,6 +25,13 @@ jobs:
       - name: Watchdog
         if: github.event.schedule != '53 1 * * 1'
         run: python crawler/maintain.py watchdog
+      - uses: actions/setup-node@v4
+        if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
+        with:
+          node-version: '24'
+      - name: Backtest (Phương pháp, 2 years by strategy)
+        if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backtest.ts
       - name: Backup
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         # ponytail: backups live on an orphan branch of this private repo, not a separate repo; git history keeps every week.

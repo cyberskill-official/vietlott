@@ -29,6 +29,33 @@ function JackpotChart({ series, need }: { series: { day: string; j: number }[]; 
     </figure>
   );
 }
+type BacktestData = { from: string; to: string; months: number; budget: number; buyTime: string; splitDays: number;
+  results: Record<'return' | 'steady' | 'jackpot', { tickets: number; spent: number; got: number; expected: number; best: { amount: number; label: string; game: keyof typeof GAMES; date: string } | null }> };
+const NAMES = { return: 'Ít lỗ nhất', steady: 'Trúng nhỏ đều', jackpot: 'Săn jackpot' } as const;
+const trieu = (v: number) => `${(v / 1e6).toFixed(1).replace('.', ',')} triệu`;
+/** Each strategy replayed on the real draws: spent, money back (bar, % of spent) and what it was expected to bring back
+ *  (the tick), with a line saying the real result is luck and the expected one is the method. */
+function Backtest({ bt }: { bt: BacktestData }) {
+  const m = (ym: string) => `${Number(ym.slice(5, 7))}/${ym.slice(0, 4)}`;
+  return (
+    <section className="section" aria-labelledby="bt-h">
+      <h2 id="bt-h">Nếu {bt.months} tháng qua chơi theo từng kiểu</h2>
+      <p className="meta">Từ {m(bt.from)} đến {m(bt.to)}, ngân sách {fmtMoney(bt.budget)} mỗi tháng, mua lúc {bt.buyTime}, bộ số như ứng dụng chọn, đối chiếu với kết quả thật (có {bt.splitDays} ngày Lotto chia giải). Chưa tính phí MoMo.</p>
+      <ul className="bt">
+        {(['return', 'steady', 'jackpot'] as const).map((k) => { const r = bt.results[k], pct = r.got / r.spent, exp = r.expected / r.spent; return (
+          <li key={k}>
+            <div className="bt__head"><b>{NAMES[k]}</b>{k === 'return' && <span className="tag ok">Gợi ý</span>}<span className="meta">{r.tickets} vé, chi {trieu(r.spent)}</span></div>
+            <div className="bt__bar" role="img" aria-label={`Nhận lại ${trieu(r.got)}, tức ${Math.round(pct * 100)}% tiền vé; kỳ vọng ${Math.round(exp * 100)}%`}>
+              <i style={{ width: `${Math.min(100, pct * 100)}%` }} /><span className="bt__exp" style={{ left: `${Math.min(100, exp * 100)}%` }} />
+            </div>
+            <p className="meta">Nhận lại <b className="num">{trieu(r.got)}</b> ({Math.round(pct * 100)}% tiền vé), lỗ {trieu(r.spent - r.got)}. Kỳ vọng {Math.round(exp * 100)}%.{r.best ? ` Giải lớn nhất: ${r.best.label}, ${GAMES[r.best.game].name}, ${fmtMoney(r.best.amount)}.` : ''}</p>
+          </li>
+        ); })}
+      </ul>
+      <p className="meta">Thanh màu là tiền thật nhận lại, vạch đen là mức kỳ vọng. Kết quả thật của một khoảng thời gian có may rủi; mức kỳ vọng mới cho biết kiểu chơi nào ít lỗ hơn về lâu dài. Kiểu nào cũng lỗ.</p>
+    </section>
+  );
+}
 type Methods = Record<string, Result> & { computedAt: string; market?: Market; special?: { special: number; ratio: number } | null };
 
 export default function MethodsPage() {
@@ -37,6 +64,12 @@ export default function MethodsPage() {
   useEffect(() => {
     supabase.from('vietlott_sync_runs').select('methods:summary->methods').not('summary->methods', 'is', null).order('id', { ascending: false }).limit(1)
       .then(({ data, error }) => (error ? setErr(error.message) : setM((data?.[0] as any)?.methods ?? null)));
+  }, []);
+  // "Nếu 2 năm qua chơi theo từng kiểu": the newest weekly backtest (scripts/backtest.ts)
+  const [bt, setBt] = useState<BacktestData | null>(null);
+  useEffect(() => {
+    supabase.from('vietlott_sync_runs').select('backtest:summary->backtest').not('summary->backtest', 'is', null).order('id', { ascending: false }).limit(1)
+      .then(({ data }) => setBt(((data?.[0] as any)?.backtest as BacktestData) ?? null));
   }, []);
   // the last 3 years of Power and Mega jackpots, one value per draw, for the charts under the meters
   const [jp, setJp] = useState<Record<'power655' | 'mega645', { day: string; j: number }[]> | null>(null);
@@ -89,6 +122,8 @@ export default function MethodsPage() {
         </ul>
         <p className="meta">Ngoài ra, với Power và Mega ứng dụng tránh các bộ số nhiều người hay chọn (như ngày sinh, dãy số liên tiếp), để nếu trúng jackpot thì ít phải chia với người khác.</p>
       </section>
+
+      {bt && <Backtest bt={bt} />}
 
       <section className="section" aria-labelledby="no-h">
         <h2 id="no-h">Những cách không có tác dụng</h2>

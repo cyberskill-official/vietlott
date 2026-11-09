@@ -699,3 +699,11 @@ html[data-text="lg"] { font-size: 112.5%; }
 .jchart__need { stroke: var(--color-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .jchart figcaption { margin-top: 4px; font-size: var(--text-xs); }
 .latest__head { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-xs); }
+/* Phương pháp → Nếu … tháng qua chơi theo từng kiểu: money back as a bar of the money spent, the expected level as a tick */
+.bt { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-md); }
+.bt__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
+.bt__head .meta { margin-left: auto; }
+.bt__bar { position: relative; height: 12px; margin: 6px 0 4px; border-radius: var(--radius-pill); background: var(--color-paper-3); }
+.bt__bar i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); }
+.bt__exp { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--color-ink); }
+.bt p { margin: 0; }
