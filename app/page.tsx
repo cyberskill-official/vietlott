@@ -1,6 +1,6 @@
 'use client';
-// Lịch chơi (was Hôm nay): the next ticket to buy, the split-day card, the month as a calendar of tickets, the chosen day's
-// tickets with one-tap buying. Guests get the public dashboard.
+// Lịch chơi (was Hôm nay): the next ticket to buy, the split-day card, the month in one line, a two-week strip of days, the
+// chosen day's tickets with one-tap buying. Guests get the public dashboard.
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCtx, useNow } from './hooks';
@@ -9,7 +9,7 @@ import { Clock } from './clock';
 import { Balls } from './balls';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import type { GameCode, Pick } from '@/lib/picks';
-import { Cells, Coverage, Feed, Upcoming, budgetLine, communityCells, upcoming } from './community';
+import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
 import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, jackpotText, jackpotsAt, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, todayRows, undo, undoMany, type Ctx, type Row } from '@/lib/app';
@@ -71,34 +71,28 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
 export default function Plan() {
   const { ctx, err, reload } = useCtx(); const now = useNow();
   const [busy, setBusy] = useState(''); const [actErr, setActErr] = useState('');
-  const [ym, setYm] = useState<[number, number] | null>(null); const [day, setDay] = useState<string | null>(null);
-  const [monthOpen, setMonthOpen] = useState(false);
+  const [day, setDay] = useState<string | null>(null);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   if (!ctx) return <p className="loading" role="status">Đang tính bộ số…</p>;
-  if (!ctx.user) return <Guest ctx={ctx} now={now} reload={reload} />;
+  if (!ctx.user) return <Guest ctx={ctx} now={now} />;
 
-  const today = vnDate(now), p = vnParts(now); const [y, m] = ym ?? [p.y, p.m];
+  const today = vnDate(now), p = vnParts(now);
   const rows = todayRows(ctx, now);
   const open = rows.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt); const next = open.find((r) => !r.slot.split);
   const split = rows.filter((r) => r.slot.split);
   // Count from the day the ledger starts (Thiết lập "Sổ vé tính từ ngày", else the first purchase): earlier planned draws were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = ctx.settings.startDate ?? first ?? today;
   const sel = day ?? today;
-  // Two weeks from today (or from the chosen day, when it was picked further away in the month view).
-  const stripStart = sel >= today && sel <= addDays(today, 13) ? today : sel;
-  const strip = Array.from({ length: 14 }, (_, i) => addDays(stripStart, i));
-  const months = [...new Set([...strip, sel, `${y}-${pad(m)}-01`, today].map((d) => d.slice(0, 7)))];
+  const strip = Array.from({ length: 14 }, (_, i) => addDays(today, i)); // two weeks from today
+  const months = [...new Set(strip.map((d) => d.slice(0, 7)))];
   const all = months.flatMap((ymd) => { const [yy, mm] = ymd.split('-').map(Number); return monthRows(ctx, yy, mm); }).filter((r) => r.ticket || r.slot.date >= start);
-  const month = all.filter((r) => r.slot.date.startsWith(`${y}-${pad(m)}`)), thisMonth = all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`));
-  const pick = (d: string, scroll = false) => { setDay(d); if (scroll) document.getElementById('day-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const thisMonth = all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`));
   const stale = !ctx.lastSync || now - Date.parse(ctx.lastSync) > 36 * 3600_000;
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');
     try { await f(); await reload(); } catch (e) { setActErr((e as Error).message); }
     setBusy('');
   }
-  const shift = (d: number) => { const t = new Date(Date.UTC(y, m - 1 + d, 1)); setYm([t.getUTCFullYear(), t.getUTCMonth() + 1]); };
-  const minYm = (ctx.settings.startDate ?? today).slice(0, 7), thisYm = `${y}-${pad(m)}`;
 
   return (
     <>
@@ -130,11 +124,11 @@ export default function Plan() {
 
       <Summary ctx={ctx} rows={thisMonth} m={p.m} now={now} />
       <section className="section strip" aria-label="Hai tuần tới">
-        <Strip key={stripStart}>
+        <Strip>
           {strip.map((d) => {
             const rs = all.filter((r) => r.slot.date === d && (r.ticket || !r.slot.released));
             return (
-              <li key={d}><button type="button" className={`strip__d${d === today ? ' is-today' : ''}${d === sel ? ' is-sel' : ''}`} aria-pressed={d === sel} onClick={() => pick(d)}
+              <li key={d}><button type="button" className={`strip__d${d === today ? ' is-today' : ''}${d === sel ? ' is-sel' : ''}`} aria-pressed={d === sel} onClick={() => setDay(d)}
                 aria-label={`${dayLabel(d, now)}: ${rs.length ? `${rs.length} vé, đã mua ${rs.filter((r) => r.ticket).length}` : 'không có vé'}${rs.some((r) => r.slot.split) ? ', ngày Lotto chia giải' : ''}`}>
                 <span className="strip__w">{d === today ? 'Nay' : WEEK[(new Date(Date.parse(d)).getUTCDay() + 6) % 7]}</span>
                 <span className="strip__n num">{Number(d.slice(8))}</span>
@@ -146,16 +140,6 @@ export default function Plan() {
         <p className="cal__legend meta" aria-hidden="true"><span><i className="dot is-open" /> cần mua</span><span><i className="dot is-bought" /> đã mua</span><span><i className="dot is-missed" /> bỏ lỡ</span><span><span className="cal__star"><Icon name="star" /></span> ngày Lotto chia giải</span></p>
       </section>
       <Day ctx={ctx} rows={all.filter((r) => r.slot.date === sel)} date={sel} now={now} busy={!!busy} act={act} top={next && `${next.game}_${next.slot.key}`} />
-      <details className="more fold-sec" open={monthOpen} onToggle={(e) => setMonthOpen((e.target as HTMLDetailsElement).open)}>
-        <summary><h2>Xem cả tháng</h2><span className="meta">tháng {m}/{y}</span></summary>
-        {monthOpen && <Calendar rows={month} y={y} m={m} now={now} sel={sel} onSel={(d) => pick(d, true)} prev={thisYm > minYm ? () => shift(-1) : undefined} next={() => shift(1)} />}
-      </details>
-
-      <details className="more fold-sec">
-        <summary><h2>Cả nhà</h2><span className="meta">{communityCells(ctx.community)[0].v} mua hôm nay</span></summary>
-        <div className="band"><div className="band__group"><Cells items={communityCells(ctx.community)} /></div><p className="meta band__foot">{budgetLine(ctx.community)}</p></div>
-        <div className="duo"><Feed ctx={ctx} reload={reload} /><Coverage c={ctx.community} /></div>
-      </details>
     </>
   );
 }
@@ -243,34 +227,6 @@ function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now:
   );
 }
 
-/** The whole month (folded under "Xem cả tháng"): pick a day to see its tickets above. */
-function Calendar({ rows, y, m, now, sel, onSel, prev, next }: { rows: Row[]; y: number; m: number; now: number; sel: string; onSel: (d: string) => void; prev?: () => void; next: () => void }) {
-  const today = vnDate(now), last = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
-  return (
-    <div className="cal">
-      <div className="cal__head">
-        <button className="iconbtn" type="button" onClick={prev} disabled={!prev} aria-label="Tháng trước"><Icon name="left" /></button>
-        <h3>Tháng {m}/{y}</h3>
-        <button className="iconbtn" type="button" onClick={next} aria-label="Tháng sau"><Icon name="right" /></button>
-      </div>
-      <ol className="cal__grid">
-        {WEEK.map((w) => <li key={w} className="cal__w" aria-hidden="true">{w}</li>)}
-        {Array.from({ length: lead }, (_, i) => <li key={`b${i}`} aria-hidden="true" />)}
-        {Array.from({ length: last }, (_, i) => {
-          const d = `${y}-${pad(m)}-${pad(i + 1)}`; const rs = rows.filter((r) => r.slot.date === d && (r.ticket || !r.slot.released));
-          return (
-            <li key={d}><button type="button" className={`cal__d${d === today ? ' is-today' : ''}${d === sel ? ' is-sel' : ''}${d < today ? ' is-past' : ''}`} aria-pressed={d === sel}
-              aria-label={`${i + 1}/${m}: ${rs.length ? `${rs.length} vé, đã mua ${rs.filter((r) => r.ticket).length}` : 'không có vé'}${rs.some((r) => r.slot.split) ? ', ngày Lotto chia giải' : ''}`} onClick={() => onSel(d)}>
-              <span className="cal__n num">{i + 1}</span>
-              <Dots rows={rs} now={now} />
-            </button></li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
 /** The chosen day's tickets: buy, undo, or what happened; skipped draws in one line; a split day as one line. */
 function Day({ ctx, rows, date, now, busy, act, top }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
@@ -350,8 +306,8 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
   );
 }
 
-/** Public dashboard for guests: what the app is, the household's aggregates, feed, coverage, next draws. */
-function Guest({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void }) {
+/** Public dashboard for guests: what the app is, how to use it, next draws, money back per 10.000 đ. */
+function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
   const first = upcoming(ctx, now)[0];
   return (
     <>
@@ -377,9 +333,6 @@ function Guest({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void
         <p className="meta">Trung bình lâu dài, sau thuế. Dưới 10.000 đ là lỗ.</p>
         <ReturnBars cur={jackpotsAt(ctx)(now)} />
       </section>
-      <h2>Cả nhà</h2>
-      <div className="band"><div className="band__group"><Cells items={communityCells(ctx.community)} /></div><p className="meta band__foot">{budgetLine(ctx.community)}</p></div>
-      <div className="duo"><Feed ctx={ctx} reload={reload} /><Coverage c={ctx.community} /></div>
     </>
   );
 }

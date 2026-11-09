@@ -232,7 +232,7 @@ function Community({ profile, onSaved }: { profile: { nickname: string | null; s
   }
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <p className="meta">Biệt danh hiện trên Bảng tin khi bạn trúng, nếu bạn bật “Chia sẻ khi trúng”. Số tiền và vé của bạn không hiện ở nơi nào khác.</p>
+      <p className="meta">Biệt danh hiện ở mục “Cả nhà trúng thưởng” (trang Kết quả) khi bạn trúng, nếu bạn bật “Chia sẻ khi trúng”. Số tiền và vé của bạn không hiện ở nơi nào khác.</p>
       <div className="form">
         <label className="field"><span>Biệt danh (2 đến 24 ký tự)</span><input className="input" minLength={2} maxLength={24} value={nick} onChange={(e) => setNick(e.target.value)} /></label>
         <label className="done"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /><span>Chia sẻ khi trúng</span></label>

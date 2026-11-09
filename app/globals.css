@@ -269,34 +269,18 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .modal .auth > .balls, .modal .auth > h1 { padding-right: 44px; }
 .empty .done { margin-top: var(--space-md); }
 
-/* ---- home: guest hero, overview band (mine + Cả nhà), feed and coverage side by side */
+/* ---- guest hero; the shared-wins feed (Kết quả) */
 .hero { padding: var(--space-md) 0 var(--space-xs); display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-lg); align-items: center; }
 .hero__text { display: grid; gap: var(--space-sm); }
 .hero__draw { grid-template-columns: 1fr; margin: 0; }
 .hero__draw .next__clock { justify-items: start; text-align: left; }
 .hero h1 { font-size: var(--text-3xl); max-width: 20ch; }
 .hero .lede { margin: 0; }
-.band { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: var(--space-sm) var(--space-lg); margin-top: var(--space-md); padding: var(--space-md) 0; border-top: 1px solid var(--color-rule); border-bottom: 1px solid var(--color-rule); }
-.band__group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2xs) var(--space-md); align-content: start; }
-.band__group h2 { grid-column: 1 / -1; margin: 0 0 var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); }
-.band__item { display: flex; flex-direction: column; gap: var(--space-3xs); min-width: 0; }
-.band__v { font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); letter-spacing: var(--tracking-display); line-height: 1.2; overflow-wrap: anywhere; }
-.band__l { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.35; }
-.band__foot { grid-column: 1 / -1; }
-.duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0 var(--space-lg); align-items: start; }
 .feed { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; }
 .feed li { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) 0; border-top: 1px solid var(--color-rule); font-size: var(--text-sm); }
 .feed__body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
 .btn.cheer { width: auto; padding: 0 var(--space-sm); gap: var(--space-2xs); }
 .btn.cheer[aria-pressed="true"] { background: var(--color-accent-soft); box-shadow: inset 0 0 0 1px var(--color-accent); color: var(--color-accent); }
-.cover { margin-top: var(--space-md); }
-.cover h3 { font-size: var(--text-sm); }
-.cover > .meta { margin-top: var(--space-2xs); }
-.cover__grid { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 3px; max-width: calc(var(--cols) * 2.6rem); }
-.cover__grid li { display: grid; place-items: center; min-height: 26px; padding: 1px; border-radius: 6px; background: var(--game-soft); color: var(--game-text); font-size: var(--text-xs); font-weight: 600; line-height: 1.2; text-align: center; }
-.cover__grid li.on { background: var(--game-fill); color: var(--game-on); }
-.cover__grid li small { font-size: 0.6875rem; font-weight: 500; }
-.cover__grid[style*="--cols: 5"] { max-width: none; }
 
 .code { padding: 1px var(--space-xs); border-radius: 6px; background: var(--color-paper-2); color: var(--color-ink); font-family: var(--font-display); font-weight: 700; letter-spacing: 0.08em; user-select: all; }
 .stack-sm { display: grid; gap: var(--space-3xs); }
@@ -321,7 +305,6 @@ details.more > .scroll { margin-top: var(--space-xs); }
 details.fold-sec > summary { width: 100%; min-height: 48px; gap: var(--space-sm); }
 .fold-sec > summary h2 { margin: 0; color: var(--color-ink); font-size: var(--text-lg); }
 details.fold-sec > summary .meta { margin-left: auto; }
-.fold-sec .band { margin-top: 0; }
 .fine { margin-top: var(--space-xl); }
 /* motion: one entrance for the page, balls drop in on the hero, a bought ticket's check pops */
 .panel > * { animation: rise var(--dur-enter) var(--ease-out) both; }
@@ -358,7 +341,6 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .hero { grid-template-columns: 1fr; }
   .hero h1 { font-size: var(--text-2xl); }
   .next .stub { min-width: 72px; height: 46px; }
-  .band__v { font-size: var(--text-md); }
   .fold td:has(> .stack-sm) { display: block; } /* multi-line cells (Hội table): label on its own line, values below */
   .fold td:has(> .stack-sm)::before { display: block; margin-bottom: var(--space-3xs); }
   /* wide tables → one card per row, each cell labelled by its data-l */
@@ -448,24 +430,6 @@ details.method > summary .game { flex: none; }
 .seg button { min-height: 36px; padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-ink-2); font-weight: 600; font-size: var(--text-sm); }
 .seg button + button { border-left: 1px solid var(--color-rule); }
 .seg button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
-.cal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
-.cal__head h2 { margin: 0; }
-.cal__stats { display: flex; align-items: center; gap: var(--space-lg); margin: var(--space-sm) 0; }
-.cal__stat { display: grid; }
-.cal__stat .num { font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); }
-.ring { --p: 0; display: inline-grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: conic-gradient(var(--color-accent) calc(var(--p) * 360deg), var(--color-paper-3) 0); flex: none; }
-.ring > span { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: var(--color-card); font-weight: 700; font-size: var(--text-md); }
-.ring small { font-size: var(--text-xs); }
-.ring small { color: var(--color-muted); font-weight: 500; }
-.cal__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.cal__w { text-align: center; font-size: var(--text-xs); color: var(--color-muted); font-weight: 600; padding-bottom: 2px; }
-.cal__d { position: relative; width: 100%; min-height: 56px; display: grid; align-content: space-between; justify-items: center; gap: 2px; padding: 6px 2px; border: 1px solid var(--color-rule); border-radius: 10px; background: var(--color-card); color: var(--color-ink); transition: background-color var(--dur-micro), border-color var(--dur-micro); }
-.cal__d:hover { background: var(--color-paper-2); }
-.cal__d.is-past { background: var(--color-paper-2); }
-.cal__d.is-past .cal__n { color: var(--color-muted); }
-.cal__d.is-today { border: 2px solid var(--color-accent); }
-.cal__d.is-sel { background: var(--color-accent-soft); border-color: var(--color-accent); }
-.cal__n { font-size: var(--text-sm); font-weight: 600; }
 .cal__star { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: var(--color-warn); }
 .cal__star svg { width: 100%; height: 100%; fill: currentColor; }
 .cal__dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; min-height: 8px; }
@@ -482,7 +446,6 @@ details.method > summary .game { flex: none; }
 .dayrow__act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .dayrow .tag svg, .split .tag svg { width: 12px; height: 12px; fill: currentColor; }
 .skipline { margin-top: var(--space-xs); }
-@media (max-width: 48rem) { .cal__d { min-height: 48px; } }
 .buy__opts .seg { justify-self: start; }
 .cards__big { display: block; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; color: var(--color-accent); line-height: 1.1; }
 .cards li > .meta { margin: var(--space-2xs) 0 0; }
@@ -498,12 +461,6 @@ details.method > summary .game { flex: none; }
 .choice__games { display: flex; gap: 4px; }
 .choice__n b { font-size: var(--text-lg); font-family: var(--font-display); }
 
-/* ---- Lịch chơi on desktop: calendar and the chosen day side by side */
-.plan2 { display: grid; gap: var(--space-md); }
-.plan2 > .section { margin-top: 0; }
-@media (min-width: 64rem) { .plan2 { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; margin-top: var(--space-lg); } .plan2 .day { position: sticky; top: var(--space-md); } }
-.cal__stats .cal__stat:first-child { display: flex; align-items: center; gap: var(--space-xs); }
-.cal__d { aspect-ratio: 1 / .9; min-height: 0; }
 .buy__sum { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 600; }
 .buy__sum .meta { font-weight: 400; }
 /* ---- Thiết lập: games as a list with switches */
@@ -548,18 +505,6 @@ details.method > summary .game { flex: none; }
 /* day rows: game and time, then the numbers on their own line (3D+/Pro stubs and the Bingo caption were squeezed), then the action */
 .dayrow { grid-template-columns: auto minmax(0, 1fr); }
 .dayrow > .balls { grid-column: 1 / -1; }
-/* stats next to the ring: labels never break mid-phrase */
-.cal__stats { flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
-.cal__stat .meta { white-space: nowrap; }
-@media (max-width: 48rem) {
-  /* phone calendar: cells grow with their dots instead of letting a third dot fall out of the cell */
-  .cal__d { aspect-ratio: auto; min-height: 52px; padding: 5px 1px; }
-  .cal__dots { gap: 2px; }
-  .cal__dots .dot { width: 8px; height: 8px; border-width: 1.5px; }
-  .ring { width: 58px; height: 58px; }
-  .ring > span { width: 46px; height: 46px; font-size: var(--text-sm); }
-  .cal__stats { gap: var(--space-xs) var(--space-md); }
-}
 /* ---- Lịch chơi v2: one summary line, a two-week strip, the month folded */
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin-top: var(--space-md); }
 .summary__t { font-weight: 600; }
@@ -581,8 +526,6 @@ details.method > summary .game { flex: none; }
 .strip .cal__dots { min-height: 9px; gap: 2px; }
 .strip .dot { width: 8px; height: 8px; border-width: 1.5px; }
 .strip .cal__legend { margin-top: var(--space-xs); }
-.cal .cal__head h3 { margin: 0; }
-.cal { margin-top: var(--space-sm); max-width: 34rem; }
 .strip__wrap { display: flex; align-items: center; gap: 4px; }
 .strip__wrap .strip__days { flex: 1; min-width: 0; cursor: grab; user-select: none; }
 .strip__btn { width: 32px; height: 32px; }
@@ -647,3 +590,12 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 .next .buy__row { display: flex; }
 .next .buy__row .btn { width: auto; flex: none; padding-inline: var(--space-xl); }
 @media (max-width: 30rem) { .next .buy__row .btn { flex: 1 0 100%; } }
+/* phone day rows: a bought or missed ticket is two lines (game, time and status; then the numbers) instead of three;
+   a row with a button (buy, Hoàn tác) or a note keeps its action on its own line. Numbers a size smaller. */
+@media (max-width: 48rem) {
+  .dayrow { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px var(--space-xs); padding: 10px var(--space-sm); }
+  .dayrow > .balls { grid-row: 2; }
+  .dayrow:is(.is-done, .is-closed):not(:has(button, .dayrow__act .meta)) .dayrow__act { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  .dayrow .stub { min-width: 54px; height: 34px; font-size: var(--text-md); }
+  .dayrow .balls:not(.mini) .ball { min-width: 34px; height: 34px; font-size: var(--text-md); }
+}

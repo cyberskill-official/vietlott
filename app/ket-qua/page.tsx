@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
 import { DATA_GAMES, fmtId, fmtVN, missingDraws, supabase, type DataGame } from '@/lib/app';
 import { MyTickets } from './mine';
+import { Wins } from '../community';
 import { useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { ResultBalls } from '../balls';
@@ -38,6 +39,7 @@ export default function Results() {
     <div data-game={game}>
       <h1>Kết quả</h1>
       {ctx?.user && <MyTickets ctx={ctx} reload={reload} now={now} />}
+      {ctx && <Wins ctx={ctx} reload={reload} />}
       <h2 id="draws-h">Kết quả các kỳ quay</h2>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
         {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}

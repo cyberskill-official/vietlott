@@ -16,15 +16,8 @@ export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d
 /** Signed-in, registered account; null for a guest (public dashboard only). */
 export type User = { id: string; email: string };
 export type Profile = { nickname: string | null; share_wins: boolean };
-/** vietlott_community(date): aggregates only. Money fields are null until 3 people have bought. */
-export type Covered = number[] | { nums: number[]; special: number[] };
-export type Community = {
-  members: number; players: number; active_today: number; tickets_today: number;
-  lines_today: Partial<Record<GameCode, { lines: number; tickets: number; covered: Covered }>>;
-  spent_total: number | null; spent_settled: number | null; returned_total: number | null; on_budget: { n: number; of: number } | null;
-};
 export type FeedItem = { key: string; kind: 'win' | 'draw'; nickname: string | null; game: GameCode; draw_id: number | null; prize_label: string | null; amount: number | null; at: string; numbers: any[] | null; cheers: number; mine: boolean };
-export type Ctx = { user: User | null; profile: Profile; community: Community; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
+export type Ctx = { user: User | null; profile: Profile; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = { at: number; jackpots: Jackpots; signal?: Signal | null; market?: Market | null; bingo?: { date: string; first_id: number } | null };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
@@ -54,8 +47,7 @@ export async function loadCtx(): Promise<Ctx> {
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
     // ponytail: last 1000 crawls with jackpots (≈ 11 months at 3/day); older released draws would show as "không chơi" again.
     q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots,signal:summary->signal,market:summary->market,bingo:summary->bingo_ref').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
-    q(supabase.rpc('vietlott_community', { p_date: today })),
-    q(supabase.rpc('vietlott_feed', { p_limit: 6 })),
+    q(supabase.rpc('vietlott_feed', { p_limit: 40 })), // shared wins and draws mixed; Kết quả shows the wins
     Promise.all(DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1)))),
   ]);
   let srow: any = null;
@@ -72,7 +64,7 @@ export async function loadCtx(): Promise<Ctx> {
     q(supabase.from('vietlott_settings_history').select('effective_from,settings').order('effective_from')),
     q(supabase.from('vietlott_profiles').select('nickname,share_wins').maybeSingle()),
   ]) : Promise.resolve([[], [], [], null] as const);
-  const [[runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile]] = await Promise.all([pub, mine]);
+  const [[runs, sig, jruns, feed, lasts], [tickets, settlements, history, profile]] = await Promise.all([pub, mine]);
   setBingoRefs((jruns as any[]).flatMap((r) => (r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [])));
   const s = srow as Record<string, any> | null;
   const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, plan: s.plan } : DEFAULT_SETTINGS;
@@ -81,7 +73,7 @@ export async function loadCtx(): Promise<Ctx> {
   return {
     user: me ? { id: me.id, email: me.email ?? '' } : null,
     profile: (profile as Profile | null) ?? { nickname: null, share_wins: false },
-    community: community as Community, feed: feed as FeedItem[],
+    feed: feed as FeedItem[],
     settings, history: hist,
     tickets: tickets as Ticket[],
     settlements: Object.fromEntries((settlements as Settlement[]).map((x) => [x.ticket_id, x])),
