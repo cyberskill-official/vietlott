@@ -445,7 +445,6 @@ details.method > summary .game { flex: none; }
 .dayrow__t { color: var(--color-muted); font-size: var(--text-sm); }
 .dayrow__act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .dayrow .tag svg, .split .tag svg { width: 12px; height: 12px; fill: currentColor; }
-.skipline { margin-top: var(--space-xs); }
 .buy__opts .seg { justify-self: start; }
 .cards__big { display: block; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; color: var(--color-accent); line-height: 1.1; }
 .cards li > .meta { margin: var(--space-2xs) 0 0; }
@@ -595,7 +594,14 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 @media (max-width: 48rem) {
   .dayrow { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px var(--space-xs); padding: 10px var(--space-sm); }
   .dayrow > .balls { grid-row: 2; }
-  .dayrow:is(.is-done, .is-closed):not(:has(button, .dayrow__act .meta)) .dayrow__act { grid-column: 3; grid-row: 1; justify-content: flex-end; }
+  .dayrow > .dayrow__why { grid-column: 1 / -1; grid-row: 2; }
+  .dayrow:is(.is-done, .is-closed, .is-skip):not(:has(button, .dayrow__act .meta)) .dayrow__act { grid-column: 3; grid-row: 1; justify-content: flex-end; }
   .dayrow .stub { min-width: 54px; height: 34px; font-size: var(--text-md); }
   .dayrow .balls:not(.mini) .ball { min-width: 34px; height: 34px; font-size: var(--text-md); }
 }
+/* a draw the plan skips (jackpot too small): the card stays, greyed, with the reason in place of the numbers */
+.dayrow.is-skip { --game-fill: var(--color-muted); --game-soft: var(--color-paper-3); --game-text: var(--color-ink-2); background: var(--color-paper-2); }
+.dayrow__why { display: grid; gap: 4px; color: var(--color-muted); font-size: var(--text-sm); }
+.dayrow__why .meter { margin: 0; max-width: 26rem; }
+.dayrow__why .meter__l { color: var(--color-ink-2); }
+.dayrow__why .meter__b { height: 6px; }

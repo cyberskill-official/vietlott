@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
-import { eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
+import { breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, download, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
@@ -39,6 +39,9 @@ export default function SettingsPage() {
     for (const [g, G] of Object.entries(m.games)) for (const sl of G!.slots) if (!sl.released && sl.closeAt > now) { n++; r += expectedReturn(g as GameCode, jk(sl.closeAt), sl.split); }
     return { n, per10k: n ? Math.round((r / n) * 1000) * 10 : 0 };
   };
+  // "Ít lỗ nhất" says how big a jackpot must be, as of now: where a Power/Mega ticket returns as much as Max 3D/Bingo18.
+  const be = (g: 'power655' | 'mega645') => { const J = breakEven(g, cur, returnFloor({ ...d, plan: suggestPlan('return', d.budget) }, cur)); return J ? `từ khoảng ${fmtTy(J)}` : 'không mua'; };
+  const returnText = `Mua các trò ít lỗ nhất. Power chỉ mua khi jackpot ${be('power655')}, Mega ${be('mega645')} (hiện tại).`;
   const mp = planOf(d.plan);
   // This month from the day the ledger starts (as Lịch chơi counts): draws before it were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = d.startDate ?? first ?? vnDate(now);
@@ -109,7 +112,7 @@ export default function SettingsPage() {
                   <label key={x.st} className={`choice${base === x.st ? ' is-on' : ''}`}>
                     <input type="radio" name="strategy" checked={base === x.st} onChange={() => choose(x.st)} />
                     <span className="choice__t">{x.name}{x.st === 'return' && <span className="tag ok">Gợi ý</span>}</span>
-                    <span className="meta">{x.text}</span>
+                    <span className="meta">{x.st === 'return' ? returnText : x.text}</span>
                     <span className="choice__games">{PLAN_ORDER.filter((g) => suggestPlan(x.st, d.budget)[g]?.on).map((g) => <i key={g} className="dot is-bought" data-game={g} title={GAMES[g].name} />)}</span>
                     <span className="choice__n">Bỏ 10.000 đ, nhận lại trung bình <b className="num">{fmtMoney(m.per10k)}</b></span>
                     <span className="meta">{m.n} vé từ nay đến cuối tháng</span>

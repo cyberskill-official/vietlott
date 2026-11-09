@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
 import { fmtMoney, fmtPct, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
-import { expectedReturn, returnFloor, type Jackpots, type Market } from '@/lib/planner';
+import { breakEven, expectedReturn, returnFloor, type Market } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { useCtx } from '../hooks';
 import { ReturnBars, per10k } from '../returns';
@@ -13,14 +13,6 @@ const ORDER = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'
 const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
 const dec = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
 
-/** Money back per 10.000 đ ticket, rounded to 10 đ. */
-/** Smallest main jackpot (đ) at which a ticket of g returns at least `floor`, everything else as now; null if never (≤ 1.000 tỷ). */
-function breakEven(g: 'power655' | 'mega645', cur: Jackpots | null, floor: number): number | null {
-  const at = (J: number): Jackpots => ({ ...cur, ...(g === 'power655' ? { power655: { jackpot1: J, jackpot2: cur?.power655?.jackpot2 ?? null } } : { mega645: { jackpot: J } }) });
-  let lo = 0, hi = 1e12; if (expectedReturn(g, at(hi)) < floor) return null;
-  for (let k = 0; k < 50; k++) { const mid = (lo + hi) / 2; if (expectedReturn(g, at(mid)) >= floor) hi = mid; else lo = mid; }
-  return Math.ceil(hi / 1e9) * 1e9;
-}
 type Methods = Record<string, Result> & { computedAt: string; market?: Market; special?: { special: number; ratio: number } | null };
 
 export default function MethodsPage() {

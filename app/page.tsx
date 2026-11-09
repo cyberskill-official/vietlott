@@ -8,11 +8,12 @@ import { Icon } from './icons';
 import { Clock } from './clock';
 import { Balls } from './balls';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
+import { breakEven, returnFloor } from '@/lib/planner';
 import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, jackpotText, jackpotsAt, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, todayRows, undo, undoMany, type Ctx, type Row } from '@/lib/app';
+import { PICK_HINT, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, todayRows, undo, undoMany, type Ctx, type Row } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -257,9 +258,28 @@ function Day({ ctx, rows, date, now, busy, act, top }: { ctx: Ctx; rows: Row[]; 
         })}
         {splitRows.length > 0 && <li data-game="lotto535" className="dayrow"><span className="game">{GAMES.lotto535.name}</span><span className="dayrow__t num">{fmtTime(splitRows[0].slot.drawAt)}</span>
           <span className="tag wait"><Icon name="star" />Chia giải: {splitRows.length} vé, đã mua {splitRows.filter((r) => r.ticket).length}</span></li>}
+        {skipped.map((r) => <Skip key={`${r.game}_${r.slot.key}`} ctx={ctx} r={r} />)}
       </ul>
-      {skipped.length > 0 && <p className="meta skipline">Không mua: {skipped.map((r) => GAMES[r.game].name).join(', ')}. Jackpot còn nhỏ nên chưa đáng mua (mỗi 10.000 đ chỉ nhận lại khoảng {per10k(Math.max(...skipped.map((r) => r.rtp)))}).</p>}
     </section>
+  );
+}
+
+/** A jackpot draw the plan does not buy (its jackpot is too small to be worth it), greyed, with why: for Power and Mega the
+ *  jackpot now against the size that would make a ticket worth buying, and for all the money back per 10.000 đ. */
+function Skip({ ctx, r }: { ctx: Ctx; r: Row }) {
+  const g = r.game, j = r.jackpots, cur = g === 'power655' ? j?.power655?.jackpot1 : g === 'mega645' ? j?.mega645?.jackpot : null;
+  const need = (g === 'power655' || g === 'mega645') && cur ? breakEven(g, j, returnFloor(ctx.settings, j)) : null;
+  return (
+    <li data-game={g} className="dayrow is-skip">
+      <span className="game">{GAMES[g].name}</span>
+      <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}</span>
+      <span className="dayrow__why">
+        {cur && need ? <span className="meter"><span className="meter__l"><span>Jackpot đang <b className="num">{fmtTy(cur)}</b></span><span>cần khoảng <b className="num">{fmtTy(need)}</b></span></span>
+          <span className="meter__b" aria-hidden="true"><i style={{ '--w': Math.min(1, cur / need) } as React.CSSProperties} /></span></span> : null}
+        <span>{cur && need ? 'Bỏ' : 'Jackpot còn nhỏ: bỏ'} 10.000 đ chỉ nhận lại khoảng {per10k(r.rtp)}, chưa đáng mua.</span>
+      </span>
+      <span className="dayrow__act"><span className="status off">Không mua</span></span>
+    </li>
   );
 }
 
