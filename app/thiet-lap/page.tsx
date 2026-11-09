@@ -1,10 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
-import { breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
+import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, download, isPaused, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
@@ -30,11 +30,22 @@ export default function SettingsPage() {
   /** How this account signs in ('email' = with a password, 'google'), for Đổi/Đặt mật khẩu and Liên kết Google. */
   const [prov, setProv] = useState<string[] | null>(null);
   useEffect(() => { if (ctx?.user) supabase.auth.getUserIdentities().then(({ data }) => setProv(data?.identities.map((i) => i.provider) ?? [])); }, [ctx?.user?.id]);
+  // A plan shared as a link (?ke-hoach=) sits on top of the saved settings as unapplied changes until "Áp dụng" or "Bỏ thay
+  // đổi" (data reloads keep it); the link leaves the address so a page reload does not bring it back.
+  const shared = useRef<PlanSettings | null | 'unread'>('unread'); const [sharedAsk, setSharedAsk] = useState(false);
+  useEffect(() => { setSharedAsk(new URLSearchParams(location.search).has('ke-hoach')); }, []);
   useEffect(() => {
-    if (!ctx) return; const s = structuredClone(ctx.settings); const found = strategyOf(s.plan, s.budget);
-    setD(s); setSt(found); setBase(found ?? 'return');
+    if (!ctx) return; let s = structuredClone(ctx.settings);
+    if (shared.current === 'unread' && ctx.user) {
+      const link = readPlanLink(new URLSearchParams(location.search).get('ke-hoach')); shared.current = link;
+      if (new URLSearchParams(location.search).has('ke-hoach')) history.replaceState(null, '', location.pathname);
+      if (link) setMsg({ where: 'plan', bad: false, text: `Bạn đang xem kế hoạch được chia sẻ: ${fmtMoney(link.budget)} mỗi tháng, mua lúc ${link.buyTime}. Bấm “Áp dụng kế hoạch” để dùng, hoặc “Bỏ thay đổi” để giữ kế hoạch cũ.` });
+    }
+    if (shared.current && shared.current !== 'unread') s = { ...s, ...shared.current };
+    const found = strategyOf(s.plan, s.budget); setD(s); setSt(found); setBase(found ?? 'return');
   }, [ctx]);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
+  if (ctx && !ctx.user && sharedAsk) return <NeedsLogin title="Thiết lập" text="Bạn được chia sẻ một kế hoạch chơi. Đăng nhập (hoặc tạo tài khoản) để xem và áp dụng nó." />;
   if (ctx && !ctx.user) return <NeedsLogin title="Thiết lập" text="Chọn ngân sách, giờ mua và kiểu chơi; ứng dụng gợi ý kế hoạch từng tháng. Đăng nhập để lập kế hoạch." />;
   if (!ctx || !d) return <p className="loading" role="status">Đang tải thiết lập…</p>;
 
@@ -60,7 +71,7 @@ export default function SettingsPage() {
   const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
   const setBudget = (budget: number) => setD({ ...d, budget, plan: st ? suggestPlan(st, budget) : d.plan });
-  const revert = () => { const f = strategyOf(saved.plan, saved.budget); setD({ ...d, budget: saved.budget, buyTime: saved.buyTime, plan: structuredClone(saved.plan) }); setSt(f); setBase(f ?? 'return'); };
+  const revert = () => { shared.current = null; setMsg(null); const f = strategyOf(saved.plan, saved.budget); setD({ ...d, budget: saved.budget, buyTime: saved.buyTime, plan: structuredClone(saved.plan) }); setSt(f); setBase(f ?? 'return'); };
   const choose = (s: Strategy) => { setSt(s); setBase(s); setD({ ...d, plan: suggestPlan(s, d.budget) }); };
   const setPlan = (g: GameCode, patch: Partial<GamePlan>) => { setSt(null); set({ plan: { ...d.plan, [g]: { on: false, target: null, ...d.plan[g], ...patch } } }); };
   const dirty = d.budget !== saved.budget || d.buyTime !== saved.buyTime || JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
@@ -68,9 +79,19 @@ export default function SettingsPage() {
   const say = (where: 'plan' | 'notify', text: string, bad = false) => setMsg({ where, text, bad });
   const note = (where: 'plan' | 'notify') => msg?.where === where && <p className={`notice ${msg.bad ? 'is-error' : 'is-ok'}`} role="status"><Icon name={msg.bad ? 'alert' : 'check'} /><span>{msg.text}</span></p>;
 
+  /** Chia sẻ kế hoạch: the phone's share sheet (Zalo, Messenger…) where there is one, else the link is copied. */
+  async function share() {
+    const url = `${location.origin}/thiet-lap?ke-hoach=${planLink({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan }, st)}`;
+    const text = `Kế hoạch chơi Vietlott của mình: tối đa ${fmtMoney(d!.budget)} mỗi tháng${st ? `, kiểu “${STRATEGIES.find((x) => x.st === st)!.name}”` : ''}. Mở link để dùng thử trên Vietlott Fortune:`;
+    if (navigator.share) { try { await navigator.share({ title: 'Vietlott Fortune', text, url }); } catch { /* closed the sheet */ } return; }
+    let ok = await navigator.clipboard?.writeText(`${text} ${url}`).then(() => true, () => false);
+    if (!ok) { const f = Object.assign(document.createElement('textarea'), { value: `${text} ${url}` }); f.style.cssText = 'position:fixed;opacity:0'; document.body.append(f); f.select(); ok = document.execCommand('copy'); f.remove(); }
+    say('plan', ok ? 'Đã chép link kế hoạch: dán vào Zalo hoặc tin nhắn để gửi.' : url, !ok);
+  }
   async function apply() {
     const { error } = await saveSettings({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan });
     if (error) return say('plan', error.message, true);
+    shared.current = null;
     try { await saveHistory(d!, vnDate(Date.now())); } catch (e) { return say('plan', (e as Error).message, true); }
     say('plan', `Đã lưu. Lịch chơi từ hôm nay dùng kế hoạch mới; các ngày đã qua giữ nguyên.`); reload();
   }
@@ -172,7 +193,7 @@ export default function SettingsPage() {
         <div className={`done apply${dirty ? ' is-dirty' : ''}`}>
           <button className="btn" type="button" disabled={!dirty} onClick={apply}>Áp dụng kế hoạch</button>
           {dirty ? <><span className="meta">Bạn đã đổi kế hoạch, chưa áp dụng.</span><button className="linkish" type="button" onClick={revert}>Bỏ thay đổi</button></>
-            : <span className="meta">Đang dùng kế hoạch này.</span>}
+            : <><span className="meta">Đang dùng kế hoạch này.</span><button className="linkish" type="button" onClick={share}>Chia sẻ kế hoạch này</button></>}
         </div>
         {note('plan')}
         <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Vì sao ứng dụng chọn như vậy?</summary><ul className="plain meta">
