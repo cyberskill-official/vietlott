@@ -234,10 +234,13 @@ class Supa:
 
     def upsert(self, table, rows, on_conflict):
         if not rows: return
-        rows = uniform(rows); h = dict(self.h); h['Prefer'] = 'resolution=merge-duplicates,return=minimal'
-        for i in range(0, len(rows), 500):
-            r = requests.post(f'{self.url}/{PREFIX}{table}?on_conflict={on_conflict}', headers=h, data=json.dumps(rows[i:i + 500], default=str), timeout=120)
-            if r.status_code >= 300: raise RuntimeError(f'{table} upsert failed {r.status_code}: {r.text[:300]}')
+        rows = uniform(rows)
+        for i in range(0, len(rows), 500): self._post(table, rows[i:i + 500], on_conflict)
+
+    def _post(self, table, batch, on_conflict):
+        h = {**self.h, 'Prefer': 'resolution=merge-duplicates,return=minimal'}
+        r = requests.post(f'{self.url}/{PREFIX}{table}?on_conflict={on_conflict}', headers=h, data=json.dumps(batch, default=str), timeout=120)
+        if r.status_code >= 300: raise RuntimeError(f'{table} upsert failed {r.status_code}: {r.text[:300]}')
 
     def max_id(self, game):
         rows = self.get('draws', {'select': 'draw_id', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 1}); return rows[0]['draw_id'] if rows else 0
@@ -458,6 +461,52 @@ def notify(db, jp=None, split=None):
     return out
 
 
+class FakeDB(Supa):
+    """In-memory stand-in for PostgREST in selftest: get() applies eq./neq. filters, order .desc and limit; _post() rejects a
+    batch with mixed keys as PostgREST does (PGRST102, the 09/11/2026 crawl failure) and records what was written."""
+    def __init__(self, tables): self.t, self.posted = tables, collections.defaultdict(list)
+
+    def get(self, table, params):
+        rows = list(self.t.get(table, []))
+        for k, v in params.items():
+            if isinstance(v, str) and v.startswith(('eq.', 'neq.')):
+                op, val = v.split('.', 1); rows = [r for r in rows if (str(r.get(k)) == val) == (op == 'eq')]
+        if str(params.get('order', '')).endswith('.desc'): rows.sort(key=lambda r: r[params['order'][:-5]], reverse=True)
+        return rows[:params['limit']] if 'limit' in params else rows
+
+    def _post(self, table, batch, on_conflict):
+        if len({tuple(r) for r in batch}) > 1: raise RuntimeError(f'{table} upsert failed 400: PGRST102 All object keys must match')
+        self.posted[table] += batch
+
+
+def selftest_settle_notify():
+    """settle_tickets + notify end to end on FakeDB: a settled, an open and a conflicting ticket in one batch."""
+    now = datetime.datetime.now(VN); later = now + datetime.timedelta(days=1)
+    tk = lambda i, o, g, d, at, pick, stake=10000: {'id': i, 'owner': o, 'game': g, 'draw_date': d, 'draw_ti': 0, 'draw_id': None, 'draw_at': at, 'pick': pick, 'stake': stake, 'actual_won': None}
+    tickets = [tk('m3', 'a', 'max3d', '2026-11-09', '2026-11-09T18:00:00+07:00', {'num': '516'}, 20000),
+               tk('pw', 'b', 'power655', later.date().isoformat(), later.isoformat(), {'nums': [1, 2, 3, 4, 5, 6]}),
+               tk('mg', 'b', 'mega645', '2026-11-08', '2026-11-08T18:00:00+07:00', {'nums': [1, 2, 3, 4, 5, 6]})]
+    m3 = ['111', '222', '516'] + [f'{n:03d}' for n in range(300, 317)]
+    db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}], 'members': [{'email': 'A@x'}],
+                 'sync_runs': [{'id': 1, 'alerts': {}}],
+                 'draws': [{'game': 'max3d', 'draw_id': 1156, 'draw_date': '2026-11-09', 'draw_at': '2026-11-09T18:00:00+07:00', 'numbers': m3, 'status': 'verified', 'note': None},
+                           {'game': 'mega645', 'draw_id': 1586, 'draw_date': '2026-11-08', 'draw_at': '2026-11-08T18:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'conflict', 'note': 'xskt ≠ kqdt'}]})
+    try: db._post('settlements', [{'a': 1}, {'a': 1, 'b': 2}], 'x'); raise AssertionError('FakeDB must reject mixed keys')
+    except RuntimeError: pass
+    settle_tickets(db)  # raised PGRST102 before uniform()
+    st = {r['ticket_id']: r for r in db.posted['settlements']}
+    assert st['m3']['status'] == 'settled' and st['m3']['prize_label'] == 'Giải Nhất' and st['m3']['prize_rule'] == 700_000, st['m3']  # 20.000 đ stake: 2 × 350k
+    assert st['pw']['status'] == 'open' and st['pw']['prize_rule'] is None and st['mg']['status'] == 'conflict', st
+    for t in tickets: t['settlements'] = st[t['id']]
+    key = os.environ.pop('RESEND_API_KEY', None)  # never email from a test
+    try: out = notify(db, 13_000_000_000, '2026-11-12')
+    finally:
+        if key: os.environ['RESEND_API_KEY'] = key
+    assert 'win:m3' in out['a'] and not any(k.startswith('win:') for k in out['b']), out
+    assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'], out
+    assert 'conflict:mega645:1586' in out['a'] and not any(k.startswith(('conflict:', 'missing:')) for k in out['b']), out  # ops alerts: admins only
+
+
 def selftest():
     assert normalise('power655', {'result': [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
     assert normalise('power655', {'result': [1, 12, 21, 28, 30, 44]}) is None          # the known 6-number mis-crawl
@@ -489,6 +538,7 @@ def selftest():
     assert split_date([L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9), L('2026-09-08', '13:00:00', 17e9), L('2026-09-08', '21:00:00', 36e9)]) is None  # paid out
     assert split_date([L('2026-05-13', '13:00:00', 12.2e9), L('2026-05-14', '13:00:00', 15.2e9, 1)]) is None  # won before the split
     assert uniform([{'ticket_id': 'a', 'status': 'open'}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]) == [{'ticket_id': 'a', 'status': 'open', 'prize_rule': None}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]
+    selftest_settle_notify()
     assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order

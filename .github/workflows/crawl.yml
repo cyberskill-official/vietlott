@@ -14,7 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -r crawler/requirements.txt
-      - run: python crawler/crawl.py
+      - run: python crawler/crawl.py --selftest 2>&1 | tee "$RUNNER_TEMP/crawl.log"   # parsers, settlement and alerts on fixtures: no data is written if this fails
+      - run: python crawler/crawl.py 2>&1 | tee -a "$RUNNER_TEMP/crawl.log"   # bash -eo pipefail: a crawl error still fails the step
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -22,7 +23,16 @@ jobs:
           RESEND_FROM: ${{ secrets.RESEND_FROM }}           # optional: verified sender; default onboarding@resend.dev
       - uses: actions/setup-node@v4
         with: { node-version: '24' }
-      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/methods.ts   # strategy table + active signal -> latest sync_runs
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/methods.ts 2>&1 | tee "$RUNNER_TEMP/methods.log"   # strategy table, signal, market -> latest sync_runs
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - name: Email the failure
+        if: failure()
+        run: python crawler/maintain.py crawl-failed "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$RUNNER_TEMP/crawl.log" "$RUNNER_TEMP/methods.log"
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM: ${{ secrets.RESEND_FROM }}
+          NOTIFY_EMAIL: anh.trinh@phoenix-dx.com

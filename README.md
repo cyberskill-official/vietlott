@@ -115,6 +115,9 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   alerts new since the last run (`summary.alerts`): their wins and the Lotto split-draw warning; results missing after
   3 h and source conflicts go only to members (`vietlott_members`). Players never see sources or verification status:
   Kết quả shows the numbers ("đang xác minh" for a conflict), and manual entry is shown only to members. Daily reminder: a 17:30 Google Calendar event (or the .ics from Thiết lập).
+- **Crawl failure** (`crawl.yml`): the crawler selftest runs first (parsers, settlement and alerts on an in-memory
+  `FakeDB` that rejects mixed-key batches like PostgREST), so broken code never writes. If any step fails,
+  `maintain.py crawl-failed` emails `NOTIFY_EMAIL` the run link and the last log lines, secrets masked.
 - **Watchdog** (`.github/workflows/maintenance.yml`, daily): fails the job and emails `NOTIFY_EMAIL` when the last crawl
   is more than 36 h old. The app shows players a plain "kết quả chưa được cập nhật" notice.
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch): settings and their history, tickets, settlements, pools,

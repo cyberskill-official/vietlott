@@ -3,6 +3,7 @@
   python crawler/maintain.py watchdog        exit 1 (and email) when the last successful crawl is older than 36 h
   python crawler/maintain.py backup DIR      dump the data that cannot be re-crawled (settings and their history, tickets, settlements, pools and members, profiles, reactions, manual results) to DIR/*.json
   python crawler/maintain.py restore DIR     upsert those files back (service key: bypasses RLS, so past tickets restore too)
+  python crawler/maintain.py crawl-failed RUN_URL LOG...   email the end of each log (crawl.yml runs it when a step fails)
 Draws are not backed up: data/*.csv + crawler/seed.py + crawl.py rebuild them from public mirrors."""
 import datetime, json, os, sys
 import requests
@@ -44,6 +45,21 @@ def watchdog(db, now=None):
     return False
 
 
+def crawl_failed(run_url, logs):
+    """A failed crawl means tickets are not settled: say so the same evening, not when the 36 h watchdog trips.
+    Mails the last 25 lines of each log, with the secrets in the environment masked (a file written by tee is not masked)."""
+    parts = []
+    for p in logs:
+        if os.path.exists(p):
+            with open(p, errors='replace') as f: parts.append(f'--- {os.path.basename(p)}\n' + '\n'.join(f.read().splitlines()[-25:]))
+    text = '\n\n'.join(parts) or '(không có log: lỗi xảy ra trước bước crawl)'
+    for k in ('SUPABASE_SERVICE_KEY', 'RESEND_API_KEY', 'SUPABASE_URL'):
+        if os.environ.get(k): text = text.replace(os.environ[k], f'<{k}>')
+    body = f'Lần chạy: {run_url}\nVé đã quay chưa được tính kết quả cho tới khi lỗi được sửa; lần chạy kế tiếp sẽ thử lại.\n\n{text}'
+    email('Vietlott Fortune: lần cập nhật kết quả bị lỗi', body)
+    return body
+
+
 def backup(db, out):
     os.makedirs(out, exist_ok=True)
     for name, (table, flt, order, _) in TABLES.items():
@@ -62,6 +78,7 @@ def restore(db, src):
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd == 'crawl-failed': crawl_failed(sys.argv[2], sys.argv[3:]); sys.exit(0)
     db = Supa(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_KEY'])
     if cmd == 'watchdog': sys.exit(0 if watchdog(db) else 1)
     elif cmd == 'backup': backup(db, sys.argv[2])
