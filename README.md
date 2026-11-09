@@ -37,7 +37,9 @@ Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, 
 ```bash
 set -a; . ./.env.local; set +a
 npm run dev                              # web app on http://localhost:3000
-npm test                                 # picks, schedule, planner, ledger vs test vectors and the reference JS
+npm test                                 # picks, schedule, planner, ledger, prizes, state machines
+npm run e2e                              # browser tests (Playwright): a signed-out visitor on phone and desktop, prod build
+python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
 python3 crawler/crawl.py --selftest      # offline crawler checks (parsers, consensus, settlement, alerts)
 python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, email alerts, log sync_runs
 python3 crawler/crawl.py --dry-run       # fetch the mirrors only
@@ -203,6 +205,12 @@ Each has one function or type that answers "what state is this in now?". Change 
     (`vietlott_push`, `public/sw.js`). Needs the GitHub secret `VAPID_PRIVATE_KEY` and the Vercel env var
     `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen (from Safari or Chrome, iOS 16.4+).
   - Reminders: the .ics from Thiết lập, one event a day at the buying time.
+- **Pull request checks** (`checks.yml`): unit tests, types, crawler and reminder selftests, then `npm run e2e` against a
+  production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). No signed-in flows: a test account in the
+  live project would show up in shared numbers.
+- **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
+  back; fails on any FAIL line. Needs the secret `SUPABASE_ACCESS_TOKEN` (a Supabase personal access token).
+- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT.
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key
     batches like PostgREST), so broken code never writes.
