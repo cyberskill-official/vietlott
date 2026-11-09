@@ -163,7 +163,7 @@ export function Steps({ guest }: { guest?: boolean }) {
   return (
     <ol className="steps3">
       <li><b>Chọn kế hoạch</b><span>Chi tối đa bao nhiêu mỗi tháng, mua lúc nào trong ngày. {guest ? '' : <Link href="/thiet-lap">Mở Thiết lập</Link>}</span></li>
-      <li><b>Mua vé theo gợi ý</b><span>Mỗi ngày ứng dụng chỉ vé nên mua và bộ số, bạn mua trong ứng dụng Vietlott trước giờ khóa bán.</span></li>
+      <li><b>Mua vé theo gợi ý</b><span>Mỗi ngày ứng dụng chỉ vé nên mua và bộ số, bạn mua trong ứng dụng Vietlott trước hạn mua.</span></li>
       <li><b>Bấm “Tôi đã mua”</b><span>Ứng dụng tự dò kết quả, tính tiền trúng và báo cho bạn.</span></li>
     </ol>
   );

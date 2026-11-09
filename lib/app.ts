@@ -276,7 +276,7 @@ export function icsText(s: { buyTime: string; email: string | null }, reminderMi
   const [bh, bm] = s.buyTime.split(':').map(Number); const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vietlott Fortune//VI', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Vietlott Fortune', 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',
     'BEGIN:VEVENT', 'UID:vietlott-fortune-daily@vietlott-fortune', `DTSTAMP:${stamp}`, `DTSTART;TZID=Asia/Ho_Chi_Minh:20261108T${pad(bh)}${pad(bm)}00`, 'DURATION:PT15M', 'RRULE:FREQ=DAILY',
-    'SUMMARY:Mua vé Vietlott (xem Vietlott Fortune)', 'DESCRIPTION:Mở Vietlott Fortune\\, mua đúng các vé trong kế hoạch hôm nay và bấm Đã mua. Các trò 18:00 khóa bán 17:45\; Lotto 5/35 21:00 khóa bán 20:30.',
+    'SUMMARY:Mua vé Vietlott (xem Vietlott Fortune)', 'DESCRIPTION:Mở Vietlott Fortune\\, mua đúng các vé trong kế hoạch hôm nay rồi bấm “Tôi đã mua”. Các trò quay 18:00 hạn mua 17:45\; Lotto 5/35 quay 21:00 hạn mua 20:30.',
     'URL:https://vietlott.cyberskill.world',
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Mua vé Vietlott', `TRIGGER:-PT${reminderMin}M`, 'END:VALARM'];
   if (s.email) lines.push('BEGIN:VALARM', 'ACTION:EMAIL', 'SUMMARY:Mua vé Vietlott', 'DESCRIPTION:Mở Vietlott Fortune và mua các vé trong kế hoạch hôm nay.', `ATTENDEE:mailto:${s.email}`, `TRIGGER:-PT${reminderMin}M`, 'END:VALARM');

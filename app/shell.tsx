@@ -30,7 +30,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className="wordmark" href="/"><Icon name="ticket" /><span className="wordmark__t">Vietlott Fortune</span></Link>
         <div className="topbar__user">
           {session && <span className="topbar__email" title={session.user.email}>{session.user.email}</span>}
-          {session ? <button className="linkish" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+          {session ? <button className="linkish" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
             : session === null && <button className="btn ghost sm" type="button" onClick={openAuth}>Đăng nhập</button>}
           <ThemeToggle />
         </div>
@@ -106,7 +106,7 @@ function Register({ email }: { email: string }) {
       <p className="meta">Tài khoản {email} đang dùng cho một ứng dụng khác của chúng tôi. Bấm bên dưới để dùng luôn tài khoản này cho Vietlott Fortune.</p>
       <div className="done">
         <button className="btn" type="button" onClick={register}>Dùng tài khoản này</button>
-        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
       </div>
       {msg && <p className="notice is-error" role="status"><Icon name="alert" /><span>{msg}</span></p>}
     </div>

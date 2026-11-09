@@ -216,7 +216,7 @@ export default function SettingsPage() {
       </details>
       <div className="done signout">
         <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
-        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut()}>Đăng xuất</button>
+        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
       </div>
     </>
   );
