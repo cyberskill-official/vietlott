@@ -269,6 +269,24 @@ PRIZES = {
 }
 
 
+# Prize-table rows (xskt / ketquadientoan) -> PRIZES keys, for the fixed tiers only (jackpots are pari-mutuel).
+TIER_KEY = {'power655': {'G.1': 5, 'G.2': 4, 'G.3': 3}, 'mega645': {'G.1': 5, 'G.2': 4, 'G.3': 3},
+            'lotto535': {'G.1': '5', 'G.2': '4s', 'G.3': '4', 'G.4': '3s', 'G.5': '3', 'KK': 'kk'}}
+
+
+def prize_mismatches(game, draws):
+    """Fixed tiers actually paid that differ from PRIZES -> [(draw_id, tier, expected, paid)]. A Lotto 5/35 draw whose pool is
+    above 12 tỷ is skipped: on a split day those tiers share the pool. Max 3D and Bingo18 publish no prize table to check."""
+    out = []
+    for d in draws:
+        p = d.get('prizes') or []; j = next((t for t in p if t['tier'] == 'J.pot'), None)
+        if game == 'lotto535' and j and (j['value'] or 0) > 12_000_000_000: continue
+        for t in p:
+            k = TIER_KEY[game].get(t['tier'])
+            if k is not None and t['value'] and t['value'] != PRIZES[game][k]: out.append((d['draw_id'], t['tier'], PRIZES[game][k], t['value']))
+    return out
+
+
 def settle(game, pick, numbers, stake=10000):
     """-> (label, amount or None for jackpot-type prizes). PRIZES are per 10.000 đ; Max 3D family sells multiples, prizes scale."""
     label, amt = _settle(game, pick, numbers)
@@ -460,6 +478,10 @@ def notify(db, jp=None, split=None):
         shared[f'lotto_split:{split}'] = f"Lotto 5/35: kỳ 21:00 ngày {'/'.join(reversed(split.split('-')))} là kỳ chia giải (jackpot {jp or 0:,} đ không ai trúng được chia cho giải Nhất đến Năm).".replace(',', '.')
     for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
         ops[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
+    for game in TIER_KEY:  # Vietlott changing a fixed prize would silently mis-settle tickets and mis-rank games
+        for did, tier, want, paid in prize_mismatches(game, db.get('draws', {'select': 'draw_id,prizes', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 3})):
+            ops[f'prizes:{game}:{tier}:{paid}'] = (f'Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. '
+                                                    'Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py.').replace(',', '.')
     emails = {r['owner']: r['email'] for r in db.get('settings', {'select': 'owner,email'})}
     members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
     alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
@@ -508,7 +530,9 @@ def selftest_settle_notify():
     db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}], 'members': [{'email': 'A@x'}],
                  'sync_runs': [{'id': 1, 'alerts': {}}],
                  'draws': [{'game': 'max3d', 'draw_id': 1156, 'draw_date': '2026-11-09', 'draw_at': '2026-11-09T18:00:00+07:00', 'numbers': m3, 'status': 'verified', 'note': None},
-                           {'game': 'mega645', 'draw_id': 1586, 'draw_date': '2026-11-08', 'draw_at': '2026-11-08T18:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'conflict', 'note': 'xskt ≠ kqdt'}]})
+                           {'game': 'mega645', 'draw_id': 1586, 'draw_date': '2026-11-08', 'draw_at': '2026-11-08T18:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'conflict', 'note': 'xskt ≠ kqdt'},
+                           {'game': 'lotto535', 'draw_id': 998, 'draw_date': '2026-11-09', 'draw_time': '21:00:00', 'draw_at': '2026-11-09T21:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'verified', 'note': None,
+                            'prizes': [{'tier': 'J.pot', 'winners': 0, 'value': 7_600_000_000}, {'tier': 'G.5', 'winners': 3000, 'value': 40_000}, {'tier': 'KK', 'winners': 20000, 'value': 10_000}]}]})
     try: db._post('settlements', [{'a': 1}, {'a': 1, 'b': 2}], 'x'); raise AssertionError('FakeDB must reject mixed keys')
     except RuntimeError: pass
     settle_tickets(db)  # raised PGRST102 before uniform()
@@ -522,7 +546,8 @@ def selftest_settle_notify():
         if key: os.environ['RESEND_API_KEY'] = key
     assert 'win:m3' in out['a'] and not any(k.startswith('win:') for k in out['b']), out
     assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'], out
-    assert 'conflict:mega645:1586' in out['a'] and not any(k.startswith(('conflict:', 'missing:')) for k in out['b']), out  # ops alerts: admins only
+    assert 'conflict:mega645:1586' in out['a'] and not any(k.startswith(('conflict:', 'missing:', 'prizes:')) for k in out['b']), out  # ops alerts: admins only
+    assert 'prizes:lotto535:G.5:40000' in out['a'] and not any(k.startswith('prizes:lotto535:KK') for k in out['a']), out  # Giải Năm 30k -> 40k
 
 
 def selftest():
@@ -562,6 +587,10 @@ def selftest():
     assert split_date([L('2026-05-13', '13:00:00', 12.2e9), L('2026-05-14', '13:00:00', 15.2e9, 1)]) is None  # won before the split
     assert uniform([{'ticket_id': 'a', 'status': 'open'}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]) == [{'ticket_id': 'a', 'status': 'open', 'prize_rule': None}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]
     selftest_settle_notify()
+    pz = lambda did, j, **t: {'draw_id': did, 'prizes': [{'tier': 'J.pot', 'winners': 0, 'value': j}] + [{'tier': k.replace('_', '.'), 'winners': 1, 'value': v} for k, v in t.items()]}
+    assert prize_mismatches('power655', [pz(1, 30e9, G_1=40_000_000, G_3=50_000)]) == []
+    assert prize_mismatches('mega645', [pz(2, 20e9, G_3=40_000)]) == [(2, 'G.3', 30_000, 40_000)]
+    assert prize_mismatches('lotto535', [pz(3, 25e9, G_1=3_000_000_000)]) == []  # split day: the pool is shared out
     assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order

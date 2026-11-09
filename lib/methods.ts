@@ -7,7 +7,8 @@ export type Draw = { id: number; res: any[] }; // res in vietlott_draws.numbers 
 export type Row = { key: string; name: string; n: number; mean: number; baseline: number; z: number; halves: [number, number]; pass: boolean;
   isDigit?: boolean; isSpecial?: boolean; pooledZ?: number; weak?: boolean; rtp?: number; rtpExp?: number; last200?: number | null };
 export type Result = { game: string; kind: 'lotto' | 'max3d' | 'bingo'; T: number; tested: number; table: Row[]; active: Row | null; baselineText: string; metric: string;
-  unitsHot?: number; pooled?: { z: number; mean: number; n: number } };
+  unitsHot?: number; pooled?: { z: number; mean: number; n: number }; recent?: { mean: number; n: number } };
+export const RECENT_DRAWS = 150; // ≈ 1 year of Max 3D: long enough for ±0.4% (pooled), short enough to notice a fading bias
 
 export const Z_THRESHOLD = 3.3, MIN_N_LOTTO = 300, MIN_N_DIGIT = 3000, MIN_N_BINGO = 2000;
 const zStats = (sum: number, n: number, mu: number, varPer: number) => ({ mean: sum / n, z: (sum / n - mu) / Math.sqrt(varPer / n) });
@@ -104,6 +105,14 @@ export function evalMax3dFamily(rowsByGame: { max3d: Draw[]; max3dpro: Draw[] })
     row.weak = row.pass && own < Z_THRESHOLD;
     r.active = r.table.find((x) => x.pass && x.isDigit) ?? null; r.pooled = { z: ps.z, mean: ps.mean, n: pooled.n };
   }
+  // How often the hot units digit came up lately, pooled over both products when they share it: what returns are computed
+  // from. The full walk-forward mean reacts in years (and spent its first years on other digits); this reacts in about one.
+  for (const game of ['max3d', 'max3dpro'] as const) {
+    const u = String(res[game].unitsHot); let h = 0, n = 0;
+    for (const g of ['max3d', 'max3dpro'] as const) if (g === game || res[g].unitsHot === res[game].unitsHot)
+      for (const d of rowsByGame[g].slice(-RECENT_DRAWS)) for (const x of d.res as string[]) { n++; if (x[2] === u) h++; }
+    res[game].recent = { mean: n ? h / n : 0.1, n };
+  }
   return res as { max3d: Result; max3dpro: Result };
 }
 
@@ -142,7 +151,8 @@ export function evalBingo(rows: Draw[]): Result {
 
 /** What the pick derivation reads: the units digit to use per Max 3D product, or null for random. Max 3D+ follows Max 3D. */
 export function signalOf(fam: { max3d: Result; max3dpro: Result }) {
-  const one = (r: Result) => (r.active ? { unit: r.unitsHot!, weak: !!r.active.weak, z: r.active.z, pooledZ: r.active.pooledZ ?? null, mean: r.active.mean } : null);
+  // mean: the rate returns are computed from (recent, pooled); the gate itself (z, halves) stays on the full walk-forward test.
+  const one = (r: Result) => (r.active ? { unit: r.unitsHot!, weak: !!r.active.weak, z: r.active.z, pooledZ: r.active.pooledZ ?? null, mean: r.recent?.mean ?? r.active.mean } : null);
   return { max3d: one(fam.max3d), max3dpro: one(fam.max3dpro) };
 }
 

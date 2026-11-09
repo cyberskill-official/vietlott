@@ -95,7 +95,8 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   (`scripts/methods.ts`). Each decision uses the latest crawl at or before that draw's sale close (`jackpotsAt`), so past
   draws never change.
 - `expectedReturn(game, jk, split)`, before the payment fee (equal for all games): fixed-prize RTP × the Max 3D units-digit
-  boost (signal mean / 10%); jackpot tiers after the 10% tax above 20 tr, times the share kept when other tickets win too
+  boost (signal mean / 10%, the hot digit's rate over the last 150 draws of both products; the on/off gate stays on the
+  full walk-forward test); jackpot tiers after the 10% tax above 20 tr, times the share kept when other tickets win too
   ((1 − e^−λ)/λ, λ = tickets sold ÷ odds, sales ≈ a·J^b fitted on 3-match winners); a Lotto 5/35 split draw returns the
   realised after-tax return of the last 6 split days (`market.splitReturn`, ≈ 100% in 11/2026).
 - **Order by return** (`monthPlan`): fixed-prize games (Bingo18, Max 3D family) first, best return first; a Power, Mega or
@@ -117,7 +118,8 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
 ## Alerts and maintenance
 - **Emails** (Resend, optional): one message per user per crawl, to that user's `vietlott_settings.email`, with only the
   alerts new since the last run (`summary.alerts`): their wins and the Lotto split-draw warning; results missing after
-  3 h and source conflicts go only to members (`vietlott_members`). Players never see sources or verification status:
+  3 h, source conflicts and prize-table mismatches (a fixed tier of Power, Mega or Lotto paid ≠ `PRIZES`, last 3 draws,
+  Lotto split days excluded; `prize_mismatches`) go only to members (`vietlott_members`). Players never see sources or verification status:
   Kết quả shows the numbers ("đang xác minh" for a conflict), and manual entry is shown only to members. Daily reminder: a 17:30 Google Calendar event (or the .ics from Thiết lập).
 - **Crawl failure** (`crawl.yml`): the crawler selftest runs first (parsers, settlement and alerts on an in-memory
   `FakeDB` that rejects mixed-key batches like PostgREST), so broken code never writes. If any step fails,
