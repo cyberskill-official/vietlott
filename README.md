@@ -88,16 +88,25 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   `--no-fetch` only re-reconciles).
 
 ## Planner rules
-- **Settings history** (`vietlott_settings_history`): each save records `{budget, buyTime, plan}` from that day. Each
-  month uses the entry in force on its last day, so a change never re-plans a past month.
-- **Jackpots**: every crawl writes `summary.jackpots = {power655: {jackpot1, jackpot2}, mega645: {jackpot},
-  lotto535: {jackpot, split_next}}` (VND or null) to its `vietlott_sync_runs` row. Each decision uses the latest crawl at
-  or before that draw's sale close (`jackpotsAt`), so past draws never change.
-- `expectedReturn(game, jackpots)` = fixed-prize return + Σ jackpot / odds per 10,000 đ ticket (gross, before tax and sharing).
-- `minJackpot` (Power, Mega, Lotto; per game): while the jackpot is below it, that draw is released (not bought, not
-  "không chơi") and its ticket moves to the next game in priority.
-- `splitTickets` (Lotto 5/35, default 10): on a split draw (`split_next`, jackpot above 12 tỷ) that many tickets are bought,
-  paid from free budget first, then from Lotto's last planned draws of the month. Extra tickets are keyed `${date}T21#n`.
+- **Settings history** (`vietlott_settings_history`): each save records `{budget, buyTime, feePct, jackpotCap, plan}` from
+  that day. Each month uses the entry in force on its last day, so a change never re-plans a past month.
+- **Jackpots and market**: every crawl writes `summary.jackpots = {power655: {jackpot1, jackpot2}, mega645: {jackpot},
+  lotto535: {jackpot, split_next, split_date}}` (VND or null); CI then adds `summary.signal` and `summary.market`
+  (`scripts/methods.ts`). Each decision uses the latest crawl at or before that draw's sale close (`jackpotsAt`), so past
+  draws never change.
+- `expectedReturn(game, jk, split)`, before the payment fee (equal for all games): fixed-prize RTP × the Max 3D units-digit
+  boost (signal mean / 10%); jackpot tiers after the 10% tax above 20 tr, times the share kept when other tickets win too
+  ((1 − e^−λ)/λ, λ = tickets sold ÷ odds, sales ≈ a·J^b fitted on 3-match winners); a Lotto 5/35 split draw returns the
+  realised after-tax return of the last 6 split days (`market.splitReturn`, ≈ 100% in 11/2026).
+- **Order by return** (`monthPlan`): fixed-prize games (Bingo18, Max 3D family) first, best return first; a Power, Mega or
+  Lotto draw is bought only when its return beats the best enabled fixed-prize game (`returnFloor`), otherwise released (not
+  bought, not "không chơi") and its budget can buy later draws. Unplanned draws that beat the floor are bought in time
+  order, if needed by dropping the lowest-return later ticket. Power + Mega stay within `jackpotCap` % of the budget
+  (default 30). With no jackpot data the base plan is unchanged.
+- `splitTickets` (Lotto 5/35, default 10): bought on the split draw, the 21:00 draw of the day AFTER an unwon jackpot passed
+  12 tỷ (`split_date`; passing it at 13:00 leaves that evening an ordinary draw). Extra tickets are keyed `${date}T21#n`
+  and use the least-picked special number (`signal.lotto535`, currently 01 at 0.71× the average), so shared prizes split
+  among fewer winners.
 - **Methods** (Phương pháp): CI recomputes the strategy table after each crawl and stores `summary.methods` and
   `summary.signal`. Max 3D picks follow the signal only while it passes the pre-registered threshold.
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
 import { fmtVN, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
+import type { Market } from '@/lib/planner';
 import { Icon } from '../icons';
 
 const ORDER = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'] as const;
@@ -10,7 +11,7 @@ const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
 const dec = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
 
 export default function Methods() {
-  const [m, setM] = useState<(Record<string, Result> & { computedAt: string }) | null | undefined>(undefined); const [err, setErr] = useState('');
+  const [m, setM] = useState<(Record<string, Result> & { computedAt: string; market?: Market; special?: { special: number; ratio: number } | null }) | null | undefined>(undefined); const [err, setErr] = useState('');
   useEffect(() => {
     supabase.from('vietlott_sync_runs').select('methods:summary->methods').not('summary->methods', 'is', null).order('id', { ascending: false }).limit(1)
       .then(({ data, error }) => (error ? setErr(error.message) : setM((data?.[0] as any)?.methods ?? null)));
@@ -57,6 +58,13 @@ export default function Methods() {
         );
       })}
       </ul>
+      <details className="more fold-sec"><summary><h2>Chọn kỳ nào để mua</h2></summary>
+      <ul className="plain meta">
+        <li>Mỗi kỳ được xếp theo hoàn trả kỳ vọng sau thuế. Vé giải cố định (Bingo18, Max 3D) mua trước; Power, Mega, Lotto chỉ mua khi hoàn trả kỳ vọng cao hơn vé giải cố định tốt nhất, tức là khi jackpot đủ lớn.</li>
+        <li>Jackpot càng lớn càng nhiều người mua, nên khả năng phải chia jackpot với người cùng trúng được tính từ số vé bán ra ước tính theo số người trúng các giải nhỏ, tính lại sau mỗi lần cập nhật kết quả.</li>
+        {m.market && <li>Kỳ chia giải Lotto 5/35 (kỳ 21:00 ngày sau khi jackpot vượt 12 tỷ): {m.market.splitN ?? 0} kỳ chia giải gần nhất trả lại trung bình {pct(m.market.splitReturn)} tiền vé sau thuế, cao nhất trong mọi trò.</li>}
+        {m.special && <li>Vé kỳ chia giải chọn số đặc biệt {String(m.special.special).padStart(2, '0')}: số này chỉ được đánh bằng {pct(m.special.ratio)} mức trung bình, nên khi trúng các giải phải chia (Nhì, Tư) được phần lớn hơn. Xác suất trúng không đổi.</li>}
+      </ul></details>
       <details className="more fold-sec"><summary><h2>Quy tắc đổi phương pháp</h2></summary>
       <p>
         Sau mỗi lần đồng bộ, bảng trên được tính lại walk-forward (kỳ t chỉ dùng kỳ trước t). Một chiến lược được dùng khi z ≥ 3,3 so với mốc ngẫu nhiên, đủ số kỳ

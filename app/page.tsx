@@ -5,12 +5,12 @@ import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
-import { expectedReturn, mainJackpot, monthPlan } from '@/lib/planner';
+import { monthPlan, returnFloor } from '@/lib/planner';
 import type { GameCode, Pick } from '@/lib/picks';
 import { Cells, Coverage, Feed, Upcoming, budgetLine, communityCells, upcoming } from './community';
 import { openAuth } from './hooks';
 import { myPoolTotals, poolDraws } from '@/lib/pool';
-import { buy, setPool, fmtId, fmtMoney, fmtPct, fmtTime, fmtTy, fmtVN, jackpotText, jackpotsAt, ledger, planFor, todayRows, undo, type Ctx, type Ticket } from '@/lib/app';
+import { buy, setPool, fmtId, fmtMoney, fmtPct, fmtTime, jackpotText, jackpotsAt, ledger, planFor, todayRows, undo, type Ctx, type Ticket } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -63,10 +63,11 @@ export default function Today() {
     setBusy('');
   }
 
-  const retOf = (game: GameCode, rtp: number, jackpots: ReturnType<ReturnType<typeof jackpotsAt>>) => {
-    const cfg = GAMES[game] as { rtp: number; jackpot?: boolean }; const jt = jackpotText(game, jackpots);
-    return jt ? `${jt} → hoàn trả kỳ vọng ${fmtPct(expectedReturn(game, jackpots))}, vẫn không có cơ sở để kỳ vọng có lãi.`
-      : `Hoàn trả kỳ vọng ${fmtPct(rtp)}${rtp !== cfg.rtp ? ' với tín hiệu' : ''}${cfg.jackpot ? ' chưa kể jackpot' : ''}.`;
+  /** rtp: expectedReturn at the draw's sale close (after tax, jackpot sharing and the Max 3D digit signal; split draws: recent split days). */
+  const retOf = (game: GameCode, rtp: number, jackpots: ReturnType<ReturnType<typeof jackpotsAt>>, split?: boolean) => {
+    const jt = jackpotText(game, jackpots); const r = fmtPct(rtp);
+    if (split) return `Kỳ chia giải: các kỳ chia giải gần đây trả lại ≈ ${r} tiền vé sau thuế.`;
+    return `${jt ? `${jt} → hoàn trả` : 'Hoàn trả'} kỳ vọng ${r}${jt ? ' sau thuế' : ''}${rtp !== GAMES[game].rtp && !jt ? ' với tín hiệu' : ''}, không có cơ sở để kỳ vọng có lãi.`;
   };
   const isNextRow = (game: string, key: string) => next?.game === game && next.slot.key === key;
   const rest = rows.filter((r) => !isNextRow(r.game, r.slot.key));
@@ -75,7 +76,7 @@ export default function Today() {
   const card = ({ game, slot, pick, method, rtp, ticket, jackpots }: typeof rest[number], i: number, list: typeof rest) => {
     const day = vnDate(slot.drawAt); const newDay = i === 0 || vnDate(list[i - 1].slot.drawAt) !== day;
     const closed = now >= slot.closeAt; const cfg = GAMES[game];
-    const min = planFor(ctx)(p.y, p.m).plan[game]?.minJackpot; const nth = Number(slot.key.split('#')[1] ?? 1);
+    const nth = Number(slot.key.split('#')[1] ?? 1);
     const cls = `ticket${ticket ? ' is-done' : slot.released ? ' is-off' : closed ? ' is-closed' : ''}`;
     return (<Fragment key={`${game}_${slot.key}`}>
       {newDay && <li className="tickets__day"><h3>{dayLabel(day, now)}</h3></li>}
@@ -87,7 +88,7 @@ export default function Today() {
             <span className="ticket__meta">Kỳ {fmtId(game, slot.expectedId)}{slot.estimated ? ' (ước tính)' : ''}, quay {fmtTime(slot.drawAt)}</span>
           </div>
           <Balls pick={pick} />
-          <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{method}. {retOf(game, rtp, jackpots)}</p></details>
+          <details className="more"><summary>Vì sao bộ số này</summary><p className="meta">{method}. {retOf(game, rtp, jackpots, slot.split)}</p></details>
         </div>
         <div className="ticket__side">
           {!ticket && !slot.released && <>
@@ -101,7 +102,7 @@ export default function Today() {
                 {!closed && <button className="btn ghost sm" type="button" disabled={!!busy} onClick={() => act(ticket.id, () => undo(ticket.id))}>Hoàn tác</button>}
                 <PoolPick ctx={ctx} ticket={ticket} closed={closed} busy={!!busy} act={act} />
               </div>
-            ) : slot.released ? <p className="meta">Không mua: jackpot {fmtTy(mainJackpot(game, jackpots) ?? 0)} dưới ngưỡng {fmtTy(min ?? 0)} đã đặt, ngân sách dồn cho trò sau trong tháng.</p>
+            ) : slot.released ? <p className="meta">Không mua: hoàn trả kỳ vọng {fmtPct(rtp)} thấp hơn {fmtPct(returnFloor(planFor(ctx)(p.y, p.m), jackpots))} của vé giải cố định (Bingo18, Max 3D). Ngân sách dành cho kỳ có hoàn trả cao hơn.</p>
             : closed ? <span className="status off"><Icon name="clock" />Hết hạn, không chơi kỳ này</span>
               : <BuyBtn ctx={ctx} game={game} id={slot.expectedId} ghost disabled={!!busy} onBuy={(st, f) => act(game, () => buy(ctx.user!.id, game, slot, pick, method, st, f))} />}
           </div>
@@ -132,7 +133,7 @@ export default function Today() {
             <Clock ms={next.slot.closeAt - now} big />
             <span className="next__s">{todayOpen ? `Hôm nay còn ${todayOpen} vé` : 'Hôm nay hết vé cần mua'}{laterOpen ? `, ${laterOpen} vé các ngày tới` : ''}{doneNow ? `, ${doneNow} đã mua` : ''}</span>
           </div>
-          <details className="more next__why"><summary>Vì sao bộ số này</summary><p className="meta">{next.method}. {retOf(next.game, next.rtp, next.jackpots)}</p></details>
+          <details className="more next__why"><summary>Vì sao bộ số này</summary><p className="meta">{next.method}. {retOf(next.game, next.rtp, next.jackpots, next.slot.split)}</p></details>
         </section>
       ) : rows.length > 0 && (
         <section className="next is-clear">

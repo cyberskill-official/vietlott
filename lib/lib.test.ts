@@ -88,49 +88,78 @@ test('settings history: a change in December never re-plans November', async () 
   assert.equal(slots.filter((s) => s.date < '2026-12-01').length, 12); // November keeps its 12 Power tickets
 });
 
-test('jackpot EV: fixed RTP + jackpot / odds per 10,000 đ', async () => {
-  const { expectedReturn } = await import('./planner.ts');
-  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.0005, `${a} vs ${b}`);
-  near(expectedReturn('power655', null), 0.1345);
-  near(expectedReturn('power655', { power655: { jackpot1: 45e9, jackpot2: null } }), 0.1345 + 45e9 / 28_989_675 / 10000); // ≈ 29.0%
-  near(expectedReturn('power655', { power655: { jackpot1: 45e9, jackpot2: 3e9 } }), 0.2897 + 3e9 * 6 / 28_989_675 / 10000);
-  near(expectedReturn('mega645', { mega645: { jackpot: 12e9 } }), 0.137 + 12e9 / 8_145_060 / 10000); // ≈ 28.4%
-  near(expectedReturn('lotto535', { lotto535: { jackpot: 6e9 } }), 0.1735 + 6e9 / 3_895_584 / 10000); // ≈ 32.8%
-  near(expectedReturn('max3d', { lotto535: { jackpot: 6e9 } }), 0.546);
+test('expected return: after tax, jackpot sharing, digit boost, split days', async () => {
+  const { expectedReturn, returnFloor } = await import('./planner.ts');
+  const near = (a: number, b: number, tol = 0.01) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
+  near(expectedReturn('power655', null), 0.1345, 1e-9);
+  near(expectedReturn('max3d', { lotto535: { jackpot: 6e9 } }), 0.546, 1e-9);
+  // Mega: 10% tax above 20 tr, and the share kept when ~1.2M (40 tỷ) / ~1.8M (80 tỷ) tickets compete for it
+  near(expectedReturn('mega645', { mega645: { jackpot: 40e9 } }), 0.548);
+  near(expectedReturn('mega645', { mega645: { jackpot: 80e9 } }), 0.93);
+  assert.ok(expectedReturn('mega645', { mega645: { jackpot: 80e9 } }) < 0.137 + 80e9 / 8_145_060 / 10000 - 0.1, 'below the gross figure');
+  near(expectedReturn('power655', { power655: { jackpot1: 45e9, jackpot2: 3e9 } }), 0.1345 + (0.9 * 45e9 * 0.95 + 0.9 * 3e9 * 6 * 0.9) / 28_989_675 / 10000, 0.02);
+  near(expectedReturn('max3dpro', { boost: { max3dpro: 1.109 } }), 0.551 * 1.109, 1e-9);
+  near(expectedReturn('lotto535', null, true), 1.0, 1e-9);
+  near(expectedReturn('lotto535', { market: { sales: {}, splitReturn: 0.9 } }, true), 0.9, 1e-9);
+  near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, null), 0.5694, 1e-9); // Bingo18 "1 số"
+  near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, { boost: { max3dpro: 1.109 } }), 0.551 * 1.109, 1e-9);
+  assert.equal(returnFloor({ budget: 1, buyTime: '17:30', plan: { power655: { on: true } } }, null), 0);
 });
 
-test('minJackpot: released Power draws hand their budget to the next unplanned draws in priority', () => {
-  const s = { budget: 1_000_000, buyTime: '17:30', plan: { ...DEFAULT_PLAN, power655: { on: true, target: null, minJackpot: 40e9 } } };
-  const low = { power655: { jackpot1: 30e9, jackpot2: 3e9 } };
-  assert.equal(monthPlan(2026, 11, s).total, 100);                                   // no jackpot data: unchanged
-  assert.equal(monthPlan(2026, 11, s, { power655: { jackpot1: 50e9, jackpot2: null } }).total, 100);
-  assert.equal(monthPlan(2026, 11, s, { power655: { jackpot1: null, jackpot2: null } }).total, 100); // unknown jackpot: play
+test('return rule: jackpot draws below the best fixed-prize return are released; Power + Mega stay within the cap', () => {
+  const s = { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN };
+  const low = { power655: { jackpot1: 30e9, jackpot2: 3e9 }, mega645: { jackpot: 20e9 }, lotto535: { jackpot: 7e9, split_next: false } };
+  const megaHigh = { ...low, mega645: { jackpot: 60e9 } };
+  assert.equal(monthPlan(2026, 11, s).total, 100);                                   // no jackpot data: the base plan
   const p = monthPlan(2026, 11, s, low);
-  assert.equal(p.games.power655!.n, 0); assert.equal(p.games.power655!.released, 12);
-  assert.ok(p.games.power655!.slots.every((x) => x.released));
-  // Lotto 5/35 had 20 of 30 eligible 21:00 draws; each released Power ticket buys the next unplanned Lotto draw after its own close.
-  assert.equal(p.games.lotto535!.n, 29); assert.equal(p.total, 97);
-  const lotto = p.games.lotto535!.slots; assert.ok(!lotto.some((x) => x.date === '2026-11-02'), 'nothing was freed before 02/11');
-  // Time-dependent jackpots: released only while below the threshold; past decisions never change.
-  const jk = (ms: number) => (ms < msFromVN('2026-11-15') ? low : { power655: { jackpot1: 50e9, jackpot2: 3e9 } });
-  const q = monthPlan(2026, 11, s, jk);
-  assert.deepEqual(q.games.power655!.slots.filter((x) => x.released).map((x) => x.date), ['2026-11-03', '2026-11-05', '2026-11-07', '2026-11-10', '2026-11-12', '2026-11-14']);
-  assert.equal(q.games.power655!.n, 6); assert.equal(q.total, 100);
+  assert.equal(p.total, 55); assert.equal(p.games.power655!.n, 0); assert.equal(p.games.power655!.released, 12); // only fixed-prize tickets
+  assert.equal(monthPlan(2026, 11, s, { ...low, mega645: { jackpot: null } }).games.mega645!.n, 13); // unknown jackpot: play
+  const q = monthPlan(2026, 11, s, megaHigh);
+  assert.equal(q.games.mega645!.n, 13); assert.equal(q.total, 68);
+  assert.ok(q.loss < p.loss + 13 * 10000 * (1 - 0.6), 'a good Mega draw costs less than its price in expectation');
+  assert.equal(monthPlan(2026, 11, { ...s, jackpotCap: 5 }, megaHigh).games.mega645!.n, 5); // cap 5% of 1 tr = 5 tickets
+  // Time-dependent: Mega is good only from 15/11; earlier decisions stay as they were.
+  const jk = (ms: number) => (ms < msFromVN('2026-11-15') ? low : megaHigh);
+  const r = monthPlan(2026, 11, s, jk);
+  assert.deepEqual(r.games.mega645!.slots.filter((x) => x.released).map((x) => x.date), ['2026-11-01', '2026-11-04', '2026-11-06', '2026-11-08', '2026-11-11', '2026-11-13']);
+  assert.equal(r.games.mega645!.n, 7);
+  // Small budget: a good Mega draw displaces the lowest-return later ticket (Bingo18), never a past one.
+  const t = monthPlan(2026, 11, { ...s, budget: 300_000 }, megaHigh);
+  assert.equal(t.total, 30); assert.ok(t.games.mega645!.n > 0); assert.ok(t.games.bingo18!.n < 30);
 });
 
-test('split draw: splitTickets deterministic, distinct extra picks keyed T21#n, within the remaining budget', async () => {
+test('split draw: splitTickets on the shared-out draw, paid from released budget; least-picked special number', async () => {
   const { derivePick } = await import('./picks.ts');
-  const jk = (ms: number) => ({ lotto535: { jackpot: 13e9, split_next: msFromVN('2026-11-09') <= ms && ms < msFromVN('2026-11-10') } });
-  const s = { budget: 1_050_000, buyTime: '17:30', plan: { ...DEFAULT_PLAN, lotto535: { on: true, target: null, splitTickets: 10 } } };
+  const low = { power655: { jackpot1: 30e9, jackpot2: 3e9 }, mega645: { jackpot: 20e9 } };
+  const jk = (ms: number) => ({ ...low, lotto535: { jackpot: 13e9, split_next: msFromVN('2026-11-09') <= ms && ms < msFromVN('2026-11-10') } });
+  const s = { budget: 1_000_000, buyTime: '17:30', plan: { ...DEFAULT_PLAN, lotto535: { on: true, target: null, splitTickets: 10 } } };
   const p = monthPlan(2026, 11, s, jk), p2 = monthPlan(2026, 11, s, jk);
-  const split = p.games.lotto535!.slots.filter((x) => x.split);
+  const split = p.games.lotto535!.slots.filter((x) => x.split && !x.released);
   assert.deepEqual(split.map((x) => x.key), ['2026-11-09T21', ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `2026-11-09T21#${n}`)]);
-  assert.equal(p.total, 105); assert.equal(p.games.lotto535!.n, 25); assert.deepEqual(p, p2); // paid by Lotto's own later draws
-  assert.equal(p.games.lotto535!.slots.filter((x) => !x.split).at(-1)!.date, '2026-11-18');
-  const picks = split.map((x) => JSON.stringify(derivePick('lotto535', x.key, { salt: S, avoidPopular: true, hotUnit: null })));
-  assert.equal(new Set(picks).size, picks.length);
-  assert.equal(monthPlan(2026, 11, { ...s, budget: 1_000_000 }, jk).total, 100);
+  assert.equal(p.total, 65); assert.equal(p.games.lotto535!.n, 10); assert.deepEqual(p, p2); // 55 fixed + 10 split, normal Lotto released
+  const picks = split.map((x) => derivePick('lotto535', x.key, { salt: S, avoidPopular: true, hotUnit: null, special: 1 }));
+  assert.equal(new Set(picks.map((x) => JSON.stringify(x))).size, picks.length);
+  assert.ok(picks.every((x) => 'special' in x && x.special === 1));
+  assert.deepEqual((picks[0] as { nums: number[] }).nums, lotto535Pick(S, split[0].key).nums); // the five numbers do not change
+  // split_date (crawler): exactly that day's 21:00 draw, even when the jackpot passed 12 tỷ at 13:00 the day before
+  const sd = () => ({ ...low, lotto535: { jackpot: 15e9, split_next: true, split_date: '2026-11-12' } });
+  assert.deepEqual([...new Set(monthPlan(2026, 11, s, sd).games.lotto535!.slots.filter((x) => x.split).map((x) => x.key.split('#')[0]))], ['2026-11-12T21']);
   // split_next from a crawl applies to the first 21:00 draw after that crawl only
-  const at = (ms: number) => ({ at: msFromVN('2026-11-08', 21, 47), lotto535: { jackpot: 13e9, split_next: true } });
+  const at = () => ({ ...low, at: msFromVN('2026-11-08', 21, 47), lotto535: { jackpot: 13e9, split_next: true } });
   assert.deepEqual(monthPlan(2026, 11, s, at).games.lotto535!.slots.filter((x) => x.split).map((x) => x.date), Array(10).fill('2026-11-09'));
+});
+
+test('market: sales fit, split-day return and least-picked special number from prize tables', async () => {
+  const { evalMarket } = await import('./methods.ts');
+  const lotto = (id: number, date: string, time: string, j: number, jw: number, g5: number, kk: number, sp: number, g1 = 10_000_000) => ({ id, date, time, res: [1, 2, 3, 4, 5, sp],
+    prizes: [{ tier: 'J.pot', winners: jw, value: j }, { tier: 'G.1', winners: 1, value: g1 }, { tier: 'G.5', winners: g5, value: 30000 }, { tier: 'KK', winners: kk, value: 10000 }] });
+  const L: any[] = []; let id = 1;
+  for (let k = 0; k < 40; k++) for (let sp = 1; sp <= 12; sp++) L.push(lotto(id++, '2026-01-01', '13:00:00', 6e9, 0, 3000, sp === 1 ? 5000 : 18000, sp)); // special 1 rarely picked
+  // the jackpot passes 12 tỷ at 13:00 on 07/09: that evening is ordinary, 08/09 21:00 is the split day
+  L.push(lotto(id++, '2026-09-07', '13:00:00', 12.3e9, 0, 3000, 18000, 3), lotto(id++, '2026-09-07', '21:00:00', 15e9, 0, 3000, 18000, 3),
+    lotto(id++, '2026-09-08', '21:00:00', 36e9, 0, 30000, 180000, 3, 1_000_000_000), lotto(id++, '2026-09-09', '21:00:00', 6e9, 0, 3000, 18000, 3));
+  const m = evalMarket({ power655: [], mega645: [], lotto535: L });
+  assert.equal(m.market.splitN, 1);
+  assert.equal(m.special!.special, 1); assert.ok(m.special!.ratio < 0.5);
+  assert.deepEqual(m.market.sales, {}); // too few Power/Mega draws to fit
 });

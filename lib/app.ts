@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 import type { PoolTicket } from './pool.ts';
-import { DEFAULT_PLAN, plannedSlots, settingsFor, type Jackpots, type PlanSettings, type SettingsHistory } from './planner.ts';
+import { DEFAULT_JACKPOT_CAP, DEFAULT_PLAN, expectedReturn, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -28,9 +28,10 @@ export type Community = {
 export type FeedItem = { key: string; kind: 'win' | 'draw'; nickname: string | null; game: GameCode; draw_id: number | null; prize_label: string | null; amount: number | null; at: string; numbers: any[] | null; cheers: number; mine: boolean };
 export type Ctx = { user: User | null; profile: Profile; pools: Pool[]; community: Community; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
-export type JackpotRun = { at: number; jackpots: Jackpots };
+export type JackpotRun = { at: number; jackpots: Jackpots; signal?: Signal | null; market?: Market | null };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
-export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null; mean?: number } | null>;
+export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null; mean?: number } | null>
+  & { lotto535?: { special: number; ratio: number } | null }; // least-picked Lotto 5/35 special number, used on split-draw tickets
 
 async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p; if (error) throw new Error(error.message); return data as T;
@@ -38,7 +39,7 @@ async function q<T>(p: PromiseLike<{ data: T | null; error: { message: string } 
 
 /** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
 export const APP = 'vietlott';
-const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, feePct: 0, plan: DEFAULT_PLAN };
+const DEFAULT_SETTINGS: Settings = { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: null, email: null, reminderMin: 15, feePct: 0, jackpotCap: DEFAULT_JACKPOT_CAP, plan: DEFAULT_PLAN };
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
 export async function loadCtx(): Promise<Ctx> {
@@ -54,7 +55,7 @@ export async function loadCtx(): Promise<Ctx> {
     q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
     // ponytail: last 1000 crawls with jackpots (≈ 11 months at 3/day); older released draws would show as "không chơi" again.
-    q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
+    q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots,signal:summary->signal,market:summary->market').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
     q(supabase.rpc('vietlott_community', { p_date: today })),
     q(supabase.rpc('vietlott_feed', { p_limit: 6 })),
     Promise.all(DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1)))),
@@ -80,7 +81,7 @@ export async function loadCtx(): Promise<Ctx> {
   ]) : Promise.resolve([[], [], [], null, []] as const);
   const [[runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
   const s = srow as Record<string, any> | null;
-  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, feePct: s.fee_pct ?? 0, plan: s.plan } : DEFAULT_SETTINGS;
+  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, feePct: s.fee_pct ?? 0, jackpotCap: s.jackpot_cap ?? DEFAULT_JACKPOT_CAP, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
   if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {
@@ -93,15 +94,17 @@ export async function loadCtx(): Promise<Ctx> {
     last: Object.fromEntries(DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(([, v]) => v)),
     lastSync: (runs as any[])[0]?.ran_at ?? null,
     signal: (sig as any[])[0]?.signal ?? { max3d: null, max3dpro: null },
-    jackpotRuns: (jruns as any[]).map((r) => ({ at: Date.parse(r.ran_at), jackpots: r.jackpots as Jackpots })).reverse(),
+    jackpotRuns: (jruns as any[]).map((r) => ({ at: Date.parse(r.ran_at), jackpots: r.jackpots as Jackpots, signal: r.signal ?? null, market: r.market ?? null })).reverse(),
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, feePct: s.feePct ?? 0, plan: s.plan });
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, feePct: s.feePct ?? 0, jackpotCap: s.jackpotCap ?? DEFAULT_JACKPOT_CAP, plan: s.plan });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
-export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at }; return null; };
+/** With the units-digit signal on, the 3rd digit hits at the observed rate instead of 10%, so fixed prizes return mean / 10% more. */
+const boostOf = (sg: Signal | null | undefined) => { const b = (x?: { mean?: number } | null) => (x?.mean ? x.mean / 0.1 : 1); return sg ? { max3d: b(sg.max3d), max3dplus: b(sg.max3d), max3dpro: b(sg.max3dpro) } : null; };
+export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at, market: r[i].market, boost: boostOf(r[i].signal) }; return null; };
 /** Record the plan settings as in force from a date (upsert: one row per day). */
 export async function saveHistory(s: PlanSettings, from: string) {
   const { error } = await supabase.from('vietlott_settings_history').upsert({ effective_from: from, settings: planPart(s) }, { onConflict: 'owner,effective_from' });
@@ -121,12 +124,13 @@ export function todayRows(ctx: Ctx, now: number) {
       if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
       const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
       const sg = fam ? ctx.signal[g === 'max3dpro' ? 'max3dpro' : 'max3d'] : null;
-      const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null });
+      const sp = slot.split ? ctx.signal.lotto535 ?? null : null; // split draw: prizes are shared, so the least-picked special number
+      const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null, special: sp?.special ?? null });
       const method = sg ? `Đuôi ${sg.unit} theo tín hiệu chữ số hàng đơn vị${sg.weak ? ' (tín hiệu yếu)' : ''}`
-        : g === 'bingo18' ? 'Cược “1 số” (hoàn trả cao nhất)'
-        : 'Ngẫu nhiên có mã kiểm tra' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
-      // With the units-digit signal on, the 3rd digit hits at the observed rate instead of 10% (handoff §4.4: ≈54% → ≈58%).
-      const rtp = sg?.mean ? GAMES[g].rtp * (sg.mean / 0.1) : GAMES[g].rtp;
+        : g === 'bingo18' ? 'Cược “1 số”, cửa hoàn trả cao nhất của Bingo18'
+        : sp ? `Kỳ chia giải: số đặc biệt ${pad(sp.special)} là số ít người đánh nhất (${fmtPct(sp.ratio)} mức trung bình), trúng thì được chia phần lớn hơn`
+        : 'Ngẫu nhiên' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh bộ số phổ biến' : '');
+      const rtp = expectedReturn(g, jk(slot.closeAt), slot.split);
       rows.push({ game: g, slot, pick, method, rtp, ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) });
     }
   }

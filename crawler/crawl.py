@@ -301,6 +301,19 @@ def after_tax(amount, day=None):
     return amount if amount is None or amount <= free else round(amount - 0.1 * (amount - free))
 
 
+def split_date(draws):
+    """Lotto 5/35 split day ('YYYY-MM-DD') from recent draws (ascending dicts: draw_date, draw_time, prizes), or None.
+    When an unwon jackpot passes 12 tỷ at a draw, the 21:00 draw of the NEXT day shares the whole pool out; a jackpot
+    passing 12 tỷ at 13:00 leaves that evening's 21:00 an ordinary draw (every split since 2025-07 follows this)."""
+    cross = None; nxt = lambda d: (datetime.date.fromisoformat(d) + datetime.timedelta(days=1)).isoformat()
+    for d in draws:
+        j = next((p for p in d.get('prizes') or [] if p['tier'] == 'J.pot'), None)
+        if j is None: continue
+        if j['winners'] or j['value'] <= 12_000_000_000 or (cross and d['draw_date'] == nxt(cross) and d['draw_time'].startswith('21')): cross = None
+        elif cross is None: cross = d['draw_date']
+    return cross and nxt(cross)
+
+
 # ----------------------------------------------------------------------------- main
 def run(db):
     summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {},
@@ -329,9 +342,12 @@ def run(db):
                     if did > window: obs[did][src] = {'date': o['date'], 'numbers': o['numbers']}
                     extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
                 if src == 'html:xskt' and cur:  # "Jackpot ... hiện tại" = pot for the next draw (contract read by the planner)
-                    if game == 'power655': summary['jackpots'][game]['jackpot1'] = cur   # ponytail: xskt shows no current Jackpot 2 -> stays null
+                    if game == 'power655': summary['jackpots'][game]['jackpot1'] = cur
                     elif game == 'mega645': summary['jackpots'][game]['jackpot'] = cur
                     elif game == 'lotto535': summary['jackpots'][game] = {'jackpot': cur, 'split_next': cur > 12_000_000_000}; summary['lotto_jackpot'] = cur
+        if game == 'power655' and extra:  # xskt shows no current Jackpot 2: the latest draw's unwon Jackpot 2 carries over, a won one restarts at 3 tỷ
+            j2 = next((p for p in extra[max(extra)].get('prizes') or [] if p['tier'] == 'Jpot2'), None)
+            if j2: summary['jackpots'][game]['jackpot2'] = j2['value'] if j2['winners'] == 0 else 3_000_000_000
         draws, sources = [], []; st = collections.Counter()
         for did in sorted(obs):
             status, best, note = consensus(obs[did], game); st[status] += 1
@@ -347,7 +363,9 @@ def run(db):
                 ex = {k: o[k] for k in ('prizes', 'jackpot') if o.get(k)}
                 if ex and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, ex)
     if db:
-        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot')); db.upsert('sync_runs', [{'summary': summary}], 'id')
+        sd = split_date(db.get('draws', {'select': 'draw_date,draw_time,prizes', 'game': 'eq.lotto535', 'order': 'draw_id.desc', 'limit': 12})[::-1])
+        summary['jackpots']['lotto535']['split_date'] = sd  # the planner buys split tickets on that day's 21:00 draw only
+        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd); db.upsert('sync_runs', [{'summary': summary}], 'id')
     return summary
 
 
@@ -395,7 +413,7 @@ def per_user(wins, shared, emails, ops=None, admins=()):
     return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
-def notify(db, jp=None):
+def notify(db, jp=None, split=None):
     """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
     now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
     for t in db.get('tickets', {'select': 'id,game,draw_date,owner,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'}):
@@ -410,8 +428,8 @@ def notify(db, jp=None):
         if r: last_at[game] = datetime.datetime.fromisoformat(r[0]['draw_at'])
     for k in due_missing(last_at, now): ops[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
     # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely).
-    if (jp or 0) > 12_000_000_000:  # above 12 tỷ the Lotto 5/35 jackpot is shared out ("kỳ chia giải"), lower tiers pay far more
-        shared['lotto_split'] = f'Lotto 5/35 jackpot hiện {jp:,} đ (> 12 tỷ): kỳ tới có thể là kỳ chia giải.'.replace(',', '.')
+    if split:  # above 12 tỷ the Lotto 5/35 jackpot is shared out ("kỳ chia giải") the next day at 21:00; lower tiers pay far more
+        shared[f'lotto_split:{split}'] = f"Lotto 5/35: kỳ 21:00 ngày {'/'.join(reversed(split.split('-')))} là kỳ chia giải (jackpot {jp or 0:,} đ không ai trúng được chia cho giải Nhất đến Năm).".replace(',', '.')
     for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
         ops[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
     emails = {r['owner']: r['email'] for r in db.get('settings', {'select': 'owner,email'})}
@@ -458,6 +476,11 @@ def selftest():
     assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
     assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:06'
     assert draw_time('bingo18', 195384, datetime.date(2026, 11, 9)) == '18:18'  # seen on MoMo
+    L = lambda d, t, v, w=0: {'draw_date': d, 'draw_time': t, 'prizes': [{'tier': 'J.pot', 'winners': w, 'value': v}]}
+    assert split_date([L('2026-09-06', '21:00:00', 11.9e9), L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9)]) == '2026-09-08'  # #871-#874: not the same evening
+    assert split_date([L('2026-07-16', '21:00:00', 12.2e9), L('2026-07-17', '13:00:00', 13.6e9)]) == '2026-07-17'  # crossed at 21:00: next day
+    assert split_date([L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9), L('2026-09-08', '13:00:00', 17e9), L('2026-09-08', '21:00:00', 36e9)]) is None  # paid out
+    assert split_date([L('2026-05-13', '13:00:00', 12.2e9), L('2026-05-14', '13:00:00', 15.2e9, 1)]) is None  # won before the split
     assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
     p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order
