@@ -42,7 +42,7 @@ export function PushToggle() {
   return (
     <div className="push">
       <h3>Thông báo trên điện thoại</h3>
-      {st === 'ios' && <p className="meta">Trên iPhone: bấm nút Chia sẻ của Safari → <b>Thêm vào MH chính</b>, mở ứng dụng từ biểu tượng mới, rồi vào lại đây để bật thông báo.</p>}
+      {st === 'ios' && <p className="meta">Trên iPhone, thông báo chỉ chạy khi ứng dụng đã được thêm vào màn hình chính. Trong Safari hoặc Chrome, bấm nút <b>Chia sẻ</b> (Chrome: ở góc trên bên phải thanh địa chỉ) → <b>Thêm vào MH chính</b>, mở ứng dụng từ biểu tượng mới, rồi vào lại đây để bật thông báo.</p>}
       {st === 'denied' && <p className="meta">Trình duyệt đang chặn thông báo của trang này. Mở cài đặt trang (biểu tượng ổ khóa cạnh địa chỉ) → Thông báo → Cho phép, rồi tải lại trang.</p>}
       {st === 'off' && <><p className="meta">Báo ngay trên máy này khi trúng thưởng, khi có ngày Lotto chia giải, khi jackpot đáng mua và khi có tổng kết tháng.</p>
         <button className="btn ghost" type="button" disabled={busy} onClick={on}><Icon name="bell" />Bật thông báo trên máy này</button></>}
