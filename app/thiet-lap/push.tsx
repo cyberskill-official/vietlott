@@ -52,3 +52,32 @@ export function PushToggle() {
     </div>
   );
 }
+
+/** "Cài ứng dụng": add Vietlott Fortune to the home screen. Android/desktop Chrome: the browser's own offer, kept by Shell
+ *  (beforeinstallprompt); iPhone: the Share → Thêm vào MH chính steps (Safari or Chrome). Hidden once installed, or when
+ *  the browser offers neither. */
+export function InstallApp() {
+  const [st, setSt] = useState<'hidden' | 'prompt' | 'ios'>('hidden');
+  useEffect(() => {
+    const installed = matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
+    if (installed) return;
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent)) return setSt('ios');
+    const ready = () => (window as any).__vfInstall && setSt('prompt');
+    ready(); window.addEventListener('vf-installable', ready); return () => window.removeEventListener('vf-installable', ready);
+  }, []);
+  async function install() {
+    const e = (window as any).__vfInstall; if (!e) return;
+    e.prompt(); const { outcome } = await e.userChoice; (window as any).__vfInstall = null;
+    if (outcome === 'accepted') setSt('hidden');
+  }
+  if (st === 'hidden') return null;
+  return (
+    <div className="push">
+      <h3>Cài ứng dụng lên điện thoại</h3>
+      {st === 'prompt' ? <>
+        <p className="meta">Thêm Vietlott Fortune vào màn hình chính để mở nhanh như một ứng dụng.</p>
+        <button className="btn ghost" type="button" onClick={install}><Icon name="download" />Cài ứng dụng</button>
+      </> : <p className="meta">Trong Safari hoặc Chrome, bấm nút <b>Chia sẻ</b> (Chrome: ở góc trên bên phải thanh địa chỉ) → <b>Thêm vào MH chính</b>. Sau đó mở Vietlott Fortune từ biểu tượng mới; cách này cũng cần để bật thông báo trên iPhone.</p>}
+    </div>
+  );
+}
