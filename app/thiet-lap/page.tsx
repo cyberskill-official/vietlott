@@ -90,7 +90,7 @@ export default function SettingsPage() {
             <h3><span className="step__n">1</span>Mỗi tháng chi tối đa bao nhiêu?</h3>
             <div className="chips plain" role="group" aria-label="Ngân sách mỗi tháng">
               {BUDGETS.map((b) => <button key={b} type="button" aria-pressed={d.budget === b} onClick={() => setBudget(b)}>{fmtMoney(b)}</button>)}
-              <label className="buy__k"><span className="meta">Khác</span><input className="input num" type="number" min={0} step={10000} value={d.budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} aria-label="Ngân sách khác (đ)" /></label>
+              <label className="buy__k"><span className="meta">Khác</span><input className="input num w-s" inputMode="numeric" value={d.budget.toLocaleString('vi-VN')} onChange={(e) => setBudget(Number(e.target.value.replace(/\D/g, '')) || 0)} aria-label="Ngân sách khác (đ)" /><span className="meta">đ</span></label>
             </div>
             <p className="meta">Đây là số tiền tối đa. Ứng dụng không bắt bạn tiêu hết.</p>
           </li>

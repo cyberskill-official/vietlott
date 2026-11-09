@@ -605,3 +605,15 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 .dayrow__why .meter { margin: 0; max-width: 26rem; }
 .dayrow__why .meter__l { color: var(--color-ink-2); }
 .dayrow__why .meter__b { height: 6px; }
+/* ---- second pass (11/2026) */
+.input::placeholder { color: var(--color-muted); opacity: .75; } /* an example, not a value: it was as dark as typed text */
+details.method > summary .tag { white-space: normal; } /* a long method name wraps instead of running into the arrow */
+@media (max-width: 48rem) {
+  /* a later day's ticket: "Tôi đã mua trước" sits beside the numbers, so the row is two lines */
+  .dayrow:has(> .dayrow__act > .linkish:only-child) > .balls { grid-column: 1 / 3; }
+  .dayrow:has(> .dayrow__act > .linkish:only-child) > .dayrow__t { grid-column: 2 / 4; }
+  .dayrow:has(> .dayrow__act > .linkish:only-child) > .dayrow__act { grid-column: 3; grid-row: 2; justify-content: flex-end; }
+  /* Vé của tôi: the net (đang lỗ / đang lãi) first and full width, spent and received under it */
+  .tally__item:last-child { order: -1; grid-column: 1 / -1; }
+}
+.buy__k .input.w-s { width: 7.5em; }
