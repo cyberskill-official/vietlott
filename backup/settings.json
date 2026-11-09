@@ -1,0 +1,42 @@
+[
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "17:30:00",
+  "email": "zintaen@gmail.com",
+  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": false,
+    "target": null
+   },
+   "max3dpro": {
+    "on": true,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 15,
+  "salt": "VF-2026",
+  "start_date": "2026-11-08"
+ }
+]

@@ -1,0 +1,41 @@
+[
+ {
+  "effective_from": "2026-11-08",
+  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "saved_at": "2026-11-08T06:48:46.928921+00:00",
+  "settings": {
+   "budget": 1000000,
+   "buyTime": "17:30",
+   "plan": {
+    "bingo18": {
+     "on": true,
+     "target": null
+    },
+    "lotto535": {
+     "on": true,
+     "target": null
+    },
+    "max3d": {
+     "on": true,
+     "target": null
+    },
+    "max3dplus": {
+     "on": false,
+     "target": null
+    },
+    "max3dpro": {
+     "on": true,
+     "target": null
+    },
+    "mega645": {
+     "on": true,
+     "target": null
+    },
+    "power655": {
+     "on": true,
+     "target": null
+    }
+   }
+  }
+ }
+]
