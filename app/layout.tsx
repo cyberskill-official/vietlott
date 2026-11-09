@@ -10,8 +10,8 @@ const text = Wix_Madefor_Text({ subsets: ['latin', 'vietnamese'], variable: '--f
 export const metadata: Metadata = { title: 'Vietlott Fortune', description: 'Kế hoạch mua vé Vietlott theo ngân sách', appleWebApp: { capable: true, title: 'Vietlott Fortune', statusBarStyle: 'default' } };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: [{ media: '(prefers-color-scheme: light)', color: '#f8f6f2' }, { media: '(prefers-color-scheme: dark)', color: '#121318' }] };
 
-/** Runs before paint so a saved theme never flashes the other one. Keep in sync with ThemeToggle (theme.tsx). */
-const bootTheme = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}`;
+/** Runs before paint so a saved theme or text size never flashes the other one. Keep in sync with theme.tsx. */
+const bootTheme = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('text')==='lg')document.documentElement.setAttribute('data-text','lg')}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

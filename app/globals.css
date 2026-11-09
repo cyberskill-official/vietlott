@@ -669,3 +669,10 @@ a.btn { text-decoration: none; }
 .push h3 { margin: 0; }
 /* strip dot for a day inside a break: hollow and faded (slotState 'paused') */
 .dot.is-paused { background: transparent; border-color: var(--color-muted); opacity: .45; }
+.btn.danger { background: var(--color-error); color: #fff; }
+.btn.danger:disabled { opacity: .45; }
+/* Chữ to (header A A): every rem 1/8 larger */
+html[data-text="lg"] { font-size: 112.5%; }
+.textsize { font-weight: 700; font-size: 1rem; letter-spacing: -0.02em; }
+.textsize small { font-size: .7em; }
+.textsize[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }

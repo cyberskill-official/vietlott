@@ -1,5 +1,5 @@
 -- RLS policy test: runs as the owner and as a stranger inside one DO block and ends with RAISE, so everything rolls back.
--- Run:  supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   -> the "error" text is the report (16 checks).
+-- Run:  supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   -> the "error" text is the report (18 checks).
 do $t$
 declare
   owner_id uuid := 'e02c11f2-0c87-44ff-a15a-f17e8c94e0f8';  -- anh.trinh@phoenix-dx.com (member)
@@ -54,6 +54,18 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
   ok := (select ((c ->> 'players')::int >= 3) = (c ->> 'spent_total' is not null) from (select vietlott_community(current_date) c) x);
   rep := rep || E'\n16 money totals hidden below 3 players, shown from 3: ' || case when ok then 'OK' else 'FAIL' end;
+  -- Xóa tài khoản: the stranger deletes their own account; their rows and Auth user go, the owner's stay
+  perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
+  perform vietlott_delete_me();
+  reset role;
+  ok := not exists (select 1 from auth.users where id = other_id) and not exists (select 1 from vietlott_tickets where owner = other_id)
+        and not exists (select 1 from vietlott_settings where owner = other_id) and exists (select 1 from vietlott_tickets where owner = owner_id);
+  rep := rep || E'\n17 stranger deletes own account (rows and Auth user), owner untouched: ' || case when ok then 'OK' else 'FAIL' end;
+  set local role anon;
+  begin
+    perform vietlott_delete_me();
+    rep := rep || E'\n18 anon calls delete_me: FAIL (accepted)';
+  exception when others then rep := rep || E'\n18 anon calls delete_me: refused (' || sqlerrm || ')'; end;
   reset role;
   raise exception 'ROLLED BACK. Results:%', rep;
 end $t$;

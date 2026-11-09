@@ -7,7 +7,7 @@ import { accountState, supabase, APP } from '@/lib/app';
 import { openAuth } from './hooks';
 import { GoogleG, Icon } from './icons';
 import { Logo } from './brand-icon';
-import ThemeToggle from './theme';
+import ThemeToggle, { TextSize } from './theme';
 
 const TABS = [['/', 'Lịch chơi', 'today'], ['/ket-qua', 'Kết quả', 'results'], ['/phuong-phap', 'Phương pháp', 'method'], ['/thiet-lap', 'Thiết lập', 'settings']] as const;
 
@@ -20,7 +20,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     const open = () => dlg.current?.showModal();
     window.addEventListener('vf-auth', open);
-    return () => { data.subscription.unsubscribe(); window.removeEventListener('vf-auth', open); };
+    // Android/desktop Chrome offers installing once; keep the offer for "Cài ứng dụng" in Thiết lập (app/thiet-lap/push.tsx)
+    const keep = (e: Event) => { e.preventDefault(); (window as any).__vfInstall = e; window.dispatchEvent(new Event('vf-installable')); };
+    window.addEventListener('beforeinstallprompt', keep);
+    return () => { data.subscription.unsubscribe(); window.removeEventListener('vf-auth', open); window.removeEventListener('beforeinstallprompt', keep); };
   }, []);
   // Signed in and registered: the modal has done its job. Back from "Đăng nhập bằng Google" (vf-google): register without
   // asking, the player chose this app. Signed in elsewhere but not registered here: ask in the modal.
@@ -40,6 +43,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {session && <span className="topbar__email" title={session.user.email}>{session.user.email}</span>}
           {session ? <button className="linkish" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
             : session === null && <button className="btn ghost sm" type="button" onClick={openAuth}>Đăng nhập</button>}
+          <TextSize />
           <ThemeToggle />
         </div>
       </header>

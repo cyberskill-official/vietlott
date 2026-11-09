@@ -37,7 +37,9 @@ Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, 
 ```bash
 set -a; . ./.env.local; set +a
 npm run dev                              # web app on http://localhost:3000
-npm test                                 # picks, schedule, planner, ledger vs test vectors and the reference JS
+npm test                                 # picks, schedule, planner, ledger, prizes, state machines
+npm run e2e                              # browser tests (Playwright): a signed-out visitor on phone and desktop, prod build
+python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
 python3 crawler/crawl.py --selftest      # offline crawler checks (parsers, consensus, settlement, alerts)
 python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, email alerts, log sync_runs
 python3 crawler/crawl.py --dry-run       # fetch the mirrors only
@@ -45,7 +47,7 @@ python3 crawler/seed.py                  # data/*.csv -> vietlott_draws/draw_sou
 python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
 python3 crawler/maintain.py watchdog|backup DIR|restore DIR
 node scripts/methods.ts [--dry-run]      # strategy table + signal -> latest vietlott_sync_runs
-supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 16 RLS checks, rolled back
+supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 18 RLS checks, rolled back
 ```
 If the dev server keeps serving an old version of a file after an edit, stop and start it again.
 
@@ -78,7 +80,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 | Phone notifications on this device | loading, unsupported, ios (add to home screen first), denied, off, on | `State` in `app/thiet-lap/push.tsx` |
 | The plan wizard | saved ↔ changed (the sticky "Áp dụng kế hoạch" bar) | `dirty` in `app/thiet-lap/page.tsx` |
 
-`lib/app.test.ts` pins the first four.
+`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (18 checks) covers RLS and `vietlott_delete_me()`.
 
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).
@@ -105,10 +107,10 @@ Each has one function or type that answers "what state is this in now?". Change 
 - **Login email vs alert email**: "Đổi email đăng nhập" changes the Auth email (its confirmation link opens another
   app's page because Auth is shared, but the change applies). Alerts and the .ics go to the separate
   `vietlott_settings.email`.
-- **Deleting an account** (the privacy page promises it within 30 days of an email to info@cyberskill.world):
-  - First delete the owner's rows from `vietlott_tickets` (settlements cascade), `vietlott_settings` and
-    `vietlott_settings_history`. These have no foreign key to `auth.users`.
-  - Then delete the user in Supabase Auth; profiles and reactions cascade.
+- **Deleting an account**: Thiết lập → Xóa tài khoản calls `vietlott_delete_me()`. It deletes the player's tickets
+  (settlements cascade), settings and settings history, which have no foreign key to `auth.users`, then the Auth user
+  (profiles, reactions and push subscriptions cascade). For a request by email (info@cyberskill.world, within 30 days),
+  run the same deletes for that owner.
 
 ## Results and sources
 - **Sources**: three GitHub mirrors of vietlott.vn, plus two web sources independent of them: `html:xskt`
@@ -203,6 +205,12 @@ Each has one function or type that answers "what state is this in now?". Change 
     (`vietlott_push`, `public/sw.js`). Needs the GitHub secret `VAPID_PRIVATE_KEY` and the Vercel env var
     `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen (from Safari or Chrome, iOS 16.4+).
   - Reminders: the .ics from Thiết lập, one event a day at the buying time.
+- **Pull request checks** (`checks.yml`): unit tests, types, crawler and reminder selftests, then `npm run e2e` against a
+  production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). No signed-in flows: a test account in the
+  live project would show up in shared numbers.
+- **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
+  back; fails on any FAIL line. Needs the secret `SUPABASE_ACCESS_TOKEN` (a Supabase personal access token).
+- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT.
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key
     batches like PostgREST), so broken code never writes.

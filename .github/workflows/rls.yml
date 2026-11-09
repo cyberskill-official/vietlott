@@ -1,0 +1,22 @@
+name: vietlott-rls
+# Weekly (Monday 09:05 ICT) and on demand: supabase/policy_test.sql against the live project, rolled back. Fails, so
+# GitHub emails you, when a check reads FAIL or the report is missing. Needs the secret SUPABASE_ACCESS_TOKEN.
+on:
+  schedule:
+    - cron: '5 2 * * 1'
+  workflow_dispatch:
+jobs:
+  rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+      - name: RLS policy test
+        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        run: |
+          out=$(supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql 2>&1 || true)
+          report=$(printf '%s' "$out" | grep -o 'ROLLED BACK.*' | sed 's/\\n/\n/g')
+          printf '%s\n' "$report"
+          [ -n "$report" ] || { echo "::error::no report"; printf '%s\n' "$out" | tail -20; exit 1; }
+          ! printf '%s' "$report" | grep -q 'FAIL' || { echo "::error::an RLS check failed"; exit 1; }

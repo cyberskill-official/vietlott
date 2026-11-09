@@ -10,7 +10,7 @@ import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
 import { GoogleG } from '../icons';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
-import { PushToggle } from './push';
+import { InstallApp, PushToggle } from './push';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -198,6 +198,7 @@ export default function SettingsPage() {
           <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Thêm nhắc giờ mua vào lịch điện thoại</button>
         </div>
         <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Tải tệp về rồi mở: lịch trên điện thoại (Google, Apple, Outlook) sẽ nhắc bạn mỗi ngày lúc {d.buyTime}, trước {d.reminderMin} phút.</p>
+        <InstallApp />
         <PushToggle />
         {note('notify')}
       </section>
@@ -224,6 +225,10 @@ export default function SettingsPage() {
           <button className="btn ghost" type="button" onClick={exportJson}><Icon name="download" />Tải bản sao lưu</button>
           <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
         </div>
+      </details>
+      <details className="more fold-sec">
+        <summary><h2>Xóa tài khoản</h2></summary>
+        <DeleteAccount email={ctx.user!.email} />
       </details>
       <div className="done signout">
         <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
@@ -283,6 +288,26 @@ function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
       </div>
       {msg && <p className={`notice${msg.ok ? '' : ' is-error'}`} role={msg.ok ? 'status' : 'alert'}><Icon name={msg.ok ? 'check' : 'alert'} /><span>{msg.text}</span></p>}
     </form>
+  );
+}
+
+/** Xóa tài khoản: vietlott_delete_me() removes the player's tickets, settings, history, profile, 🎉 and phone subscriptions,
+ *  then the Auth user. Typing XÓA guards the button; nothing can be undone, so the backup is offered first. */
+function DeleteAccount({ email }: { email: string }) {
+  const [word, setWord] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  async function del() {
+    setBusy(true); setErr('');
+    const { error } = await supabase.rpc('vietlott_delete_me');
+    if (error) { setBusy(false); return setErr(error.message); }
+    await supabase.auth.signOut({ scope: 'local' }); location.assign('/');
+  }
+  return (
+    <div className="form">
+      <p className="meta">Xóa vĩnh viễn tài khoản <b>{email}</b> cùng toàn bộ vé, kế hoạch, biệt danh và thông báo của bạn, ngay lập tức. Không khôi phục được. Muốn giữ lại dữ liệu, hãy <b>Tải bản sao lưu</b> ở mục trên trước.</p>
+      <label className="field"><span>Gõ chữ XÓA để xác nhận</span><input className="input w-s" value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" /></label>
+      <div className="done"><button className="btn danger" type="button" disabled={busy || word.trim().toUpperCase() !== 'XÓA'} onClick={del}>{busy ? 'Đang xóa…' : 'Xóa tài khoản vĩnh viễn'}</button></div>
+      {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+    </div>
   );
 }
 

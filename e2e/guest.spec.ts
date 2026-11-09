@@ -1,0 +1,54 @@
+// A signed-out visitor: every page renders without errors or sideways scrolling; Kết quả lists and pages draws and Dò vé
+// settles a ticket; the sign-in dialog offers Google and email; Chữ to survives a reload.
+import { expect, test, type Page } from '@playwright/test';
+
+const errors = (page: Page) => { const e: string[] = []; page.on('pageerror', (x) => e.push(x.message)); page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && e.push(m.text())); return e; };
+const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+for (const [path, heading] of [['/', 'Chơi Vietlott có kế hoạch'], ['/ket-qua', 'Kết quả'], ['/phuong-phap', 'Phương pháp'], ['/thiet-lap', 'Thiết lập'],
+  ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'], ['/ung-ho', 'Ủng hộ tác giả']] as const) {
+  test(`${path} renders`, async ({ page }) => {
+    const e = errors(page); await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await page.waitForLoadState('networkidle'); await noSideScroll(page); expect(e).toEqual([]);
+  });
+}
+
+test('home: next draws and money back per game', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.up li').first()).toBeVisible();
+  await expect(page.getByText('Mỗi 10.000 đ tiền vé trả lại bao nhiêu')).toBeVisible();
+});
+
+test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => {
+  await page.goto('/ket-qua');
+  const rows = page.locator('.draws > li'); await expect(rows.nth(20)).toBeVisible();
+  const n = await rows.count();
+  await page.getByRole('button', { name: /Xem thêm 30 kỳ/ }).click(); await expect(rows).toHaveCount(n + 30);
+  await page.getByRole('button', { name: /^Mega 6\/45/ }).click(); await expect(page.getByText(/Mới nhất: kỳ #/)).toBeVisible();
+});
+
+test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1', async ({ page }) => {
+  await page.goto('/ket-qua');
+  const latest = page.locator('.latest .ball:not(.special)'); await expect(latest.nth(5)).toBeVisible();
+  const nums = (await latest.allTextContents()).slice(0, 6).join(' ');
+  await expect(page.locator('.check select').nth(1).locator('option')).not.toHaveCount(0);
+  await page.locator('.check input').fill(nums); await page.getByRole('button', { name: 'Dò', exact: true }).click();
+  await expect(page.locator('.check__verdict')).toContainText('Jackpot 1');
+});
+
+test('sign-in dialog offers Google and email', async ({ page }) => {
+  await page.goto('/thiet-lap');
+  await page.getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' }).click();
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg.getByRole('button', { name: 'Đăng nhập bằng Google' })).toBeVisible();
+  await expect(dlg.getByLabel('Email')).toBeVisible();
+});
+
+test('Chữ to is kept after a reload', async ({ page }) => {
+  await page.goto('/');
+  const h1 = page.getByRole('heading', { level: 1 }), before = await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize));
+  await page.getByRole('button', { name: 'Chữ to' }).click(); await page.reload();
+  await expect(page.getByRole('button', { name: 'Chữ to' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize))).toBeGreaterThan(before * 1.1);
+});
