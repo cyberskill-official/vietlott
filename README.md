@@ -18,12 +18,14 @@ decisions that changed it along the way.
   the chosen day's tickets: buy, undo, bought, missed, or a greyed "Không mua" card with the jackpot now against the
   size that would make it worth buying. A Lotto 5/35 split day gets one card for all its tickets.
 - **Kết quả** (`/ket-qua`): Vé của tôi (net first, then spent and received; each ticket with the draw's numbers and its
-  own numbers that did not come out faded), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
+  own numbers that did not come out faded; "Tổng kết tháng" month by month), "Dò vé" (any ticket against one of the last
+  30 draws, guests too), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
   every game, 30 at a time with "Xem thêm". `/so-ve` redirects here.
 - **Phương pháp**: money back per 10.000 đ for each game, the four things the app does about it, the number-picking
   methods tested and rejected, and the full statistics folded.
 - **Thiết lập**: the plan wizard (budget, buying time, strategy, per-game switches; the "Áp dụng kế hoạch" bar follows
-  the screen while there are unapplied changes), alert email and reminders, nickname and "Chia sẻ khi trúng", password,
+  the screen while there are unapplied changes; "Nếu chơi như vậy 1 năm thì sao?" plays the plan's year 400 times),
+  "Tạm nghỉ chơi" (no tickets or buying alerts until a date), alert email, reminders and phone notifications, nickname and "Chia sẻ khi trúng", password,
   login email, Google link, backup and restore, sign-out.
 - **Guests** get a public home page (how it works, next draws, money back per game), Kết quả and Phương pháp.
 - `/chinh-sach-rieng-tu` is the privacy policy (Google sign-in needs it) and `/ung-ho` is "Ủng hộ tác giả" (the author's
@@ -54,7 +56,8 @@ If the dev server keeps serving an old version of a file after an edit, stop and
   for documents.
 - **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/picks_reference.js` and its test vectors),
   `schedule.ts` (VN-time calendar, expected draw ids, Bingo18 ids), `planner.ts` (monthly budget plan, expected return,
-  jackpot rules, `breakEven`), `methods.ts` (strategy evaluation), `app.ts` (data loading, ledger, formatting).
+  jackpot rules, `breakEven`), `methods.ts` (strategy evaluation), `prizes.ts` (prize rules, checked against the crawler's), `simulate.ts` (the
+  one-year simulation), `app.ts` (data loading, ledger, formatting).
 - **Crawler** (`crawler/`, Python): fetches results, reconciles sources, settles tickets, emails alerts. GitHub Actions
   runs it 3×/day (`.github/workflows/crawl.yml`, secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, optional
   `RESEND_API_KEY`, `RESEND_FROM`; `NOTIFY_EMAIL` is written in the workflow files), then `scripts/methods.ts`.
@@ -178,6 +181,12 @@ If the dev server keeps serving an old version of a file after an edit, stop and
     prize-table mismatches (a fixed tier of Power, Mega or Lotto paid ≠ `PRIZES`, last 3 draws, Lotto split days
     excluded; `prize_mismatches`).
   - Add a member: `supabase db query --linked --project-ref lvnzcwjxreamelewdwql "insert into vietlott_members values ('x@y');"`.
+  - Also per player: "đáng mua" when a Power/Mega jackpot passes `summary.worth` (published by `scripts/methods.ts`) and
+    their plan has that game, and "Tổng kết tháng" in the first 3 days of a month. A player on a break
+    (`vietlott_settings.pause_until`) gets no buying alerts, only wins.
+  - **Phone notifications** (web push): the same new alerts go to every device a player turned on in Thiết lập
+    (`vietlott_push`, `public/sw.js`). Needs the GitHub secret `VAPID_PRIVATE_KEY` and the Vercel env var
+    `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen.
   - Reminders: the .ics from Thiết lập, one event a day at the buying time.
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key

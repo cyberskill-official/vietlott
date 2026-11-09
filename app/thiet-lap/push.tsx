@@ -1,0 +1,54 @@
+'use client';
+// "Thông báo trên điện thoại": web push on this device for the same alerts as the email (wins, Lotto split days, jackpots
+// worth buying, the month's report). The subscription is a row in vietlott_push; the crawler sends to it.
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/app';
+import { Icon } from '../icons';
+
+const KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
+const bytes = (b64: string) => { const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+type State = 'loading' | 'unsupported' | 'ios' | 'denied' | 'off' | 'on';
+
+export function PushToggle() {
+  const [st, setSt] = useState<State>('loading'); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!KEY || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      // iPhone/iPad: web push only works once the app is added to the home screen and opened from there
+      return setSt(/iPhone|iPad|iPod/.test(navigator.userAgent) && KEY ? 'ios' : 'unsupported');
+    }
+    if (Notification.permission === 'denied') return setSt('denied');
+    navigator.serviceWorker.getRegistration('/').then((r) => r?.pushManager.getSubscription()).then((s) => setSt(s ? 'on' : 'off'));
+  }, []);
+  async function on() {
+    setBusy(true); setErr('');
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      if ((await Notification.requestPermission()) !== 'granted') { setSt('denied'); return; }
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(KEY) });
+      const j = sub.toJSON();
+      const { error } = await supabase.from('vietlott_push').upsert({ endpoint: sub.endpoint, p256dh: j.keys!.p256dh, auth: j.keys!.auth }, { onConflict: 'endpoint' });
+      if (error) throw error;
+      await reg.showNotification('Vietlott Fortune', { body: 'Đã bật thông báo trên thiết bị này.', icon: '/icons/192' });
+      setSt('on');
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+  async function off() {
+    setBusy(true); setErr('');
+    const sub = await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription();
+    if (sub) { await supabase.from('vietlott_push').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+    setSt('off'); setBusy(false);
+  }
+  if (st === 'loading' || st === 'unsupported') return null;
+  return (
+    <div className="push">
+      <h3>Thông báo trên điện thoại</h3>
+      {st === 'ios' && <p className="meta">Trên iPhone: bấm nút Chia sẻ của Safari → <b>Thêm vào MH chính</b>, mở ứng dụng từ biểu tượng mới, rồi vào lại đây để bật thông báo.</p>}
+      {st === 'denied' && <p className="meta">Trình duyệt đang chặn thông báo của trang này. Mở cài đặt trang (biểu tượng ổ khóa cạnh địa chỉ) → Thông báo → Cho phép, rồi tải lại trang.</p>}
+      {st === 'off' && <><p className="meta">Báo ngay trên máy này khi trúng thưởng, khi có ngày Lotto chia giải, khi jackpot đáng mua và khi có tổng kết tháng.</p>
+        <button className="btn ghost" type="button" disabled={busy} onClick={on}><Icon name="bell" />Bật thông báo trên máy này</button></>}
+      {st === 'on' && <><p className="notice is-ok"><Icon name="check" /><span>Đã bật thông báo trên máy này.</span></p>
+        <button className="linkish" type="button" disabled={busy} onClick={off}>Tắt thông báo trên máy này</button></>}
+      {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+    </div>
+  );
+}

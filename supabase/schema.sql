@@ -403,3 +403,17 @@ alter table vietlott_settings drop column if exists fee_pct, drop column if exis
 -- ==== Tạm nghỉ (applied 2026-11-10) ====
 -- A break chosen in Thiết lập: no tickets suggested and no buying alerts before this VN date (wins are still emailed).
 alter table vietlott_settings add column if not exists pause_until date;
+
+-- ==== Web push (applied 2026-11-10) ====
+-- One row per device that turned on "Thông báo trên điện thoại"; the crawler (service role) sends to it and deletes
+-- subscriptions the browser dropped.
+create table if not exists vietlott_push (
+  endpoint   text primary key,
+  owner      uuid not null default auth.uid() references auth.users on delete cascade,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+alter table vietlott_push enable row level security;
+drop policy if exists "vietlott push own" on vietlott_push;
+create policy "vietlott push own" on vietlott_push for all to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));

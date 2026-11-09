@@ -10,6 +10,7 @@ import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
 import { GoogleG } from '../icons';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
+import { PushToggle } from './push';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -197,6 +198,7 @@ export default function SettingsPage() {
           <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Thêm nhắc giờ mua vào lịch điện thoại</button>
         </div>
         <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Tải tệp về rồi mở: lịch trên điện thoại (Google, Apple, Outlook) sẽ nhắc bạn mỗi ngày lúc {d.buyTime}, trước {d.reminderMin} phút.</p>
+        <PushToggle />
         {note('notify')}
       </section>
 

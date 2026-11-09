@@ -245,6 +245,10 @@ class Supa:
         r = requests.patch(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, data=json.dumps(row), timeout=60)
         if r.status_code >= 300: raise RuntimeError(f'{table} patch failed {r.status_code}: {r.text[:300]}')
 
+    def delete(self, table, params):
+        r = requests.delete(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, timeout=60)
+        if r.status_code >= 300: raise RuntimeError(f'{table} delete failed {r.status_code}: {r.text[:300]}')
+
     def upsert(self, table, rows, on_conflict):
         if not rows: return
         rows = uniform(rows)
@@ -499,6 +503,23 @@ def worth_alerts(jackpots, worth, settings):
     return out
 
 
+def push(db, new):
+    """Web push of each owner's new alerts ({owner: [text]}) to every phone they turned notifications on for
+    (vietlott_push). Needs VAPID_PRIVATE_KEY (the public half is NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app); a subscription
+    the browser dropped (404/410) is deleted."""
+    key = os.environ.get('VAPID_PRIVATE_KEY')
+    if not key or not any(new.values()): return print('push skipped' + ('' if key else ' (no VAPID_PRIVATE_KEY)'))
+    from pywebpush import webpush, WebPushException  # only in CI (crawler/requirements.txt); tests never get this far
+    for s in db.get('push', {'select': 'endpoint,owner,p256dh,auth'}):
+        texts = new.get(s['owner']) or []
+        if not texts: continue
+        data = json.dumps({'title': 'Vietlott Fortune', 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('Trúng', 'Tổng kết')) for t in texts) else '/'}, ensure_ascii=False)
+        try: webpush({'endpoint': s['endpoint'], 'keys': {'p256dh': s['p256dh'], 'auth': s['auth']}}, data, vapid_private_key=key, vapid_claims={'sub': 'mailto:info@cyberskill.world'}, ttl=86400); print('push sent')
+        except WebPushException as e:
+            code = e.response.status_code if e.response is not None else None; print(f'push failed {code}')
+            if code in (404, 410): db.delete('push', {'endpoint': f"eq.{s['endpoint']}"})
+
+
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
     and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
@@ -539,9 +560,9 @@ def notify(db, jp=None, split=None, jackpots=None):
     for o in paused & alerts.keys(): alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
     prev = (last[0].get('alerts') if last else None) or {}
     if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
-    key, out = os.environ.get('RESEND_API_KEY'), {}
+    key, out, pushed = os.environ.get('RESEND_API_KEY'), {}, {}
     for o, a in alerts.items():
-        new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a)
+        new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a); pushed[o] = [a[k] for k in new]
         print(f'alerts {emails[o] or o}: {len(a)} current, {len(new)} new')
         if new and key and emails[o]:
             body = '\n'.join(a[k] for k in new) + '\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world'
@@ -549,6 +570,7 @@ def notify(db, jp=None, split=None, jackpots=None):
                 'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [emails[o]],
                 'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
             print(f'email {r.status_code} {r.text[:200]}')
+    push(db, pushed)
     return out
 
 
