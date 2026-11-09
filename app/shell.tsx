@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { Session } from '@supabase/supabase-js';
 import { APP, supabase } from '@/lib/app';
 import { openAuth } from './hooks';
-import { Icon } from './icons';
+import { GoogleG, Icon } from './icons';
 import { Logo } from './brand-icon';
 import ThemeToggle from './theme';
 
@@ -22,8 +22,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     window.addEventListener('vf-auth', open);
     return () => { data.subscription.unsubscribe(); window.removeEventListener('vf-auth', open); };
   }, []);
-  // Signed in and registered: the modal has done its job. Signed in elsewhere but not registered here: ask in the modal.
-  useEffect(() => { if (registered) dlg.current?.close(); else if (session) dlg.current?.showModal(); }, [session, registered]);
+  // Signed in and registered: the modal has done its job. Back from "Đăng nhập bằng Google" (vf-google): register without
+  // asking, the player chose this app. Signed in elsewhere but not registered here: ask in the modal.
+  useEffect(() => {
+    if (registered) dlg.current?.close();
+    else if (session && sessionStorage.getItem('vf-google')) { sessionStorage.removeItem('vf-google'); supabase.auth.updateUser({ data: { app: APP } }).then(() => supabase.auth.refreshSession()); }
+    else if (session) dlg.current?.showModal();
+  }, [session, registered]);
 
   return (
     <div className="container">
@@ -66,6 +71,14 @@ const AUTH_VI: Record<string, string> = {
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
 };
 
+/** Google sign-in: back on this page afterwards, a new account is registered (Shell) and one with the same email is the same
+ *  account (Supabase links identities by confirmed email). Rejects only when the request cannot start. */
+export async function signInWithGoogle() {
+  sessionStorage.setItem('vf-google', '1');
+  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
+  if (error) { sessionStorage.removeItem('vf-google'); throw error; }
+}
+
 
 function Login() {
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
@@ -83,7 +96,10 @@ function Login() {
     <form className="auth" onSubmit={(e) => { e.preventDefault(); run('in'); }}>
       <div className="balls" aria-hidden="true"><span className="ball" data-game="power655">6</span><span className="ball" data-game="mega645">4</span><span className="ball" data-game="lotto535">5</span><span className="ball" data-game="max3d">3</span><span className="ball" data-game="bingo18">18</span></div>
       <h1>Đăng nhập</h1>
-      <p className="meta">Đăng nhập để lưu vé và kế hoạch của bạn. Chưa có tài khoản? Điền email và mật khẩu (ít nhất 6 ký tự) rồi bấm “Tạo tài khoản”.</p>
+      <p className="meta">Đăng nhập để lưu vé và kế hoạch của bạn.</p>
+      <button className="btn ghost google" type="button" disabled={busy} onClick={() => signInWithGoogle().catch((e) => setMsg(e.message))}><GoogleG />Đăng nhập bằng Google</button>
+      <p className="auth__or meta"><span>hoặc dùng email</span></p>
+      <p className="meta">Chưa có tài khoản? Điền email và mật khẩu (ít nhất 6 ký tự) rồi bấm “Tạo tài khoản”.</p>
       <label className="field"><span>Email</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label className="field"><span>Mật khẩu</span><input className="input" type="password" autoComplete="current-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       {msg && <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status"><Icon name={bad ? 'alert' : 'check'} /><span>{AUTH_VI[msg] ?? msg}</span></p>}
@@ -91,6 +107,7 @@ function Login() {
         <button className="btn" type="submit" disabled={busy}>Đăng nhập</button>
         <button className="btn ghost" type="button" disabled={busy} onClick={() => run('up')}>Tạo tài khoản</button>
       </div>
+      <p className="meta"><a href="/chinh-sach-rieng-tu" target="_blank" rel="noopener">Chính sách quyền riêng tư</a></p>
     </form>
   );
 }
