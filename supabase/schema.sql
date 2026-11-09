@@ -107,7 +107,7 @@ alter table vietlott_sync_runs enable row level security;
 create policy "vietlott read draws" on vietlott_draws for select to authenticated using (true);
 create policy "vietlott read sources" on vietlott_draw_sources for select to authenticated using (true);
 create policy "vietlott read runs" on vietlott_sync_runs for select to authenticated using (true);
--- Tickets: buy/undo only before sale closes; afterwards only actual_won/note are editable (handoff §7).
+-- Tickets: buy/undo only before sale closes; afterwards only actual_won/note are editable .
 create or replace function vietlott_close_at(g text, at timestamptz) returns timestamptz language sql immutable as
 $$ select at - case g when 'lotto535' then interval '30 minutes' when 'bingo18' then interval '1 minute' else interval '15 minutes' end $$;
 create policy "vietlott tickets read" on vietlott_tickets for select to authenticated using (owner = (select auth.uid()));
@@ -140,7 +140,7 @@ alter table vietlott_settings_history enable row level security;
 create policy "vietlott own settings history" on vietlott_settings_history for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 
--- ==== Handoff 2 (supabase/handoff2.sql, applied 2026-11-09) ====
+-- ==== Handoff 2 (applied 2026-11-09) ====
 -- Handoff 2 (applied 2026-11-09; also appended to schema.sql): public read for guests, Cả nhà aggregates, feed + 🎉, pools.
 -- Community numbers only leave the database through the security-definer functions below, as aggregates: never an owner,
 -- a ticket id or an email.
@@ -334,7 +334,7 @@ grant execute on function vietlott_pool_roster(uuid) to authenticated;
 -- one line). Existing rows keep theirs: their picks do not change.
 alter table vietlott_settings alter column salt set default 'VF-' || upper(substr(md5(gen_random_uuid()::text), 1, 8));
 
--- ==== Fee + multi-stake (supabase/fee_stake.sql, applied 2026-11-09) ====
+-- ==== Fee + multi-stake (applied 2026-11-09) ====
 -- Fee + multi-stake (applied 2026-11-09). Max 3D family sells in multiples of 10.000 đ (prizes scale, see crawler settle);
 -- payment fee (MoMo 3%) is per ticket so changing the setting never rewrites past costs.
 alter table vietlott_tickets add column fee integer not null default 0 check (fee >= 0);
@@ -372,12 +372,12 @@ create or replace function vietlott_community(p_date date) returns jsonb languag
   )
 $$;
 
--- ==== Plan by return (supabase/plan_by_return.sql, applied 2026-11-09) ====
+-- ==== Plan by return (applied 2026-11-09) ====
 -- Plan by expected return (applied 2026-11-09): at most jackpot_cap % of the monthly budget on Power 6/55 + Mega 6/45 tickets.
 alter table vietlott_settings add column jackpot_cap smallint not null default 30 check (jackpot_cap between 0 and 100);
 
 
--- ==== Hội removed (supabase/drop_pools.sql, applied 2026-11-09) ====
+-- ==== Hội removed (applied 2026-11-09) ====
 -- Hội removed from the app (11/2026). Apply only after the frontend without Hội is live (the old one reads these tables).
 -- The ticket insert policy refers to vietlott_my_pool_ids(), so it is rewritten first.
 alter policy "vietlott tickets buy" on vietlott_tickets
@@ -395,7 +395,7 @@ drop table if exists vietlott_pool_members;
 drop table if exists vietlott_pools;
 drop function if exists vietlott_my_pool_ids();
 
--- ==== Unused settings columns (supabase/drop_unused_settings.sql, applied 2026-11-09) ====
+-- ==== Unused settings columns (applied 2026-11-09) ====
 -- 11/2026: the payment fee is chosen per purchase (stored on the ticket) and the Power + Mega cap was dropped; no frontend
 -- has read these columns since the plan wizard. Apply after that frontend is live.
 alter table vietlott_settings drop column if exists fee_pct, drop column if exists jackpot_cap;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintenance (handoff M5). Env: SUPABASE_URL, SUPABASE_SERVICE_KEY; optional RESEND_API_KEY, RESEND_FROM, NOTIFY_EMAIL.
+"""Maintenance. Env: SUPABASE_URL, SUPABASE_SERVICE_KEY; optional RESEND_API_KEY, RESEND_FROM, NOTIFY_EMAIL.
   python crawler/maintain.py watchdog        exit 1 (and email) when the last successful crawl is older than 36 h
   python crawler/maintain.py backup DIR      dump the data that cannot be re-crawled (settings and their history, tickets, settlements, profiles, reactions, manual results) to DIR/*.json
   python crawler/maintain.py restore DIR     upsert those files back (service key: bypasses RLS, so past tickets restore too)
@@ -16,7 +16,7 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
     'settings_history': ('settings_history', {}, 'owner,effective_from', 'owner,effective_from'),
     'tickets': ('tickets', {}, 'id', 'id'),
     'settlements': ('settlements', {}, 'ticket_id', 'ticket_id'),
-    # handoff 2: nicknames, 🎉
+    # nicknames, 🎉
     'profiles': ('profiles', {}, 'owner', 'owner'),
     'reactions': ('reactions', {}, 'key,owner', 'key,owner'),
     'manual_sources': ('draw_sources', {'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual,press)'}, 'game,draw_id,source', 'game,draw_id,source'),  # html:* rows are re-crawlable (backfill.py)

@@ -1,4 +1,4 @@
-// Deterministic picks (handoff §4.1). Bit-exact port of reference/picks_reference.js: the email, the crawler and the
+// Deterministic picks. Bit-exact port of reference/picks_reference.js (checked in lib.test.ts): the email, the crawler and the
 // web page must all derive the same numbers for a draw, so nothing here may change without new test vectors.
 export type GameCode = 'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dplus' | 'max3dpro' | 'bingo18';
 export type Pick = { nums: number[]; special?: number } | { num: string } | { a: string; b: string } | { bet: { type: 'one'; num: number } };
@@ -81,7 +81,7 @@ export function lotto535Pick(salt: string, key: string, special: number | null =
   return { nums, special: special ?? sp };
 }
 
-/** Max 3D family. hotUnit: the active units-digit signal (handoff §4.4), or null for plain random. */
+/** Max 3D family. hotUnit: the active units-digit signal, or null for plain random. */
 export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', key: string, hotUnit: number | null): string | [string, string] {
   const rnd = mulberry32(seedOf(salt, game, key, 0));
   const mk = () => {

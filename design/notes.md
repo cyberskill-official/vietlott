@@ -1,6 +1,6 @@
 # Thiết kế (web app, bản "Giấy vé" v3)
 
-Toàn bộ hệ thống nằm trong `app/globals.css`; không dùng thư viện UI hay Tailwind. Bản Dusk cũ (`tokens.css`, `base.css`, `reference/template.html`) chỉ còn là tham khảo lịch sử.
+Toàn bộ hệ thống nằm trong `app/globals.css`; không dùng thư viện UI hay Tailwind.
 
 ## Theme
 - **Sáng là mặc định** (giấy ấm, mực xanh đen), **tối là Dusk** (slate, periwinkle) được giữ và tinh chỉnh. Theme theo `prefers-color-scheme`; nút ở thanh trên (`app/theme.tsx`) ghi `localStorage.theme = light|dark` và đặt `html[data-theme]`. `app/layout.tsx` chèn script `beforeInteractive` đọc lại giá trị đó trước khi vẽ nên không nháy sai theme.

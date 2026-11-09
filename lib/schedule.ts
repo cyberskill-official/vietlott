@@ -1,4 +1,4 @@
-// Draw calendar in Asia/Ho_Chi_Minh (+07:00, no DST). Port of reference/engine.js (time + schedule sections).
+// Draw calendar in Asia/Ho_Chi_Minh (+07:00, no DST). Port of the first prototype's engine.js (time + schedule sections).
 // Times are epoch ms; dates are 'YYYY-MM-DD' strings in VN time.
 import type { GameCode } from './picks.ts';
 

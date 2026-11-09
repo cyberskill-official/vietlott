@@ -1,4 +1,4 @@
-// Walk-forward strategy evaluation (handoff §4.4). Line-for-line port of reference/engine.js evalLotto / evalMax3dFamily / evalBingo:
+// Walk-forward strategy evaluation Line-for-line port of the first prototype's engine.js evalLotto / evalMax3dFamily / evalBingo:
 // draw t is scored using only draws < t, against a random baseline. A strategy is used only when z ≥ 3.3, the sample is large
 // enough, and it beats the baseline in both halves; otherwise picks stay random. Runs in CI (scripts/methods.ts), the UI only reads.
 import { mulberry32, sampleK } from './picks.ts';

@@ -1,4 +1,4 @@
-// Monthly budget plan (handoff §4.2). Port of reference/ui.js eligibleSlots / pickEven / monthPlan / plannedSlots.
+// Monthly budget plan. Started as a port of the first prototype's ui.js eligibleSlots / pickEven / monthPlan / plannedSlots.
 import type { GameCode } from './picks.ts';
 import { GAMES, addDays, bingoSlotFor, minutesOf, msFromVN, pad, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 
