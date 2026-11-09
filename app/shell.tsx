@@ -25,8 +25,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   // Signed in and registered: the modal has done its job. Back from "Đăng nhập bằng Google" (vf-google): register without
   // asking, the player chose this app. Signed in elsewhere but not registered here: ask in the modal.
   useEffect(() => {
+    const fromGoogle = !!session && !!sessionStorage.getItem('vf-google');
+    if (session) sessionStorage.removeItem('vf-google'); // once signed in, used or not (an account already registered keeps it otherwise)
     if (registered) dlg.current?.close();
-    else if (session && sessionStorage.getItem('vf-google')) { sessionStorage.removeItem('vf-google'); supabase.auth.updateUser({ data: { app: APP } }).then(() => supabase.auth.refreshSession()); }
+    else if (fromGoogle) supabase.auth.updateUser({ data: { app: APP } }).then(() => supabase.auth.refreshSession());
     else if (session) dlg.current?.showModal();
   }, [session, registered]);
 
