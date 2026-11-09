@@ -151,6 +151,7 @@ export default function Plan() {
       {split.length > 0 && !paused && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
       {actErr && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{actErr}</span></p>}
 
+      <SaveOffline rows={all.filter((r) => r.slot.date === today || r.slot.date === addDays(today, 1))} now={now} pausedUntil={paused ? pausedUntil : null} />
       <Summary ctx={ctx} rows={thisMonth} m={p.m} now={now} />
       <section className="section strip" aria-label="Hai tuần tới">
         <Strip>
@@ -240,6 +241,27 @@ function Dots({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUnti
     return s.every((v) => v === 'bought') ? 'is-bought' : has('open', 'later') ? 'is-open' : has('paused') ? 'is-paused' : 'is-missed'; };
   const games = [...new Set(rows.map((r) => r.game))];
   return <span className="cal__dots">{games.map((g) => <i key={g} data-game={g} className={`dot ${state(rows.filter((r) => r.game === g))}`} />)}{rows.some((r) => r.slot.split) && <span className="cal__star"><Icon name="star" /></span>}</span>;
+}
+
+/** Keeps today's and tomorrow's tickets on this device (Cache API, /__vf-today) for public/sw.js to show when the app is
+ *  opened with no connection: game, time, numbers and where each stands. Rewritten when the list changes. */
+function SaveOffline({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUntil: string | null }) {
+  const WORD: Record<SlotState, string> = { bought: 'đã mua', skip: '', missed: 'bỏ lỡ', paused: 'tạm nghỉ', open: 'cần mua', later: 'cần mua' };
+  const days = [...new Set(rows.map((r) => r.slot.date))].sort().map((date) => ({
+    label: `${dayLabel(date, now)}, ${dayVN.format(Date.parse(date))}`,
+    items: rows.filter((r) => r.slot.date === date && !r.slot.split && slotState(r, now, pausedUntil) !== 'skip').map((r) => {
+      const st = slotState(r, now, pausedUntil);
+      return { game: GAMES[r.game].name, time: fmtTime(r.slot.drawAt), id: r.game === 'bingo18' && r.slot.expectedId != null ? fmtId(r.game, r.slot.expectedId) : '', numbers: pickText(r.ticket?.pick ?? r.pick),
+        status: st === 'open' || st === 'later' ? `cần mua trước ${fmtTime(r.slot.closeAt)}` : WORD[st] };
+    }),
+    split: rows.filter((r) => r.slot.date === date && r.slot.split && !r.slot.released).length,
+  }));
+  const json = JSON.stringify(days);
+  useEffect(() => {
+    if (!('caches' in window)) return;
+    caches.open('vf-offline').then((c) => c.put('/__vf-today', new Response(JSON.stringify({ savedAt: Date.now(), days }), { headers: { 'content-type': 'application/json' } }))).catch(() => {});
+  }, [json]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 /** This month in one line: tickets bought out of the plan (with a thin bar), money spent and received. */

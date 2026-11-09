@@ -52,3 +52,19 @@ test('Chữ to is kept after a reload', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Chữ to' })).toHaveAttribute('aria-pressed', 'true');
   expect(await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize))).toBeGreaterThan(before * 1.1);
 });
+
+test('offline: the saved tickets of today open with no connection', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    const days = [{ label: 'Hôm nay, thứ ba 10/11', split: 0, items: [{ game: 'Max 3D', time: '18:00', id: '', numbers: '516', status: 'cần mua trước 17:45' }] }];
+    await (await caches.open('vf-offline')).put('/__vf-today', new Response(JSON.stringify({ savedAt: Date.now(), days })));
+  });
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Bạn đang không có mạng' })).toBeVisible();
+  await expect(page.getByText('516')).toBeVisible();
+  await expect(page.getByText('cần mua trước 17:45')).toBeVisible();
+  await context.setOffline(false);
+});

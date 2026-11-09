@@ -1,4 +1,9 @@
-// Web push only (no offline cache: results are live data). The crawler sends {title, body, url} (crawler/crawl.py push()).
+// Web push, and today's tickets when the app is opened with no connection (no other caching: results are live data).
+// Lịch chơi saves the tickets to the Cache API (/__vf-today, SaveOffline in app/page.tsx); a page load that fails is
+// answered with them as one plain page.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
 self.addEventListener('push', (e) => {
   const d = e.data ? e.data.json() : {};
   e.waitUntil(self.registration.showNotification(d.title || 'Vietlott Fortune', { body: d.body || '', icon: '/icons/192', badge: '/icon', data: { url: d.url || '/' } }));
@@ -11,3 +16,26 @@ self.addEventListener('notificationclick', (e) => {
     return w ? w.navigate(url).then((x) => (x || w).focus()) : self.clients.openWindow(url);
   }));
 });
+
+self.addEventListener('fetch', (e) => {
+  if (e.request.mode !== 'navigate') return;
+  e.respondWith(fetch(e.request).catch(async () => {
+    const saved = await caches.match('/__vf-today'), s = saved ? await saved.json() : null;
+    return new Response(offlinePage(s), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }));
+});
+
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function offlinePage(s) {
+  const at = s ? new Date(s.savedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
+  const days = (s?.days ?? []).map((d) => `<h2>${esc(d.label)}</h2>` + (d.items.length || d.split ? '<ul>' + d.items.map((i) =>
+    `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ' · kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="num">${esc(i.numbers)}</div></li>`).join('')
+    + (d.split ? `<li><div class="top"><b>Lotto 5/35</b><span>21:00 · ngày chia giải</span></div><div>${d.split} vé: xem bộ số khi có mạng.</div></li>` : '') + '</ul>' : '<p>Không có vé nào.</p>')).join('');
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vietlott Fortune (không có mạng)</title>
+<style>:root{color-scheme:light dark}body{margin:0;padding:16px;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:Canvas;color:CanvasText}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:20px 0 8px}p{margin:4px 0;opacity:.8}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.top span{opacity:.75}em{margin-left:auto;font-style:normal;font-weight:600}.num{font-size:26px;font-weight:700;letter-spacing:.04em;margin-top:2px}button{margin-top:16px;font:inherit;padding:10px 18px;border-radius:999px;border:1px solid}</style></head>
+<body><h1>Bạn đang không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
+    : '<p>Máy này chưa lưu vé nào. Mở Lịch chơi một lần khi có mạng để ứng dụng nhớ vé hôm nay.</p>'}<button onclick="location.reload()">Thử lại</button></body></html>`;
+}

@@ -17,6 +17,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const account = accountState(session), registered = account === 'registered';
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    // public/sw.js: push notifications and, with no connection, today's tickets saved by Lịch chơi
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     const open = () => dlg.current?.showModal();
     window.addEventListener('vf-auth', open);
