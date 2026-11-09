@@ -5,7 +5,7 @@ Plan Vietlott tickets on a fixed monthly budget, one fixed pick per draw, with t
 cyberskill-world, project vietlott; auto-deploys on push to `main`). Its `*.vercel.app` URLs are behind Vercel
 Authentication; the old `cyberskill-vietlott.vercel.app` alias no longer points anywhere.
 
-Specs: [handoff.md](handoff.md) (the app) and [handoff-2.md](handoff-2.md) (public dashboard, Cả nhà, Hội). Design system:
+Specs: [handoff.md](handoff.md) (the app) and [handoff-2.md](handoff-2.md) (public dashboard, Cả nhà; its Hội part was removed in 11/2026). Design system:
 [design/notes.md](design/notes.md). This README describes the app as built; where it differs from the specs, the
 last section says so.
 
@@ -26,11 +26,12 @@ supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy
 ```
 
 ## How it fits together
-- **Web app** (`app/`): client-only Next.js using the anon key. RLS in Postgres is the security boundary. Tabs: Hôm nay,
-  Kết quả (Vé của tôi + draw results; `/so-ve` redirects there), Hội, Phương pháp, Thiết lập (bottom bar on phones).
+- **Web app** (`app/`): client-only Next.js using the anon key. RLS in Postgres is the security boundary. Tabs: Lịch chơi
+  (next ticket, month calendar, the chosen day's tickets), Kết quả (Vé của tôi + draw results; `/so-ve` redirects there),
+  Phương pháp, Thiết lập (bottom bar on phones).
 - **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/`),
   `schedule.ts` (VN-time calendar, expected draw ids, Bingo18 ids), `planner.ts` (monthly budget plan, jackpot rules),
-  `methods.ts` (strategy evaluation), `pool.ts` (Hội split rule), `app.ts` (data loading, ledger, formatting).
+  `methods.ts` (strategy evaluation), `app.ts` (data loading, ledger, formatting).
 - **Crawler** (`crawler/`, Python): fetches results, reconciles sources, settles tickets, emails alerts. GitHub Actions
   runs it 3×/day (`.github/workflows/crawl.yml`, secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, optional
   `RESEND_API_KEY`, `RESEND_FROM`), then `scripts/methods.ts`.
@@ -43,7 +44,7 @@ supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy
   `user_metadata.app = 'vietlott'`. "Tạo tài khoản" sets it. For an email that already exists in Auth, the sign-in modal
   shows "Chưa đăng ký" with a button that sets it (`app/shell.tsx`).
 - **Guests** (signed out, or not registered) see the public dashboard on `/`, Kết quả (draw results only) and
-  Phương pháp. Hội and Thiết lập show an empty state that opens the sign-in modal. Anon can read only `vietlott_draws`,
+  Phương pháp. Thiết lập shows an empty state that opens the sign-in modal. Anon can read only `vietlott_draws`,
   `vietlott_draw_sources` and `vietlott_sync_runs`, plus the aggregate functions below.
 - A **registered account** reads and writes only its own tickets, settlements, settings, settings history, profile and
   reactions (`owner = auth.uid()`). The first sign-in creates the settings row with its own random salt.
@@ -55,7 +56,7 @@ supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy
   another app's page because Auth is shared, but the change applies). The alert and .ics address is the separate
   `vietlott_settings.email`.
 
-## Community: Cả nhà, Bảng tin, Hội
+## Community: Cả nhà, Bảng tin
 Community numbers only leave the database through `security definer` functions that return aggregates, never an
 owner id, ticket id or email. Nothing here changes anyone's expected return.
 - **Cả nhà** (`vietlott_community(date)`): accounts, people and tickets bought today, distinct lines and number coverage
@@ -67,14 +68,6 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   (`vietlott_reactions`). No comments, no leaderboard.
 - **Bản đồ phủ số**: which numbers the household covers for draws still open today (Power/Mega/Lotto numbers,
   Max 3D by hundreds, Bingo18 by bet number).
-- **Hội** (own tab, `/hoi`): create a pool (`vietlott_create_pool`), share its invite code, join by code (`vietlott_join_pool`),
-  leave (deletes your membership; open contributions are taken back, closed ones stay in the ledger). A bought ticket
-  can be contributed on Hôm nay before sale close (trigger `vietlott_pool_lock`). Members see contributed tickets only
-  (`vietlott_pool_tickets`) and the member list (`vietlott_pool_roster`). Split rule (`lib/pool.ts`): within one draw,
-  all winnings of contributed tickets are split among the members who contributed to that draw, by ticket count. The
-  app only records; members pay each other themselves.
-
-## Results: sources and verification
 - Sources: three GitHub mirrors of vietlott.vn, plus two web sources independent of them: `html:xskt` (xskt.com.vn) and
   `html:kqdt` (ketquadientoan.com), for Power, Mega, Lotto 5/35, Max 3D and Max 3D Pro. Bingo18 has no public results
   page, so it stays on the mirrors. Parsers `parse_xskt` / `parse_kqdt` drop malformed blocks rather than fixing them
@@ -107,8 +100,10 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
 - **Plan wizard** (Thiết lập): budget, buying time, then a strategy (`suggestPlan`: Hoàn trả cao nhất, Ổn định, Săn
   jackpot) shown as a live plan for the month that can be adjusted before "Áp dụng kế hoạch"; `strategyOf` recognises an
   unchanged suggestion. Split tickets scale with the budget (`splitFor`: ~30 per 1 tr, 5 to 30).
-- **Payment fee**: chosen per purchase ("Trả qua MoMo (+3%)" next to "Đã mua", starting on the latest purchase's choice)
-  and stored on the ticket; plans count tickets at their price. Columns `fee_pct` and `jackpot_cap` of
+- **Buying** (Lịch chơi): "Đã mua" records the ticket with the defaults in one tap; the options button opens the price
+  (Max 3D family, Bingo18), the payment (MoMo +3%, or another way with any fee in đ, 0 by default; the first choice is
+  the latest purchase's), the player's own numbers (`parsePick`, method 'Tự chọn'; settled like any ticket) and a note.
+  The fee is stored on the ticket; plans count tickets at their price. Columns `fee_pct` and `jackpot_cap` of
   `vietlott_settings` are no longer read.
 - **Settlement uses what Vietlott paid**: for a won jackpot (share per winner) and every Lotto 5/35 tier, the amount
   comes from the draw's prize table (`paid()`), so split-day and jackpot wins need no typing; Kết quả shows Nhận as text
@@ -138,8 +133,8 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   old and the site still runs another commit (Vercel skipped two merges silently in 11/2026).
 - **Watchdog** (`.github/workflows/maintenance.yml`, daily): fails the job and emails `NOTIFY_EMAIL` when the last crawl
   is more than 36 h old. The app shows players a plain "kết quả chưa được cập nhật" notice.
-- **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch): settings and their history, tickets, settlements, pools,
-  pool members, profiles, reactions and manual results. `maintain.py restore DIR` upserts them back (older backups
+- **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch): settings and their history, tickets, settlements,
+  profiles, reactions and manual results. `maintain.py restore DIR` upserts them back (older backups
   without the newer files are skipped per file). Draws are not backed up: the CSV seed and the crawler rebuild them.
 
 ## Differences from the handoffs
@@ -156,13 +151,10 @@ From [handoff-2.md](handoff-2.md):
 - **Money totals need 3 players, not 2**, and the return percentage is over settled tickets (`spent_settled`), using the
   same amount rule as the ledger (`vietlott_got`). `vietlott_community` also returns `players`; lines and coverage cover
   all of today's draws not yet drawn; shape `lines_today = {game: {lines, tickets, covered}}`.
-- Pools are created through `vietlott_create_pool`. The before-close and membership checks on `pool_id` are a trigger
-  (`vietlott_pool_lock`), because RLS cannot compare old and new values. Leaving takes back open contributions (trigger
-  `vietlott_pool_left`). Extra function `vietlott_pool_roster` for member nicknames. `vietlott_pool_tickets` also
-  returns `member` (per-pool hash), `mine`, `draw_key`, `draw_at`, `prize_label` and `got`.
+- Hội (pools) was removed from the app in 11/2026; `supabase/drop_pools.sql` drops its tables, functions and
+  `vietlott_tickets.pool_id`.
 - Nicknames are unique regardless of case. The owner can read their own profile row.
 - Feed system items are recent results from `vietlott_draws`, not `sync_runs`. Upcoming draws with current jackpots are
   in the guest "Kỳ sắp quay" list and on signed-in ticket cards. The feed shows 6 items; a win is one item per person per draw.
 - Bingo18 on the coverage map shows the 6 numbers, since the app only places "1 số" bets.
-- The ledger's "Hội" column shows the pool name; each person's share per draw is in the pool's own table.
 - 🎉 is the only emoji in the UI.

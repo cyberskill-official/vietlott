@@ -60,3 +60,10 @@ Chỉ dùng token màu; không chấm trạng thái trang trí (chấm trong `.g
 - Thiết lập: trình hướng dẫn `.steps` (câu hỏi đánh số `.step__n`, chip không chấm màu `.chips.plain`, thẻ lựa chọn `.choice`), bảng "ngân sách đi đâu" `.budget`, một nút filled "Áp dụng kế hoạch"; Thông báo và nhắc lịch là mục riêng với nút ghost "Lưu".
 - Phương pháp: câu trả lời thẳng ở đầu trang, biểu đồ thanh `.bars` (tiền trả lại mỗi 10.000 đ), bốn thẻ `.cards` "Ứng dụng làm gì", "Những cách không có tác dụng"; bảng kiểm định gấp ở cuối.
 - Kết quả: cột Nhận là chữ, nút "Sửa" chỉ ở vé trúng; bỏ form nhập kết quả tay.
+
+## Bản 6: tương tác và hình ảnh thay cho chữ (11/2026)
+- Tab Hôm nay thành **Lịch chơi**: vé cần mua tiếp theo ở trên, lịch tháng `.cal` (7 cột, mỗi ngày một chấm `.dot` mỗi trò: vòng = cần mua, đặc = đã mua, xám = bỏ lỡ; sao = ngày Lotto chia giải; ‹ › đổi tháng), vòng tiến độ `.ring` (đã mua/kế hoạch) cùng đã chi, đã nhận; bấm một ngày để xem `.dayrow` của ngày đó.
+- Mua một chạm: "Đã mua" dùng mặc định; nút `sliders` mở `.buy__opts` (mệnh giá dạng `.seg`, cách trả "MoMo +3%" | "Cách khác" + phí đ, số tự chọn, ghi chú).
+- Bỏ Hội hoàn toàn (tab, góp vé, cột Hội).
+- Phương pháp: thẻ có số lớn `.cards__big`, thanh tiến độ jackpot `.meter` (hiện tại / cần), cách không tác dụng là chip gạch ngang `.nope`.
+- Thiết lập: kiểu chơi có chấm màu các trò và một con số lớn; trò mua được là chip `.reach` kèm số kỳ.

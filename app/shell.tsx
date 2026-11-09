@@ -8,7 +8,7 @@ import { openAuth } from './hooks';
 import { Icon } from './icons';
 import ThemeToggle from './theme';
 
-const TABS = [['/', 'Hôm nay', 'today'], ['/ket-qua', 'Kết quả', 'results'], ['/hoi', 'Hội', 'users'], ['/phuong-phap', 'Phương pháp', 'method'], ['/thiet-lap', 'Thiết lập', 'settings']] as const;
+const TABS = [['/', 'Lịch chơi', 'today'], ['/ket-qua', 'Kết quả', 'results'], ['/phuong-phap', 'Phương pháp', 'method'], ['/thiet-lap', 'Thiết lập', 'settings']] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);

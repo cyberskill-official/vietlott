@@ -51,7 +51,7 @@ export default function MethodsPage() {
 
       <section className="section" aria-labelledby="back-h">
         <h2 id="back-h">Mỗi 10.000 đ tiền vé trả lại bao nhiêu</h2>
-        <p className="meta">Trung bình về lâu dài, đã trừ thuế, theo jackpot hiện tại. Một tháng cụ thể có thể hơn hoặc kém nhiều, nhưng mọi trò đều trả lại ít hơn số tiền bỏ ra, trừ ngày Lotto chia giải.</p>
+        <p className="meta">Trung bình lâu dài, sau thuế. Dưới 10.000 đ là lỗ.</p>
         <ul className="bars">
           <li data-game="lotto535" className="bars__hi"><span className="bars__l">Lotto 5/35 ngày chia giải</span><span className="bars__b" style={{ '--w': split / top } as React.CSSProperties} /><span className="bars__v num">{per10k(split)}</span></li>
           {bars.map(({ g, r }) => (
@@ -63,19 +63,28 @@ export default function MethodsPage() {
       <section className="section" aria-labelledby="do-h">
         <h2 id="do-h">Ứng dụng làm gì</h2>
         <ol className="cards">
-          <li><h3>Mua trò trả lại nhiều trước</h3><p className="meta">Max 3D và Bingo18 có giải cố định và trả lại khoảng {per10k(floor)} mỗi 10.000 đ, gần gấp đôi Power, Mega, Lotto ngày thường. Kế hoạch tháng mua chúng trước.</p></li>
-          <li><h3>Chỉ mua Power, Mega khi jackpot đủ lớn</h3><p className="meta">Jackpot càng lớn thì vé càng đáng, dù càng nhiều người cùng mua và có thể phải chia giải. Ứng dụng chỉ mua khi vé trả lại nhiều hơn Max 3D, Bingo18: hiện {need('mega645', cur?.mega645?.jackpot)}, {need('power655', cur?.power655?.jackpot1)}. Kỳ chưa đủ thì bỏ qua, tiền để dành.</p></li>
-          <li><h3>Mua nhiều vé ngày Lotto chia giải</h3><p className="meta">Khi jackpot Lotto 5/35 vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết quỹ cho các giải nhỏ. Những lần gần đây mỗi 10.000 đ trả lại khoảng {per10k(split)}: tốt nhất trong mọi trò, nên ngày đó ứng dụng mua nhiều vé.{special ? ` Vé ngày đó chọn số đặc biệt ${String(special.special).padStart(2, '0')}, số ít người đánh nhất (bằng ${fmtPct(special.ratio)} mức trung bình), để khi trúng được chia phần lớn hơn.` : ''}</p></li>
-          <li><h3>Chọn đuôi 6 cho Max 3D</h3><p className="meta">{sig?.mean
-            ? `Đây là điều bất thường duy nhất tìm thấy: trong các kỳ gần đây, số trúng Max 3D có chữ số cuối là ${sig.unit} chiếm ${fmtPct(sig.mean)}, thay vì 10% như ngẫu nhiên. Ứng dụng chọn số có đuôi ${sig.unit}. Giải Max 3D cố định nên nếu điều này hết, chọn đuôi ${sig.unit} cũng không thiệt gì.`
-            : 'Hiện không có chữ số cuối nào ra nhiều bất thường, nên Max 3D chọn ngẫu nhiên.'}</p></li>
+          <li><span className="cards__big num">{per10k(floor)}</span><h3>Mua Max 3D, Bingo18 trước</h3><p className="meta">Giải cố định, trả lại gần gấp đôi Power, Mega, Lotto ngày thường.</p></li>
+          <li><h3>Chỉ mua Power, Mega khi jackpot đủ lớn</h3>
+            {(['mega645', 'power655'] as const).map((g) => {
+              const nowJ = g === 'mega645' ? cur?.mega645?.jackpot : cur?.power655?.jackpot1; const be = breakEven(g, cur, floor);
+              return be == null ? null : (
+                <div key={g} className="meter" data-game={g}>
+                  <span className="meter__l"><span className="game">{GAMES[g].name}</span><span className="num">{nowJ ? fmtTy(nowJ) : '?'} / {fmtTy(be)}</span></span>
+                  <span className="meter__b" role="img" aria-label={`Jackpot ${nowJ ? fmtTy(nowJ) : 'chưa rõ'}, cần ${fmtTy(be)}`}><i style={{ '--w': Math.min(1, (nowJ ?? 0) / be) } as React.CSSProperties} /></span>
+                </div>
+              );
+            })}
+            <p className="meta">Thanh đầy là lúc vé đáng mua hơn Max 3D.</p></li>
+          <li><span className="cards__big num">{per10k(split)}</span><h3>Ngày Lotto chia giải: mua nhiều</h3><p className="meta">Jackpot vượt 12 tỷ không ai trúng thì 21:00 hôm sau chia hết cho giải nhỏ.{special ? ` Số đặc biệt ${String(special.special).padStart(2, '0')}: ít người đánh nhất.` : ''}</p></li>
+          <li><span className="cards__big num">{sig?.mean ? fmtPct(sig.mean) : '10%'}</span><h3>{sig?.mean ? `Max 3D chọn đuôi ${sig.unit}` : 'Max 3D chọn ngẫu nhiên'}</h3><p className="meta">{sig?.mean ? `Đuôi ${sig.unit} ra nhiều hơn mức 10% của ngẫu nhiên. Nếu hết lệch cũng không thiệt: giải cố định.` : 'Không chữ số cuối nào ra nhiều bất thường.'}</p></li>
         </ol>
-        <p className="meta">Ngoài ra Power và Mega tránh bộ số nhiều người hay chọn (toàn số dưới 32, dãy liên tiếp): xác suất trúng không đổi, nhưng nếu trúng jackpot thì ít phải chia hơn.</p>
+        <p className="meta">Power, Mega còn tránh bộ số nhiều người chọn: trúng thì ít phải chia.</p>
       </section>
 
       <section className="section" aria-labelledby="no-h">
         <h2 id="no-h">Những cách không có tác dụng</h2>
-        <p className="meta">Số nóng, số lạnh, số lâu chưa ra, lặp lại kỳ trước, cặp số hay đi cùng, mô hình học máy: ứng dụng thử từng cách trên {tested ? `${tested.toLocaleString('vi-VN')} kỳ Power, Mega, Lotto` : 'toàn bộ lịch sử'}, mỗi kỳ chỉ dùng kết quả trước kỳ đó. Không cách nào trúng nhiều hơn chọn ngẫu nhiên, nên ứng dụng không dùng chúng.</p>
+        <ul className="nope">{['Số nóng', 'Số lạnh', 'Số lâu chưa ra', 'Lặp kỳ trước', 'Cặp số hay đi cùng', 'Học máy'].map((x) => <li key={x}><Icon name="close" />{x}</li>)}</ul>
+        <p className="meta">Đã thử trên {tested ? `${tested.toLocaleString('vi-VN')} kỳ` : 'toàn bộ lịch sử'}: không cách nào trúng nhiều hơn chọn ngẫu nhiên.</p>
       </section>
 
       {m && <details className="more fold-sec"><summary><h2>Số liệu kiểm định chi tiết</h2></summary>
