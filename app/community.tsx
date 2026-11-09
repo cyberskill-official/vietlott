@@ -6,6 +6,7 @@ import type { GameCode } from '@/lib/picks';
 import { cheer, fmtId, fmtMoney, fmtPct, fmtTy, fmtVN, jackpotText, jackpotsAt, resText, type Community, type Covered, type Ctx, type DataGame } from '@/lib/app';
 import { openAuth } from './hooks';
 import { Icon } from './icons';
+import { Clock } from './clock';
 
 const RTP = 'kỳ vọng 13% đến 57%';
 export const linesOf = (c: Community) => Object.values(c.lines_today).reduce((a, x) => a + (x?.lines ?? 0), 0);
@@ -103,19 +104,24 @@ function Cells2({ cols, cells, label }: { cols: number; cells: { t: string; sub?
 }
 
 /** Next draw of each game with the current jackpot (guest dashboard; signed-in users see it on their ticket cards). */
-export function Upcoming({ ctx, now }: { ctx: Ctx; now: number }) {
+/** Next draw of each jackpot game, soonest first. */
+export function upcoming(ctx: Ctx, now: number) {
   const jk = jackpotsAt(ctx)(now); const today = vnDate(now);
-  const rows = (['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro'] as const).map((g) => {
+  return (['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro'] as const).map((g) => {
     const slot = slotsBetween(g, today, addDays(today, 7)).find((s) => s.drawAt > now)!;
     const l = ctx.last[g]; const id = expectedIdForSlot(g, slot.date, slot.ti, l ? { id: l.draw_id, date: l.draw_date } : null);
     return { g, slot, id, jt: jackpotText(g, jk) };
   }).sort((a, b) => a.slot.drawAt - b.slot.drawAt);
+}
+
+export function Upcoming({ ctx, now, from = 0 }: { ctx: Ctx; now: number; from?: number }) {
+  const rows = upcoming(ctx, now).slice(from);
   return (
     <section aria-labelledby="up-h">
       <h2 id="up-h">Kỳ sắp quay</h2>
-      <ul className="sync">
+      <ul className="sync up">
         {rows.map(({ g, slot, id, jt }) => (
-          <li key={g} data-game={g}><span className="game">{GAMES[g].name}</span><span>Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}{jt ? `, ${jt.charAt(0).toLowerCase()}${jt.slice(1)}` : ''}</span></li>
+          <li key={g} data-game={g}><span className="game">{GAMES[g].name}</span><span>Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}{jt ? `, ${jt.charAt(0).toLowerCase()}${jt.slice(1)}` : ''}</span><Clock ms={slot.drawAt - now} /></li>
         ))}
         <li data-game="bingo18"><span className="game">{GAMES.bingo18.name}</span><span>quay mỗi 6 phút từ 06:00 đến 21:48</span></li>
       </ul>

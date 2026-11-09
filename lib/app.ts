@@ -216,9 +216,9 @@ export function jackpotText(g: GameCode, jk: Jackpots | null | undefined) {
 export function countdown(ms: number) {
   if (ms <= 0) return 'hết hạn';
   const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  if (d) return `${d} ngày ${h} giờ`;
-  if (h) return `${h} giờ ${pad(m)} phút`;
-  return `${m}:${pad(s % 60)}`;
+  if (d) return `${d} ngày ${h} giờ ${m} phút`;
+  if (h) return `${h} giờ ${m} phút ${s % 60} giây`;
+  return `${m} phút ${s % 60} giây`;
 }
 export function pickText(p: Pick) {
   if ('nums' in p) return p.nums.map(pad).join(' ') + (p.special != null ? ` ĐB ${pad(p.special)}` : '');
