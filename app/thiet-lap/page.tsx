@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
@@ -223,6 +224,7 @@ export default function SettingsPage() {
         {prov && <GoogleLink linked={prov.includes('google')} />}
         <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
       </div>
+      <p className="meta fine links"><Link href="/ung-ho"><Icon name="coffee" />Ủng hộ tác giả</Link><Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link></p>
     </>
   );
 }

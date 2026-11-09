@@ -626,3 +626,11 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .btn .gg { width: 18px; height: 18px; }
 .auth__or { display: flex; align-items: center; gap: var(--space-sm); margin: var(--space-2xs) 0 0; }
 .auth__or::before, .auth__or::after { content: ""; flex: 1; height: 1px; background: var(--color-rule); }
+/* Ủng hộ tác giả: the MoMo QR card */
+.support__ways { max-width: 28rem; }
+.support__ways .section { display: grid; gap: var(--space-sm); justify-items: start; }
+.support__qr { width: min(100%, 260px); height: auto; border-radius: 22px; }
+.links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+.links a { display: inline-flex; align-items: center; gap: 6px; }
+.links svg { width: 16px; height: 16px; }
+a.btn { text-decoration: none; }
