@@ -692,3 +692,9 @@ html[data-text="lg"] { font-size: 112.5%; }
 .stats__games { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
 .stats__games li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
 .stats__games .pos { color: var(--color-success); }
+/* Phương pháp: a jackpot over time against the size worth buying (dashed) */
+.jchart { margin: var(--space-xs) 0 0; }
+.jchart svg { display: block; width: 100%; height: 56px; overflow: visible; }
+.jchart__line { fill: none; stroke: var(--game-fill); stroke-width: 2; stroke-linejoin: round; }
+.jchart__need { stroke: var(--color-muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.jchart figcaption { margin-top: 4px; font-size: var(--text-xs); }

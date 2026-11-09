@@ -259,6 +259,14 @@ export function myStats(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, row
   return { streak, best, games, tickets: mine.length };
 }
 
+/** How often a jackpot series (oldest first, one value per draw) rose to `need` or above, each climb counted once, and the
+ *  day it last was there: the caption of the jackpot chart on Phương pháp. */
+export function climbs(series: { day: string; j: number }[], need: number) {
+  let n = 0, last: string | null = null;
+  series.forEach((p, i) => { if (p.j >= need && (i === 0 || series[i - 1].j < need)) n++; if (p.j >= need) last = p.day; });
+  return { n, last };
+}
+
 // ---- state machines: each answers "what is this thing now?" in one place, rules checked in the order listed
 /** A planned (or off-plan) ticket on Lịch chơi:
  *  bought (a ticket is recorded) → skip (released: its jackpot is too small, never bought) → missed (sale closed, not

@@ -112,3 +112,10 @@ test('myStats: budget streak, biggest prize, per game against the average', asyn
   const over = myStats({ ...ctx, settings: { ...ctx.settings, budget: 15000 } }, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(over.streak, 0);                                // Nov: 20.600 đ > 15.000 đ
 });
+
+test('climbs: each rise past the threshold counted once, with the last day above it', async () => {
+  const { climbs } = await import('./app.ts');
+  const s = [31, 47, 48, 12, 50].map((j, i) => ({ day: `2026-10-0${i + 1}`, j: j * 1e9 }));
+  assert.deepEqual(climbs(s, 46e9), { n: 2, last: '2026-10-05' });
+  assert.deepEqual(climbs(s, 60e9), { n: 0, last: null });
+});
