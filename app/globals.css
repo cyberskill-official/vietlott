@@ -399,3 +399,9 @@ details.method > summary .game { flex: none; }
 .buy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .buy__k { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .buy__k .input { width: auto; }
+/* ---- split draw: all its tickets on one card, lines grouped by 6 (one Vietlott order each) */
+.split__groups { display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); width: 100%; }
+.split__group ol { list-style: none; margin: var(--space-2xs) 0 0; padding: 0; display: grid; gap: 4px; }
+.split__group li { display: flex; align-items: center; gap: var(--space-xs); }
+.split__group li.is-done { opacity: .55; }
+.split__l { width: 1.2em; font-weight: 600; color: var(--color-muted); }

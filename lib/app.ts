@@ -1,7 +1,7 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
-import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
+import { GAMES, GAME_ORDER, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 import type { PoolTicket } from './pool.ts';
 import { DEFAULT_JACKPOT_CAP, DEFAULT_PLAN, expectedReturn, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
 
@@ -28,7 +28,7 @@ export type Community = {
 export type FeedItem = { key: string; kind: 'win' | 'draw'; nickname: string | null; game: GameCode; draw_id: number | null; prize_label: string | null; amount: number | null; at: string; numbers: any[] | null; cheers: number; mine: boolean };
 export type Ctx = { user: User | null; profile: Profile; pools: Pool[]; community: Community; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
-export type JackpotRun = { at: number; jackpots: Jackpots; signal?: Signal | null; market?: Market | null };
+export type JackpotRun = { at: number; jackpots: Jackpots; signal?: Signal | null; market?: Market | null; bingo?: { date: string; first_id: number } | null };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
 export type Signal = Record<'max3d' | 'max3dpro', { unit: number; weak: boolean; z: number; pooledZ: number | null; mean?: number } | null>
   & { lotto535?: { special: number; ratio: number } | null }; // least-picked Lotto 5/35 special number, used on split-draw tickets
@@ -55,7 +55,7 @@ export async function loadCtx(): Promise<Ctx> {
     q(supabase.from('vietlott_sync_runs').select('ran_at').order('id', { ascending: false }).limit(1)),
     q(supabase.from('vietlott_sync_runs').select('signal:summary->signal').not('summary->signal', 'is', null).order('id', { ascending: false }).limit(1)),
     // ponytail: last 1000 crawls with jackpots (≈ 11 months at 3/day); older released draws would show as "không chơi" again.
-    q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots,signal:summary->signal,market:summary->market').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
+    q(supabase.from('vietlott_sync_runs').select('ran_at,jackpots:summary->jackpots,signal:summary->signal,market:summary->market,bingo:summary->bingo_ref').not('summary->jackpots', 'is', null).order('id', { ascending: false }).limit(1000)),
     q(supabase.rpc('vietlott_community', { p_date: today })),
     q(supabase.rpc('vietlott_feed', { p_limit: 6 })),
     Promise.all(DATA_GAMES.map((g) => q(supabase.from('vietlott_draws').select('draw_id,draw_date').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(1)))),
@@ -80,6 +80,7 @@ export async function loadCtx(): Promise<Ctx> {
     })))),
   ]) : Promise.resolve([[], [], [], null, []] as const);
   const [[runs, sig, jruns, community, feed, lasts], [tickets, settlements, history, profile, pools]] = await Promise.all([pub, mine]);
+  setBingoRefs((jruns as any[]).flatMap((r) => (r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [])));
   const s = srow as Record<string, any> | null;
   const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, feePct: s.fee_pct ?? 0, jackpotCap: s.jackpot_cap ?? DEFAULT_JACKPOT_CAP, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
@@ -143,11 +144,15 @@ export const ticketFor = (ctx: Ctx, game: GameCode, key: string) => ctx.tickets.
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
 /** stake: ticket price (Max 3D family: any multiple of 10.000 đ); feePct: payment fee in force, stored per ticket. */
 export async function buy(owner: string, game: GameCode, slot: Slot, pick: Pick, method: string, stake: number = GAMES[game].stake, feePct = 0) {
-  stake = Math.max(10000, Math.round(stake / 10000) * 10000);
-  const { error } = await supabase.from('vietlott_tickets').insert({
-    id: `${game}_${slot.key}_${owner}`, game, draw_key: slot.key, draw_date: slot.date, draw_ti: slot.ti, draw_id: slot.expectedId ?? null,
-    draw_at: new Date(slot.drawAt).toISOString(), pick, method, stake, fee: Math.round(stake * feePct / 100),
-  });
+  return buyMany(owner, [{ game, slot, pick, method, stake }], feePct);
+}
+/** Several tickets in one insert (a split draw's lines): all are recorded or none. */
+export async function buyMany(owner: string, items: { game: GameCode; slot: Slot; pick: Pick; method: string; stake?: number }[], feePct = 0) {
+  const { error } = await supabase.from('vietlott_tickets').insert(items.map(({ game, slot, pick, method, stake = GAMES[game].stake }) => {
+    stake = Math.max(10000, Math.round(stake / 10000) * 10000);
+    return { id: `${game}_${slot.key}_${owner}`, game, draw_key: slot.key, draw_date: slot.date, draw_ti: slot.ti, draw_id: slot.expectedId ?? null,
+      draw_at: new Date(slot.drawAt).toISOString(), pick, method, stake, fee: Math.round(stake * feePct / 100) };
+  }));
   if (error) throw new Error(error.message);
 }
 /** Contribute a bought ticket to one of my pools (null = take it back). Postgres refuses after sale close. */
@@ -158,6 +163,11 @@ export async function setPool(id: string, pool: string | null) {
 export async function cheer(key: string, on: boolean) {
   const { error } = on ? await supabase.from('vietlott_reactions').insert({ key }) : await supabase.from('vietlott_reactions').delete().eq('key', key);
   if (error) throw new Error(error.message);
+}
+export async function undoMany(ids: string[]) {
+  const { error, count } = await supabase.from('vietlott_tickets').delete({ count: 'exact' }).in('id', ids);
+  if (error) throw new Error(error.message);
+  if (!count) throw new Error('Đã qua giờ khóa, không hoàn tác được.');
 }
 export async function undo(id: string) {
   const { error, count } = await supabase.from('vietlott_tickets').delete({ count: 'exact' }).eq('id', id);

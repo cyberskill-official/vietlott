@@ -103,10 +103,14 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
   bought, not "không chơi") and its budget can buy later draws. Unplanned draws that beat the floor are bought in time
   order, if needed by dropping the lowest-return later ticket. Power + Mega stay within `jackpotCap` % of the budget
   (default 30). With no jackpot data the base plan is unchanged.
+- **Bingo18 ids**: counted from the latest anchor (first id of a day) on or before each day. The crawler publishes
+  `summary.bingo_ref` when a day's lowest id follows the previous day-with-draws' highest id, so ids stay right after a
+  break (Tết: ids run on, the days off have no draws) and an anchor never moves an earlier day's keys (`setBingoRefs`).
 - `splitTickets` (Lotto 5/35, default 10): bought on the split draw, the 21:00 draw of the day AFTER an unwon jackpot passed
   12 tỷ (`split_date`; passing it at 13:00 leaves that evening an ordinary draw). Extra tickets are keyed `${date}T21#n`
   and use the least-picked special number (`signal.lotto535`, currently 01 at 0.71× the average), so shared prizes split
-  among fewer winners.
+  among fewer winners. Hôm nay shows them on one card, lines grouped by 6 (one Vietlott order each), with one
+  "Đã mua cả N vé" button (or the first n) and one Hoàn tác (`buyMany` / `undoMany`, one insert or delete).
 - **Methods** (Phương pháp): CI recomputes the strategy table after each crawl and stores `summary.methods` and
   `summary.signal`. Max 3D picks follow the signal only while it passes the pre-registered threshold.
 
@@ -118,6 +122,9 @@ owner id, ticket id or email. Nothing here changes anyone's expected return.
 - **Crawl failure** (`crawl.yml`): the crawler selftest runs first (parsers, settlement and alerts on an in-memory
   `FakeDB` that rejects mixed-key batches like PostgREST), so broken code never writes. If any step fails,
   `maintain.py crawl-failed` emails `NOTIFY_EMAIL` the run link and the last log lines, secrets masked.
+- **Deploy check** (`crawl.yml`, every crawl): `/version` reports the commit the live site was built from
+  (`VERCEL_GIT_COMMIT_SHA`); `maintain.py deploy-check` emails `NOTIFY_EMAIL` how to redeploy when main's head is over 1 h
+  old and the site still runs another commit (Vercel skipped two merges silently in 11/2026).
 - **Watchdog** (`.github/workflows/maintenance.yml`, daily): fails the job and emails `NOTIFY_EMAIL` when the last crawl
   is more than 36 h old. The app shows players a plain "kết quả chưa được cập nhật" notice.
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch): settings and their history, tickets, settlements, pools,

@@ -63,11 +63,20 @@ export function expectedIdForSlot(game: NonBingo, date: string, ti: number, last
 
 // ---- Bingo18: 159 draws a day, 06:06 to 21:54, every 6 minutes.
 const B = GAMES.bingo18;
-export const bingoFirstId = (date: string) => B.refFirstId + B.perDay * daysBetween(B.refDate, date);
+/** Anchors (first id of a day) proven by crawled data (summary.bingo_ref); ids run on across breaks (Tết) while the days off
+ *  have no draws, so each day counts from the latest anchor on or before it and a new anchor never moves an earlier day.
+ *  ponytail: module state, set once per loadCtx; thread it through the planner if a second dataset ever needs other anchors. */
+let REFS: { date: string; firstId: number }[] = [{ date: B.refDate, firstId: B.refFirstId }];
+export function setBingoRefs(refs: { date: string; firstId: number }[]) {
+  const by = new Map([{ date: B.refDate, firstId: B.refFirstId }, ...refs].map((r) => [r.date, r]));
+  REFS = [...by.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+const refOn = (date: string) => REFS.findLast((r) => r.date <= date) ?? REFS[0];
+export const bingoFirstId = (date: string) => { const r = refOn(date); return r.firstId + B.perDay * daysBetween(r.date, date); };
 export function bingoTime(date: string, k: number) { const total = B.firstMin + (k - 1) * B.stepMin; return msFromVN(date, Math.floor(total / 60), total % 60); }
 export function bingoIdToTime(id: number) {
-  const off = id - B.refFirstId; const days = Math.floor(off / B.perDay);
-  return bingoTime(addDays(B.refDate, days), off - days * B.perDay + 1);
+  const r = REFS.findLast((x) => x.firstId <= id) ?? REFS[0]; const off = id - r.firstId; const days = Math.floor(off / B.perDay);
+  return bingoTime(addDays(r.date, days), off - days * B.perDay + 1);
 }
 export const minutesOf = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 /** The Bingo18 draw bought in the daily session: the first one drawn after buyTime + 3 minutes. */
