@@ -1,6 +1,6 @@
 'use client';
 // "Vé của tôi" on Kết quả (was the Sổ vé tab): every ticket bought, its result and what it paid; planned draws not bought.
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
 import { Fireworks } from '../fireworks';
@@ -10,8 +10,8 @@ import { YearCard } from './year';
 import type { Pick } from '@/lib/picks';
 import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
 
-export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
-  const L = ledger(ctx, now);
+export const MyTickets = memo(function MyTickets({ ctx, reload, now, led }: { ctx: Ctx; reload: () => void; now: number; led?: ReturnType<typeof ledger> }) {
+  const L = useMemo(() => led ?? ledger(ctx, now), [led, ctx, now]);
   const [all, setAll] = useState(false); const [drawn, setDrawn] = useState<Record<string, any[]>>({});
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : [])), skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
@@ -59,7 +59,7 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
         <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>
   );
-}
+});
 
 /** The draw under a ticket: the lotto and Bingo18 balls in one line; Max 3D's 20 prize numbers folded (open when the
  *  ticket's number is among them, lit up in its prize row). */
