@@ -301,6 +301,76 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     });
   });
 
+  test('Theme toggle: announces active mode and exposes aria-pressed state transitions', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    // 1. Initial state (light theme by default)
+    const toggleBtn = page
+      .locator('button.iconbtn')
+      .filter({ has: page.locator('.if-light') });
+    await expect(toggleBtn).toBeVisible();
+    await expect(toggleBtn).toHaveAttribute('type', 'button');
+    await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggleBtn).toHaveAttribute(
+      'aria-label',
+      'Giao diện sáng, chuyển sang giao diện tối',
+    );
+    await expect(toggleBtn).toHaveAttribute(
+      'title',
+      'Giao diện sáng: chuyển sang giao diện tối',
+    );
+
+    // 2. Click to toggle to dark mode
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggleBtn).toHaveAttribute(
+      'aria-label',
+      'Giao diện tối, chuyển sang giao diện sáng',
+    );
+    await expect(toggleBtn).toHaveAttribute(
+      'title',
+      'Giao diện tối: chuyển sang giao diện sáng',
+    );
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    // 3. Click again to toggle back to light mode
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggleBtn).toHaveAttribute(
+      'aria-label',
+      'Giao diện sáng, chuyển sang giao diện tối',
+    );
+    await expect(toggleBtn).toHaveAttribute(
+      'title',
+      'Giao diện sáng: chuyển sang giao diện tối',
+    );
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    // 4. Keyboard activation via Enter and Space
+    await toggleBtn.focus();
+    await expect(toggleBtn).toBeFocused();
+
+    // Toggle to dark with Enter
+    await page.keyboard.press('Enter');
+    await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+    // Toggle back to light with Space
+    await page.keyboard.press('Space');
+    await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+    // Toggle back to dark to capture screenshot in dark mode
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
+    await page.screenshot({
+      path: '/tmp/theme_toggle_a11y.png',
+      fullPage: true,
+    });
+  });
+
   test('TextSize: accessible name contains visible label AA (WCAG 2.2 SC 2.5.3 Label in Name)', async ({
     page,
   }) => {
