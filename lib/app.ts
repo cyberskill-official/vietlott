@@ -367,7 +367,16 @@ export function myStats(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, row
     }
   }
   const lucky = [...byNum.values()].sort((a, b) => b.won - a.won || b.got - a.got || b.played - a.played || a.num.localeCompare(b.num)).slice(0, 6);
-  return { streak, best, games, lucky, tickets: mine.length };
+  const yms = [...new Set(mine.map((r) => r.t.draw_date.slice(0, 7)))].sort().slice(-6);
+  const months = yms.map((ym) => {
+    const [y, m] = ym.split('-').map(Number);
+    const rs = mine.filter((r) => r.t.draw_date.startsWith(ym));
+    const spent = rs.reduce((a, r) => a + r.t.stake + (r.t.fee ?? 0), 0);
+    const got = rs.filter((r) => hasResult(r.status)).reduce((a, r) => a + r.got, 0);
+    const budget = settingsFor(ctx.history, y, m, ctx.settings).budget;
+    return { ym, y, m, tickets: rs.length, spent, got, budget };
+  });
+  return { streak, best, games, lucky, months, tickets: mine.length };
 }
 
 /** "Năm … của bạn" (Kết quả → Vé của tôi): one year of tickets with a result. expected: what those tickets were expected to
@@ -455,6 +464,35 @@ export function parsePick(g: GameCode, text: string): Pick | null {
   if (g === 'bingo18') return v.length === 1 && inR(v, 1, 6) ? { bet: { type: 'one', num: v[0] } } : null;
   if (g === 'max3d') return t.length === 1 && d3 ? { num: t[0] } : null;
   return t.length === 2 && d3 ? { a: t[0], b: t[1] } : null;
+}
+/** Extract a draw id from a pasted Vietlott SMS or ticket text (e.g. "Ky #01421", "Kỳ 1421", "#01421"), or null. */
+export function parseSmsDrawId(text: string): number | null {
+  const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
+  return m ? Number(m[1]) : null;
+}
+/** One or more ticket lines (A–F from a pasted Vietlott SMS, or separated by ; / | / newline), or null when malformed. */
+export function parsePicks(g: GameCode, text: string): Pick[] | null {
+  const single = parsePick(g, text);
+  if (single) return [single];
+  const cleaned = text
+    .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ')
+    .replace(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)\d{3,6}\b/gi, ' ')
+    .replace(/\b\d{1,3}(?:[.,]\d{3})+\s*(?:đ|d|vnđ|vnd)?\b|\b\d{4,6}\s*[dđ]\b/gi, ' ');
+  const singleCleaned = parsePick(g, cleaned);
+  if (singleCleaned) return [singleCleaned];
+  const lineRe = /(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*(?=\d)/gi;
+  const matches = [...cleaned.matchAll(lineRe)];
+  const parts = matches.length >= 1
+    ? matches.map((m, i) => cleaned.slice(m.index! + m[0].length, matches[i + 1]?.index ?? cleaned.length))
+    : cleaned.split(/[\r\n;|]+/).map((s) => s.replace(/^\s*[A-F]\s*[:.-]?\s*/i, '').trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const out: Pick[] = [];
+  for (const p of parts) {
+    const pick = parsePick(g, p);
+    if (!pick) return null;
+    out.push(pick);
+  }
+  return out;
 }
 export const PICK_HINT: Record<GameCode, string> = {
   power655: '6 số từ 01 đến 55, ví dụ 05 14 27 28 33 36', mega645: '6 số từ 01 đến 45, ví dụ 03 11 19 27 38 44',

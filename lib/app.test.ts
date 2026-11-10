@@ -40,7 +40,7 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
 });
 
 test('parsePick: a ticket typed in by the player, or null', async () => {
-  const { parsePick, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
+  const { parsePick, parsePicks, parseSmsDrawId, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
   assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
   assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
   assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
@@ -49,6 +49,20 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
   assert.deepEqual(parsePick('max3d', '516'), { num: '516' }); assert.deepEqual(parsePick('max3dpro', '156 036'), { a: '156', b: '036' });
   assert.equal(parsePick('max3dplus', '156 36'), null); assert.equal(parsePick('max3d', '5160'), null);
   assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } }); assert.equal(parsePick('bingo18', '7'), null);
+  assert.deepEqual(parsePicks('power655', '05 14 27 28 33 36; 02 11 19 25 38 44'), [
+    { nums: [5, 14, 27, 28, 33, 36] },
+    { nums: [2, 11, 19, 25, 38, 44] },
+  ]);
+  const sms = 'Vietlott SMS: Power 6/55 Ky #01421 Ngay 07/11/2026 A: 05 14 27 28 33 36 10.000d B: 02 11 19 25 38 44 10.000d';
+  assert.equal(parseSmsDrawId(sms), 1421);
+  assert.deepEqual(parsePicks('power655', sms), [
+    { nums: [5, 14, 27, 28, 33, 36] },
+    { nums: [2, 11, 19, 25, 38, 44] },
+  ]);
+  assert.deepEqual(parsePicks('lotto535', 'Ky #00994 A: 03 21 27 29 30 ĐB: 08 10.000đ B: 04 12 18 22 31 ĐB: 05 10.000đ'), [
+    { nums: [3, 21, 27, 29, 30], special: 8 },
+    { nums: [4, 12, 18, 22, 31], special: 5 },
+  ]);
   assert.equal(momoFee(10000), 300); assert.equal(momoFee(20000), 600);
 
   // Pre-purchase budget guardrails
@@ -131,6 +145,11 @@ test('myStats: budget streak, biggest prize, per game against the average, and l
   assert.equal(s.best?.t.id, 'b'); assert.equal(s.tickets, 4);
   assert.deepEqual(s.games.map((g) => [g.game, g.n, g.won, g.back]), [['bingo18', 1, 1, 12000], ['max3d', 2, 1, 50000]]);  // open ticket left out
   assert.deepEqual(s.lucky.map((l) => [l.game, l.num, l.played, l.won, l.got]), [['max3d', '516', 2, 1, 100000], ['bingo18', '2', 1, 1, 12000]]);
+  assert.deepEqual(s.months.map((m) => [m.ym, m.tickets, m.spent, m.got]), [
+    ['2026-09', 1, 10300, 0],
+    ['2026-10', 1, 10300, 100000],
+    ['2026-11', 2, 20600, 12000],
+  ]);
   const over = myStats({ ...ctx, settings: { ...ctx.settings, budget: 15000 } }, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(over.streak, 0);                                // Nov: 20.600 đ > 15.000 đ
 });
