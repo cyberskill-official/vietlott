@@ -12,6 +12,7 @@ import { SpeakButton } from './speak';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, gameJackpotEntry, isTelemetryStale, returnFloor } from '@/lib/planner';
 import type { GameCode, Pick } from '@/lib/picks';
+import { afterTax } from '@/lib/prizes';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
@@ -349,7 +350,7 @@ function Dots({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUnti
 function Claims({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void }) {
   const list = claims(ctx, now); const [v, setV] = useState<Record<string, string>>({}); const [err, setErr] = useState('');
   async function done(c: Claim) {
-    const raw = v[c.t.id] ?? (c.amount == null ? '' : String(c.amount > 20_000_000 ? Math.round(c.amount - 0.1 * (c.amount - 20_000_000)) : c.amount));
+    const raw = v[c.t.id] ?? (c.amount == null ? '' : String(afterTax(c.amount, true)));
     const n = Math.round(Number(raw.replace(/[.\s]/g, '')));
     if (!raw.trim() || Number.isNaN(n) || n < 0) return setErr('Nhập số tiền bạn đã nhận.');
     const { error } = await supabase.from('vietlott_tickets').update({ actual_won: n }).eq('id', c.t.id);
@@ -365,7 +366,7 @@ function Claims({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => voi
           <p className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}>Còn <b className="num">{c.daysLeft}</b> ngày (hạn {c.deadline.split('-').reverse().join('/')}). Quá hạn thì vé không còn giá trị.</p>
           <ol className="claim__steps">{c.steps.map((x) => <li key={x}>{x}</li>)}</ol>
           <div className="claim__done">
-            <input className="input num w-s" inputMode="numeric" aria-label="Số tiền đã nhận (đ)" placeholder={c.amount == null ? 'số tiền đã nhận' : fmtMoney(c.amount > 20_000_000 ? Math.round(c.amount - 0.1 * (c.amount - 20_000_000)) : c.amount)} value={v[c.t.id] ?? ''} onChange={(e) => setV({ ...v, [c.t.id]: e.target.value })} />
+            <input className="input num w-s" inputMode="numeric" aria-label="Số tiền đã nhận (đ)" placeholder={c.amount == null ? 'số tiền đã nhận' : fmtMoney(afterTax(c.amount, true))} value={v[c.t.id] ?? ''} onChange={(e) => setV({ ...v, [c.t.id]: e.target.value })} />
             <button className="btn ghost sm" type="button" onClick={() => done(c)}><Icon name="check" />Đã nhận tiền</button>
           </div>
         </div>

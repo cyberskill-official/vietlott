@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { GAMES, GAME_ORDER, addDays, dataGameOf, vnDate } from '@/lib/schedule';
 import type { GameCode, Pick } from '@/lib/picks';
-import { settle, type Prize } from '@/lib/prizes';
+import { afterTax, settle, type Prize } from '@/lib/prizes';
 import { PICK_HINT, fmtId, fmtMoney, fmtVN, parsePicks, parseSmsDrawId, parseSmsGame, supabase } from '@/lib/app';
 import { historyCheck, type BtDraw } from '@/lib/backtest';
 import { Balls, ResultBalls, hitsOf } from '../balls';
@@ -14,7 +14,6 @@ import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
 
 type Draw = { draw_id: number; draw_at: string; numbers: any[] };
-const afterTax = (v: number) => (v <= 20_000_000 ? v : Math.round(v - 0.1 * (v - 20_000_000)));
 
 export function Check() {
   const [game, setGame] = useState<GameCode>('power655'); const [draws, setDraws] = useState<Draw[]>([]); const [id, setId] = useState<number | null>(null);
@@ -186,7 +185,7 @@ export function Check() {
   }
   const g = dataGameOf(game), wonPicks = res?.picks.filter((p) => p.prize.amount !== 0) ?? [], won = wonPicks.length > 0;
   const totalRule = wonPicks.reduce((a, p) => a + (p.prize.amount ?? 0), 0);
-  const got = wonPicks.reduce((a, p) => a + (p.prize.amount != null && p.prize.amount > 0 ? afterTax(p.prize.amount) : 0), 0);
+  const got = wonPicks.reduce((a, p) => a + (p.prize.amount != null && p.prize.amount > 0 ? afterTax(p.prize.amount, true) : 0), 0);
   const hasJackpotSplit = wonPicks.some((p) => p.prize.amount == null);
   const bestWon = wonPicks.reduce<(typeof wonPicks)[number] | null>((b, p) => (!b || (p.prize.amount ?? Infinity) > (b.prize.amount ?? Infinity) ? p : b), null);
   const isFiltered = Boolean(dateFilter) || customDrawId != null;
@@ -258,7 +257,7 @@ export function Check() {
                 {res.picks.length === 1 ? (
                   res.picks[0].prize.amount === 0 ? 'Không trúng.'
                   : res.picks[0].prize.amount == null ? `${res.picks[0].prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
-                  : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${res.picks[0].prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.picks[0].prize.amount))})` : ''}.`
+                  : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${res.picks[0].prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.picks[0].prize.amount, true))})` : ''}.`
                 ) : (
                   !won ? `Cả ${res.picks.length} dãy đều không trúng.`
                   : hasJackpotSplit ? `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')})! Tiền thưởng chia đều cho những người cùng trúng.`

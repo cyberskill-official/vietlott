@@ -2,6 +2,18 @@
 // lib.test.ts checks this port against vectors the Python produced (lib/prize_vectors.json), so the two never drift.
 import type { GameCode, Pick } from './picks.ts';
 
+/** Vietnamese Personal Income Tax Law 109/2025/QH15: prizes > 20,000,000 VND taxed at 10% on excess */
+export const TAX_FREE_THRESHOLD = 20_000_000;
+export const PIT_RATE = 0.1;
+
+/** Net payout after personal income tax deduction (10% on the part above 20 million VND).
+ *  When round is true, rounds the after-tax amount to the nearest integer VND. */
+export function afterTax(amount: number, round?: boolean): number {
+  if (amount <= TAX_FREE_THRESHOLD) return amount;
+  const net = amount - PIT_RATE * (amount - TAX_FREE_THRESHOLD);
+  return round ? Math.round(net) : net;
+}
+
 /** Fixed prizes per 10.000 đ ticket. Jackpots (Power, Mega, Lotto Độc đắc) are pari-mutuel: amount null. */
 export const PRIZES = {
   power655: { 5: 40_000_000, 4: 500_000, 3: 50_000 } as Record<number, number>,
