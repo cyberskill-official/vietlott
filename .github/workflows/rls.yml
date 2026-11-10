@@ -5,6 +5,8 @@ on:
   schedule:
     - cron: '5 2 * * 1'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   rls:
     runs-on: ubuntu-latest

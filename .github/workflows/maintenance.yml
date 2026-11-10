@@ -5,10 +5,12 @@ on:
     - cron: '53 1 * * 1'   # 08:53 ICT Monday: backup of settings, tickets, settlements, profiles and manual results to the "backups" branch
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   maintain:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 10
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
