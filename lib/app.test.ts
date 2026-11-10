@@ -7,7 +7,7 @@ import { msFromVN } from './schedule.ts';
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
-const { todayRows, ledger } = await import('./app.ts');
+const { todayRows, ledger, loadCtx, supabase } = await import('./app.ts');
 type LedgerRow = import('./app.ts').LedgerRow;
 
 const base = {
@@ -1311,5 +1311,378 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
       !checkSource.includes('for (let from = 0; ; from += 1000)'),
       'check.tsx no longer has sequential pagination loop',
     );
+  }
+});
+
+function setupMockSupabase(options: {
+  user?: any;
+  settingsRow?: any;
+  delaySettingsMs?: number;
+  onBeforeSettingsResolve?: (dispatchedTables: string[]) => void;
+  queryError?: { table: string; message: string };
+}) {
+  const dispatchedTables: string[] = [];
+  const origAuth = {
+    getSession: supabase.auth.getSession,
+    getUser: supabase.auth.getUser,
+    signOut: supabase.auth.signOut,
+  };
+  const origFrom = supabase.from;
+  const origRpc = supabase.rpc;
+
+  supabase.auth.getSession = (async () => ({
+    data: { session: options.user ? { user: options.user } : null } as any,
+    error: null,
+  })) as any;
+  supabase.auth.getUser = (async () => ({
+    data: { user: options.user ?? null } as any,
+    error: null,
+  })) as any;
+  supabase.auth.signOut = (async () => ({ error: null })) as any;
+
+  supabase.rpc = ((fn: string) => {
+    dispatchedTables.push(`rpc:${fn}`);
+    return Promise.resolve({ data: [], error: null });
+  }) as any;
+
+  supabase.from = ((table: string) => {
+    dispatchedTables.push(table);
+    let selectFields = '';
+
+    const chain: any = {
+      select: (fields?: string) => {
+        selectFields = fields ?? '';
+        return chain;
+      },
+      order: () => chain,
+      limit: () => chain,
+      not: () => chain,
+      eq: () => chain,
+      neq: () => chain,
+      in: () => chain,
+      maybeSingle: async () => {
+        if (options.queryError?.table === table) {
+          return { data: null, error: { message: options.queryError.message } };
+        }
+        if (table === 'vietlott_settings') {
+          if (options.delaySettingsMs) {
+            await new Promise((r) => setTimeout(r, options.delaySettingsMs));
+          }
+          if (options.onBeforeSettingsResolve) {
+            options.onBeforeSettingsResolve(dispatchedTables);
+          }
+          return { data: options.settingsRow ?? null, error: null };
+        }
+        if (table === 'vietlott_profiles') {
+          return {
+            data: { nickname: 'Player1', share_wins: true },
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      },
+      single: async () => {
+        if (options.queryError?.table === table) {
+          return { data: null, error: { message: options.queryError.message } };
+        }
+        if (table === 'vietlott_settings') {
+          return {
+            data: options.settingsRow ?? {
+              owner: options.user?.id,
+              salt: 'VF-2026',
+              budget: 1000000,
+              buy_time: '17:30:00',
+              avoid_popular: true,
+              start_date: '2026-11-10',
+              email: options.user?.email,
+              reminder_min: 15,
+              pause_until: null,
+              plan: {},
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      },
+      upsert: async () => {
+        if (options.queryError?.table === table) {
+          return { data: null, error: { message: options.queryError.message } };
+        }
+        return { data: null, error: null };
+      },
+      // biome-ignore lint/suspicious/noThenProperty: mock Supabase PostgrestBuilder thenable
+      then: (resolve: any, reject: any) => {
+        if (options.queryError?.table === table) {
+          return Promise.resolve({
+            data: null,
+            error: { message: options.queryError.message },
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_sync_runs') {
+          if (selectFields.includes('jackpots')) {
+            return Promise.resolve({
+              data: [
+                {
+                  ran_at: '2026-11-10T08:00:00Z',
+                  jackpots: { power655: { jackpot1: 30e9, jackpot2: 3e9 } },
+                  signal: null,
+                  market: null,
+                  bingo: null,
+                },
+              ],
+              error: null,
+            }).then(resolve, reject);
+          }
+          if (selectFields.includes('signal')) {
+            return Promise.resolve({
+              data: [{ signal: { max3d: null, max3dpro: null } }],
+              error: null,
+            }).then(resolve, reject);
+          }
+          return Promise.resolve({
+            data: [{ ran_at: '2026-11-10T08:00:00Z' }],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_draws') {
+          return Promise.resolve({
+            data: [{ draw_id: 100, draw_date: '2026-11-09' }],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_tickets') {
+          return Promise.resolve({
+            data: [
+              {
+                id: 'power655_2026-11-10_u1',
+                game: 'power655',
+                draw_key: '2026-11-10',
+                draw_date: '2026-11-10',
+                draw_ti: 0,
+                draw_id: 1422,
+                draw_at: '2026-11-10T18:00:00Z',
+                pick: { nums: [1, 2, 3, 4, 5, 6] },
+                method: 'm',
+                stake: 10000,
+                fee: 0,
+                confirmed_at: '2026-11-10T12:00:00Z',
+                actual_won: null,
+              },
+            ],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_settlements') {
+          return Promise.resolve({
+            data: [
+              {
+                ticket_id: 'power655_2026-11-10_u1',
+                status: 'open',
+                prize_label: null,
+                prize_rule: null,
+                prize_after_tax: null,
+              },
+            ],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_settings_history') {
+          return Promise.resolve({
+            data: [
+              {
+                effective_from: '2026-11-01',
+                settings: { budget: 1000000, buyTime: '17:30', plan: {} },
+              },
+            ],
+            error: null,
+          }).then(resolve, reject);
+        }
+        return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+      },
+    };
+    return chain;
+  }) as any;
+
+  return {
+    dispatchedTables,
+    restore: () => {
+      supabase.auth.getSession = origAuth.getSession;
+      supabase.auth.getUser = origAuth.getUser;
+      supabase.auth.signOut = origAuth.signOut;
+      supabase.from = origFrom;
+      supabase.rpc = origRpc;
+    },
+  };
+}
+
+test('loadCtx: dispatches settings query and user data queries concurrently without waterfall', async () => {
+  const user = {
+    id: 'u1',
+    email: 'u1@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  const settingsRow = {
+    owner: 'u1',
+    salt: 'VF-TEST',
+    budget: 1500000,
+    buy_time: '18:00:00',
+    avoid_popular: true,
+    start_date: '2026-11-01',
+    email: 'u1@test.vn',
+    reminder_min: 30,
+    pause_until: null,
+    plan: { power655: { on: true, target: null } },
+    fee_pct: 3,
+  };
+
+  let checkedConcurrency = false;
+  const mock = setupMockSupabase({
+    user,
+    settingsRow,
+    delaySettingsMs: 15,
+    onBeforeSettingsResolve: (dispatchedTables) => {
+      // While settings query is still unresolved, user queries must have already been dispatched
+      assert.ok(
+        dispatchedTables.includes('vietlott_tickets'),
+        'vietlott_tickets dispatched concurrently',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settlements'),
+        'vietlott_settlements dispatched concurrently',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settings_history'),
+        'vietlott_settings_history dispatched concurrently',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_profiles'),
+        'vietlott_profiles dispatched concurrently',
+      );
+      checkedConcurrency = true;
+    },
+  });
+
+  try {
+    const ctx = await loadCtx();
+    assert.ok(
+      checkedConcurrency,
+      'Verified concurrent dispatch before settings query resolved',
+    );
+
+    // Verify context properties
+    assert.deepEqual(ctx.user, { id: 'u1', email: 'u1@test.vn' });
+    assert.equal(ctx.settings.salt, 'VF-TEST');
+    assert.equal(ctx.settings.budget, 1500000);
+    assert.equal(ctx.settings.buyTime, '18:00');
+    assert.equal(ctx.settings.feePct, 3);
+    assert.equal(ctx.profile.nickname, 'Player1');
+    assert.equal(ctx.profile.share_wins, true);
+    assert.equal(ctx.tickets.length, 1);
+    assert.equal(ctx.tickets[0].id, 'power655_2026-11-10_u1');
+    assert.equal(ctx.settlements['power655_2026-11-10_u1']?.status, 'open');
+    assert.equal(ctx.history.length, 1);
+    assert.equal(ctx.lastSync, '2026-11-10T08:00:00Z');
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: handles new user settings upsert fallback while user queries run in parallel', async () => {
+  const user = {
+    id: 'new_u',
+    email: 'new@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  let checkedConcurrency = false;
+
+  const mock = setupMockSupabase({
+    user,
+    settingsRow: null, // First call returns null, triggering fallback upsert + single()
+    delaySettingsMs: 15,
+    onBeforeSettingsResolve: (dispatchedTables) => {
+      assert.ok(
+        dispatchedTables.includes('vietlott_tickets'),
+        'vietlott_tickets dispatched in parallel during fallback',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settlements'),
+        'vietlott_settlements dispatched in parallel during fallback',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settings_history'),
+        'vietlott_settings_history dispatched in parallel during fallback',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_profiles'),
+        'vietlott_profiles dispatched in parallel during fallback',
+      );
+      checkedConcurrency = true;
+    },
+  });
+
+  try {
+    const ctx = await loadCtx();
+    assert.ok(checkedConcurrency, 'Verified concurrency during fallback');
+    assert.deepEqual(ctx.user, { id: 'new_u', email: 'new@test.vn' });
+    assert.ok(ctx.settings.budget > 0);
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: guest sessions dispatch only public queries', async () => {
+  const mock = setupMockSupabase({ user: null });
+
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.user, null);
+    assert.deepEqual(ctx.profile, { nickname: null, share_wins: false });
+    assert.deepEqual(ctx.tickets, []);
+    assert.deepEqual(ctx.settlements, {});
+
+    // Ensure no user tables or settings queries were dispatched
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_settings'),
+      'No settings query for guest',
+    );
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_tickets'),
+      'No tickets query for guest',
+    );
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_settlements'),
+      'No settlements query for guest',
+    );
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_profiles'),
+      'No profile query for guest',
+    );
+
+    // Public tables must be dispatched
+    assert.ok(mock.dispatchedTables.includes('vietlott_sync_runs'));
+    assert.ok(mock.dispatchedTables.includes('vietlott_draws'));
+    assert.ok(mock.dispatchedTables.includes('rpc:vietlott_feed'));
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: database query error rejects loadCtx', async () => {
+  const user = {
+    id: 'u1',
+    email: 'u1@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  const mock = setupMockSupabase({
+    user,
+    queryError: { table: 'vietlott_tickets', message: 'connection lost' },
+  });
+
+  try {
+    await assert.rejects(async () => {
+      await loadCtx();
+    }, /connection lost/);
+  } finally {
+    mock.restore();
   }
 });

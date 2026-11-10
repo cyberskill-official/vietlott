@@ -65,6 +65,7 @@ export function Check() {
   }
 
   async function checkAll() {
+    if (busy) return;
     const gTarget = parseSmsGame(text) ?? game;
     if (gTarget !== game) setGame(gTarget);
     const picks = parsePicks(gTarget, text),
@@ -472,14 +473,7 @@ export function Check() {
             >
               {fetchingDraw ? 'Đang tải kỳ quay…' : 'Dò'}
             </button>
-            <button
-              className="btn ghost"
-              type="button"
-              disabled={busy || fetchingDraw || !text.trim()}
-              onClick={checkAll}
-            >
-              {busy ? 'Đang dò…' : 'Dò với mọi kỳ'}
-            </button>
+            <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
           </div>
         </form>
         {err && (
@@ -597,7 +591,7 @@ function History({
         : 'nằm trong khoảng của các bộ số ngẫu nhiên: bộ số ruột không trúng nhiều hơn số bất kỳ.';
   const won = Object.entries(h.won).sort((a, b) => a[1] - b[1]);
   return (
-    <div className="check__res check__hist" data-game={game}>
+    <div className="check__res check__hist" data-game={game} role="status" aria-live="polite">
       <p>
         Nếu mua bộ số này ở cả{' '}
         <b className="num">{h.n.toLocaleString('vi-VN')}</b> kỳ{' '}

@@ -233,27 +233,31 @@ export async function loadCtx(): Promise<Ctx> {
       ),
     ),
   ]);
-  let srow: any = null;
-  if (me) {
-    srow = await q(
-      supabase.from('vietlott_settings').select('*').maybeSingle(),
-    );
-    if (!srow) {
-      // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
-      await q(
-        supabase.from('vietlott_settings').upsert(
-          {
-            owner: me.id,
-            email: me.email,
-            start_date: today,
-            plan: suggestPlan('return', DEFAULT_SETTINGS.budget),
-          },
-          { onConflict: 'owner', ignoreDuplicates: true },
-        ),
-      );
-      srow = await q(supabase.from('vietlott_settings').select('*').single());
-    }
-  }
+  const settingsPromise = me
+    ? (async () => {
+        let row: any = await q(
+          supabase.from('vietlott_settings').select('*').maybeSingle(),
+        );
+        if (!row) {
+          // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
+          await q(
+            supabase.from('vietlott_settings').upsert(
+              {
+                owner: me.id,
+                email: me.email,
+                start_date: today,
+                plan: suggestPlan('return', DEFAULT_SETTINGS.budget),
+              },
+              { onConflict: 'owner', ignoreDuplicates: true },
+            ),
+          );
+          row = await q(
+            supabase.from('vietlott_settings').select('*').single(),
+          );
+        }
+        return row;
+      })()
+    : Promise.resolve(null);
   const mine = me
     ? Promise.all([
         q(
@@ -280,7 +284,8 @@ export async function loadCtx(): Promise<Ctx> {
   const [
     [runs, sig, jruns, feed, lasts],
     [tickets, settlements, history, profile],
-  ] = await Promise.all([pub, mine]);
+    srow,
+  ] = await Promise.all([pub, mine, settingsPromise]);
   setBingoRefs(
     (jruns as any[]).flatMap((r) =>
       r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [],
