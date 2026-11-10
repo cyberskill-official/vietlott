@@ -268,7 +268,7 @@ export function filterTickets(rows: LedgerRow[], game: 'all' | GameCode, status:
     if (r.kind !== 'ticket') return false;
     if (game !== 'all' && r.t.game !== game) return false;
     if (status === 'won') return resultOf(r.status, r.label).stage === 'won';
-    if (status === 'open') return r.status === 'open';
+    if (status === 'open') return !hasResult(r.status);
     if (status === 'settled') return hasResult(r.status);
     return true;
   });

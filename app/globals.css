@@ -634,13 +634,25 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .links a { display: inline-flex; align-items: center; gap: 6px; }
 .links svg { width: 16px; height: 16px; }
 a.btn { text-decoration: none; }
-/* Dò vé: game, draw and numbers in one row on desktop, stacked on phones; the result under it */
+/* Dò vé: lookup toolbar for date/draw ID, game, draw and numbers in one row on desktop, stacked on phones; the result under it */
+.check__lookup { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
+.check__lookup .field { flex: 0 1 12rem; }
+.check__id-group { display: flex; gap: var(--space-xs); align-items: center; }
+.check__id-group .input { min-width: 6rem; }
+.check__reset { align-self: end; }
 .check__form { display: grid; grid-template-columns: 11rem 15rem minmax(0, 1fr) auto; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
 .check__res { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
 .check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
 .check__verdict { margin: 0; font-weight: 600; }
 .check__verdict.is-win { color: var(--color-success); }
-@media (max-width: 48rem) { .check__form { grid-template-columns: 1fr 1fr; } .check__nums, .check__btns { grid-column: 1 / -1; } .check__btns .btn { flex: 1; } .check__row { grid-template-columns: 1fr; gap: 4px; } }
+@media (max-width: 48rem) {
+  .check__lookup { display: grid; grid-template-columns: 1fr; gap: var(--space-xs); }
+  .check__lookup .field { flex: 1 1 100%; }
+  .check__form { grid-template-columns: 1fr 1fr; }
+  .check__nums, .check__btns { grid-column: 1 / -1; }
+  .check__btns .btn { flex: 1; }
+  .check__row { grid-template-columns: 1fr; gap: 4px; }
+}
 /* Nếu chơi 1 năm: the usual money back, a bar of where 9 in 10 years land against break-even */
 .sim__body { display: grid; gap: var(--space-xs); padding-top: var(--space-2xs); max-width: 40rem; }
 .sim__big { margin: 0; }
