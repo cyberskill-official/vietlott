@@ -76,10 +76,10 @@ export default function SettingsPage() {
   const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
   const setBudget = (budget: number) => setD({ ...d, budget, plan: st ? suggestPlan(st, budget) : d.plan });
-  const revert = () => { shared.current = null; setMsg(null); const f = strategyOf(saved.plan, saved.budget); setD({ ...d, budget: saved.budget, buyTime: saved.buyTime, plan: structuredClone(saved.plan) }); setSt(f); setBase(f ?? 'return'); };
+  const revert = () => { shared.current = null; setMsg(null); const f = strategyOf(saved.plan, saved.budget); setD({ ...d, budget: saved.budget, buyTime: saved.buyTime, feePct: saved.feePct, plan: structuredClone(saved.plan) }); setSt(f); setBase(f ?? 'return'); };
   const choose = (s: Strategy) => { setSt(s); setBase(s); setD({ ...d, plan: suggestPlan(s, d.budget) }); };
   const setPlan = (g: GameCode, patch: Partial<GamePlan>) => { setSt(null); set({ plan: { ...d.plan, [g]: { on: false, target: null, ...d.plan[g], ...patch } } }); };
-  const dirty = d.budget !== saved.budget || d.buyTime !== saved.buyTime || JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
+  const dirty = d.budget !== saved.budget || d.buyTime !== saved.buyTime || (d.feePct ?? 0) !== (saved.feePct ?? 0) || JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
   const reach = PLAN_ORDER.map((g) => [g, eligibleSlots(g, p.y, p.m, d.buyTime).length] as const).filter(([, n]) => n > 0);
   const say = (where: 'plan' | 'notify', text: string, bad = false) => setMsg({ where, text, bad });
   const note = (where: 'plan' | 'notify') => msg?.where === where && <p className={`notice ${msg.bad ? 'is-error' : 'is-ok'}`} role="status"><Icon name={msg.bad ? 'alert' : 'check'} /><span>{msg.text}</span></p>;
@@ -123,7 +123,14 @@ export default function SettingsPage() {
               {BUDGETS.map((b) => <button key={b} type="button" aria-pressed={d.budget === b} onClick={() => setBudget(b)}>{fmtMoney(b)}</button>)}
               <label className="buy__k"><span className="meta">Khác</span><input className="input num w-s" inputMode="numeric" value={d.budget.toLocaleString('vi-VN')} onChange={(e) => setBudget(Number(e.target.value.replace(/\D/g, '')) || 0)} aria-label="Ngân sách khác (đ)" /><span className="meta">đ</span></label>
             </div>
-            <p className="meta">Đây là số tiền tối đa. Ứng dụng không bắt bạn tiêu hết.</p>
+            <div className="pay" style={{ marginTop: 'var(--space-xs)' }}>
+              <span className="meta">Cách trả tiền thường dùng:</span>
+              <div className="seg" role="group" aria-label="Phí thanh toán trong kế hoạch">
+                <button type="button" aria-pressed={(d.feePct ?? 0) === 3} onClick={() => set({ feePct: 3 })}>MoMo +3% (10.300 đ/vé)</button>
+                <button type="button" aria-pressed={(d.feePct ?? 0) === 0} onClick={() => set({ feePct: 0 })}>Không mất phí (10.000 đ/vé)</button>
+              </div>
+            </div>
+            <p className="meta">Đây là số tiền tối đa (đã tính phí nếu chọn MoMo). Ứng dụng không bắt bạn tiêu hết.</p>
           </li>
           <li className="step">
             <h3><span className="step__n">2</span>Bạn thường mua vé lúc nào trong ngày?</h3>
