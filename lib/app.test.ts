@@ -199,6 +199,29 @@ test('icsFeed: one event per day with tickets, none on a break', async () => {
   assert.ok(!paused.includes('T20261113') && !paused.includes(':20261113T') && paused.includes(':20261114T'));
 });
 
+test('icsFeed: non-zero fee parameter reserves fee margin and matches planned ticket count', async () => {
+  const { icsFeed } = await import('./app.ts');
+  const { suggestPlan } = await import('./planner.ts');
+  const startOfMonth = Date.UTC(2026, 10, 1, 0); // 2026-11-01
+  const rowWithFee = {
+    buy_time: '17:30:00',
+    reminder_min: 15,
+    pause_until: null,
+    budget: 1_000_000,
+    fee_pct: 3,
+    plan: suggestPlan('return', 1_000_000),
+    run: null,
+    salt: 'VF-2026',
+    avoid_popular: true,
+    signal: null,
+  };
+  const ics = icsFeed(rowWithFee, startOfMonth, 30);
+  const totalTickets = [...ics.matchAll(/SUMMARY:Mua (\d+) vé Vietlott/g)].reduce((acc, m) => acc + Number(m[1]), 0);
+  assert.equal(totalTickets, 97);
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /END:VCALENDAR/);
+});
+
 test('claims: won tickets still to be claimed, with the days left of the 60', async () => {
   const { claims } = await import('./app.ts');
   const t = (id: string, fee: number, actual: number | null = null) => ({ id, game: 'max3d', draw_key: '2026-10-01', draw_date: '2026-10-01', draw_ti: 0, draw_id: 1, draw_at: '2026-10-01T11:00:00Z', pick: { num: '123' }, method: '', stake: 10000, fee, confirmed_at: '', actual_won: actual }) as any;

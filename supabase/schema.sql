@@ -395,10 +395,10 @@ drop table if exists vietlott_pool_members;
 drop table if exists vietlott_pools;
 drop function if exists vietlott_my_pool_ids();
 
--- ==== Unused settings columns (applied 2026-11-09) ====
--- 11/2026: the payment fee is chosen per purchase (stored on the ticket) and the Power + Mega cap was dropped; no frontend
--- has read these columns since the plan wizard. Apply after that frontend is live.
-alter table vietlott_settings drop column if exists fee_pct, drop column if exists jackpot_cap;
+-- ==== Settings fee column restored (applied 2026-11-10) ====
+-- Payment fee preference (e.g. MoMo 3%) is restored so budget planner and calendar reflect fee overhead accurately.
+alter table vietlott_settings drop column if exists jackpot_cap;
+alter table vietlott_settings add column if not exists fee_pct real not null default 0 check (fee_pct >= 0 and fee_pct <= 100);
 
 -- ==== Tạm nghỉ (applied 2026-11-10) ====
 -- A break chosen in Thiết lập: no tickets suggested and no buying alerts before this VN date (wins are still emailed).
@@ -443,6 +443,7 @@ grant execute on function vietlott_delete_me() to authenticated;
 alter table vietlott_settings add column if not exists calendar_token uuid unique;
 create or replace function vietlott_calendar(p_token uuid) returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('buy_time', s.buy_time, 'reminder_min', s.reminder_min, 'pause_until', s.pause_until, 'budget', s.budget, 'plan', s.plan,
+    'fee_pct', coalesce(s.fee_pct, 0),
     'salt', s.salt, 'avoid_popular', s.avoid_popular,
     'signal', (select r.summary->'signal' from public.vietlott_sync_runs r where r.summary ? 'signal' order by r.id desc limit 1),
     'run', (select jsonb_build_object('at', r.ran_at, 'jackpots', r.summary->'jackpots', 'market', r.summary->'market', 'signal', r.summary->'signal')

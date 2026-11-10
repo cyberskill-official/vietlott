@@ -29,7 +29,7 @@ ENC_MAGIC = b'VTLOTT_ENC_GCM_1'
 DEFAULT_ARCHIVE_NAME = 'backup.tar.gz.enc'
 
 # Columns dropped since older backups were taken (Hội, the fee and cap settings): left out on restore, or the upsert fails.
-GONE = {'tickets': ('pool_id',), 'settings': ('fee_pct', 'jackpot_cap')}
+GONE = {'tickets': ('pool_id',), 'settings': ('jackpot_cap',)}
 
 
 def get_backup_key(key=None) -> bytes:
