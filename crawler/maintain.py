@@ -257,7 +257,7 @@ def selftest():
         'settings': [
             {'owner': '11111111-1111-1111-1111-111111111111', 'email': 'alice@example.com', 'salt': 'VF-12345678',
              'calendar_token': '22222222-2222-2222-2222-222222222222', 'budget': 1000000, 'buy_time': '17:30',
-             'avoid_popular': True, 'reminder_min': 15, 'fee_pct': 0.05}
+             'avoid_popular': True, 'reminder_min': 15, 'fee_pct': 0.05, 'jackpot_cap': 50000000000}
         ],
         'settings_history': [],
         'tickets': [
@@ -295,7 +295,8 @@ def selftest():
         assert len(db_target.upserted['settings']) == 1, 'Settings not restored'
         assert db_target.upserted['settings'][0]['email'] == 'alice@example.com', 'Restored email mismatch'
         assert db_target.upserted['settings'][0]['calendar_token'] == '22222222-2222-2222-2222-222222222222'
-        assert 'fee_pct' not in db_target.upserted['settings'][0], 'Deprecated fee_pct column was not stripped'
+        assert db_target.upserted['settings'][0]['fee_pct'] == 0.05, 'Restored fee_pct mismatch'
+        assert 'jackpot_cap' not in db_target.upserted['settings'][0], 'Deprecated jackpot_cap column was not stripped'
         assert len(db_target.upserted['tickets']) == 1, 'Tickets not restored'
         assert 'pool_id' not in db_target.upserted['tickets'][0], 'Deprecated pool_id column was not stripped'
 
