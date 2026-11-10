@@ -17,4 +17,4 @@ Từ tháng 11/2026, hệ thống đã ngừng hoàn toàn việc đọc các kh
 - **Max 3D Pro** (`#1`–nay, từ 14/09/2021): 100% `verified`.
 - **Bingo18** (`#1`–nay, từ 10/09/2022): đầy đủ từ kỳ #1; các kỳ mới đối chiếu chéo `html:minhngoc` + `html:minhchinh`.
 
-Các tệp `.csv` trong thư mục này là bản snapshot lưu trữ ban đầu; dữ liệu chính thức và mới nhất nằm trực tiếp trong bảng `vietlott_draws` và `vietlott_draw_sources` trên Supabase.
+Toàn bộ dữ liệu kỳ quay và nguồn đối chiếu nằm trực tiếp trong bảng `vietlott_draws` và `vietlott_draw_sources` trên Supabase (khôi phục độc lập qua `crawler/backfill.py` và `crawler/crawl.py`).

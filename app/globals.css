@@ -722,14 +722,16 @@ html[data-text="lg"] { font-size: 112.5%; }
 .year__list dd { margin: 0; font-weight: 600; text-align: right; }
 .year__share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .year .chips { margin-top: var(--space-xs); }
-/* Vé trúng thưởng (Lịch chơi & Vé của tôi): nền ánh vàng-ngọc, huy hiệu nổi bật và pháo hoa chúc mừng */
-.dayrow.is-win, .tk.is-win {
+/* Vé trúng thưởng (Lịch chơi, Vé của tôi & Dò vé): nền ánh vàng-ngọc, huy hiệu nổi bật và pháo hoa chúc mừng */
+.dayrow.is-win, .tk.is-win, .check__res.is-win {
   position: relative; overflow: clip; cursor: pointer;
   background: linear-gradient(115deg, color-mix(in oklab, var(--color-success-soft) 82%, var(--color-card)), color-mix(in oklab, var(--color-warn-soft) 72%, var(--color-card)));
   border-color: color-mix(in oklab, var(--color-success) 55%, var(--color-warn));
   border-left: 5px solid var(--color-success);
   box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in oklab, var(--color-success) 32%, transparent);
 }
+.check__res.is-win { padding: var(--space-sm); border-radius: var(--radius-inner); border-top: 1px solid color-mix(in oklab, var(--color-success) 55%, var(--color-warn)); }
+.check__foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
 .tag.win {
   color: var(--color-accent-ink);
   background: linear-gradient(135deg, var(--color-success), color-mix(in oklab, var(--color-success) 68%, var(--color-warn)));
