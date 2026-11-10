@@ -307,6 +307,78 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     });
   });
 
+  test('Phương pháp: statistical trial results table has scope="col" on column headers and scope="row" on row headers', async ({
+    page,
+  }) => {
+    await page.goto('/phuong-phap');
+
+    // Wait for async Supabase data to load
+    const detailsSection = page.locator('details.fold-sec');
+    await expect(detailsSection).toBeVisible({ timeout: 15_000 });
+    await detailsSection.locator('> summary').click();
+
+    // Expand the first game method's trial table (Power 6/55)
+    const methodItem = detailsSection.locator('ul.methods > li').first();
+    await expect(methodItem).toBeVisible();
+    await methodItem.locator('details.method > summary').click();
+    await methodItem.locator('details:not(.method) > summary').click();
+
+    const table = methodItem.locator('table');
+    await expect(table).toBeVisible();
+
+    // Check 1: All column headers in thead have scope="col"
+    const colHeaders = table.locator('thead th');
+    const colCount = await colHeaders.count();
+    expect(colCount).toBeGreaterThan(0);
+    for (let i = 0; i < colCount; i++) {
+      await expect(colHeaders.nth(i)).toHaveAttribute('scope', 'col');
+    }
+
+    // Check 2: All method row title cells in tbody are th elements with scope="row" and class "full"
+    const rowHeaders = table.locator('tbody th');
+    const rowCount = await rowHeaders.count();
+    expect(rowCount).toBeGreaterThan(0);
+    for (let i = 0; i < rowCount; i++) {
+      const header = rowHeaders.nth(i);
+      await expect(header).toHaveAttribute('scope', 'row');
+      await expect(header).toHaveClass(/full/);
+    }
+
+    // Check 3: Verify Bingo 18 conditional column also has scope="col"
+    const bingoItem = detailsSection.locator('li[data-game="bingo18"]');
+    await bingoItem.locator('details.method > summary').click();
+    await bingoItem.locator('details:not(.method) > summary').click();
+    const bingoTable = bingoItem.locator('table');
+    await expect(bingoTable).toBeVisible();
+
+    const bingoSpecialCol = bingoTable.locator('thead th', {
+      hasText: 'Nhận lại thực tế, lý thuyết',
+    });
+    await expect(bingoSpecialCol).toHaveCount(1);
+    await expect(bingoSpecialCol).toHaveAttribute('scope', 'col');
+
+    const bingoColHeaders = bingoTable.locator('thead th');
+    const bingoColCount = await bingoColHeaders.count();
+    for (let i = 0; i < bingoColCount; i++) {
+      await expect(bingoColHeaders.nth(i)).toHaveAttribute('scope', 'col');
+    }
+
+    const bingoRowHeaders = bingoTable.locator('tbody th');
+    const bingoRowCount = await bingoRowHeaders.count();
+    expect(bingoRowCount).toBeGreaterThan(0);
+    for (let i = 0; i < bingoRowCount; i++) {
+      await expect(bingoRowHeaders.nth(i)).toHaveAttribute('scope', 'row');
+      await expect(bingoRowHeaders.nth(i)).toHaveClass(/full/);
+    }
+
+    // Capture screenshot for PR artifact
+    const isMobile = (page.viewportSize()?.width ?? 1280) < 768;
+    const screenshotPath = isMobile
+      ? '/tmp/table_header_scopes_mobile.png'
+      : '/tmp/table_header_scopes.png';
+    await page.screenshot({ path: screenshotPath, fullPage: true });
+  });
+
   test('Theme toggle: announces active mode and exposes aria-pressed state transitions', async ({
     page,
   }) => {
