@@ -1,4 +1,5 @@
 // Numbers drawn as a ticket shows them: a pick (Lịch chơi, Vé của tôi) and a draw's result (Kết quả).
+import { Fragment, type CSSProperties } from 'react';
 import { pad } from '@/lib/schedule';
 import type { Pick } from '@/lib/picks';
 import type { DataGame } from '@/lib/app';
@@ -13,20 +14,44 @@ export function Balls({ pick, mini = false, hit }: { pick: Pick; mini?: boolean;
   if ('nums' in pick) return (
     <div className={`balls${mini ? ' mini' : ''}`}>
       {pick.nums.map((n, i) => (
-        <span key={n} className={`ball${miss(hit, n)}`} style={{ '--i': i } as React.CSSProperties} aria-label={`Số ${pad(n)}${hitLabel(hit, n)}`}>
-          {pad(n)}
-        </span>
+        <Fragment key={n}>
+          <span className="visually-hidden">{`Số ${pad(n)}${hitLabel(hit, n)}`}</span>
+          <span className={`ball${miss(hit, n)}`} style={{ '--i': i } as CSSProperties} aria-hidden="true">
+            {pad(n)}
+          </span>
+        </Fragment>
       ))}
       {pick.special != null && (
-        <span className={`ball special${miss(hit, pick.special, true)}`} style={{ '--i': pick.nums.length } as React.CSSProperties} aria-label={`Số đặc biệt ${pad(pick.special)}${hitLabel(hit, pick.special, true)}`}>
-          <small>ĐB</small>{pad(pick.special)}
-        </span>
+        <Fragment key="special">
+          <span className="visually-hidden">{`Số đặc biệt ${pad(pick.special)}${hitLabel(hit, pick.special, true)}`}</span>
+          <span className={`ball special${miss(hit, pick.special, true)}`} style={{ '--i': pick.nums.length } as CSSProperties} aria-hidden="true">
+            <small>ĐB</small>{pad(pick.special)}
+          </span>
+        </Fragment>
       )}
     </div>
   );
-  if ('num' in pick) return <div className="balls"><span className={`stub${miss(hit, pick.num)}`} aria-label={`Số ${pick.num}${hitLabel(hit, pick.num)}`}>{pick.num}</span></div>;
-  if ('a' in pick) return <div className="balls"><span className={`stub${miss(hit, pick.a)}`} aria-label={`Số ${pick.a}${hitLabel(hit, pick.a)}`}>{pick.a}</span><span className={`stub${miss(hit, pick.b)}`} aria-label={`Số ${pick.b}${hitLabel(hit, pick.b)}`}>{pick.b}</span></div>;
-  return <div className="balls"><span className={`ball${miss(hit, pick.bet.num)}`} aria-label={`Số ${pick.bet.num}${hitLabel(hit, pick.bet.num)}`}>{pick.bet.num}</span><span className="cap">cược “1 số”</span></div>;
+  if ('num' in pick) return (
+    <div className="balls">
+      <span className="visually-hidden">{`Số ${pick.num}${hitLabel(hit, pick.num)}`}</span>
+      <span className={`stub${miss(hit, pick.num)}`} aria-hidden="true">{pick.num}</span>
+    </div>
+  );
+  if ('a' in pick) return (
+    <div className="balls">
+      <span className="visually-hidden">{`Số ${pick.a}${hitLabel(hit, pick.a)}`}</span>
+      <span className={`stub${miss(hit, pick.a)}`} aria-hidden="true">{pick.a}</span>
+      <span className="visually-hidden">{`Số ${pick.b}${hitLabel(hit, pick.b)}`}</span>
+      <span className={`stub${miss(hit, pick.b)}`} aria-hidden="true">{pick.b}</span>
+    </div>
+  );
+  return (
+    <div className="balls">
+      <span className="visually-hidden">{`Số ${pick.bet.num}${hitLabel(hit, pick.bet.num)}`}</span>
+      <span className={`ball${miss(hit, pick.bet.num)}`} aria-hidden="true">{pick.bet.num}</span>
+      <span className="cap">cược “1 số”</span>
+    </div>
+  );
 }
 
 /** Which of a ticket's numbers came out in draw r: lotto numbers among the main balls (Lotto 5/35's special number against
@@ -43,9 +68,12 @@ export function ResultBalls({ game, r, mini = false, mark = [] }: { game: DataGa
   const b = (n: number | string, i: number, sp = false) => {
     const val = typeof n === 'number' ? pad(n) : n;
     return (
-      <span key={i} className={`ball${sp ? ' special' : ''}`} style={{ '--i': i } as React.CSSProperties} aria-label={sp ? `Số đặc biệt ${val}` : `Số ${val}`}>
-        {sp && <small>ĐB</small>}{val}
-      </span>
+      <Fragment key={i}>
+        <span className="visually-hidden">{sp ? `Số đặc biệt ${val}` : `Số ${val}`}</span>
+        <span className={`ball${sp ? ' special' : ''}`} style={{ '--i': i } as CSSProperties} aria-hidden="true">
+          {sp && <small>ĐB</small>}{val}
+        </span>
+      </Fragment>
     );
   };
   if (game === 'power655') return <div className={cls}>{r.slice(0, 6).map((n, i) => b(n, i))}{b(r[6], 6, true)}</div>;
@@ -59,9 +87,12 @@ export function ResultBalls({ game, r, mini = false, mark = [] }: { game: DataGa
         <span className="cap">{l}</span>
         <div className="balls">
           {r.slice(a, z).map((n, i) => (
-            <span key={i} className={`stub${mark.includes(n) ? ' is-hit' : ''}`} aria-label={`${tierName}: ${n}${mark.includes(n) ? ', khớp' : ''}`}>
-              {n}
-            </span>
+            <Fragment key={i}>
+              <span className="visually-hidden">{`${tierName}: ${n}${mark.includes(n) ? ', khớp' : ''}`}</span>
+              <span className={`stub${mark.includes(n) ? ' is-hit' : ''}`} aria-hidden="true">
+                {n}
+              </span>
+            </Fragment>
           ))}
         </div>
       </div>
