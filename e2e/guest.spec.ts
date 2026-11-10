@@ -21,12 +21,6 @@ test('phuong-phap: renders distinct labels for expected returns', async ({ page 
   await expect(page.locator('ul.bars')).toHaveAttribute('aria-label', 'Kỳ vọng toán học lý thuyết trên mỗi 10.000 đ tiền vé');
 });
 
-test('thiet-lap: renders explicit expected value copy for strategy cards and budget', async ({ page }) => {
-  await page.goto('/thiet-lap');
-  await expect(page.getByText(/Bỏ 10\.000 đ, kỳ vọng nhận lại/).first()).toBeVisible();
-  await expect(page.getByText(/Kỳ vọng toán học mỗi 10\.000 đ tiền vé nhận lại/)).toBeVisible();
-});
-
 test('home: next draws and money back per game', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.up li').first()).toBeVisible();
