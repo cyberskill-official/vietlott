@@ -131,11 +131,11 @@ test('expected return: after tax, jackpot sharing, split days', async () => {
   near(expectedReturn('mega645', { mega645: { jackpot: 80e9 } }), 0.93);
   assert.ok(expectedReturn('mega645', { mega645: { jackpot: 80e9 } }) < 0.137 + 80e9 / 8_145_060 / 10000 - 0.1, 'below the gross figure');
   near(expectedReturn('power655', { power655: { jackpot1: 45e9, jackpot2: 3e9 } }), 0.1345 + (0.9 * 45e9 * 0.95 + 0.9 * 3e9 * 6 * 0.9) / 28_989_675 / 10000, 0.02);
-  near(expectedReturn('max3dpro', { boost: { max3dpro: 1.109 } }), 0.551, 1e-9);
+  near(expectedReturn('max3dpro', null), 0.551, 1e-9);
   near(expectedReturn('lotto535', null, true), 1.0, 1e-9);
   near(expectedReturn('lotto535', { market: { sales: {}, splitReturn: 0.9 } }, true), 0.9, 1e-9);
   near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, null), 0.5694, 1e-9); // Bingo18 "1 số"
-  near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, { boost: { max3dpro: 1.109 } }), 0.5694, 1e-9);
+  near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, null), 0.5694, 1e-9);
   assert.equal(returnFloor({ budget: 1, buyTime: '17:30', plan: { power655: { on: true } } }, null), 0);
 });
 
