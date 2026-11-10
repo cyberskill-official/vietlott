@@ -212,7 +212,7 @@ Each has one function or type that answers "what state is this in now?". Change 
     `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen (from Safari or Chrome, iOS 16.4+).
   - **Lịch tự cập nhật** (Thiết lập): a calendar link per player, `/lich/<token>.ics` (`app/lich/[token]/route.ts`),
     that Google Lịch, Apple or Outlook subscribe to: one event per day with tickets in the next 14 days, at the buying
-    time with the player's alarm, listing tickets per game; days on a break are left out. The token is
+    time with the player's alarm, listing every ticket (game, draw time, sale close, numbers, the same as Lịch chơi via `pickFor`), so the player can buy from the calendar alone; days on a break are left out. The token is
     `vietlott_settings.calendar_token` (random uuid; "Đổi link" replaces it, "Tắt" clears it). The route has only the
     anon key and reads through `vietlott_calendar(token)` (security definer: plan settings and the newest jackpots,
     nothing else). Calendar apps re-read it every few hours.

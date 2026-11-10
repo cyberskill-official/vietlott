@@ -97,14 +97,19 @@ export async function saveHistory(s: PlanSettings, from: string) {
   if (error) throw new Error(error.message);
 }
 
+/** The fixed pick of a planned slot (Lịch chơi and the calendar feed both use it, so their numbers match). */
+export function pickFor(g: GameCode, slot: Slot, s: { salt: string; avoidPopular: boolean }, signal: Signal | null) {
+  const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
+  const sg = fam ? signal?.[g === 'max3dpro' ? 'max3dpro' : 'max3d'] ?? null : null;
+  const sp = slot.split ? signal?.lotto535 ?? null : null; // split draw: prizes are shared, so the least-picked special number
+  return { sg, sp, pick: derivePick(g, slot.key, { salt: s.salt, avoidPopular: s.avoidPopular, hotUnit: sg?.unit ?? null, special: sp?.special ?? null }) };
+}
+
 export type Row = { game: GameCode; slot: Slot; pick: Pick; method: string; rtp: number; ticket: Ticket | null; jackpots: Jackpots | null };
 /** A planned slot with its fixed pick, why that pick, its expected return and the ticket bought for it (if any). */
 function rowOf(ctx: Ctx, g: GameCode, slot: Slot, jk: (ms: number) => Jackpots | null): Row {
   if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
-  const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
-  const sg = fam ? ctx.signal[g === 'max3dpro' ? 'max3dpro' : 'max3d'] : null;
-  const sp = slot.split ? ctx.signal.lotto535 ?? null : null; // split draw: prizes are shared, so the least-picked special number
-  const pick = derivePick(g, slot.key, { salt: ctx.settings.salt, avoidPopular: ctx.settings.avoidPopular, hotUnit: sg?.unit ?? null, special: sp?.special ?? null });
+  const { pick, sg, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
   const method = sg ? `Số có đuôi ${sg.unit}: gần đây đuôi ${sg.unit} ra nhiều hơn các đuôi khác${sg.weak ? ' (chưa chắc chắn)' : ''}`
     : g === 'bingo18' ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
     : sp ? `Ngày chia giải: số đặc biệt ${pad(sp.special)} ít người chọn nhất, nếu trúng thì được chia nhiều hơn`
@@ -383,27 +388,31 @@ export async function copyText(text: string) {
 }
 /** What vietlott_calendar(token) returns: one player's plan settings and the newest crawl's jackpots. */
 export type CalendarRow = { buy_time: string; reminder_min: number; pause_until: string | null; budget: number; plan: PlanSettings['plan'];
-  run: { at: string; jackpots: Jackpots; market: Market | null; signal: Signal | null } | null };
+  salt: string; avoid_popular: boolean; signal: Signal | null; run: { at: string; jackpots: Jackpots; market: Market | null; signal: Signal | null } | null };
 const icsEsc = (v: string) => v.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
 /** The subscribed calendar (Thiết lập → "Lịch tự cập nhật"): one event per day of the next `days` with tickets in the
- *  plan, at the buying time with the player's alarm, listing how many tickets of each game. Days on a break are left
- *  out. Future draws are judged with the newest jackpots, like Lịch chơi; calendar apps re-read it every few hours. */
+ *  plan, at the buying time with the player's alarm, listing every ticket (game, draw time, sale close, numbers) so the
+ *  player can buy from the calendar alone. Days on a break are left out. Future draws are judged with the newest jackpots, like Lịch chơi; calendar apps re-read it every few hours. */
 export function icsFeed(c: CalendarRow, now: number, days = 14): string {
   const from = vnDate(now), to = addDays(from, days - 1), buyTime = String(c.buy_time).slice(0, 5), [bh, bm] = buyTime.split(':').map(Number);
   const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market, boost: boostOf(c.run.signal) } : null;
-  const byDay = new Map<string, { n: Partial<Record<GameCode, number>>; split: boolean }>();
+  const byDay = new Map<string, { g: GameCode; sl: Slot }[]>();
   for (const g of GAME_ORDER) for (const sl of plannedSlots(g, from, to, { budget: c.budget, buyTime, plan: c.plan }, jk)) {
     if (sl.released || (c.pause_until && sl.date < c.pause_until)) continue;
-    const d = byDay.get(sl.date) ?? { n: {}, split: false }; d.n[g] = (d.n[g] ?? 0) + 1; d.split ||= !!sl.split; byDay.set(sl.date, d);
+    byDay.set(sl.date, [...(byDay.get(sl.date) ?? []), { g, sl }]);
   }
+  const settings = { salt: c.salt, avoidPopular: c.avoid_popular };
   const stamp = new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vietlott Fortune//VI', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Vietlott Fortune', 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',
     'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
   for (const [date, d] of [...byDay].sort()) {
-    const total = Object.values(d.n).reduce((a, b) => a + b, 0), list = GAME_ORDER.filter((g) => d.n[g]).map((g) => `${GAMES[g].name}: ${d.n[g]} vé`).join('\n');
+    d.sort((a, b) => a.sl.closeAt - b.sl.closeAt || GAME_ORDER.indexOf(a.g) - GAME_ORDER.indexOf(b.g));
+    const total = d.length, split = d.some((x) => x.sl.split), games = [...new Set(d.map((x) => GAMES[x.g].name))].join(', ');
+    const list = d.map(({ g, sl }) => { const p = pickFor(g, sl, settings, c.signal).pick;
+      return `${GAMES[g].name}, kỳ ${fmtTime(sl.drawAt)} (mua trước ${fmtTime(sl.closeAt)}): ${'bet' in p ? `cược 1 số, số ${p.bet.num}` : pickText(p)}`; }).join('\n');
     lines.push('BEGIN:VEVENT', `UID:vf-${date}@vietlott-fortune`, `DTSTAMP:${stamp}`, `DTSTART;TZID=Asia/Ho_Chi_Minh:${date.replace(/-/g, '')}T${pad(bh)}${pad(bm)}00`, 'DURATION:PT15M',
-      `SUMMARY:${icsEsc(`Mua ${total} vé Vietlott${d.split ? ' (Lotto chia giải)' : ''}`)}`,
-      `DESCRIPTION:${icsEsc(`${list}\nMở Vietlott Fortune để xem bộ số rồi bấm “Tôi đã mua”. Số vé có thể đổi theo jackpot mới.`)}`,
+      `SUMMARY:${icsEsc(`Mua ${total} vé Vietlott: ${games}${split ? ' (Lotto chia giải)' : ''}`)}`,
+      `DESCRIPTION:${icsEsc(`${list}\n\nMua xong, mở Vietlott Fortune bấm “Tôi đã mua” để ứng dụng dò kết quả. Vé có thể đổi nếu jackpot thay đổi: lịch cập nhật vài giờ một lần.`)}`,
       'URL:https://vietlott.cyberskill.world', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Mua vé Vietlott', `TRIGGER:-PT${c.reminder_min || 0}M`, 'END:VALARM', 'END:VEVENT');
   }
   lines.push('END:VCALENDAR'); return lines.join('\r\n');

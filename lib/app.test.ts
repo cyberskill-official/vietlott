@@ -140,11 +140,11 @@ test('icsFeed: one event per day with tickets, none on a break', async () => {
   const { icsFeed } = await import('./app.ts');
   const { suggestPlan } = await import('./planner.ts');
   const now = Date.UTC(2026, 10, 10, 1); // 10/11/2026 08:00 ICT
-  const row = { buy_time: '17:30:00', reminder_min: 20, pause_until: null, budget: 1_000_000, plan: suggestPlan('steady', 1_000_000), run: null };
+  const row = { buy_time: '17:30:00', reminder_min: 20, pause_until: null, budget: 1_000_000, plan: suggestPlan('steady', 1_000_000), run: null, salt: 'VF-2026', avoid_popular: true, signal: null };
   const ics = icsFeed(row, now, 7), events = ics.split('BEGIN:VEVENT').length - 1;
   assert.ok(events >= 1 && events <= 7, String(events));
-  assert.match(ics, /DTSTART;TZID=Asia\/Ho_Chi_Minh:20261110T173000/); assert.match(ics, /SUMMARY:Mua \d+ vé Vietlott/); assert.match(ics, /TRIGGER:-PT20M/);
-  assert.match(ics, /DESCRIPTION:Bingo18: \d+ vé\\n/); // escaped newline, no raw line breaks inside a field
+  assert.match(ics, /DTSTART;TZID=Asia\/Ho_Chi_Minh:20261110T173000/); assert.match(ics, /SUMMARY:Mua \d+ vé Vietlott: Bingo18/); assert.match(ics, /TRIGGER:-PT20M/);
+  assert.match(ics, /DESCRIPTION:Bingo18\\, kỳ \d\d:\d\d \(mua trước \d\d:\d\d\): cược 1 số\\, số \d\\n/); // commas and newlines escaped, as RFC 5545 wants
   const paused = icsFeed({ ...row, pause_until: '2026-11-14' }, now, 7);
   assert.ok(!paused.includes('T20261113') && !paused.includes(':20261113T') && paused.includes(':20261114T'));
 });
