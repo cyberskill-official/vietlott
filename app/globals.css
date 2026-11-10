@@ -182,6 +182,9 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .btn.ghost { background: var(--color-card); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-rule); }
 .btn.ghost:hover { background: var(--color-paper-2); }
 .btn.sm { min-height: 36px; padding: 0 var(--space-md); }
+label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.btn:has(input.visually-hidden:focus:not(:focus-visible)) { outline: none; }
+.btn:has(input.visually-hidden:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .tag { display: inline-block; padding: 1px var(--space-xs); border-radius: var(--radius-inner); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; }
 .tag.ok { color: var(--color-success); background: var(--color-success-soft); }
 .tag.wait { color: var(--color-warn); background: var(--color-warn-soft); }
