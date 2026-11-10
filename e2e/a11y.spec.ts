@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Accessibility: ARIA Labels & Live Region', () => {
-  test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({ page }) => {
+  test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
@@ -10,7 +12,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(latestBalls.nth(5)).toBeVisible();
     const winningNums = (await latestBalls.allTextContents()).slice(0, 5);
     // Find a number from 1 to 55 that is not in the winning draw
-    const allDrawn = (await page.locator('.latest .ball').allTextContents()).map(x => x.replace('ĐB', '').trim());
+    const allDrawn = (
+      await page.locator('.latest .ball').allTextContents()
+    ).map((x) => x.replace('ĐB', '').trim());
     let missingNum = '01';
     for (let i = 1; i <= 55; i++) {
       const candidate = String(i).padStart(2, '0');
@@ -25,15 +29,23 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
     // Check 1: The verification verdict is wrapped in role="status" and aria-live="polite"
-    const liveRegion = page.locator('.check__res [role="status"][aria-live="polite"]');
+    const liveRegion = page.locator(
+      '.check__res [role="status"][aria-live="polite"]',
+    );
     await expect(liveRegion).toBeVisible();
     const verdict = liveRegion.locator('.check__verdict');
     await expect(verdict).toBeVisible();
     await expect(verdict).toContainText('Trúng');
 
     // Check 2: Ticket view announces "khớp" for hit numbers and "không khớp" for missed numbers via .visually-hidden
-    const hitBalls = page.locator('.check__row').first().locator('.ball:not(.is-miss)');
-    const missBalls = page.locator('.check__row').first().locator('.ball.is-miss');
+    const hitBalls = page
+      .locator('.check__row')
+      .first()
+      .locator('.ball:not(.is-miss)');
+    const missBalls = page
+      .locator('.check__row')
+      .first()
+      .locator('.ball.is-miss');
     await expect(hitBalls).toHaveCount(5);
     await expect(missBalls).toHaveCount(1);
 
@@ -43,10 +55,17 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(missBalls.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(missBalls.first()).not.toHaveAttribute('aria-label');
 
-    const ticketVhs = page.locator('.check__row').first().locator('.balls .visually-hidden');
+    const ticketVhs = page
+      .locator('.check__row')
+      .first()
+      .locator('.balls .visually-hidden');
     await expect(ticketVhs).toHaveCount(6);
-    const hitTexts = await ticketVhs.filter({ hasText: /: khớp$/ }).allTextContents();
-    const missTexts = await ticketVhs.filter({ hasText: /: không khớp$/ }).allTextContents();
+    const hitTexts = await ticketVhs
+      .filter({ hasText: /: khớp$/ })
+      .allTextContents();
+    const missTexts = await ticketVhs
+      .filter({ hasText: /: không khớp$/ })
+      .allTextContents();
     expect(hitTexts).toHaveLength(5);
     expect(missTexts).toHaveLength(1);
     expect(hitTexts[0]).toMatch(/Số \d+: khớp$/);
@@ -58,7 +77,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(verdict).toBeVisible();
   });
 
-  test('Power 6/55 and Mega 6/45: special ball distinctions', async ({ page }) => {
+  test('Power 6/55 and Mega 6/45: special ball distinctions', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
 
     // Power 6/55: 6 regular balls and 1 special ball
@@ -108,27 +129,43 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(page.locator('.latest .stub[aria-label]')).toHaveCount(0);
 
     const specialTierStubs = tiers.nth(0).locator('.stub');
-    await expect(specialTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(specialTierStubs.first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(specialTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(/^Giải đặc biệt: \d{3}$/);
+    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(
+      /^Giải đặc biệt: \d{3}$/,
+    );
 
     const firstTierStubs = tiers.nth(1).locator('.stub');
     await expect(firstTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(firstTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(/^Giải nhất: \d{3}$/);
+    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(
+      /^Giải nhất: \d{3}$/,
+    );
 
     const secondTierStubs = tiers.nth(2).locator('.stub');
-    await expect(secondTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(secondTierStubs.first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(secondTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(/^Giải nhì: \d{3}$/);
+    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(
+      /^Giải nhì: \d{3}$/,
+    );
 
     const thirdTierStubs = tiers.nth(3).locator('.stub');
     await expect(thirdTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(thirdTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(/^Giải ba: \d{3}$/);
+    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(
+      /^Giải ba: \d{3}$/,
+    );
   });
 
-  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({ page }) => {
+  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
@@ -180,6 +217,265 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(shareBtn).toBeVisible();
 
     // Capture screenshot for PR artifact
-    await page.screenshot({ path: '/tmp/celebration_replay_button.png', fullPage: true });
+    await page.screenshot({
+      path: '/tmp/celebration_replay_button.png',
+      fullPage: true,
+    });
+  });
+
+  test('MyStats: spending scale decoupled from large returns, budget threshold marker on over-budget months, and visible legend on mobile', async ({
+    page,
+  }) => {
+    const mockJwt =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtb2NrLXVzZXItMTIzIiwiZW1haWwiOiJwbGF5ZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoiYXV0aGVudGljYXRlZCIsImV4cCI6MjUwMDAwMDAwMH0.mock';
+
+    await page.addInitScript(
+      ({ token }) => {
+        localStorage.setItem(
+          'sb-lvnzcwjxreamelewdwql-auth-token',
+          JSON.stringify({
+            access_token: token,
+            refresh_token: 'mock-refresh-token',
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            expires_in: 3600,
+            token_type: 'bearer',
+            user: {
+              id: 'mock-user-123',
+              email: 'player@example.com',
+              aud: 'authenticated',
+              role: 'authenticated',
+              user_metadata: { app: 'vietlott' },
+            },
+          }),
+        );
+      },
+      { token: mockJwt },
+    );
+
+    await page.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (route.request().method() === 'OPTIONS') {
+        return route.fulfill({
+          status: 204,
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+            'access-control-allow-headers': '*',
+          },
+        });
+      }
+      if (url.includes('/auth/v1/user')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify({
+            id: 'mock-user-123',
+            email: 'player@example.com',
+            aud: 'authenticated',
+            role: 'authenticated',
+            user_metadata: { app: 'vietlott' },
+          }),
+        });
+      }
+      if (
+        url.includes('/rest/v1/vietlott_settings?') ||
+        url.endsWith('/rest/v1/vietlott_settings')
+      ) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+            'content-range': '0-0/1',
+          },
+          body: JSON.stringify({
+            owner: 'mock-user-123',
+            salt: 'VF-123456',
+            budget: 1000000,
+            buy_time: '17:30',
+            avoid_popular: true,
+            start_date: '2026-09-01',
+            email: 'player@example.com',
+            reminder_min: 30,
+            pause_until: null,
+            plan: { power655: true },
+          }),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_tickets')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify([
+            {
+              id: 'ticket-oct-1',
+              game: 'power655',
+              draw_key: '2026-10-15',
+              draw_date: '2026-10-15',
+              draw_ti: 1,
+              draw_id: 1410,
+              draw_at: '2026-10-15T18:00:00.000Z',
+              pick: { nums: [5, 14, 27, 28, 33, 36] },
+              method: 'Tự chọn',
+              stake: 500000,
+              fee: 0,
+              confirmed_at: '2026-10-15T10:00:00.000Z',
+              actual_won: null,
+            },
+            {
+              id: 'ticket-nov-1',
+              game: 'power655',
+              draw_key: '2026-11-05',
+              draw_date: '2026-11-05',
+              draw_ti: 1,
+              draw_id: 1420,
+              draw_at: '2026-11-05T18:00:00.000Z',
+              pick: { nums: [1, 2, 3, 4, 5, 6] },
+              method: 'Tự chọn',
+              stake: 1200000,
+              fee: 0,
+              confirmed_at: '2026-11-05T10:00:00.000Z',
+              actual_won: null,
+            },
+          ]),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_settlements')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify([
+            {
+              ticket_id: 'ticket-oct-1',
+              status: 'settled',
+              prize_label: 'Jackpot 1',
+              prize_rule: 45000000000,
+              prize_after_tax: 40500000000,
+            },
+            {
+              ticket_id: 'ticket-nov-1',
+              status: 'settled',
+              prize_label: 'Không trúng',
+              prize_rule: 0,
+              prize_after_tax: 0,
+            },
+          ]),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_settings_history')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify([
+            {
+              effective_from: '2026-09-01',
+              settings: {
+                budget: 1000000,
+                buyTime: '17:30',
+                plan: { power655: true },
+              },
+            },
+          ]),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_profiles')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify({ nickname: 'Nguyen Van A', share_wins: false }),
+        });
+      }
+      const anonKey =
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2bnpjd2p4cmVhbWVsZXdkd3FsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE2NTYwNjIsImV4cCI6MjEwNzIzMjA2Mn0.dDKcFIJF0QCRUxeU6Tcwy0OhY75kkNBcCRzY5uwgkCI';
+      const headers = {
+        ...route.request().headers(),
+        authorization: `Bearer ${anonKey}`,
+      };
+      return route.continue({ headers });
+    });
+
+    try {
+      await page.goto('/ket-qua');
+
+      // Open "Thống kê của tôi" section
+      const statsDetails = page.locator('details.stats');
+      await expect(statsDetails).toBeVisible();
+      await statsDetails.locator('summary').click();
+
+      // 1. Visible bar legend displayed before the monthly list
+      const legend = page.locator('.stats__months .months__legend');
+      await expect(legend).toBeVisible();
+      await expect(legend.getByText('Đã chi')).toBeVisible();
+      await expect(legend.getByText('Nhận lại')).toBeVisible();
+      await expect(legend.getByText(/Hạn mức|Ngân sách/)).toBeVisible();
+
+      // 2. Large returns do not compress spend bars
+      // In Oct 2026: spent = 500k, budget = 1M, got = 40.5B.
+      // spendScale is Math.max(budget, spent) = 1M (not 40.5B).
+      // The bar width ratio is 500k / 1M = 0.5.
+      const octRow = page
+        .locator('.months__row')
+        .filter({ hasText: 'Tháng 10/2026' });
+      await expect(octRow).toBeVisible();
+      const octBars = octRow.locator('.months__bars');
+      await expect(octBars).toHaveAttribute('aria-label', /trong ngân sách/);
+      const octSpendBar = octRow.locator('.months__bar').first();
+      await expect(octSpendBar).not.toHaveClass(/is-over/);
+      await expect(octSpendBar.locator('.months__marker')).toHaveCount(0);
+      const octSpendBarFill = octSpendBar.locator('i');
+      const octStyle = await octSpendBarFill.getAttribute('style');
+      expect(octStyle).toContain('--w: 0.5');
+
+      // Confirm that the spend bar width is proportional (~50% width), not a 4px sliver
+      const octBarBox = await octSpendBar.boundingBox();
+      const octFillBox = await octSpendBarFill.boundingBox();
+      expect(octBarBox).not.toBeNull();
+      expect(octFillBox).not.toBeNull();
+      if (octBarBox && octFillBox) {
+        expect(octFillBox.width).toBeGreaterThan(20);
+        expect(Math.abs(octFillBox.width / octBarBox.width - 0.5)).toBeLessThan(
+          0.08,
+        );
+      }
+
+      // 3. Over-budget month renders warning state and threshold marker
+      // In Nov 2026: spent = 1.2M, budget = 1M -> is-over
+      const novRow = page
+        .locator('.months__row')
+        .filter({ hasText: 'Tháng 11/2026' });
+      await expect(novRow).toBeVisible();
+      const novBars = novRow.locator('.months__bars');
+      await expect(novBars).toHaveAttribute('aria-label', /vượt ngân sách/);
+      const novSpendBar = novRow.locator('.months__bar').first();
+      await expect(novSpendBar).toHaveClass(/is-over/);
+      const novMarker = novSpendBar.locator('.months__marker');
+      await expect(novMarker).toBeVisible();
+      const novMarkerStyle = await novMarker.getAttribute('style');
+      expect(novMarkerStyle).toMatch(/83\.33/); // 1,000,000 / 1,200,000 * 100%
+
+      // 4. Capture screenshot
+      await page.screenshot({
+        path: '/tmp/budget_threshold_marker_legend.png',
+        fullPage: true,
+      });
+    } finally {
+      await page.evaluate(() => localStorage.clear());
+      await page.unrouteAll();
+    }
   });
 });

@@ -790,9 +790,16 @@ html[data-text="lg"] { font-size: 112.5%; }
 .months__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px var(--space-xs); font-size: var(--text-sm); }
 .months__Head .pos, .months__head .pos { color: var(--color-success); }
 .months__bars { display: grid; gap: 3px; }
-.months__bar { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
+.months__bar { position: relative; display: block; height: 6px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
 .months__bar i { display: block; height: 100%; width: calc(var(--w, 0) * 100%); min-width: 4px; border-radius: inherit; background: var(--color-accent); }
 .months__bar.is-got i { background: var(--color-success); }
+.months__bar.is-over i { background: var(--color-warn); }
+.months__marker { position: absolute; top: 0; bottom: 0; left: var(--pos, 0%); width: 2px; background: var(--color-ink); transform: translateX(-50%); z-index: 1; pointer-events: none; }
+.months__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin: 0 0 var(--space-xs); font-size: var(--text-xs); color: var(--color-ink-2); }
+.months__legend > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.months__swatch { display: inline-block; width: 12px; height: 6px; border-radius: var(--radius-pill); background: var(--color-accent); }
+.months__swatch.is-got { background: var(--color-success); }
+.months__swatch.is-marker, .months__legend .months__marker { position: static; transform: none; display: inline-block; width: 2px; height: 10px; border-radius: 1px; background: var(--color-ink); }
 .lucky__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-xs) var(--space-md); }
 .lucky__item { display: flex; align-items: center; gap: var(--space-xs); }
 .lucky__item .ball { min-width: 34px; height: 34px; font-size: var(--text-md); }
