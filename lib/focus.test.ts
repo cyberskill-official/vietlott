@@ -145,6 +145,12 @@ function matchesSingle(el: MockDOMElement, sel: string): boolean {
   if (sel === 'button') {
     return el.tagName === 'BUTTON';
   }
+  if (sel === '.claim__item') {
+    return el.className.split(/\s+/).includes('claim__item');
+  }
+  if (sel === '#claim-h') {
+    return el.id === 'claim-h';
+  }
   if (sel === '#day-h') {
     return el.id === 'day-h';
   }
@@ -297,6 +303,100 @@ test('resolveFocusTarget edge case: network mutation failure restores focus to o
   const { element, description } = resolveFocusTarget(target, doc as any);
   assert.equal(element, originalBuyBtn);
   assert.equal(description, 'original buy button in day row');
+});
+
+test('resolveFocusTarget: settling a claim shifts focus to the next claim action button', () => {
+  const doc = new MockDOMElement('body');
+  const claimSection = new MockDOMElement('section', {
+    className: 'section claim',
+  });
+  const claimHeading = new MockDOMElement('h2', { id: 'claim-h' });
+  claimSection.appendChild(claimHeading);
+
+  // Claim 1 unmounted, Claim 2 remains:
+  const claimItem2 = new MockDOMElement('div', { className: 'claim__item' });
+  const claim2Btn = new MockDOMElement('button', { className: 'btn ghost sm' });
+  claimItem2.appendChild(claim2Btn);
+  claimSection.appendChild(claimItem2);
+  doc.appendChild(claimSection);
+
+  const target: FocusTarget = {
+    slotId: 'power655_t1',
+    source: 'claim',
+    action: 'claim',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, claim2Btn);
+  assert.equal(description, 'next claim button');
+});
+
+test('resolveFocusTarget edge case: final claim settlement unmounts claim section -> focuses day heading #day-h', () => {
+  const doc = new MockDOMElement('body');
+  // All claims settled: claim section unmounted completely; focus shifts to day heading
+  const dayHeading = new MockDOMElement('h2', { id: 'day-h' });
+  doc.appendChild(dayHeading);
+
+  const target: FocusTarget = {
+    slotId: 'power655_t1',
+    source: 'claim',
+    action: 'claim',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, dayHeading);
+  assert.equal(description, 'day list heading (#day-h)');
+});
+
+test('resolveFocusTarget edge case: claim settlement failure restores focus to original claim button', () => {
+  const doc = new MockDOMElement('body');
+  const claimSection = new MockDOMElement('section', {
+    className: 'section claim',
+  });
+  const claimHeading = new MockDOMElement('h2', { id: 'claim-h' });
+  claimSection.appendChild(claimHeading);
+
+  const claimItem = new MockDOMElement('div', { className: 'claim__item' });
+  const originalClaimBtn = new MockDOMElement('button', {
+    className: 'btn ghost sm',
+  });
+  claimItem.appendChild(originalClaimBtn);
+  claimSection.appendChild(claimItem);
+  doc.appendChild(claimSection);
+
+  const target: FocusTarget = {
+    slotId: 'power655_t1',
+    source: 'claim',
+    action: 'claim',
+    revert: true,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, originalClaimBtn);
+  assert.equal(description, 'original claim button');
+});
+
+test('resolveFocusTarget: fallback to claim section heading #claim-h when no claim buttons remain', () => {
+  const doc = new MockDOMElement('body');
+  const claimSection = new MockDOMElement('section', {
+    className: 'section claim',
+  });
+  const claimHeading = new MockDOMElement('h2', { id: 'claim-h' });
+  claimSection.appendChild(claimHeading);
+  doc.appendChild(claimSection);
+
+  const target: FocusTarget = {
+    slotId: 'power655_t1',
+    source: 'claim',
+    action: 'claim',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, claimHeading);
+  assert.equal(description, 'claim section heading (#claim-h)');
 });
 
 test('resolveFocusTarget: SplitCard batch purchase and undo focus replacement actions', () => {
@@ -465,4 +565,71 @@ test('focusElement: sets tabindex="-1" on container div landmark', () => {
   assert.equal(ok, true);
   assert.equal(container.getAttribute('tabindex'), '-1');
   assert.equal(container.focused, true);
+});
+
+test('Optimistic claim settlement: actual_won unmounts claim and error revert restores it', async () => {
+  const { claims } = await import('./app.ts');
+  const ticketId = 'power655_t1';
+  const ticket: Ticket = {
+    id: ticketId,
+    game: 'power655',
+    draw_key: '2026-11-07',
+    draw_date: '2026-11-07',
+    draw_ti: 1,
+    draw_id: 1421,
+    draw_at: new Date('2026-11-07T18:00:00Z').toISOString(),
+    pick: { nums: [1, 2, 3, 4, 5, 6] },
+    method: 'standard',
+    stake: 10000,
+    fee: 0,
+    confirmed_at: new Date().toISOString(),
+    actual_won: null,
+  };
+
+  const ctx = {
+    settings: {
+      salt: 'VF-2026',
+      budget: 1_000_000,
+      buyTime: '17:30',
+      avoidPopular: true,
+      startDate: '2026-11-01',
+      email: null,
+      plan: DEFAULT_PLAN,
+      pauseUntil: null,
+    },
+    settlements: {
+      [ticketId]: {
+        draw_id: 1421,
+        numbers: [1, 2, 3, 4, 5, 6, 7],
+        status: 'settled',
+        prize_label: 'Jackpot 1',
+        prize_rule: 30_000_000_000,
+        prize_after_tax: 27_000_000_000,
+        settled_at: new Date().toISOString(),
+      },
+    },
+    lastSync: null,
+    history: [],
+    jackpotRuns: [],
+    signal: { max3d: null, max3dpro: null },
+    last: { power655: { draw_id: 1421, draw_date: '2026-11-07' } },
+    tickets: [ticket],
+  };
+
+  const now = msFromVN('2026-11-08', 10, 0);
+  const claimsBefore = claims(ctx as any, now);
+  assert.equal(claimsBefore.length, 1);
+  assert.equal(claimsBefore[0].t.id, ticketId);
+
+  // Optimistic settlement
+  const settledTicket = { ...ticket, actual_won: 27_000_000_000 };
+  const ctxSettled = { ...ctx, tickets: [settledTicket] };
+  const claimsSettled = claims(ctxSettled as any, now);
+  assert.equal(claimsSettled.length, 0);
+
+  // Revert on error
+  const ctxReverted = { ...ctx, tickets: [ticket] };
+  const claimsReverted = claims(ctxReverted as any, now);
+  assert.equal(claimsReverted.length, 1);
+  assert.equal(claimsReverted[0].t.id, ticketId);
 });
