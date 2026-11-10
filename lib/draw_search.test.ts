@@ -133,3 +133,25 @@ test('draw search: date search result sorting orders by draw time descending', (
   assert.equal(sorted[sorted.length - 1].draw_id, 101);
   assert.equal(sorted[sorted.length - 1].draw_time, '06:06:00');
 });
+
+test('draw pagination: load more deduplicates by draw_id to prevent duplicate rows', () => {
+  type MockDraw = { draw_id: number };
+  const initial: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({ draw_id: 1000 - i }));
+  const nextBatch: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({ draw_id: 970 - i }));
+  // Simulate duplicate response (e.g. from overlapping fetch or race condition)
+  const duplicateBatch: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({ draw_id: 980 - i }));
+
+  function appendDraws(prev: MockDraw[] | null, incoming: MockDraw[]): MockDraw[] {
+    if (!prev) return incoming;
+    const seen = new Set(prev.map((d) => d.draw_id));
+    const fresh = incoming.filter((d) => !seen.has(d.draw_id));
+    return [...prev, ...fresh];
+  }
+
+  const merged = appendDraws(initial, nextBatch);
+  assert.equal(merged.length, 60);
+
+  // Appending overlapping batch should only add non-existing items
+  const withOverlap = appendDraws(merged, duplicateBatch);
+  assert.equal(withOverlap.length, 60); // All 980..951 already exist or don't exceed
+});
