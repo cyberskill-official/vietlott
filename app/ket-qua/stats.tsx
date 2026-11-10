@@ -1,4 +1,5 @@
 'use client';
+import { memo, useMemo } from 'react';
 import {
   type Ctx,
   fmtId,
@@ -14,7 +15,7 @@ import { expectedReturn } from '@/lib/planner';
 import { GAMES } from '@/lib/schedule';
 import { per10k } from '../returns';
 
-export function MyStats({
+export const MyStats = memo(function MyStats({
   ctx,
   rows,
   now,
@@ -23,9 +24,10 @@ export function MyStats({
   rows: LedgerRow[];
   now: number;
 }) {
-  const s = myStats(ctx, rows, now),
-    cur = jackpotsAt(ctx)(now);
+  const s = useMemo(() => myStats(ctx, rows, now), [ctx, rows, now]);
+  const cur = useMemo(() => jackpotsAt(ctx)(now), [ctx, now]);
   if (!s.tickets) return null;
+  const maxP = Math.max(...s.lucky.map((l) => l.played), 1);
   return (
     <details className="more stats">
       <summary>Thống kê của tôi</summary>
@@ -165,45 +167,40 @@ export function MyStats({
         <div className="stats__lucky">
           <h3>Con số may mắn & hay xuất hiện của bạn</h3>
           <ul className="lucky__grid">
-            {s.lucky.map((x) => {
-              const maxP = Math.max(...s.lucky.map((l) => l.played), 1);
-              return (
-                <li
-                  key={`${x.game}:${x.num}`}
-                  data-game={x.game}
-                  className="lucky__item"
-                >
-                  <span className={x.num.length === 3 ? 'stub' : 'ball'}>
-                    {x.num}
+            {s.lucky.map((x) => (
+              <li
+                key={`${x.game}:${x.num}`}
+                data-game={x.game}
+                className="lucky__item"
+              >
+                <span className={x.num.length === 3 ? 'stub' : 'ball'}>
+                  {x.num}
+                </span>
+                <div className="lucky__info">
+                  <span className="meta">
+                    <b>{GAMES[x.game].name}</b>,{' '}
+                    {x.won > 0 ? (
+                      <>
+                        trúng{' '}
+                        <b className="num pos">
+                          {x.won}/{x.played}
+                        </b>{' '}
+                        lần ({fmtMoney(x.got)})
+                      </>
+                    ) : (
+                      <>
+                        đã chơi <b className="num">{x.played}</b> lần
+                      </>
+                    )}
                   </span>
-                  <div className="lucky__info">
-                    <span className="meta">
-                      <b>{GAMES[x.game].name}</b>,{' '}
-                      {x.won > 0 ? (
-                        <>
-                          trúng{' '}
-                          <b className="num pos">
-                            {x.won}/{x.played}
-                          </b>{' '}
-                          lần ({fmtMoney(x.got)})
-                        </>
-                      ) : (
-                        <>
-                          đã chơi <b className="num">{x.played}</b> lần
-                        </>
-                      )}
-                    </span>
-                    <span className="lucky__bar" aria-hidden="true">
-                      <i
-                        style={
-                          { '--w': x.played / maxP } as React.CSSProperties
-                        }
-                      />
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
+                  <span className="lucky__bar" aria-hidden="true">
+                    <i
+                      style={{ '--w': x.played / maxP } as React.CSSProperties}
+                    />
+                  </span>
+                </div>
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -213,4 +210,4 @@ export function MyStats({
       </p>
     </details>
   );
-}
+});

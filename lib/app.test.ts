@@ -1,61 +1,156 @@
 // node --test lib/*.test.ts — Today rows and ledger on fake data (no network).
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { msFromVN } from './schedule.ts';
-import { DEFAULT_PLAN } from './planner.ts';
 
-process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
-const { todayRows, ledger } = await import('./app.ts');
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DEFAULT_PLAN } from './planner.ts';
+import { msFromVN } from './schedule.ts';
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
+const { todayRows, ledger, loadCtx, supabase } = await import('./app.ts');
 type LedgerRow = import('./app.ts').LedgerRow;
 
 const base = {
-  settings: { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: '2026-11-08', email: null, plan: DEFAULT_PLAN },
-  settlements: {}, lastSync: null, history: [], jackpotRuns: [],
-  signal: { max3d: { unit: 6, weak: true, z: 2.75, pooledZ: 4.3 }, max3dpro: { unit: 6, weak: false, z: 3.43, pooledZ: 4.3 } },
-  last: { power655: { draw_id: 1421, draw_date: '2026-11-07' }, mega645: { draw_id: 1585, draw_date: '2026-11-06' }, lotto535: { draw_id: 994, draw_date: '2026-11-07' },
-    max3d: { draw_id: 1155, draw_date: '2026-11-06' }, max3dpro: { draw_id: 802, draw_date: '2026-11-07' }, bingo18: { draw_id: 195112, draw_date: '2026-11-07' } },
+  settings: {
+    salt: 'VF-2026',
+    budget: 1_000_000,
+    buyTime: '17:30',
+    avoidPopular: true,
+    startDate: '2026-11-08',
+    email: null,
+    plan: DEFAULT_PLAN,
+  },
+  settlements: {},
+  lastSync: null,
+  history: [],
+  jackpotRuns: [],
+  signal: {
+    max3d: { unit: 6, weak: true, z: 2.75, pooledZ: 4.3 },
+    max3dpro: { unit: 6, weak: false, z: 3.43, pooledZ: 4.3 },
+  },
+  last: {
+    power655: { draw_id: 1421, draw_date: '2026-11-07' },
+    mega645: { draw_id: 1585, draw_date: '2026-11-06' },
+    lotto535: { draw_id: 994, draw_date: '2026-11-07' },
+    max3d: { draw_id: 1155, draw_date: '2026-11-06' },
+    max3dpro: { draw_id: 802, draw_date: '2026-11-07' },
+    bingo18: { draw_id: 195112, draw_date: '2026-11-07' },
+  },
 } as const;
 
 test('Today: next planned slot per game with the fixed pick', () => {
-  const rows = todayRows({ ...base, tickets: [] } as any, msFromVN('2026-11-08', 10, 0));
+  const rows = todayRows(
+    { ...base, tickets: [] } as any,
+    msFromVN('2026-11-08', 10, 0),
+  );
   const by = Object.fromEntries(rows.map((r) => [r.game, r]));
   assert.ok(!by.max3dplus, 'Max 3D+ is off by default');
-  assert.ok(rows.every((r, i) => i === 0 || rows[i - 1].slot.closeAt <= r.slot.closeAt), 'sorted by sale close');
-  assert.equal(by.power655.slot.key, '2026-11-10'); assert.equal(by.power655.slot.expectedId, 1422);
+  assert.ok(
+    rows.every((r, i) => i === 0 || rows[i - 1].slot.closeAt <= r.slot.closeAt),
+    'sorted by sale close',
+  );
+  assert.equal(by.power655.slot.key, '2026-11-10');
+  assert.equal(by.power655.slot.expectedId, 1422);
   assert.deepEqual(by.max3dpro.pick, { a: '150', b: '317' }); // random pick: max3dpro 2026-11-10
 });
 
 test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought is "không chơi" at 0', () => {
-  const t = { id: 'power655_2026-11-10', game: 'power655', draw_key: '2026-11-10', draw_date: '2026-11-10', draw_ti: 0, draw_id: 1422, draw_at: new Date(msFromVN('2026-11-10', 18)).toISOString(),
-    pick: { nums: [26, 28, 33, 41, 46, 49] }, method: 'm', stake: 10000, fee: 300, confirmed_at: new Date(msFromVN('2026-11-10', 17, 30)).toISOString(), actual_won: null };
-  const ctx = { ...base, tickets: [t], settlements: { [t.id]: { ticket_id: t.id, status: 'settled', prize_label: 'Trúng 3/6', prize_rule: 50000, prize_after_tax: 50000 } } } as any;
+  const t = {
+    id: 'power655_2026-11-10',
+    game: 'power655',
+    draw_key: '2026-11-10',
+    draw_date: '2026-11-10',
+    draw_ti: 0,
+    draw_id: 1422,
+    draw_at: new Date(msFromVN('2026-11-10', 18)).toISOString(),
+    pick: { nums: [26, 28, 33, 41, 46, 49] },
+    method: 'm',
+    stake: 10000,
+    fee: 300,
+    confirmed_at: new Date(msFromVN('2026-11-10', 17, 30)).toISOString(),
+    actual_won: null,
+  };
+  const ctx = {
+    ...base,
+    tickets: [t],
+    settlements: {
+      [t.id]: {
+        ticket_id: t.id,
+        status: 'settled',
+        prize_label: 'Trúng 3/6',
+        prize_rule: 50000,
+        prize_after_tax: 50000,
+      },
+    },
+  } as any;
   const L = ledger(ctx, msFromVN('2026-11-12', 9, 0));
-  assert.equal(L.cost, 10300); assert.equal(L.actual, 50000); assert.equal(L.n.settled, 1);
+  assert.equal(L.cost, 10300);
+  assert.equal(L.actual, 50000);
+  assert.equal(L.n.settled, 1);
   const skipped = L.rows.filter((r) => r.kind === 'skipped');
-  assert.ok(skipped.length > 0 && skipped.every((r) => r.kind === 'skipped' && !(r.game === 'power655' && r.slot.key === '2026-11-10')));
-  assert.ok(skipped.some((r) => r.kind === 'skipped' && r.game === 'mega645' && r.slot.key === '2026-11-08'));
+  assert.ok(
+    skipped.length > 0 &&
+      skipped.every(
+        (r) =>
+          r.kind === 'skipped' &&
+          !(r.game === 'power655' && r.slot.key === '2026-11-10'),
+      ),
+  );
+  assert.ok(
+    skipped.some(
+      (r) =>
+        r.kind === 'skipped' &&
+        r.game === 'mega645' &&
+        r.slot.key === '2026-11-08',
+    ),
+  );
   // ticket bought before close stays on Today after close until the draw
   const rows = todayRows(ctx, msFromVN('2026-11-10', 17, 50));
   assert.equal(rows.find((r) => r.game === 'power655')?.ticket?.id, t.id);
 });
 
 test('parsePick: a ticket typed in by the player, or null', async () => {
-  const { parsePick, parsePicks, parseSmsDrawId, parseSmsGame, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
-  assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
-  assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
-  assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
-  assert.deepEqual(parsePick('lotto535', '03 21 27 29 30 ĐB 08'), { nums: [3, 21, 27, 29, 30], special: 8 }); // as the app prints it
+  const {
+    parsePick,
+    parsePicks,
+    parseSmsDrawId,
+    parseSmsGame,
+    momoFee,
+    spentInMonth,
+    remainingBudget,
+    validatePurchase,
+  } = await import('./app.ts');
+  assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), {
+    nums: [5, 14, 27, 28, 33, 36],
+  });
+  assert.equal(parsePick('power655', '5 14 27 28 33 56'), null);
+  assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
+  assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), {
+    nums: [3, 21, 27, 29, 30],
+    special: 8,
+  });
+  assert.deepEqual(parsePick('lotto535', '03 21 27 29 30 ĐB 08'), {
+    nums: [3, 21, 27, 29, 30],
+    special: 8,
+  }); // as the app prints it
   assert.equal(parsePick('lotto535', '03 21 27 29 30 13'), null);
-  assert.deepEqual(parsePick('max3d', '516'), { num: '516' }); assert.deepEqual(parsePick('max3dpro', '156 036'), { a: '156', b: '036' });
-  assert.equal(parsePick('max3dplus', '156 36'), null); assert.equal(parsePick('max3d', '5160'), null);
-  assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } }); assert.equal(parsePick('bingo18', '7'), null);
-  assert.deepEqual(parsePicks('power655', '05 14 27 28 33 36; 02 11 19 25 38 44'), [
-    { nums: [5, 14, 27, 28, 33, 36] },
-    { nums: [2, 11, 19, 25, 38, 44] },
-  ]);
-  const sms = 'Vietlott SMS: Power 6/55 Ky #01421 Ngay 07/11/2026 A: 05 14 27 28 33 36 10.000d B: 02 11 19 25 38 44 10.000d';
+  assert.deepEqual(parsePick('max3d', '516'), { num: '516' });
+  assert.deepEqual(parsePick('max3dpro', '156 036'), { a: '156', b: '036' });
+  assert.equal(parsePick('max3dplus', '156 36'), null);
+  assert.equal(parsePick('max3d', '5160'), null);
+  assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } });
+  assert.equal(parsePick('bingo18', '7'), null);
+  assert.deepEqual(
+    parsePicks('power655', '05 14 27 28 33 36; 02 11 19 25 38 44'),
+    [{ nums: [5, 14, 27, 28, 33, 36] }, { nums: [2, 11, 19, 25, 38, 44] }],
+  );
+  const sms =
+    'Vietlott SMS: Power 6/55 Ky #01421 Ngay 07/11/2026 A: 05 14 27 28 33 36 10.000d B: 02 11 19 25 38 44 10.000d';
   assert.equal(parseSmsGame(sms), 'power655');
-  assert.equal(parseSmsGame('Mega 6/45 Ky #01585 A: 03 11 19 27 38 44'), 'mega645');
+  assert.equal(
+    parseSmsGame('Mega 6/45 Ky #01585 A: 03 11 19 27 38 44'),
+    'mega645',
+  );
   assert.equal(parseSmsGame('Lotto 5/35 Ky #00994'), 'lotto535');
   assert.equal(parseSmsGame('Max 3D Pro Ky #00802 A: 156 036'), 'max3dpro');
   assert.equal(parseSmsGame('Max 3D+ Ky #01155 A: 156 036'), 'max3dplus');
@@ -66,16 +161,39 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
     { nums: [5, 14, 27, 28, 33, 36] },
     { nums: [2, 11, 19, 25, 38, 44] },
   ]);
-  assert.deepEqual(parsePicks('lotto535', 'Ky #00994 A: 03 21 27 29 30 ĐB: 08 10.000đ B: 04 12 18 22 31 ĐB: 05 10.000đ'), [
-    { nums: [3, 21, 27, 29, 30], special: 8 },
-    { nums: [4, 12, 18, 22, 31], special: 5 },
-  ]);
-  assert.equal(momoFee(10000), 300); assert.equal(momoFee(20000), 600);
+  assert.deepEqual(
+    parsePicks(
+      'lotto535',
+      'Ky #00994 A: 03 21 27 29 30 ĐB: 08 10.000đ B: 04 12 18 22 31 ĐB: 05 10.000đ',
+    ),
+    [
+      { nums: [3, 21, 27, 29, 30], special: 8 },
+      { nums: [4, 12, 18, 22, 31], special: 5 },
+    ],
+  );
+  assert.equal(momoFee(10000), 300);
+  assert.equal(momoFee(20000), 600);
 
   // Pre-purchase budget guardrails
-  const t1 = { id: 't1', game: 'power655', draw_date: '2026-11-05', stake: 10000, fee: 300 } as any;
-  const t2 = { id: 't2', game: 'mega645', draw_date: '2026-11-06', stake: 980000, fee: 0 } as any;
-  const ctx = { ...base, settings: { ...base.settings, budget: 1_000_000 }, tickets: [t1, t2] } as any;
+  const t1 = {
+    id: 't1',
+    game: 'power655',
+    draw_date: '2026-11-05',
+    stake: 10000,
+    fee: 300,
+  } as any;
+  const t2 = {
+    id: 't2',
+    game: 'mega645',
+    draw_date: '2026-11-06',
+    stake: 980000,
+    fee: 0,
+  } as any;
+  const ctx = {
+    ...base,
+    settings: { ...base.settings, budget: 1_000_000 },
+    tickets: [t1, t2],
+  } as any;
   assert.equal(spentInMonth(ctx.tickets, '2026-11'), 990300);
   assert.equal(remainingBudget(ctx, '2026-11'), 9700);
 
@@ -88,101 +206,415 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
   assert.ok(err2 && err2.includes('Vượt ngân sách tháng'));
 
   // Edge case: when remaining budget covers 10,000 but not 10,300 (spent = 990,000 of 1,000,000)
-  const ctxEdge = { ...base, settings: { ...base.settings, budget: 1_000_000 }, tickets: [{ id: 't0', game: 'power655', draw_date: '2026-11-01', stake: 990000, fee: 0 }] } as any;
+  const ctxEdge = {
+    ...base,
+    settings: { ...base.settings, budget: 1_000_000 },
+    tickets: [
+      {
+        id: 't0',
+        game: 'power655',
+        draw_date: '2026-11-01',
+        stake: 990000,
+        fee: 0,
+      },
+    ],
+  } as any;
   assert.equal(remainingBudget(ctxEdge, '2026-11'), 10000);
-  assert.ok(validatePurchase(ctxEdge, '2026-11', 10300)?.includes('Vượt ngân sách tháng'));
+  assert.ok(
+    validatePurchase(ctxEdge, '2026-11', 10300)?.includes(
+      'Vượt ngân sách tháng',
+    ),
+  );
   assert.equal(validatePurchase(ctxEdge, '2026-11', 10000), null);
 });
 
+test('NumberGrid logic: matrix game identification, ball selection toggles, count constraints, clear actions, and pick formatting', async () => {
+  const {
+    isMatrixGame,
+    toggleGridBall,
+    clearGridSelection,
+    canSelectBall,
+    formatGridSelection,
+    parseGridSelection,
+    parsePick,
+  } = await import('./app.ts');
+
+  // Matrix game identification
+  assert.equal(isMatrixGame('power655'), true);
+  assert.equal(isMatrixGame('mega645'), true);
+  assert.equal(isMatrixGame('lotto535'), true);
+  assert.equal(isMatrixGame('bingo18'), true);
+  assert.equal(isMatrixGame('max3d'), false);
+  assert.equal(isMatrixGame('max3dplus'), false);
+  assert.equal(isMatrixGame('max3dpro'), false);
+
+  // Ball selection toggles (Power 6/55)
+  let s655 = clearGridSelection();
+  assert.deepEqual(s655, { nums: [], special: null });
+  assert.equal(formatGridSelection('power655', s655), '');
+
+  s655 = toggleGridBall('power655', s655, 36);
+  assert.deepEqual(s655.nums, [36]);
+  assert.equal(formatGridSelection('power655', s655), '36');
+
+  s655 = toggleGridBall('power655', s655, 5);
+  assert.deepEqual(s655.nums, [5, 36]); // preserves ascending sort order
+  assert.equal(formatGridSelection('power655', s655), '05 36');
+
+  // Deselecting a ball
+  s655 = toggleGridBall('power655', s655, 36);
+  assert.deepEqual(s655.nums, [5]);
+  assert.equal(formatGridSelection('power655', s655), '05');
+
+  // Count constraints for Power 6/55 (limit: 6 numbers)
+  const nums655 = [5, 14, 27, 28, 33, 36];
+  for (const n of [14, 27, 28, 33, 36]) {
+    s655 = toggleGridBall('power655', s655, n);
+  }
+  assert.deepEqual(s655.nums, nums655);
+  assert.equal(formatGridSelection('power655', s655), '05 14 27 28 33 36');
+  // Matching parsePick test scenario from line 44
+  assert.deepEqual(
+    parsePick('power655', formatGridSelection('power655', s655)),
+    { nums: nums655 },
+  );
+
+  // Unselected balls are disabled when limit is reached
+  assert.equal(canSelectBall('power655', s655, 55), false);
+  assert.equal(canSelectBall('power655', s655, 5), true); // already selected ball can still be toggled
+  // Attempting to toggle an unselected 7th ball when full does nothing
+  const unchanged = toggleGridBall('power655', s655, 55);
+  assert.deepEqual(unchanged.nums, nums655);
+
+  // Clear action
+  s655 = clearGridSelection();
+  assert.deepEqual(s655, { nums: [], special: null });
+  assert.equal(formatGridSelection('power655', s655), '');
+
+  // Raw text synchronization (pasting/typing text updates grid active states)
+  const parsedFromText = parseGridSelection('power655', '36 5 14 27 28 33');
+  assert.deepEqual(parsedFromText.nums, [5, 14, 27, 28, 33, 36]);
+  assert.equal(
+    formatGridSelection('power655', parsedFromText),
+    '05 14 27 28 33 36',
+  );
+
+  // Mega 6/45 count constraints and formatting
+  const s645 = parseGridSelection('mega645', '03 11 19 27 38 44');
+  assert.deepEqual(s645.nums, [3, 11, 19, 27, 38, 44]);
+  assert.equal(canSelectBall('mega645', s645, 45), false);
+  assert.equal(canSelectBall('mega645', s645, 11), true);
+  assert.deepEqual(parsePick('mega645', formatGridSelection('mega645', s645)), {
+    nums: [3, 11, 19, 27, 38, 44],
+  });
+
+  // Lotto 5/35: separate limits for primary numbers (limit 5) and special ball (limit 1)
+  let s535 = clearGridSelection();
+  for (const n of [3, 21, 27, 29, 30]) {
+    s535 = toggleGridBall('lotto535', s535, n, false);
+  }
+  assert.deepEqual(s535.nums, [3, 21, 27, 29, 30]);
+  assert.equal(s535.special, null);
+  // Primary limit reached (5 numbers): unselected primary balls disabled, but special ball still selectable!
+  assert.equal(canSelectBall('lotto535', s535, 15, false), false);
+  assert.equal(canSelectBall('lotto535', s535, 8, true), true);
+
+  // Select special ball 8
+  s535 = toggleGridBall('lotto535', s535, 8, true);
+  assert.equal(s535.special, 8);
+  // Special limit reached (1 ball): unselected special balls disabled, but selected special ball still toggleable
+  assert.equal(canSelectBall('lotto535', s535, 12, true), false);
+  assert.equal(canSelectBall('lotto535', s535, 8, true), true);
+
+  // Formatting and compatibility with parsePick test scenario from line 46-47
+  const lottoFormatted = formatGridSelection('lotto535', s535);
+  assert.equal(lottoFormatted, '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(parsePick('lotto535', lottoFormatted), {
+    nums: [3, 21, 27, 29, 30],
+    special: 8,
+  });
+
+  // Deselect special ball
+  s535 = toggleGridBall('lotto535', s535, 8, true);
+  assert.equal(s535.special, null);
+  assert.equal(formatGridSelection('lotto535', s535), '03 21 27 29 30');
+
+  // Lotto 5/35 raw text synchronization (parsing both with and without "ĐB" keyword)
+  const lottoWithDb = parseGridSelection('lotto535', '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(lottoWithDb, { nums: [3, 21, 27, 29, 30], special: 8 });
+
+  const lottoHyphen = parseGridSelection('lotto535', '03, 21, 27, 29, 30 - 08');
+  assert.deepEqual(lottoHyphen, { nums: [3, 21, 27, 29, 30], special: 8 });
+
+  // Bingo 18: limit 1, numbers 1–6
+  let s18 = clearGridSelection();
+  assert.equal(canSelectBall('bingo18', s18, 6), true);
+  s18 = toggleGridBall('bingo18', s18, 6);
+  assert.deepEqual(s18.nums, [6]);
+  assert.equal(formatGridSelection('bingo18', s18), '6');
+  assert.deepEqual(parsePick('bingo18', formatGridSelection('bingo18', s18)), {
+    bet: { type: 'one', num: 6 },
+  });
+  // Unselected numbers disabled when 1 is chosen
+  assert.equal(canSelectBall('bingo18', s18, 3), false);
+  assert.equal(canSelectBall('bingo18', s18, 6), true);
+
+  // Toggle off bingo18
+  s18 = toggleGridBall('bingo18', s18, 6);
+  assert.deepEqual(s18.nums, []);
+  assert.equal(formatGridSelection('bingo18', s18), '');
+
+  // Bingo 18 raw text parsing
+  assert.deepEqual(parseGridSelection('bingo18', '6'), {
+    nums: [6],
+    special: null,
+  });
+});
+
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
-  const run = (date: string, h: number, jackpots: any) => ({ at: msFromVN(date, h), jackpots });
-  const plan = { ...DEFAULT_PLAN, lotto535: { on: true, target: null, splitTickets: 4 } };
-  const ctx = { ...base, tickets: [], settings: { ...base.settings, budget: 1_020_000, plan }, jackpotRuns: [
-    run('2026-11-01', 7, { power655: { jackpot1: 31e9, jackpot2: 3e9 }, mega645: { jackpot: 60e9 }, lotto535: { jackpot: 7e9, split_next: false } }),
-    run('2026-11-09', 7, { power655: { jackpot1: 31e9, jackpot2: 3e9 }, mega645: { jackpot: 60e9 }, lotto535: { jackpot: 12.5e9, split_next: true } }),
-  ] } as any;
+  const run = (date: string, h: number, jackpots: any) => ({
+    at: msFromVN(date, h),
+    jackpots,
+  });
+  const plan = {
+    ...DEFAULT_PLAN,
+    lotto535: { on: true, target: null, splitTickets: 4 },
+  };
+  const ctx = {
+    ...base,
+    tickets: [],
+    settings: { ...base.settings, budget: 1_020_000, plan },
+    jackpotRuns: [
+      run('2026-11-01', 7, {
+        power655: { jackpot1: 31e9, jackpot2: 3e9 },
+        mega645: { jackpot: 60e9 },
+        lotto535: { jackpot: 7e9, split_next: false },
+      }),
+      run('2026-11-09', 7, {
+        power655: { jackpot1: 31e9, jackpot2: 3e9 },
+        mega645: { jackpot: 60e9 },
+        lotto535: { jackpot: 12.5e9, split_next: true },
+      }),
+    ],
+  } as any;
   const L = ledger(ctx, msFromVN('2026-11-12', 9, 0));
-  const skipped = L.rows.filter((r) => r.kind === 'skipped') as Extract<LedgerRow, { kind: 'skipped' }>[];
-  assert.ok(!skipped.some((r) => r.game === 'power655'), 'Power draws released by the return rule are not "không chơi"');
+  const skipped = L.rows.filter((r) => r.kind === 'skipped') as Extract<
+    LedgerRow,
+    { kind: 'skipped' }
+  >[];
+  assert.ok(
+    !skipped.some((r) => r.game === 'power655'),
+    'Power draws released by the return rule are not "không chơi"',
+  );
   assert.ok(skipped.some((r) => r.game === 'mega645'));
-  assert.ok(skipped.filter((r) => r.game === 'lotto535' && r.slot.date === '2026-11-09').length === 4, 'the split draw\'s 4 unbought tickets are "không chơi"');
+  assert.ok(
+    skipped.filter((r) => r.game === 'lotto535' && r.slot.date === '2026-11-09')
+      .length === 4,
+    'the split draw\'s 4 unbought tickets are "không chơi"',
+  );
   const rows = todayRows(ctx, msFromVN('2026-11-09', 10, 0));
   const lotto = rows.filter((r) => r.game === 'lotto535');
-  assert.deepEqual(lotto.map((r) => r.slot.key), ['2026-11-09T21', '2026-11-09T21#2', '2026-11-09T21#3', '2026-11-09T21#4']);
-  assert.ok(lotto.every((r) => r.slot.split) && new Set(lotto.map((r) => JSON.stringify(r.pick))).size === 4);
+  assert.deepEqual(
+    lotto.map((r) => r.slot.key),
+    ['2026-11-09T21', '2026-11-09T21#2', '2026-11-09T21#3', '2026-11-09T21#4'],
+  );
+  assert.ok(
+    lotto.every((r) => r.slot.split) &&
+      new Set(lotto.map((r) => JSON.stringify(r.pick))).size === 4,
+  );
   const power = rows.find((r) => r.game === 'power655')!;
   assert.ok(power.slot.released && power.jackpots?.power655?.jackpot1 === 31e9);
 });
 
 test('state machines: slotState, resultOf, accountState, isPaused', async () => {
-  const { slotState, resultOf, accountState, isPaused } = await import('./app.ts');
-  const now = msFromVN('2026-11-10', 10, 0), slot = (date: string, h: number, extra = {}) => ({ ticket: null, slot: { date, closeAt: msFromVN(date, h, 0), ...extra } }) as any;
-  assert.equal(slotState({ ...slot('2026-11-10', 8), ticket: {} } as any, now, null), 'bought');      // bought wins over everything
-  assert.equal(slotState(slot('2026-11-10', 18, { released: true }), now, null), 'skip');
-  assert.equal(slotState(slot('2026-11-10', 8), now, '2026-11-20'), 'missed');                         // closed before the break counts
+  const { slotState, resultOf, accountState, isPaused } = await import(
+    './app.ts'
+  );
+  const now = msFromVN('2026-11-10', 10, 0),
+    slot = (date: string, h: number, extra = {}) =>
+      ({
+        ticket: null,
+        slot: { date, closeAt: msFromVN(date, h, 0), ...extra },
+      }) as any;
+  assert.equal(
+    slotState({ ...slot('2026-11-10', 8), ticket: {} } as any, now, null),
+    'bought',
+  ); // bought wins over everything
+  assert.equal(
+    slotState(slot('2026-11-10', 18, { released: true }), now, null),
+    'skip',
+  );
+  assert.equal(slotState(slot('2026-11-10', 8), now, '2026-11-20'), 'missed'); // closed before the break counts
   assert.equal(slotState(slot('2026-11-12', 18), now, '2026-11-15'), 'paused');
-  assert.equal(slotState(slot('2026-11-15', 18), now, '2026-11-15'), 'later');                         // plays again on the end date
-  assert.equal(slotState(slot('2026-11-11', 18), now, null), 'open');                                  // tomorrow (non-Bingo)
-  assert.equal(slotState(slot('2026-11-11', 12, { game: 'bingo18' }), now, null), 'later');            // tomorrow's Bingo18 cannot be bought early
-  assert.equal(slotState(slot('2026-11-10', 12, { game: 'bingo18' }), now, null), 'open');             // today's Bingo18
+  assert.equal(slotState(slot('2026-11-15', 18), now, '2026-11-15'), 'later'); // plays again on the end date
+  assert.equal(slotState(slot('2026-11-11', 18), now, null), 'open'); // tomorrow (non-Bingo)
+  assert.equal(
+    slotState(slot('2026-11-11', 12, { game: 'bingo18' }), now, null),
+    'later',
+  ); // tomorrow's Bingo18 cannot be bought early
+  assert.equal(
+    slotState(slot('2026-11-10', 12, { game: 'bingo18' }), now, null),
+    'open',
+  ); // today's Bingo18
   assert.equal(slotState(slot('2026-11-12', 18), now, null), 'later');
-  assert.deepEqual(resultOf('provisional', 'Giải Nhất'), { stage: 'won', provisional: true, text: 'Giải Nhất (tạm tính)' });
+  assert.deepEqual(resultOf('provisional', 'Giải Nhất'), {
+    stage: 'won',
+    provisional: true,
+    text: 'Giải Nhất (tạm tính)',
+  });
   assert.equal(resultOf('settled', 'Không trúng').stage, 'lost');
-  assert.equal(resultOf('open', null).stage, 'waiting'); assert.equal(resultOf('unverified', null).stage, 'checking'); assert.equal(resultOf('conflict', null).stage, 'conflict');
-  assert.equal(accountState(undefined), 'loading'); assert.equal(accountState(null), 'guest');
-  assert.equal(accountState({ user: { user_metadata: {} } }), 'unregistered'); assert.equal(accountState({ user: { user_metadata: { app: 'vietlott' } } }), 'registered');
-  assert.equal(isPaused('2026-11-15', '2026-11-10'), true); assert.equal(isPaused('2026-11-10', '2026-11-10'), false); assert.equal(isPaused(null, '2026-11-10'), false);
+  assert.equal(resultOf('open', null).stage, 'waiting');
+  assert.equal(resultOf('unverified', null).stage, 'checking');
+  assert.equal(resultOf('conflict', null).stage, 'conflict');
+  assert.equal(accountState(undefined), 'loading');
+  assert.equal(accountState(null), 'guest');
+  assert.equal(accountState({ user: { user_metadata: {} } }), 'unregistered');
+  assert.equal(
+    accountState({ user: { user_metadata: { app: 'vietlott' } } }),
+    'registered',
+  );
+  assert.equal(isPaused('2026-11-15', '2026-11-10'), true);
+  assert.equal(isPaused('2026-11-10', '2026-11-10'), false);
+  assert.equal(isPaused(null, '2026-11-10'), false);
 });
 
 test('spoken: numbers read one by one, Max 3D digit by digit', async () => {
   const { spoken } = await import('./app.ts');
-  assert.equal(spoken('power655', { nums: [5, 14, 27, 28, 33, 36] }), 'Power 6 trên 55: 5, 14, 27, 28, 33, 36.');
-  assert.equal(spoken('lotto535', { nums: [3, 21, 27, 29, 30], special: 8 }), 'Lotto 5 trên 35: 3, 21, 27, 29, 30, số đặc biệt 8.');
-  assert.equal(spoken('max3dplus', { a: '056', b: '696' }), 'Max 3D+: 0 5 6, rồi 6 9 6.');
-  assert.equal(spoken('bingo18', { bet: { type: 'one', num: 4 } }), 'Bingo18: cược 1 số, số 4.');
+  assert.equal(
+    spoken('power655', { nums: [5, 14, 27, 28, 33, 36] }),
+    'Power 6 trên 55: 5, 14, 27, 28, 33, 36.',
+  );
+  assert.equal(
+    spoken('lotto535', { nums: [3, 21, 27, 29, 30], special: 8 }),
+    'Lotto 5 trên 35: 3, 21, 27, 29, 30, số đặc biệt 8.',
+  );
+  assert.equal(
+    spoken('max3dplus', { a: '056', b: '696' }),
+    'Max 3D+: 0 5 6, rồi 6 9 6.',
+  );
+  assert.equal(
+    spoken('bingo18', { bet: { type: 'one', num: 4 } }),
+    'Bingo18: cược 1 số, số 4.',
+  );
 });
 
 test('myStats: budget streak, biggest prize, per game against the average, and lucky numbers', async () => {
   const { myStats } = await import('./app.ts');
-  const tk = (id: string, game: string, date: string, got: number, status = 'settled', stake = 10000, pick?: any) => ({ kind: 'ticket', at: 0, status, label: null, got, t: { id, game, draw_date: date, stake, fee: 300, pick } }) as any;
-  const rows = [tk('a', 'max3d', '2026-09-05', 0, 'settled', 10000, { num: '516' }), tk('b', 'max3d', '2026-10-05', 100000, 'settled', 10000, { num: '516' }), tk('c', 'bingo18', '2026-11-05', 12000, 'settled', 10000, { bet: { type: 'one', num: 2 } }), tk('d', 'max3d', '2026-11-09', 0, 'open', 10000, { num: '999' })];
-  const ctx = { tickets: [], history: [], settings: { budget: 1_000_000, buyTime: '17:30', plan: {} } } as any;
+  const tk = (
+    id: string,
+    game: string,
+    date: string,
+    got: number,
+    status = 'settled',
+    stake = 10000,
+    pick?: any,
+  ) =>
+    ({
+      kind: 'ticket',
+      at: 0,
+      status,
+      label: null,
+      got,
+      t: { id, game, draw_date: date, stake, fee: 300, pick },
+    }) as any;
+  const rows = [
+    tk('a', 'max3d', '2026-09-05', 0, 'settled', 10000, { num: '516' }),
+    tk('b', 'max3d', '2026-10-05', 100000, 'settled', 10000, { num: '516' }),
+    tk('c', 'bingo18', '2026-11-05', 12000, 'settled', 10000, {
+      bet: { type: 'one', num: 2 },
+    }),
+    tk('d', 'max3d', '2026-11-09', 0, 'open', 10000, { num: '999' }),
+  ];
+  const ctx = {
+    tickets: [],
+    history: [],
+    settings: { budget: 1_000_000, buyTime: '17:30', plan: {} },
+  } as any;
   const s = myStats(ctx, rows, msFromVN('2026-11-10', 10, 0));
-  assert.equal(s.streak, 3);                                   // Nov, Oct, Sep all within 1 tr
-  assert.equal(s.best?.t.id, 'b'); assert.equal(s.tickets, 4);
-  assert.deepEqual(s.games.map((g) => [g.game, g.n, g.won, g.back]), [['bingo18', 1, 1, 12000], ['max3d', 2, 1, 50000]]);  // open ticket left out
-  assert.deepEqual(s.lucky.map((l) => [l.game, l.num, l.played, l.won, l.got]), [['max3d', '516', 2, 1, 100000], ['bingo18', '2', 1, 1, 12000]]);
-  assert.deepEqual(s.months.map((m) => [m.ym, m.tickets, m.spent, m.got]), [
-    ['2026-09', 1, 10300, 0],
-    ['2026-10', 1, 10300, 100000],
-    ['2026-11', 2, 20600, 12000],
-  ]);
-  const over = myStats({ ...ctx, settings: { ...ctx.settings, budget: 15000 } }, rows, msFromVN('2026-11-10', 10, 0));
-  assert.equal(over.streak, 0);                                // Nov: 20.600 đ > 15.000 đ
+  assert.equal(s.streak, 3); // Nov, Oct, Sep all within 1 tr
+  assert.equal(s.best?.t.id, 'b');
+  assert.equal(s.tickets, 4);
+  assert.deepEqual(
+    s.games.map((g) => [g.game, g.n, g.won, g.back]),
+    [
+      ['bingo18', 1, 1, 12000],
+      ['max3d', 2, 1, 50000],
+    ],
+  ); // open ticket left out
+  assert.deepEqual(
+    s.lucky.map((l) => [l.game, l.num, l.played, l.won, l.got]),
+    [
+      ['max3d', '516', 2, 1, 100000],
+      ['bingo18', '2', 1, 1, 12000],
+    ],
+  );
+  assert.deepEqual(
+    s.months.map((m) => [m.ym, m.tickets, m.spent, m.got]),
+    [
+      ['2026-09', 1, 10300, 0],
+      ['2026-10', 1, 10300, 100000],
+      ['2026-11', 2, 20600, 12000],
+    ],
+  );
+  const over = myStats(
+    { ...ctx, settings: { ...ctx.settings, budget: 15000 } },
+    rows,
+    msFromVN('2026-11-10', 10, 0),
+  );
+  assert.equal(over.streak, 0); // Nov: 20.600 đ > 15.000 đ
 });
 
 test('climbs: each rise past the threshold counted once, with the last day above it', async () => {
   const { climbs } = await import('./app.ts');
-  const s = [31, 47, 48, 12, 50].map((j, i) => ({ day: `2026-10-0${i + 1}`, j: j * 1e9 }));
+  const s = [31, 47, 48, 12, 50].map((j, i) => ({
+    day: `2026-10-0${i + 1}`,
+    j: j * 1e9,
+  }));
   assert.deepEqual(climbs(s, 46e9), { n: 2, last: '2026-10-05' });
   assert.deepEqual(climbs(s, 60e9), { n: 0, last: null });
 });
 
 test('spokenResult: a draw read aloud', async () => {
   const { spokenResult } = await import('./app.ts');
-  assert.equal(spokenResult('power655', 1421, [5, 19, 20, 26, 44, 53, 39]), 'Power 6 trên 55, kỳ 01421: 5, 19, 20, 26, 44, 53, số đặc biệt 39.');
-  assert.equal(spokenResult('bingo18', 195391, [6, 3, 2]), 'Bingo18, kỳ 195391: 6, 3, 2, tổng 11.');
-  assert.match(spokenResult('max3d', 1156, ['131', '822', ...Array(18).fill('000')]), /^Max 3D, kỳ 01156: giải đặc biệt: 1 3 1, 8 2 2; giải nhất: 0 0 0/);
+  assert.equal(
+    spokenResult('power655', 1421, [5, 19, 20, 26, 44, 53, 39]),
+    'Power 6 trên 55, kỳ 01421: 5, 19, 20, 26, 44, 53, số đặc biệt 39.',
+  );
+  assert.equal(
+    spokenResult('bingo18', 195391, [6, 3, 2]),
+    'Bingo18, kỳ 195391: 6, 3, 2, tổng 11.',
+  );
+  assert.match(
+    spokenResult('max3d', 1156, ['131', '822', ...Array(18).fill('000')]),
+    /^Max 3D, kỳ 01156: giải đặc biệt: 1 3 1, 8 2 2; giải nhất: 0 0 0/,
+  );
 });
 
 test('planLink / readPlanLink: a shared plan round-trips, junk is refused', async () => {
   const { planLink, readPlanLink } = await import('./app.ts');
   const { suggestPlan } = await import('./planner.ts');
-  const s = { budget: 500_000, buyTime: '12:00', plan: suggestPlan('steady', 500_000) };
+  const s = {
+    budget: 500_000,
+    buyTime: '12:00',
+    plan: suggestPlan('steady', 500_000),
+  };
   assert.deepEqual(readPlanLink(planLink(s, 'steady')), s);
-  const custom = { budget: 300_000, buyTime: '20:00', plan: { max3d: { on: true, target: 5 }, bingo18: { on: false, target: null } } };
+  const custom = {
+    budget: 300_000,
+    buyTime: '20:00',
+    plan: {
+      max3d: { on: true, target: 5 },
+      bingo18: { on: false, target: null },
+    },
+  };
   assert.deepEqual(readPlanLink(planLink(custom as any, null)), custom);
-  for (const bad of [null, '', 'xyz', planLink({ budget: -1, buyTime: '12:00', plan: {} } as any, 'return'), planLink({ budget: 1, buyTime: '9h', plan: {} } as any, 'return')])
+  for (const bad of [
+    null,
+    '',
+    'xyz',
+    planLink({ budget: -1, buyTime: '12:00', plan: {} } as any, 'return'),
+    planLink({ budget: 1, buyTime: '9h', plan: {} } as any, 'return'),
+  ])
     assert.equal(readPlanLink(bad), null);
 });
 
@@ -190,13 +622,33 @@ test('icsFeed: one event per day with tickets, none on a break', async () => {
   const { icsFeed } = await import('./app.ts');
   const { suggestPlan } = await import('./planner.ts');
   const now = Date.UTC(2026, 10, 10, 1); // 10/11/2026 08:00 ICT
-  const row = { buy_time: '17:30:00', reminder_min: 20, pause_until: null, budget: 1_000_000, plan: suggestPlan('steady', 1_000_000), run: null, salt: 'VF-2026', avoid_popular: true, signal: null };
-  const ics = icsFeed(row, now, 7), events = ics.split('BEGIN:VEVENT').length - 1;
+  const row = {
+    buy_time: '17:30:00',
+    reminder_min: 20,
+    pause_until: null,
+    budget: 1_000_000,
+    plan: suggestPlan('steady', 1_000_000),
+    run: null,
+    salt: 'VF-2026',
+    avoid_popular: true,
+    signal: null,
+  };
+  const ics = icsFeed(row, now, 7),
+    events = ics.split('BEGIN:VEVENT').length - 1;
   assert.ok(events >= 1 && events <= 7, String(events));
-  assert.match(ics, /DTSTART;TZID=Asia\/Ho_Chi_Minh:20261110T173000/); assert.match(ics, /SUMMARY:Mua \d+ vé Vietlott: Bingo18/); assert.match(ics, /TRIGGER:-PT20M/);
-  assert.match(ics, /DESCRIPTION:Bingo18\\, kỳ \d\d:\d\d \(mua trước \d\d:\d\d\): cược 1 số\\, số \d\\n/); // commas and newlines escaped, as RFC 5545 wants
+  assert.match(ics, /DTSTART;TZID=Asia\/Ho_Chi_Minh:20261110T173000/);
+  assert.match(ics, /SUMMARY:Mua \d+ vé Vietlott: Bingo18/);
+  assert.match(ics, /TRIGGER:-PT20M/);
+  assert.match(
+    ics,
+    /DESCRIPTION:Bingo18\\, kỳ \d\d:\d\d \(mua trước \d\d:\d\d\): cược 1 số\\, số \d\\n/,
+  ); // commas and newlines escaped, as RFC 5545 wants
   const paused = icsFeed({ ...row, pause_until: '2026-11-14' }, now, 7);
-  assert.ok(!paused.includes('T20261113') && !paused.includes(':20261113T') && paused.includes(':20261114T'));
+  assert.ok(
+    !paused.includes('T20261113') &&
+      !paused.includes(':20261113T') &&
+      paused.includes(':20261114T'),
+  );
 });
 
 test('icsFeed: non-zero fee parameter reserves fee margin and matches planned ticket count', async () => {
@@ -216,7 +668,9 @@ test('icsFeed: non-zero fee parameter reserves fee margin and matches planned ti
     signal: null,
   };
   const ics = icsFeed(rowWithFee, startOfMonth, 30);
-  const totalTickets = [...ics.matchAll(/SUMMARY:Mua (\d+) vé Vietlott/g)].reduce((acc, m) => acc + Number(m[1]), 0);
+  const totalTickets = [
+    ...ics.matchAll(/SUMMARY:Mua (\d+) vé Vietlott/g),
+  ].reduce((acc, m) => acc + Number(m[1]), 0);
   assert.equal(totalTickets, 97);
   assert.match(ics, /BEGIN:VCALENDAR/);
   assert.match(ics, /END:VCALENDAR/);
@@ -224,43 +678,131 @@ test('icsFeed: non-zero fee parameter reserves fee margin and matches planned ti
 
 test('claims: won tickets still to be claimed, with the days left of the 60', async () => {
   const { claims } = await import('./app.ts');
-  const t = (id: string, fee: number, actual: number | null = null) => ({ id, game: 'max3d', draw_key: '2026-10-01', draw_date: '2026-10-01', draw_ti: 0, draw_id: 1, draw_at: '2026-10-01T11:00:00Z', pick: { num: '123' }, method: '', stake: 10000, fee, confirmed_at: '', actual_won: actual }) as any;
-  const st = (rule: number | null, label = 'Giải Nhì', after = rule) => ({ ticket_id: '', status: 'settled', prize_label: label, prize_rule: rule, prize_after_tax: after }) as any;
-  const ctx = { tickets: [t('shop', 0), t('momo', 300), t('big', 300), t('jp', 300), t('done', 0, 350_000)],
-    settlements: { shop: st(350_000), momo: st(350_000), big: st(50_000_000), jp: st(null, 'Jackpot', null), done: st(350_000) } };
+  const t = (id: string, fee: number, actual: number | null = null) =>
+    ({
+      id,
+      game: 'max3d',
+      draw_key: '2026-10-01',
+      draw_date: '2026-10-01',
+      draw_ti: 0,
+      draw_id: 1,
+      draw_at: '2026-10-01T11:00:00Z',
+      pick: { num: '123' },
+      method: '',
+      stake: 10000,
+      fee,
+      confirmed_at: '',
+      actual_won: actual,
+    }) as any;
+  const st = (rule: number | null, label = 'Giải Nhì', after = rule) =>
+    ({
+      ticket_id: '',
+      status: 'settled',
+      prize_label: label,
+      prize_rule: rule,
+      prize_after_tax: after,
+    }) as any;
+  const ctx = {
+    tickets: [
+      t('shop', 0),
+      t('momo', 300),
+      t('big', 300),
+      t('jp', 300),
+      t('done', 0, 350_000),
+    ],
+    settlements: {
+      shop: st(350_000),
+      momo: st(350_000),
+      big: st(50_000_000),
+      jp: st(null, 'Jackpot', null),
+      done: st(350_000),
+    },
+  };
   const c = claims(ctx, Date.UTC(2026, 10, 20, 3));
   assert.deepEqual(c.map((x) => x.t.id).sort(), ['big', 'jp', 'shop']);
   const big = c.find((x) => x.t.id === 'big')!;
-  assert.equal(big.daysLeft, 10); assert.equal(big.deadline, '2026-11-30'); assert.match(big.steps.join(' '), /xác nhận tài khoản nhận thưởng.*khoảng 47\.000\.000/);
-  assert.match(c.find((x) => x.t.id === 'jp')!.steps.join(' '), /Trụ sở chính/); assert.match(c.find((x) => x.t.id === 'shop')!.steps.join(' '), /đại lý/);
+  assert.equal(big.daysLeft, 10);
+  assert.equal(big.deadline, '2026-11-30');
+  assert.match(
+    big.steps.join(' '),
+    /xác nhận tài khoản nhận thưởng.*khoảng 47\.000\.000/,
+  );
+  assert.match(c.find((x) => x.t.id === 'jp')!.steps.join(' '), /Trụ sở chính/);
+  assert.match(c.find((x) => x.t.id === 'shop')!.steps.join(' '), /đại lý/);
   assert.equal(claims(ctx, Date.UTC(2026, 11, 1, 3)).length, 0); // past 30/11: void, not shown
 });
 
 test('yearStats: one year of tickets with a result', async () => {
   const { yearStats } = await import('./app.ts');
   const { DEFAULT_PLAN } = await import('./planner.ts');
-  const row = (date: string, got: number, fee = 0) => ({ kind: 'ticket', at: Date.parse(`${date}T11:00:00Z`), status: 'settled', label: got ? 'Giải Ba' : 'Không trúng', got,
-    t: { id: date, game: 'max3d', draw_date: date, stake: 10000, fee } }) as any;
-  const rows = [row('2026-03-02', 0), row('2026-03-04', 100_000), row('2026-07-01', 0, 300), row('2025-12-30', 1_000_000)];
-  const ctx = { history: [], settings: { budget: 15_000, buyTime: '17:30', plan: DEFAULT_PLAN } as any, jackpotRuns: [] };
+  const row = (date: string, got: number, fee = 0) =>
+    ({
+      kind: 'ticket',
+      at: Date.parse(`${date}T11:00:00Z`),
+      status: 'settled',
+      label: got ? 'Giải Ba' : 'Không trúng',
+      got,
+      t: { id: date, game: 'max3d', draw_date: date, stake: 10000, fee },
+    }) as any;
+  const rows = [
+    row('2026-03-02', 0),
+    row('2026-03-04', 100_000),
+    row('2026-07-01', 0, 300),
+    row('2025-12-30', 1_000_000),
+  ];
+  const ctx = {
+    history: [],
+    settings: { budget: 15_000, buyTime: '17:30', plan: DEFAULT_PLAN } as any,
+    jackpotRuns: [],
+  };
   const s = yearStats(ctx, rows, 2026);
-  assert.equal(s.tickets, 3); assert.equal(s.spent, 30_300); assert.equal(s.got, 100_000); assert.equal(s.wins, 1);
-  assert.equal(s.best!.t.draw_date, '2026-03-04'); assert.equal(s.bestMonth!.m, 3); assert.equal(s.months, 2);
+  assert.equal(s.tickets, 3);
+  assert.equal(s.spent, 30_300);
+  assert.equal(s.got, 100_000);
+  assert.equal(s.wins, 1);
+  assert.equal(s.best!.t.draw_date, '2026-03-04');
+  assert.equal(s.bestMonth!.m, 3);
+  assert.equal(s.months, 2);
   assert.equal(s.budgetMonths, 1); // March spent 20.000 > 15.000; July within
-  assert.ok(s.expected > 0 && s.expected < 30_000); assert.equal(s.topGame, 'max3d');
+  assert.ok(s.expected > 0 && s.expected < 30_000);
+  assert.equal(s.topGame, 'max3d');
 });
 
 test('filterTickets: faceted filtering by game code and ticket status', async () => {
   const { filterTickets } = await import('./app.ts');
-  const makeTk = (id: string, game: any, status: any, label: string | null = null): LedgerRow => ({
+  const makeTk = (
+    id: string,
+    game: any,
+    status: any,
+    label: string | null = null,
+  ): LedgerRow => ({
     kind: 'ticket',
     at: Date.now(),
     status,
     label,
     got: label ? 50_000 : 0,
-    t: { id, game, draw_key: id, draw_date: '2026-11-10', draw_ti: 0, draw_id: 1, draw_at: '', pick: {} as any, method: '', stake: 10000, fee: 0, confirmed_at: '', actual_won: null },
+    t: {
+      id,
+      game,
+      draw_key: id,
+      draw_date: '2026-11-10',
+      draw_ti: 0,
+      draw_id: 1,
+      draw_at: '',
+      pick: {} as any,
+      method: '',
+      stake: 10000,
+      fee: 0,
+      confirmed_at: '',
+      actual_won: null,
+    },
   });
-  const skippedRow: LedgerRow = { kind: 'skipped', at: Date.now(), game: 'power655', slot: {} as any };
+  const skippedRow: LedgerRow = {
+    kind: 'skipped',
+    at: Date.now(),
+    game: 'power655',
+    slot: {} as any,
+  };
 
   const rows: LedgerRow[] = [
     makeTk('1', 'mega645', 'settled', 'Giải Ba'), // mega645 won
@@ -298,7 +840,13 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
   // 5. Filter by settled status ('settled')
   const settled = filterTickets(rows, 'all', 'settled');
   assert.equal(settled.length, 5);
-  assert.deepEqual(settled.map((r) => r.t.id).sort(), ['1', '2', '4', '5', '7']);
+  assert.deepEqual(settled.map((r) => r.t.id).sort(), [
+    '1',
+    '2',
+    '4',
+    '5',
+    '7',
+  ]);
 
   // 6. Faceted combination: Mega 6/45 AND Won
   const megaWon = filterTickets(rows, 'mega645', 'won');
@@ -310,7 +858,9 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
   assert.equal(maxWon.length, 0);
 
   // 8. Incremental batch pagination slicing
-  const manyRows: LedgerRow[] = Array.from({ length: 45 }, (_, i) => makeTk(String(i), 'mega645', 'settled', 'Giải Ba'));
+  const manyRows: LedgerRow[] = Array.from({ length: 45 }, (_, i) =>
+    makeTk(String(i), 'mega645', 'settled', 'Giải Ba'),
+  );
   const allMatching = filterTickets(manyRows, 'mega645', 'won');
   assert.equal(allMatching.length, 45);
 
@@ -328,7 +878,14 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
 });
 
 test('Day-level bulk confirmation bar and batch undo: qualification, pricing, budget, and optimistic mutation', async () => {
-  const { monthRows, slotState, lastPaidByMomo, momoFee, remainingBudget, validatePurchase } = await import('./app.ts');
+  const {
+    monthRows,
+    slotState,
+    lastPaidByMomo,
+    momoFee,
+    remainingBudget,
+    validatePurchase,
+  } = await import('./app.ts');
   const now = msFromVN('2026-11-10', 10, 0); // Tuesday morning: Power 6/55 and Max 3D Pro
   const testCtx = {
     ...base,
@@ -338,11 +895,18 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
 
   const rows = monthRows(testCtx as any, 2026, 11);
   const dayRows = rows.filter((r) => r.slot.date === '2026-11-10');
-  const list = dayRows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  const list = dayRows.filter(
+    (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
+  );
 
   // 1. Qualification: 2 or more unbought tickets open on the day
-  const pending = list.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt);
-  assert.ok(pending.length >= 2, `Expected at least 2 pending tickets on 2026-11-10, got ${pending.length}`);
+  const pending = list.filter(
+    (r) => !r.ticket && !r.slot.released && now < r.slot.closeAt,
+  );
+  assert.ok(
+    pending.length >= 2,
+    `Expected at least 2 pending tickets on 2026-11-10, got ${pending.length}`,
+  );
 
   // When only 1 ticket remains unbought:
   const oneBoughtTicket = {
@@ -361,17 +925,29 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
     actual_won: null,
   };
   const ctxWithOneBought = { ...testCtx, tickets: [oneBoughtTicket] };
-  const rowsWithOne = monthRows(ctxWithOneBought as any, 2026, 11).filter((r) => r.slot.date === '2026-11-10');
-  const listWithOne = rowsWithOne.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
-  const pendingWithOne = listWithOne.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt);
+  const rowsWithOne = monthRows(ctxWithOneBought as any, 2026, 11).filter(
+    (r) => r.slot.date === '2026-11-10',
+  );
+  const listWithOne = rowsWithOne.filter(
+    (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
+  );
+  const pendingWithOne = listWithOne.filter(
+    (r) => !r.ticket && !r.slot.released && now < r.slot.closeAt,
+  );
   assert.equal(pendingWithOne.length, pending.length - 1);
   // If original had 2, now 1 -> bulk bar does NOT qualify (< 2)
   assert.ok(pendingWithOne.length < 2 || pending.length > 2);
 
   // Closed ticket exclusion (now >= closeAt)
   const afterClose = msFromVN('2026-11-10', 21, 0);
-  const pendingAfterClose = list.filter((r) => !r.ticket && !r.slot.released && afterClose < r.slot.closeAt);
-  assert.equal(pendingAfterClose.length, 0, 'No pending tickets after draws close');
+  const pendingAfterClose = list.filter(
+    (r) => !r.ticket && !r.slot.released && afterClose < r.slot.closeAt,
+  );
+  assert.equal(
+    pendingAfterClose.length,
+    0,
+    'No pending tickets after draws close',
+  );
 
   // 2. Pricing & MoMo fee calculation
   const totalStake = pending.reduce((sum, r) => sum + 10000, 0);
@@ -393,15 +969,24 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
   // 4. Budget guardrail validation
   // Tight budget scenario:
   const tightBudget = totalCostMomo - 100;
-  const ctxTight = { ...testCtx, settings: { ...testCtx.settings, budget: tightBudget } };
+  const ctxTight = {
+    ...testCtx,
+    settings: { ...testCtx.settings, budget: tightBudget },
+  };
   const remaining = remainingBudget(ctxTight as any, '2026-11');
   assert.ok(totalCostMomo > remaining);
   const budgetErr = validatePurchase(ctxTight as any, '2026-11', totalCostMomo);
   assert.ok(budgetErr && budgetErr.includes('Vượt ngân sách tháng'));
 
   // Sufficient budget scenario:
-  const ctxSufficient = { ...testCtx, settings: { ...testCtx.settings, budget: 1_000_000 } };
-  assert.equal(validatePurchase(ctxSufficient as any, '2026-11', totalCostMomo), null);
+  const ctxSufficient = {
+    ...testCtx,
+    settings: { ...testCtx.settings, budget: 1_000_000 },
+  };
+  assert.equal(
+    validatePurchase(ctxSufficient as any, '2026-11', totalCostMomo),
+    null,
+  );
 
   // 5. Batch purchase optimistic update
   const newBatchTickets = pending.map((r) => ({
@@ -420,42 +1005,84 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
     actual_won: null,
   }));
   const ctxAfterBatchBuy = { ...testCtx, tickets: newBatchTickets };
-  const rowsAfterBuy = monthRows(ctxAfterBatchBuy as any, 2026, 11).filter((r) => r.slot.date === '2026-11-10');
-  const listAfterBuy = rowsAfterBuy.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  const rowsAfterBuy = monthRows(ctxAfterBatchBuy as any, 2026, 11).filter(
+    (r) => r.slot.date === '2026-11-10',
+  );
+  const listAfterBuy = rowsAfterBuy.filter(
+    (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
+  );
   // All tickets are now bought
   assert.ok(listAfterBuy.every((r) => r.ticket !== null));
   assert.ok(listAfterBuy.every((r) => slotState(r, now, null) === 'bought'));
 
   // 6. Batch undo eligibility and optimistic update
-  const eligibleUndo = listAfterBuy.filter((r) => r.ticket && now < r.slot.closeAt);
+  const eligibleUndo = listAfterBuy.filter(
+    (r) => r.ticket && now < r.slot.closeAt,
+  );
   assert.equal(eligibleUndo.length, listAfterBuy.length);
-  const canBatchUndo = listAfterBuy.length >= 2 && listAfterBuy.every((r) => r.ticket) && eligibleUndo.length > 0;
-  assert.ok(canBatchUndo, 'Batch undo is enabled when all daily tickets are bought');
+  const canBatchUndo =
+    listAfterBuy.length >= 2 &&
+    listAfterBuy.every((r) => r.ticket) &&
+    eligibleUndo.length > 0;
+  assert.ok(
+    canBatchUndo,
+    'Batch undo is enabled when all daily tickets are bought',
+  );
 
   // Perform optimistic batch undo:
   const undoIds = eligibleUndo.map((r) => r.ticket!.id);
   const undoKeys = new Set(eligibleUndo.map((r) => r.slot.key));
   const ctxAfterUndo = {
     ...ctxAfterBatchBuy,
-    tickets: ctxAfterBatchBuy.tickets.filter((t) => !undoIds.includes(t.id) && !undoKeys.has(t.draw_key)),
+    tickets: ctxAfterBatchBuy.tickets.filter(
+      (t) => !undoIds.includes(t.id) && !undoKeys.has(t.draw_key),
+    ),
   };
-  const rowsAfterUndo = monthRows(ctxAfterUndo as any, 2026, 11).filter((r) => r.slot.date === '2026-11-10');
-  const listAfterUndo = rowsAfterUndo.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  const rowsAfterUndo = monthRows(ctxAfterUndo as any, 2026, 11).filter(
+    (r) => r.slot.date === '2026-11-10',
+  );
+  const listAfterUndo = rowsAfterUndo.filter(
+    (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
+  );
   assert.ok(listAfterUndo.every((r) => r.ticket === null));
   assert.ok(listAfterUndo.every((r) => slotState(r, now, null) === 'open'));
 });
 
 test('filterTickets: inclusive open status predicate covers all 5 lifecycle states across 4 filter tabs', async () => {
   const { filterTickets } = await import('./app.ts');
-  const makeTk = (id: string, game: any, status: any, label: string | null = null): LedgerRow => ({
+  const makeTk = (
+    id: string,
+    game: any,
+    status: any,
+    label: string | null = null,
+  ): LedgerRow => ({
     kind: 'ticket',
     at: Date.now(),
     status,
     label,
     got: label && label !== 'Không trúng' ? 50_000 : 0,
-    t: { id, game, draw_key: id, draw_date: '2026-11-10', draw_ti: 0, draw_id: 1, draw_at: '', pick: {} as any, method: '', stake: 10000, fee: 0, confirmed_at: '', actual_won: null },
+    t: {
+      id,
+      game,
+      draw_key: id,
+      draw_date: '2026-11-10',
+      draw_ti: 0,
+      draw_id: 1,
+      draw_at: '',
+      pick: {} as any,
+      method: '',
+      stake: 10000,
+      fee: 0,
+      confirmed_at: '',
+      actual_won: null,
+    },
   });
-  const skippedRow: LedgerRow = { kind: 'skipped', at: Date.now(), game: 'mega645', slot: {} as any };
+  const skippedRow: LedgerRow = {
+    kind: 'skipped',
+    at: Date.now(),
+    game: 'mega645',
+    slot: {} as any,
+  };
 
   const rows: LedgerRow[] = [
     makeTk('tk_open', 'mega645', 'open', null),
@@ -486,8 +1113,19 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   // 2. "Chờ quay" ('open') displays non-settled tickets: open, unverified, conflict
   const openTab = filterTickets(rows, 'all', 'open');
   assert.equal(openTab.length, 3);
-  assert.deepEqual(openTab.map((r) => r.t.id).sort(), ['tk_conflict', 'tk_open', 'tk_unverified']);
-  assert.ok(openTab.every((r) => r.status === 'open' || r.status === 'unverified' || r.status === 'conflict'));
+  assert.deepEqual(openTab.map((r) => r.t.id).sort(), [
+    'tk_conflict',
+    'tk_open',
+    'tk_unverified',
+  ]);
+  assert.ok(
+    openTab.every(
+      (r) =>
+        r.status === 'open' ||
+        r.status === 'unverified' ||
+        r.status === 'conflict',
+    ),
+  );
 
   // 3. "Đã có kết quả" ('settled') displays only settled and provisional tickets
   const settledTab = filterTickets(rows, 'all', 'settled');
@@ -499,12 +1137,19 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
     'tk_settled_unlabeled',
     'tk_settled_won',
   ]);
-  assert.ok(settledTab.every((r) => r.status === 'settled' || r.status === 'provisional'));
+  assert.ok(
+    settledTab.every(
+      (r) => r.status === 'settled' || r.status === 'provisional',
+    ),
+  );
 
   // 4. "Trúng thưởng" ('won') displays only confirmed or provisional winning tickets
   const wonTab = filterTickets(rows, 'all', 'won');
   assert.equal(wonTab.length, 2);
-  assert.deepEqual(wonTab.map((r) => r.t.id).sort(), ['tk_provisional_won', 'tk_settled_won']);
+  assert.deepEqual(wonTab.map((r) => r.t.id).sort(), [
+    'tk_provisional_won',
+    'tk_settled_won',
+  ]);
 
   // 5. In-flight draw transition: when draw passes, ticket transitions from 'open' to 'unverified'
   // and stays visible in the 'open' ("Chờ quay") filter tab
@@ -519,7 +1164,10 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   // 6. Faceted filtering by game with inclusive open predicate
   const megaOpen = filterTickets(rows, 'mega645', 'open');
   assert.equal(megaOpen.length, 2);
-  assert.deepEqual(megaOpen.map((r) => r.t.id).sort(), ['tk_open', 'tk_unverified']);
+  assert.deepEqual(megaOpen.map((r) => r.t.id).sort(), [
+    'tk_open',
+    'tk_unverified',
+  ]);
 
   const powerOpen = filterTickets(rows, 'power655', 'open');
   assert.equal(powerOpen.length, 1);
@@ -528,13 +1176,401 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   // 7. Verify STATUS_FILTERS configuration in app/ket-qua/mine.tsx
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const mineSource = fs.readFileSync(path.resolve('app/ket-qua/mine.tsx'), 'utf-8');
-  assert.ok(mineSource.includes("{ id: 'all', label: 'Tất cả'"), 'All filter chip is present');
-  assert.ok(mineSource.includes("{ id: 'won', label: 'Trúng thưởng'"), 'Won filter chip is present');
-  assert.ok(mineSource.includes("{ id: 'open', label: 'Chờ quay'"), 'Open filter chip is present');
-  assert.ok(mineSource.includes("{ id: 'settled', label: 'Đã có kết quả'"), 'Settled filter chip is present');
+  const mineSource = fs.readFileSync(
+    path.resolve('app/ket-qua/mine.tsx'),
+    'utf-8',
+  );
+  assert.ok(
+    mineSource.includes("{ id: 'all', label: 'Tất cả'"),
+    'All filter chip is present',
+  );
+  assert.ok(
+    mineSource.includes("{ id: 'won', label: 'Trúng thưởng'"),
+    'Won filter chip is present',
+  );
+  assert.ok(
+    mineSource.includes("{ id: 'open', label: 'Chờ quay'"),
+    'Open filter chip is present',
+  );
+  assert.ok(
+    mineSource.includes("{ id: 'settled', label: 'Đã có kết quả'"),
+    'Settled filter chip is present',
+  );
   assert.ok(
     mineSource.includes("ariaLabel: 'Vé chờ quay hoặc chờ kết quả'"),
-    'Open filter chip ariaLabel indicates tickets awaiting draw or results'
+    'Open filter chip ariaLabel indicates tickets awaiting draw or results',
   );
+});
+
+function setupMockSupabase(options: {
+  user?: any;
+  settingsRow?: any;
+  delaySettingsMs?: number;
+  onBeforeSettingsResolve?: (dispatchedTables: string[]) => void;
+  queryError?: { table: string; message: string };
+}) {
+  const dispatchedTables: string[] = [];
+  const origAuth = {
+    getSession: supabase.auth.getSession,
+    getUser: supabase.auth.getUser,
+    signOut: supabase.auth.signOut,
+  };
+  const origFrom = supabase.from;
+  const origRpc = supabase.rpc;
+
+  supabase.auth.getSession = (async () => ({
+    data: { session: options.user ? { user: options.user } : null } as any,
+    error: null,
+  })) as any;
+  supabase.auth.getUser = (async () => ({
+    data: { user: options.user ?? null } as any,
+    error: null,
+  })) as any;
+  supabase.auth.signOut = (async () => ({ error: null })) as any;
+
+  supabase.rpc = ((fn: string) => {
+    dispatchedTables.push(`rpc:${fn}`);
+    return Promise.resolve({ data: [], error: null });
+  }) as any;
+
+  supabase.from = ((table: string) => {
+    dispatchedTables.push(table);
+    let selectFields = '';
+
+    const chain: any = {
+      select: (fields?: string) => {
+        selectFields = fields ?? '';
+        return chain;
+      },
+      order: () => chain,
+      limit: () => chain,
+      not: () => chain,
+      eq: () => chain,
+      neq: () => chain,
+      in: () => chain,
+      maybeSingle: async () => {
+        if (options.queryError?.table === table) {
+          return { data: null, error: { message: options.queryError.message } };
+        }
+        if (table === 'vietlott_settings') {
+          if (options.delaySettingsMs) {
+            await new Promise((r) => setTimeout(r, options.delaySettingsMs));
+          }
+          if (options.onBeforeSettingsResolve) {
+            options.onBeforeSettingsResolve(dispatchedTables);
+          }
+          return { data: options.settingsRow ?? null, error: null };
+        }
+        if (table === 'vietlott_profiles') {
+          return {
+            data: { nickname: 'Player1', share_wins: true },
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      },
+      single: async () => {
+        if (options.queryError?.table === table) {
+          return { data: null, error: { message: options.queryError.message } };
+        }
+        if (table === 'vietlott_settings') {
+          return {
+            data: options.settingsRow ?? {
+              owner: options.user?.id,
+              salt: 'VF-2026',
+              budget: 1000000,
+              buy_time: '17:30:00',
+              avoid_popular: true,
+              start_date: '2026-11-10',
+              email: options.user?.email,
+              reminder_min: 15,
+              pause_until: null,
+              plan: {},
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      },
+      upsert: async () => {
+        if (options.queryError?.table === table) {
+          return { data: null, error: { message: options.queryError.message } };
+        }
+        return { data: null, error: null };
+      },
+      // biome-ignore lint/suspicious/noThenProperty: mock Supabase PostgrestBuilder thenable
+      then: (resolve: any, reject: any) => {
+        if (options.queryError?.table === table) {
+          return Promise.resolve({
+            data: null,
+            error: { message: options.queryError.message },
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_sync_runs') {
+          if (selectFields.includes('jackpots')) {
+            return Promise.resolve({
+              data: [
+                {
+                  ran_at: '2026-11-10T08:00:00Z',
+                  jackpots: { power655: { jackpot1: 30e9, jackpot2: 3e9 } },
+                  signal: null,
+                  market: null,
+                  bingo: null,
+                },
+              ],
+              error: null,
+            }).then(resolve, reject);
+          }
+          if (selectFields.includes('signal')) {
+            return Promise.resolve({
+              data: [{ signal: { max3d: null, max3dpro: null } }],
+              error: null,
+            }).then(resolve, reject);
+          }
+          return Promise.resolve({
+            data: [{ ran_at: '2026-11-10T08:00:00Z' }],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_draws') {
+          return Promise.resolve({
+            data: [{ draw_id: 100, draw_date: '2026-11-09' }],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_tickets') {
+          return Promise.resolve({
+            data: [
+              {
+                id: 'power655_2026-11-10_u1',
+                game: 'power655',
+                draw_key: '2026-11-10',
+                draw_date: '2026-11-10',
+                draw_ti: 0,
+                draw_id: 1422,
+                draw_at: '2026-11-10T18:00:00Z',
+                pick: { nums: [1, 2, 3, 4, 5, 6] },
+                method: 'm',
+                stake: 10000,
+                fee: 0,
+                confirmed_at: '2026-11-10T12:00:00Z',
+                actual_won: null,
+              },
+            ],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_settlements') {
+          return Promise.resolve({
+            data: [
+              {
+                ticket_id: 'power655_2026-11-10_u1',
+                status: 'open',
+                prize_label: null,
+                prize_rule: null,
+                prize_after_tax: null,
+              },
+            ],
+            error: null,
+          }).then(resolve, reject);
+        }
+        if (table === 'vietlott_settings_history') {
+          return Promise.resolve({
+            data: [
+              {
+                effective_from: '2026-11-01',
+                settings: { budget: 1000000, buyTime: '17:30', plan: {} },
+              },
+            ],
+            error: null,
+          }).then(resolve, reject);
+        }
+        return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+      },
+    };
+    return chain;
+  }) as any;
+
+  return {
+    dispatchedTables,
+    restore: () => {
+      supabase.auth.getSession = origAuth.getSession;
+      supabase.auth.getUser = origAuth.getUser;
+      supabase.auth.signOut = origAuth.signOut;
+      supabase.from = origFrom;
+      supabase.rpc = origRpc;
+    },
+  };
+}
+
+test('loadCtx: dispatches settings query and user data queries concurrently without waterfall', async () => {
+  const user = {
+    id: 'u1',
+    email: 'u1@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  const settingsRow = {
+    owner: 'u1',
+    salt: 'VF-TEST',
+    budget: 1500000,
+    buy_time: '18:00:00',
+    avoid_popular: true,
+    start_date: '2026-11-01',
+    email: 'u1@test.vn',
+    reminder_min: 30,
+    pause_until: null,
+    plan: { power655: { on: true, target: null } },
+    fee_pct: 3,
+  };
+
+  let checkedConcurrency = false;
+  const mock = setupMockSupabase({
+    user,
+    settingsRow,
+    delaySettingsMs: 15,
+    onBeforeSettingsResolve: (dispatchedTables) => {
+      // While settings query is still unresolved, user queries must have already been dispatched
+      assert.ok(
+        dispatchedTables.includes('vietlott_tickets'),
+        'vietlott_tickets dispatched concurrently',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settlements'),
+        'vietlott_settlements dispatched concurrently',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settings_history'),
+        'vietlott_settings_history dispatched concurrently',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_profiles'),
+        'vietlott_profiles dispatched concurrently',
+      );
+      checkedConcurrency = true;
+    },
+  });
+
+  try {
+    const ctx = await loadCtx();
+    assert.ok(
+      checkedConcurrency,
+      'Verified concurrent dispatch before settings query resolved',
+    );
+
+    // Verify context properties
+    assert.deepEqual(ctx.user, { id: 'u1', email: 'u1@test.vn' });
+    assert.equal(ctx.settings.salt, 'VF-TEST');
+    assert.equal(ctx.settings.budget, 1500000);
+    assert.equal(ctx.settings.buyTime, '18:00');
+    assert.equal(ctx.settings.feePct, 3);
+    assert.equal(ctx.profile.nickname, 'Player1');
+    assert.equal(ctx.profile.share_wins, true);
+    assert.equal(ctx.tickets.length, 1);
+    assert.equal(ctx.tickets[0].id, 'power655_2026-11-10_u1');
+    assert.equal(ctx.settlements['power655_2026-11-10_u1']?.status, 'open');
+    assert.equal(ctx.history.length, 1);
+    assert.equal(ctx.lastSync, '2026-11-10T08:00:00Z');
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: handles new user settings upsert fallback while user queries run in parallel', async () => {
+  const user = {
+    id: 'new_u',
+    email: 'new@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  let checkedConcurrency = false;
+
+  const mock = setupMockSupabase({
+    user,
+    settingsRow: null, // First call returns null, triggering fallback upsert + single()
+    delaySettingsMs: 15,
+    onBeforeSettingsResolve: (dispatchedTables) => {
+      assert.ok(
+        dispatchedTables.includes('vietlott_tickets'),
+        'vietlott_tickets dispatched in parallel during fallback',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settlements'),
+        'vietlott_settlements dispatched in parallel during fallback',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_settings_history'),
+        'vietlott_settings_history dispatched in parallel during fallback',
+      );
+      assert.ok(
+        dispatchedTables.includes('vietlott_profiles'),
+        'vietlott_profiles dispatched in parallel during fallback',
+      );
+      checkedConcurrency = true;
+    },
+  });
+
+  try {
+    const ctx = await loadCtx();
+    assert.ok(checkedConcurrency, 'Verified concurrency during fallback');
+    assert.deepEqual(ctx.user, { id: 'new_u', email: 'new@test.vn' });
+    assert.ok(ctx.settings.budget > 0);
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: guest sessions dispatch only public queries', async () => {
+  const mock = setupMockSupabase({ user: null });
+
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.user, null);
+    assert.deepEqual(ctx.profile, { nickname: null, share_wins: false });
+    assert.deepEqual(ctx.tickets, []);
+    assert.deepEqual(ctx.settlements, {});
+
+    // Ensure no user tables or settings queries were dispatched
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_settings'),
+      'No settings query for guest',
+    );
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_tickets'),
+      'No tickets query for guest',
+    );
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_settlements'),
+      'No settlements query for guest',
+    );
+    assert.ok(
+      !mock.dispatchedTables.includes('vietlott_profiles'),
+      'No profile query for guest',
+    );
+
+    // Public tables must be dispatched
+    assert.ok(mock.dispatchedTables.includes('vietlott_sync_runs'));
+    assert.ok(mock.dispatchedTables.includes('vietlott_draws'));
+    assert.ok(mock.dispatchedTables.includes('rpc:vietlott_feed'));
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: database query error rejects loadCtx', async () => {
+  const user = {
+    id: 'u1',
+    email: 'u1@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  const mock = setupMockSupabase({
+    user,
+    queryError: { table: 'vietlott_tickets', message: 'connection lost' },
+  });
+
+  try {
+    await assert.rejects(async () => {
+      await loadCtx();
+    }, /connection lost/);
+  } finally {
+    mock.restore();
+  }
 });
