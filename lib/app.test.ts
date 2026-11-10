@@ -1271,6 +1271,143 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   );
 });
 
+test('Purchase handoff: link generation and fallback URLs across all games and payment options', async () => {
+  const { getAppHandoff, APP_HANDOFFS, howToSteps } = await import('./app.ts');
+  const games: import('./picks.ts').GameCode[] = [
+    'power655',
+    'mega645',
+    'lotto535',
+    'max3d',
+    'max3dplus',
+    'max3dpro',
+    'bingo18',
+  ];
+
+  // 1. Verify constant deep link schemes and web fallbacks
+  assert.equal(APP_HANDOFFS.vietlottsms.scheme, 'vietlottsms://');
+  assert.equal(APP_HANDOFFS.vietlottsms.deepLink, 'vietlottsms://');
+  assert.equal(APP_HANDOFFS.vietlottsms.fallbackUrl, 'https://vietlottsms.vn');
+
+  assert.equal(APP_HANDOFFS.momo.scheme, 'momo://');
+  assert.equal(APP_HANDOFFS.momo.deepLink, 'momo://');
+  assert.equal(APP_HANDOFFS.momo.fallbackUrl, 'https://momo.vn');
+
+  // 2. Verify link generation logic across all games and payment options
+  for (const game of games) {
+    // Option: other / default (Vietlott SMS)
+    const sms = getAppHandoff(game, false);
+    assert.equal(sms.target, 'vietlottsms');
+    assert.equal(sms.appName, 'Vietlott SMS');
+    assert.equal(sms.scheme, 'vietlottsms://');
+    assert.equal(sms.deepLink, 'vietlottsms://');
+    assert.equal(sms.fallbackUrl, 'https://vietlottsms.vn');
+
+    // Option: MoMo
+    const momo = getAppHandoff(game, true);
+    assert.equal(momo.target, 'momo');
+    assert.equal(momo.appName, 'MoMo');
+    assert.equal(momo.scheme, 'momo://');
+    assert.equal(momo.deepLink, 'momo://');
+    assert.equal(momo.fallbackUrl, 'https://momo.vn');
+
+    // Verify object parameter signature
+    assert.equal(getAppHandoff({ game, momo: false }).target, 'vietlottsms');
+    assert.equal(getAppHandoff({ game, momo: true }).target, 'momo');
+  }
+
+  // Verify boolean-only parameter signature
+  assert.equal(getAppHandoff(false).target, 'vietlottsms');
+  assert.equal(getAppHandoff(true).target, 'momo');
+
+  // 3. Verify structured howToSteps generation with deep links and fallback targets
+  const dummySlot = {
+    game: 'power655' as const,
+    date: '2026-11-10',
+    ti: 0,
+    drawAt: msFromVN('2026-11-10', 18),
+    closeAt: msFromVN('2026-11-10', 17, 45),
+    key: '2026-11-10',
+    expectedId: 1422,
+  };
+
+  const stepsPower = howToSteps({
+    game: 'power655',
+    slot: dummySlot,
+    pick: { nums: [5, 14, 27, 28, 33, 36] },
+  });
+  assert.equal(stepsPower.length, 4);
+  assert.ok(stepsPower[0].links && stepsPower[0].links.length === 2);
+  assert.deepEqual(stepsPower[0].links[0], {
+    target: 'vietlottsms',
+    label: 'Vietlott SMS',
+    scheme: 'vietlottsms://',
+    deepLink: 'vietlottsms://',
+    fallbackUrl: 'https://vietlottsms.vn',
+  });
+  assert.deepEqual(stepsPower[0].links[1], {
+    target: 'momo',
+    label: 'MoMo',
+    scheme: 'momo://',
+    deepLink: 'momo://',
+    fallbackUrl: 'https://momo.vn',
+  });
+  assert.ok(stepsPower[1].text.includes('Power 6/55'));
+  assert.ok(stepsPower[1].text.includes('05 14 27 28 33 36'));
+
+  // Test Bingo18 structured steps
+  const stepsBingo = howToSteps({
+    game: 'bingo18',
+    slot: { ...dummySlot, game: 'bingo18', expectedId: 195112 },
+    pick: { bet: { type: 'one', num: 6 } },
+  });
+  assert.ok(stepsBingo[0].links && stepsBingo[0].links.length === 2);
+  assert.ok(stepsBingo[1].text.includes('Bingo18'));
+  assert.ok(stepsBingo[1].text.includes('1 số trùng'));
+  assert.ok(stepsBingo[2].text.includes('#195112'));
+
+  // Test Lotto 5/35 structured steps
+  const stepsLotto = howToSteps({
+    game: 'lotto535',
+    slot: { ...dummySlot, game: 'lotto535' },
+    pick: { nums: [3, 21, 27, 29, 30], special: 8 },
+  });
+  assert.ok(stepsLotto[1].text.includes('Lotto 5/35'));
+  assert.ok(stepsLotto[1].text.includes('08'));
+
+  // Test Max 3D Pro structured steps
+  const stepsMaxPro = howToSteps({
+    game: 'max3dpro',
+    slot: { ...dummySlot, game: 'max3dpro' },
+    pick: { a: '150', b: '317' },
+  });
+  assert.ok(stepsMaxPro[1].text.includes('Max 3D Pro'));
+  assert.ok(
+    stepsMaxPro[1].text.includes('150') && stepsMaxPro[1].text.includes('317'),
+  );
+
+  // 4. Verify app/page.tsx integration of BuyForm handoff button and HowTo interactive links
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const pageSource = fs.readFileSync(path.resolve('app/page.tsx'), 'utf-8');
+
+  assert.ok(
+    pageSource.includes('app-handoff'),
+    'BuyForm contains app-handoff class',
+  );
+  assert.ok(
+    pageSource.includes('getAppHandoff(game, momo)'),
+    'BuyForm queries getAppHandoff with game and momo',
+  );
+  assert.ok(
+    pageSource.includes('handleAppLaunch'),
+    'app/page.tsx implements handleAppLaunch',
+  );
+  assert.ok(
+    pageSource.includes('renderHowToStep'),
+    'app/page.tsx implements renderHowToStep for interactive links',
+  );
+});
+
 test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and error propagation', async () => {
   const { fetchHistoricalDraws } = await import('./app.ts');
 

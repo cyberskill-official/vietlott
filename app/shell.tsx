@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { APP, accountState, supabase } from '@/lib/app';
+import { focusElement } from '@/lib/focus';
+
 import { Logo } from './brand-icon';
 import { openAuth } from './hooks';
 import { GoogleG, Icon } from './icons';
@@ -21,8 +23,28 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [recovering, setRecovering] = useState(false);
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const isRestoringRef = useRef(false);
   const account = accountState(session),
     registered = account === 'registered';
+
+  const restoreFocus = () => {
+    if (isRestoringRef.current) return;
+    isRestoringRef.current = true;
+    setTimeout(() => {
+      isRestoringRef.current = false;
+      const trigger = triggerRef.current;
+      triggerRef.current = null;
+      if (trigger && trigger.isConnected) {
+        focusElement(trigger);
+      } else {
+        const fallback =
+          document.querySelector<HTMLElement>('.wordmark') ??
+          document.querySelector<HTMLElement>('.container');
+        focusElement(fallback);
+      }
+    }, 0);
+  };
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     // public/sw.js: push notifications and, with no connection, today's tickets saved by Lịch chơi
@@ -35,8 +57,22 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         dlg.current?.showModal();
       }
     });
-    const open = () => dlg.current?.showModal();
-    const openRecovery = () => {
+    const open = (e: Event) => {
+      const custom = (e as CustomEvent)?.detail?.trigger;
+      const active =
+        custom instanceof HTMLElement
+          ? custom
+          : (document.activeElement as HTMLElement | null);
+      triggerRef.current = active && active !== document.body ? active : null;
+      dlg.current?.showModal();
+    };
+    const openRecovery = (e?: Event) => {
+      const custom = (e as CustomEvent)?.detail?.trigger;
+      const active =
+        custom instanceof HTMLElement
+          ? custom
+          : (document.activeElement as HTMLElement | null);
+      triggerRef.current = active && active !== document.body ? active : null;
       setRecovering(true);
       dlg.current?.showModal();
     };
@@ -130,7 +166,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               ? 'Dùng tài khoản này'
               : 'Đăng nhập'
         }
-        onClose={() => setRecovering(false)}
+        onClose={() => {
+          setRecovering(false);
+          restoreFocus();
+        }}
+        onCancel={() => {
+          setRecovering(false);
+          restoreFocus();
+        }}
       >
         <button
           className="iconbtn modal__x"
