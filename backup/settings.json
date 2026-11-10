@@ -1,13 +1,15 @@
 [
  {
   "avoid_popular": true,
-  "budget": 1000000,
-  "buy_time": "17:30:00",
-  "email": "zintaen@gmail.com",
-  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "budget": 500000,
+  "buy_time": "17:00:00",
+  "calendar_token": null,
+  "email": "tieudongta146@gmail.com",
+  "owner": "318bd7f0-bc05-4253-b6dc-d7310e2b28d2",
+  "pause_until": null,
   "plan": {
    "bingo18": {
-    "on": true,
+    "on": false,
     "target": null
    },
    "lotto535": {
@@ -15,11 +17,54 @@
     "target": null
    },
    "max3d": {
-    "on": true,
+    "on": false,
     "target": null
    },
    "max3dplus": {
     "on": false,
+    "target": null
+   },
+   "max3dpro": {
+    "on": false,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 15,
+  "salt": "VF-E8B7582C",
+  "start_date": "2026-11-09"
+ },
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "17:30:00",
+  "calendar_token": null,
+  "email": "trangiabao433@gmail.com",
+  "owner": "415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "pause_until": null,
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "splitTickets": 30,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": true,
     "target": null
    },
    "max3dpro": {
@@ -36,7 +81,222 @@
    }
   },
   "reminder_min": 15,
+  "salt": "VF-9F28DF10",
+  "start_date": "2026-11-10"
+ },
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "12:00:00",
+  "calendar_token": "276df3c9-980b-4cec-b5da-c1e685935e36",
+  "email": "zintaen@gmail.com",
+  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "pause_until": null,
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "splitTickets": 30,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": true,
+    "target": null
+   },
+   "max3dpro": {
+    "on": true,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 30,
   "salt": "VF-2026",
-  "start_date": "2026-11-08"
+  "start_date": "2026-11-09"
+ },
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "17:30:00",
+  "calendar_token": null,
+  "email": "danielrichfeb@gmail.com",
+  "owner": "9d3ce4a0-e7e5-4dbf-9667-1957cccb2974",
+  "pause_until": null,
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "splitTickets": 30,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": true,
+    "target": null
+   },
+   "max3dpro": {
+    "on": true,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 15,
+  "salt": "VF-208C5401",
+  "start_date": "2026-11-10"
+ },
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "17:30:00",
+  "calendar_token": null,
+  "email": "truongqk1987@gmail.com",
+  "owner": "9f1bbb69-50db-4674-b403-696d2669b2a6",
+  "pause_until": null,
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "splitTickets": 30,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": true,
+    "target": null
+   },
+   "max3dpro": {
+    "on": true,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 15,
+  "salt": "VF-E25D39A6",
+  "start_date": "2026-11-10"
+ },
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "17:30:00",
+  "calendar_token": null,
+  "email": "duydadaga1@gmail.com",
+  "owner": "c5acbf01-d93b-4481-ad36-ff977cfbaa25",
+  "pause_until": null,
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "splitTickets": 30,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": true,
+    "target": null
+   },
+   "max3dpro": {
+    "on": true,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 15,
+  "salt": "VF-1B2C2CC7",
+  "start_date": "2026-11-10"
+ },
+ {
+  "avoid_popular": true,
+  "budget": 1000000,
+  "buy_time": "17:30:00",
+  "calendar_token": null,
+  "email": "huynhhoangan.cantho@gmail.com",
+  "owner": "cd384554-352a-4382-bcac-0b24d5d6de36",
+  "pause_until": null,
+  "plan": {
+   "bingo18": {
+    "on": true,
+    "target": null
+   },
+   "lotto535": {
+    "on": true,
+    "splitTickets": 30,
+    "target": null
+   },
+   "max3d": {
+    "on": true,
+    "target": null
+   },
+   "max3dplus": {
+    "on": true,
+    "target": null
+   },
+   "max3dpro": {
+    "on": true,
+    "target": null
+   },
+   "mega645": {
+    "on": true,
+    "target": null
+   },
+   "power655": {
+    "on": true,
+    "target": null
+   }
+  },
+  "reminder_min": 15,
+  "salt": "VF-3EC5D4E2",
+  "start_date": "2026-11-10"
  }
 ]

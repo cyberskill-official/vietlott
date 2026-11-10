@@ -1,1 +1,277 @@
-[]
+[
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T05:00:23.303673+00:00",
+  "draw_at": "2026-11-10T05:06:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 195481,
+  "draw_key": "195481",
+  "draw_ti": 0,
+  "fee": 300,
+  "game": "bingo18",
+  "id": "bingo18_195481_562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "method": "Cược “1 số”: cách cược Bingo18 ít lỗ nhất",
+  "note": null,
+  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "pick": {
+   "bet": {
+    "num": 6,
+    "type": "one"
+   }
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T05:11:59.354551+00:00",
+  "draw_at": "2026-11-10T10:36:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 195536,
+  "draw_key": "195536",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "bingo18",
+  "id": "bingo18_195536_415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "method": "Cược “1 số”: cách cược Bingo18 ít lỗ nhất",
+  "note": null,
+  "owner": "415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "pick": {
+   "bet": {
+    "num": 6,
+    "type": "one"
+   }
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T06:21:56.066457+00:00",
+  "draw_at": "2026-11-10T10:36:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 195536,
+  "draw_key": "195536",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "bingo18",
+  "id": "bingo18_195536_cd384554-352a-4382-bcac-0b24d5d6de36",
+  "method": "Cược “1 số”: cách cược Bingo18 ít lỗ nhất",
+  "note": null,
+  "owner": "cd384554-352a-4382-bcac-0b24d5d6de36",
+  "pick": {
+   "bet": {
+    "num": 6,
+    "type": "one"
+   }
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-09T09:50:27.247939+00:00",
+  "draw_at": "2026-11-10T14:00:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 1000,
+  "draw_key": "2026-11-10T21",
+  "draw_ti": 1,
+  "fee": 300,
+  "game": "lotto535",
+  "id": "lotto535_2026-11-10T21_318bd7f0-bc05-4253-b6dc-d7310e2b28d2",
+  "method": "Ngẫu nhiên có mã kiểm tra",
+  "note": null,
+  "owner": "318bd7f0-bc05-4253-b6dc-d7310e2b28d2",
+  "pick": {
+   "nums": [
+    1,
+    3,
+    4,
+    15,
+    23
+   ],
+   "special": 7
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-09T07:49:17.767309+00:00",
+  "draw_at": "2026-11-09T11:00:00+00:00",
+  "draw_date": "2026-11-09",
+  "draw_id": 1156,
+  "draw_key": "2026-11-09",
+  "draw_ti": 0,
+  "fee": 300,
+  "game": "max3d",
+  "id": "max3d_2026-11-09_562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "method": "Đuôi 6 theo tín hiệu chữ số hàng đơn vị (tín hiệu yếu)",
+  "note": null,
+  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "pick": {
+   "num": "516"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T05:12:04.870386+00:00",
+  "draw_at": "2026-11-11T11:00:00+00:00",
+  "draw_date": "2026-11-11",
+  "draw_id": 1157,
+  "draw_key": "2026-11-11",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "max3d",
+  "id": "max3d_2026-11-11_415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác (chưa chắc chắn)",
+  "note": null,
+  "owner": "415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "pick": {
+   "num": "226"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T09:42:16.899158+00:00",
+  "draw_at": "2026-11-11T11:00:00+00:00",
+  "draw_date": "2026-11-11",
+  "draw_id": 1157,
+  "draw_key": "2026-11-11",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "max3d",
+  "id": "max3d_2026-11-11_9d3ce4a0-e7e5-4dbf-9667-1957cccb2974",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác (chưa chắc chắn)",
+  "note": null,
+  "owner": "9d3ce4a0-e7e5-4dbf-9667-1957cccb2974",
+  "pick": {
+   "num": "186"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T05:12:07.737408+00:00",
+  "draw_at": "2026-11-11T11:00:00+00:00",
+  "draw_date": "2026-11-11",
+  "draw_id": 1157,
+  "draw_key": "2026-11-11",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "max3dplus",
+  "id": "max3dplus_2026-11-11_415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác (chưa chắc chắn)",
+  "note": null,
+  "owner": "415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "pick": {
+   "a": "656",
+   "b": "056"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T05:12:01.896139+00:00",
+  "draw_at": "2026-11-10T11:00:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 803,
+  "draw_key": "2026-11-10",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "max3dpro",
+  "id": "max3dpro_2026-11-10_415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác",
+  "note": null,
+  "owner": "415aa5c8-5671-4cde-9dfc-f943ac1e14ae",
+  "pick": {
+   "a": "966",
+   "b": "266"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T04:05:45.204131+00:00",
+  "draw_at": "2026-11-10T11:00:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 803,
+  "draw_key": "2026-11-10",
+  "draw_ti": 0,
+  "fee": 300,
+  "game": "max3dpro",
+  "id": "max3dpro_2026-11-10_562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác",
+  "note": null,
+  "owner": "562a2bc8-7de8-4927-9c62-f75fc20ab63f",
+  "pick": {
+   "a": "156",
+   "b": "036"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T09:40:49.012867+00:00",
+  "draw_at": "2026-11-10T11:00:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 803,
+  "draw_key": "2026-11-10",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "max3dpro",
+  "id": "max3dpro_2026-11-10_9d3ce4a0-e7e5-4dbf-9667-1957cccb2974",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác",
+  "note": null,
+  "owner": "9d3ce4a0-e7e5-4dbf-9667-1957cccb2974",
+  "pick": {
+   "a": "126",
+   "b": "396"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-10T04:49:19.795979+00:00",
+  "draw_at": "2026-11-10T11:00:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 803,
+  "draw_key": "2026-11-10",
+  "draw_ti": 0,
+  "fee": 0,
+  "game": "max3dpro",
+  "id": "max3dpro_2026-11-10_9f1bbb69-50db-4674-b403-696d2669b2a6",
+  "method": "Số có đuôi 6: gần đây đuôi 6 ra nhiều hơn các đuôi khác",
+  "note": null,
+  "owner": "9f1bbb69-50db-4674-b403-696d2669b2a6",
+  "pick": {
+   "a": "036",
+   "b": "636"
+  },
+  "stake": 10000
+ },
+ {
+  "actual_won": null,
+  "confirmed_at": "2026-11-09T09:08:06.451758+00:00",
+  "draw_at": "2026-11-10T11:00:00+00:00",
+  "draw_date": "2026-11-10",
+  "draw_id": 1422,
+  "draw_key": "2026-11-10",
+  "draw_ti": 0,
+  "fee": 300,
+  "game": "power655",
+  "id": "power655_2026-11-10_318bd7f0-bc05-4253-b6dc-d7310e2b28d2",
+  "method": "Ngẫu nhiên có mã kiểm tra, tránh bộ số phổ biến",
+  "note": null,
+  "owner": "318bd7f0-bc05-4253-b6dc-d7310e2b28d2",
+  "pick": {
+   "nums": [
+    12,
+    13,
+    32,
+    37,
+    44,
+    46
+   ]
+  },
+  "stake": 10000
+ }
+]
