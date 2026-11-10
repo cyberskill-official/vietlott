@@ -80,8 +80,8 @@ export function TextSize() {
       type="button"
       onClick={toggle}
       aria-pressed={big}
-      aria-label="Chữ to"
-      title={big ? 'Chữ to: đang bật' : 'Chữ to'}
+      aria-label="AA: Chữ to"
+      title={big ? 'AA: Chữ to: đang bật' : 'AA: Chữ to'}
     >
       A<small>A</small>
     </button>
