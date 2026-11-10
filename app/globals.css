@@ -89,7 +89,7 @@ svg { flex: none; } .btn svg, .linkish svg { width: 18px; height: 18px; }
 .iconbtn svg { width: 18px; height: 18px; }
 .iconbtn .if-dark { display: none; } :root[data-theme="dark"] .iconbtn .if-light { display: none; } :root[data-theme="dark"] .iconbtn .if-dark { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .iconbtn .if-light { display: none; } :root:not([data-theme="light"]) .iconbtn .if-dark { display: block; } }
-.linkish { background: none; border: 0; padding: 0; color: var(--color-ink-2); text-decoration: underline; text-underline-offset: 0.16em; min-height: 40px; white-space: nowrap; }
+.linkish { background: none; border: 0; padding: 0; color: var(--color-ink-2); text-decoration: underline; text-underline-offset: 0.16em; min-height: 40px; white-space: nowrap; cursor: pointer; }
 
 .tabs { display: flex; gap: var(--space-2xs); border-bottom: 1px solid var(--color-rule); margin-bottom: var(--space-md); }
 .tabs a { position: relative; display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 46px; padding: 0 var(--space-sm); border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--color-muted); font-weight: 500; text-decoration: none; white-space: nowrap; transition: color var(--dur-micro), border-color var(--dur-micro); }
@@ -748,12 +748,13 @@ html[data-text="lg"] { font-size: 112.5%; }
 .year .chips { margin-top: var(--space-xs); }
 /* Vé trúng thưởng (Lịch chơi, Vé của tôi & Dò vé): nền ánh vàng-ngọc, huy hiệu nổi bật và pháo hoa chúc mừng */
 .dayrow.is-win, .tk.is-win, .check__res.is-win {
-  position: relative; overflow: clip; cursor: pointer;
+  position: relative; overflow: clip;
   background: linear-gradient(115deg, color-mix(in oklab, var(--color-success-soft) 82%, var(--color-card)), color-mix(in oklab, var(--color-warn-soft) 72%, var(--color-card)));
   border-color: color-mix(in oklab, var(--color-success) 55%, var(--color-warn));
   border-left: 5px solid var(--color-success);
   box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in oklab, var(--color-success) 32%, transparent);
 }
+.dayrow.is-win { cursor: pointer; }
 .check__res.is-win { padding: var(--space-sm); border-radius: var(--radius-inner); border-top: 1px solid color-mix(in oklab, var(--color-success) 55%, var(--color-warn)); }
 .check__foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
 .tag.win {
@@ -765,6 +766,7 @@ html[data-text="lg"] { font-size: 112.5%; }
 }
 .tk__won { font-weight: 700; font-size: var(--text-md); }
 .fw { position: absolute; inset: 0; pointer-events: none; overflow: clip; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .fw { display: none; } }
 .fw__burst { position: absolute; width: 0; height: 0; transform: scale(var(--s, 1)); }
 .fw__ray {
   position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; opacity: 0;
@@ -780,7 +782,7 @@ html[data-text="lg"] { font-size: 112.5%; }
   18% { opacity: 1; }
   100% { opacity: 0; transform: rotate(var(--r)) translateY(-44px) scale(1.15); }
 }
-.tk__share { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--space-xs); font-weight: 600; color: var(--color-success); }
+.tk__share, .tk__replay { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--space-xs); font-weight: 600; color: var(--color-success); cursor: pointer; }
 .stats__lucky, .stats__months { margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
 .stats__lucky h3, .stats__months h3 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); color: var(--color-ink-2); }
 .months__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
