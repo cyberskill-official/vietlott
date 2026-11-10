@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { GAMES, vnDate, vnParts } from '@/lib/schedule';
+import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
 import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
@@ -65,10 +65,11 @@ export default function SettingsPage() {
   // This month from the day the ledger starts (as Lịch chơi counts): draws before it were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = d.startDate ?? first ?? vnDate(now);
   const sched = Object.entries(mp.games).flatMap(([g, G]) => G!.slots.filter((x) => !x.released && x.date >= start).map((x) => ({ g: g as GameCode, x })));
+  const before = Object.values(mp.games).reduce((a, G) => a + G!.slots.filter((x) => !x.released && x.date < start && x.date.startsWith(`${mp.y}-${pad(mp.m)}`)).length, 0) * 10000;
   const schedCost = sched.length * 10000, schedBack = sched.length ? sched.reduce((a, { g, x }) => a + expectedReturn(g, jk(x.closeAt), x.split), 0) / sched.length : 0;
   // Budget left after the scheduled tickets: one split day's tickets kept back (if Lotto is on), the rest unused.
-  const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - schedCost), (d.plan.lotto535.splitTickets ?? 10) * 10000) : 0;
-  const spare = Math.max(0, d.budget - schedCost - reserve);
+  const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - before - schedCost), (d.plan.lotto535.splitTickets ?? 10) * 10000) : 0;
+  const spare = Math.max(0, d.budget - before - schedCost - reserve);
   const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
   const setBudget = (budget: number) => setD({ ...d, budget, plan: st ? suggestPlan(st, budget) : d.plan });
@@ -152,6 +153,7 @@ export default function SettingsPage() {
           <li className="step">
             <h3><span className="step__n">4</span>Kế hoạch của bạn tháng {p.m}</h3>
             <ul className="budget" aria-label="Ngân sách đi đâu">
+              {before > 0 && <li><span>Đầu tháng, trước ngày bạn bắt đầu ({start.split('-').reverse().slice(0, 2).map(Number).join('/')}), không tính</span><span className="num">{fmtMoney(before)}</span></li>}
               <li><span>Vé sẽ mua từ nay đến cuối tháng ({sched.length} vé)</span><span className="num">{fmtMoney(schedCost)}</span></li>
               {reserve > 0 && <li><span>Để dành cho ngày Lotto chia giải (thường 1–2 lần mỗi tháng, {d.plan.lotto535?.splitTickets ?? 10} vé mỗi lần)</span><span className="num">{fmtMoney(reserve)}</span></li>}
               <li><span>Còn dư, không phải tiêu (mỗi kỳ chỉ mua 1 vé; jackpot nhỏ thì bỏ qua)</span><span className="num">{fmtMoney(spare)}</span></li>
