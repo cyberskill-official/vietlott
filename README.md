@@ -47,6 +47,9 @@ Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, 
 ```bash
 set -a; . ./.env.local; set +a
 npm run dev                              # web app on http://localhost:3000
+npm run lint                             # static analysis: Biome (TS/JS) and Ruff (Python)
+npm run format                           # format files: Biome and Ruff
+npm run check                            # check format and lint: Biome and Ruff
 npm test                                 # picks, schedule, planner, ledger, prizes, state machines
 npm run e2e                              # browser tests (Playwright): a signed-out visitor on phone and desktop, prod build
 python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
@@ -222,7 +225,7 @@ Each has one function or type that answers "what state is this in now?". Change 
     `vietlott_settings.calendar_token` (random uuid; "Đổi link" replaces it, "Tắt" clears it). The route has only the
     anon key and reads through `vietlott_calendar(token)` (security definer: plan settings and the newest jackpots,
     nothing else). Calendar apps re-read it every few hours.
-- **Pull request checks** (`checks.yml`): unit tests, types, crawler and reminder selftests, then `npm run e2e` against a
+- **Pull request checks** (`checks.yml`): Biome lint (`npm run lint:ts`), unit tests, types, Ruff lint (`npm run lint:py`), crawler and reminder selftests, then `npm run e2e` against a
   production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). No signed-in flows: a test account in the
   live project would show up in shared numbers.
 - **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
