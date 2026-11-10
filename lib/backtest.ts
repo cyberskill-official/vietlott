@@ -4,14 +4,13 @@
 import { derivePick, mulberry32, type GameCode, type Pick } from './picks.ts';
 import { addDays, dataGameOf, vnDate } from './schedule.ts';
 import { expectedReturn, monthPlan, suggestPlan, type Jackpots, type Market, type Strategy } from './planner.ts';
-import { settle } from './prizes.ts';
+import { afterTax, settle } from './prizes.ts';
 
 export type BtDraw = { draw_id: number; draw_date: string; draw_at: number; numbers: any[]; jackpot?: number | null; prizes?: { tier: string; winners?: number; value?: number }[] | null };
 /** expected: what the same tickets were expected to bring back (expectedReturn at each sale close), to tell luck from method. */
 export type BtResult = { tickets: number; spent: number; got: number; expected: number; best: { amount: number; label: string; game: GameCode; date: string } | null };
 type Draws = Partial<Record<'power655' | 'mega645' | 'lotto535' | 'max3d' | 'max3dpro' | 'bingo18', BtDraw[]>>; // each ascending by draw_at
 
-const afterTax = (v: number) => (v <= 20_000_000 ? v : Math.round(v - 0.1 * (v - 20_000_000)));
 /** Prize-table tier for a settle() label whose real payout can differ from the fixed table (crawler PAID_TIER). */
 const PAID: Partial<Record<GameCode, Record<string, string>>> = {
   lotto535: { 'Độc đắc': 'J.pot', 'Giải Nhất': 'G.1', 'Giải Nhì': 'G.2', 'Giải Ba': 'G.3', 'Giải Tư': 'G.4', 'Giải Năm': 'G.5', 'Khuyến khích': 'KK' },
@@ -59,7 +58,7 @@ export function backtest(draws: Draws, months: [number, number][], strategies: S
         const pick = derivePick(g, sl.key, { salt: 'VF-BACKTEST', avoidPopular: true, hotUnit: null, special: sl.split ? specialOnSplit : null });
         const p = settle(g, pick, d.numbers, 10000);
         const tier = PAID[g]?.[p.label], paidRow = tier && (p.amount == null || (g === 'lotto535' && splits.has(d.draw_date))) ? d.prizes?.find((x) => x.tier === tier && x.winners) : null;
-        const won = afterTax(paidRow?.value ?? p.amount ?? 0);
+        const won = afterTax(paidRow?.value ?? p.amount ?? 0, true);
         r.tickets++; r.spent += ticketCost; r.got += won; r.expected += Math.round(10000 * expectedReturn(g, jk(sl.closeAt), sl.split));
         if (won > (r.best?.amount ?? 0)) r.best = { amount: won, label: p.label, game: g, date: d.draw_date };
       }
@@ -77,7 +76,7 @@ export function historyCheck(g: GameCode, pick: Pick, draws: BtDraw[], others = 
     let got = 0; const won: Record<string, number> = {}; let best: { amount: number; label: string; draw: BtDraw } | null = null;
     for (const d of draws) {
       const pz = settle(g, p, d.numbers); if (pz.amount === 0) continue;
-      const tier = PAID[g]?.[pz.label], amount = afterTax(pz.amount ?? (tier ? d.prizes?.find((x) => x.tier === tier)?.value ?? 0 : 0));
+      const tier = PAID[g]?.[pz.label], amount = afterTax(pz.amount ?? (tier ? d.prizes?.find((x) => x.tier === tier)?.value ?? 0 : 0), true);
       got += amount; won[pz.label] = (won[pz.label] ?? 0) + 1;
       if (amount > (best?.amount ?? 0)) best = { amount, label: pz.label, draw: d };
     }

@@ -2,6 +2,7 @@
 // draw t is scored using only draws < t, against a random baseline. A strategy is used only when z ≥ 3.3, the sample is large
 // enough, and it beats the baseline in both halves; otherwise picks stay random. Runs in CI (scripts/methods.ts), the UI only reads.
 import { mulberry32, sampleK } from './picks.ts';
+import { afterTax } from './prizes.ts';
 
 export type Draw = { id: number; res: any[] }; // res in vietlott_draws.numbers format; conflicts already excluded
 export type Row = { key: string; name: string; n: number; mean: number; baseline: number; z: number; halves: [number, number]; pass: boolean;
@@ -160,7 +161,6 @@ export function signalOf(fam: { max3d: Result; max3dpro: Result }) {
 export type PrizeDraw = { id: number; res: any[]; date?: string; time?: string; prizes: { tier: string; winners: number; value: number }[] | null };
 const C = (n: number, k: number) => { let r = 1; for (let i = 0; i < k; i++) r = (r * (n - i)) / (i + 1); return r; };
 const tierOf = (d: PrizeDraw, t: string) => d.prizes?.find((x) => x.tier === t);
-const afterTax = (v: number) => (v <= 20_000_000 ? v : v - 0.1 * (v - 20_000_000));
 // Tickets sold ≈ winners of a fixed tier ÷ its odds: 3 of 6 (Power/Mega), 3 of 5 without the special (Lotto 5/35 Giải Năm).
 const P3 = { power655: (C(6, 3) * C(49, 3)) / C(55, 6), mega645: (C(6, 3) * C(39, 3)) / C(45, 6) };
 const P_G5 = ((C(5, 3) * C(30, 2)) / C(35, 5)) * (11 / 12);

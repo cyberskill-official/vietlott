@@ -213,6 +213,19 @@ test('prizes: the TypeScript settle() matches the crawler on 400 random tickets 
   for (const v of vectors) assert.deepEqual(settle(v.game, v.pick, v.r, v.stake), { label: v.label, amount: v.amount }, JSON.stringify(v));
 });
 
+test('prizes: afterTax deduction and rounding under Law 109/2025/QH15', async () => {
+  const { afterTax, TAX_FREE_THRESHOLD, PIT_RATE } = await import('./prizes.ts');
+  assert.equal(TAX_FREE_THRESHOLD, 20_000_000);
+  assert.equal(PIT_RATE, 0.1);
+  assert.equal(afterTax(50_000_000), 47_000_000);
+  assert.equal(afterTax(20_000_000), 20_000_000);
+  assert.equal(afterTax(10_000_000), 10_000_000);
+  assert.equal(afterTax(0), 0);
+  assert.equal(afterTax(20_000_001, true), 20_000_001);
+  assert.equal(afterTax(20_000_001), 20_000_000.9);
+  assert.equal(afterTax(20_000_005, true), 20_000_005);
+});
+
 test('simulateYear: the average money back matches Max 3D and Bingo18\'s known return, and split-day Lotto ≈ 100%', async () => {
   const { simulateYear } = await import('./simulate.ts');
   const { GAMES } = await import('./schedule.ts');
