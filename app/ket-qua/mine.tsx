@@ -6,21 +6,98 @@ import { Balls, ResultBalls, hitsOf } from '../balls';
 import { MonthReport } from './month';
 import { MyStats } from './stats';
 import { YearCard } from './year';
-import type { Pick } from '@/lib/picks';
-import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, type Ctx, type DataGame } from '@/lib/app';
+import type { Pick, GameCode } from '@/lib/picks';
+import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, filterTickets, type Ctx, type DataGame, type TicketStatusFilter } from '@/lib/app';
+
+const PAGE_SIZE = 20;
+const TICKET_GAMES: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplus', 'max3dpro', 'bingo18'];
+const STATUS_FILTERS: { id: TicketStatusFilter; label: string; ariaLabel: string }[] = [
+  { id: 'all', label: 'Tất cả', ariaLabel: 'Tất cả trạng thái (All)' },
+  { id: 'won', label: 'Trúng thưởng', ariaLabel: 'Trúng thưởng (Won)' },
+  { id: 'open', label: 'Chờ quay', ariaLabel: 'Chờ quay (Open)' },
+  { id: 'settled', label: 'Đã có kết quả', ariaLabel: 'Đã có kết quả (Settled)' },
+];
 
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
-  const [all, setAll] = useState(false); const [drawn, setDrawn] = useState<Record<string, any[]>>({});
-  const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : [])), skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
-  const shown = all ? tickets : tickets.slice(0, 5);
-  const want = shown.filter((r) => r.status !== 'open').map((r) => ({ g: dataGameOf(r.t.game), id: r.t.draw_id })), wantKey = want.map((w) => `${w.g}_${w.id}`).join();
+  const [gameFilter, setGameFilter] = useState<'all' | GameCode>('all');
+  const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>('all');
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [drawn, setDrawn] = useState<Record<string, any[]>>({});
+
+  const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
+  const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
+  const filtered = filterTickets(L.rows, gameFilter, statusFilter);
+  const shown = filtered.slice(0, limit);
+
+  // Draws needed for currently visible tickets that have not been queried yet
+  const needed = shown
+    .filter((r) => r.status !== 'open' && r.t.draw_id != null)
+    .map((r) => ({ g: dataGameOf(r.t.game), id: r.t.draw_id as number }))
+    .filter(({ g, id }) => drawn[`${g}_${id}`] === undefined);
+
+  // Deduplicate needed draws so requests never have duplicate identifiers
+  const uniqueNeeded: { g: DataGame; id: number }[] = [];
+  const seenNeeded = new Set<string>();
+  for (const item of needed) {
+    const k = `${item.g}_${item.id}`;
+    if (!seenNeeded.has(k)) {
+      seenNeeded.add(k);
+      uniqueNeeded.push(item);
+    }
+  }
+
+  const neededKey = uniqueNeeded.map((w) => `${w.g}_${w.id}`).sort().join(';');
+
   useEffect(() => {
-    if (!want.length) return; let live = true;
-    supabase.from('vietlott_draws').select('game,draw_id,numbers').in('game', [...new Set(want.map((w) => w.g))]).in('draw_id', [...new Set(want.map((w) => w.id))]).neq('status', 'conflict')
-      .then(({ data }) => { if (live) setDrawn(Object.fromEntries((data ?? []).map((d) => [`${d.game}_${d.draw_id}`, d.numbers]))); });
-    return () => { live = false; };
-  }, [wantKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!uniqueNeeded.length) return;
+    let live = true;
+
+    // Group draws by game
+    const byGame = new Map<DataGame, number[]>();
+    for (const { g, id } of uniqueNeeded) {
+      const list = byGame.get(g) ?? [];
+      if (!list.includes(id)) list.push(id);
+      byGame.set(g, list);
+    }
+
+    // Never request more than 20 draw IDs per network call
+    const queries: Promise<{ data: { game: DataGame; draw_id: number; numbers: any[] }[] | null }>[] = [];
+    for (const [g, ids] of byGame) {
+      for (let i = 0; i < ids.length; i += PAGE_SIZE) {
+        const chunk = ids.slice(i, i + PAGE_SIZE);
+        queries.push(
+          supabase
+            .from('vietlott_draws')
+            .select('game,draw_id,numbers')
+            .eq('game', g)
+            .in('draw_id', chunk)
+            .neq('status', 'conflict') as any
+        );
+      }
+    }
+
+    Promise.all(queries).then((results) => {
+      if (!live) return;
+      const fetched: Record<string, any[]> = {};
+      for (const item of uniqueNeeded) {
+        fetched[`${item.g}_${item.id}`] = null as any;
+      }
+      for (const res of results) {
+        for (const row of res.data ?? []) {
+          fetched[`${row.game}_${row.draw_id}`] = row.numbers;
+        }
+      }
+      setDrawn((prev) => ({ ...prev, ...fetched }));
+    });
+
+    return () => {
+      live = false;
+    };
+  }, [neededKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const nextBatch = Math.min(PAGE_SIZE, filtered.length - shown.length);
+
   return (
     <section className="section" aria-labelledby="mine-h">
       <h2 id="mine-h">Vé của tôi</h2>
@@ -33,8 +110,45 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
       <MyStats ctx={ctx} rows={L.rows} now={now} />
       <YearCard ctx={ctx} rows={L.rows} now={now} />
       <details className="more hint"><summary>Tiền chi và tiền nhận được tính thế nào?</summary><p className="meta">Tiền chi là giá vé, cộng phí nếu bạn trả qua MoMo. Tiền nhận là tiền thưởng sau thuế, ứng dụng tự tính theo số tiền Vietlott đã trả cho vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn thực nhận khác, bấm “Sửa” cạnh số tiền để ghi lại.</p></details>
+      <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
+        <button
+          type="button"
+          aria-label="Tất cả trò chơi (All)"
+          aria-pressed={gameFilter === 'all'}
+          onClick={() => { setGameFilter('all'); setLimit(PAGE_SIZE); }}
+        >
+          Tất cả
+        </button>
+        {TICKET_GAMES.map((g) => (
+          <button
+            key={g}
+            type="button"
+            data-game={g}
+            aria-label={GAMES[g].name}
+            aria-pressed={gameFilter === g}
+            onClick={() => { setGameFilter(g); setLimit(PAGE_SIZE); }}
+          >
+            {GAMES[g].name}
+          </button>
+        ))}
+      </div>
+      <div className="chips" role="group" aria-label="Trạng thái" style={{ marginTop: 'var(--space-xs)' }}>
+        {STATUS_FILTERS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            data-status={s.id}
+            aria-label={s.ariaLabel}
+            aria-pressed={statusFilter === s.id}
+            onClick={() => { setStatusFilter(s.id); setLimit(PAGE_SIZE); }}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
       <ul className="tks">
         {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}
+        {tickets.length > 0 && filtered.length === 0 && <li className="meta">Không có vé nào phù hợp với bộ lọc.</li>}
         {shown.map((r) => {
           const b = badge(r.status, r.label), g = dataGameOf(r.t.game), out = drawn[`${g}_${r.t.draw_id}`];
           return (
@@ -51,7 +165,16 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
           );
         })}
       </ul>
-      {tickets.length > 5 && <button className="linkish more-btn" type="button" onClick={() => setAll(!all)}>{all ? 'Thu gọn' : `Xem tất cả ${tickets.length} vé`}</button>}
+      {shown.length < filtered.length && (
+        <button
+          className="btn ghost more-btn"
+          type="button"
+          aria-label={`Xem thêm ${nextBatch} vé (Load more)`}
+          onClick={() => setLimit((l) => l + PAGE_SIZE)}
+        >
+          Xem thêm {nextBatch} vé
+        </button>
+      )}
       {skipped.length > 0 && <details className="more"><summary>{skipped.length} vé trong kế hoạch bạn không mua (không tốn tiền)</summary>
         <p className="meta">{skipped.map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`).join(', ')}.</p></details>}
     </section>

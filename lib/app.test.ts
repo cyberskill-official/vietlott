@@ -178,3 +178,80 @@ test('yearStats: one year of tickets with a result', async () => {
   assert.equal(s.budgetMonths, 1); // March spent 20.000 > 15.000; July within
   assert.ok(s.expected > 0 && s.expected < 30_000); assert.equal(s.topGame, 'max3d');
 });
+
+test('filterTickets: faceted filtering by game code and ticket status', async () => {
+  const { filterTickets } = await import('./app.ts');
+  const makeTk = (id: string, game: any, status: any, label: string | null = null): LedgerRow => ({
+    kind: 'ticket',
+    at: Date.now(),
+    status,
+    label,
+    got: label ? 50_000 : 0,
+    t: { id, game, draw_key: id, draw_date: '2026-11-10', draw_ti: 0, draw_id: 1, draw_at: '', pick: {} as any, method: '', stake: 10000, fee: 0, confirmed_at: '', actual_won: null },
+  });
+  const skippedRow: LedgerRow = { kind: 'skipped', at: Date.now(), game: 'power655', slot: {} as any };
+
+  const rows: LedgerRow[] = [
+    makeTk('1', 'mega645', 'settled', 'Giải Ba'), // mega645 won
+    makeTk('2', 'mega645', 'settled', 'Không trúng'), // mega645 lost
+    makeTk('3', 'mega645', 'open', null), // mega645 open
+    makeTk('4', 'power655', 'settled', 'Giải Ba'), // power655 won
+    makeTk('5', 'power655', 'settled', 'Không trúng'), // power655 lost
+    makeTk('6', 'power655', 'open', null), // power655 open
+    makeTk('7', 'max3d', 'settled', null), // max3d settled without label (e.g. lost)
+    skippedRow,
+  ];
+
+  // 1. All games, all statuses -> all 7 tickets (skipped excluded)
+  assert.equal(filterTickets(rows, 'all', 'all').length, 7);
+
+  // 2. Filter by game code
+  const mega = filterTickets(rows, 'mega645', 'all');
+  assert.equal(mega.length, 3);
+  assert.ok(mega.every((r) => r.t.game === 'mega645'));
+
+  const power = filterTickets(rows, 'power655', 'all');
+  assert.equal(power.length, 3);
+  assert.ok(power.every((r) => r.t.game === 'power655'));
+
+  // 3. Filter by winning status ('won')
+  const won = filterTickets(rows, 'all', 'won');
+  assert.equal(won.length, 2);
+  assert.deepEqual(won.map((r) => r.t.id).sort(), ['1', '4']);
+
+  // 4. Filter by open status ('open')
+  const open = filterTickets(rows, 'all', 'open');
+  assert.equal(open.length, 2);
+  assert.deepEqual(open.map((r) => r.t.id).sort(), ['3', '6']);
+
+  // 5. Filter by settled status ('settled')
+  const settled = filterTickets(rows, 'all', 'settled');
+  assert.equal(settled.length, 5);
+  assert.deepEqual(settled.map((r) => r.t.id).sort(), ['1', '2', '4', '5', '7']);
+
+  // 6. Faceted combination: Mega 6/45 AND Won
+  const megaWon = filterTickets(rows, 'mega645', 'won');
+  assert.equal(megaWon.length, 1);
+  assert.equal(megaWon[0].t.id, '1');
+
+  // 7. Faceted combination with no matches
+  const maxWon = filterTickets(rows, 'max3d', 'won');
+  assert.equal(maxWon.length, 0);
+
+  // 8. Incremental batch pagination slicing
+  const manyRows: LedgerRow[] = Array.from({ length: 45 }, (_, i) => makeTk(String(i), 'mega645', 'settled', 'Giải Ba'));
+  const allMatching = filterTickets(manyRows, 'mega645', 'won');
+  assert.equal(allMatching.length, 45);
+
+  const batch1 = allMatching.slice(0, 20);
+  assert.equal(batch1.length, 20);
+  assert.ok(batch1.length < allMatching.length); // load more button shown
+
+  const batch2 = allMatching.slice(0, 40);
+  assert.equal(batch2.length, 40);
+  assert.ok(batch2.length < allMatching.length); // load more button shown
+
+  const batch3 = allMatching.slice(0, 60);
+  assert.equal(batch3.length, 45);
+  assert.ok(batch3.length >= allMatching.length); // load more button hidden
+});
