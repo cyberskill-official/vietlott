@@ -237,7 +237,7 @@ export function Check() {
         {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
         {hist && <History h={hist} game={game} />}
         {res && (
-          <div className={`check__res${won ? ' is-win' : ''}`} data-game={game} onClick={won ? () => setFwKey((k) => k + 1) : undefined}>
+          <div className={`check__res${won ? ' is-win' : ''}`} data-game={game}>
             {won && <Fireworks replayKey={fwKey} />}
             {res.picks.length === 1 ? (
               <div className="check__row"><span className="meta">Vé của bạn</span><Balls pick={res.picks[0].pick} mini hit={hitsOf(g, res.d.numbers)} /></div>
@@ -264,6 +264,11 @@ export function Check() {
                   : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
                 )}
               </p>
+              {won && (
+                <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}>
+                  <Icon name="sparkles" />Bắn lại pháo hoa
+                </button>
+              )}
               {won && bestWon && (
                 <button className="linkish tk__share" type="button" onClick={async (e) => {
                   e.stopPropagation(); setShareMsg('');
