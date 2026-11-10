@@ -11,6 +11,7 @@ import {
   type Lotto535Jackpot,
   type Market,
   type Mega645Jackpot,
+  monthPlan,
   type PlanSettings,
   type Power655Jackpot,
   plannedSlots,
@@ -402,6 +403,15 @@ export function pickFor(
   };
 }
 
+/** Map tickets keyed by `${game}|${draw_key}` for O(1) constant-time lookup. */
+export function ticketIndex(tickets: Ticket[]): Map<string, Ticket> {
+  const map = new Map<string, Ticket>();
+  for (const t of tickets) {
+    const k = `${t.game}|${t.draw_key}`;
+    if (!map.has(k)) map.set(k, t);
+  }
+  return map;
+}
 export type Row = {
   game: GameCode;
   slot: Slot;
@@ -417,6 +427,7 @@ function rowOf(
   g: GameCode,
   slot: Slot,
   jk: (ms: number) => Jackpots | null,
+  ticketsByKey?: Map<string, Ticket>,
 ): Row {
   if (g !== 'bingo18')
     slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
@@ -430,13 +441,16 @@ function rowOf(
           ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular
             ? ', tránh các bộ số nhiều người hay chọn'
             : '');
+  const ticket = ticketsByKey
+    ? (ticketsByKey.get(`${g}|${slot.key}`) ?? null)
+    : ticketFor(ctx, g, slot.key);
   return {
     game: g,
     slot,
     pick,
     method,
     rtp: expectedReturn(g, jk(slot.closeAt), slot.split),
-    ticket: ticketFor(ctx, g, slot.key),
+    ticket,
     jackpots: jk(slot.closeAt),
   };
 }
@@ -470,13 +484,16 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
   const jk = jackpotsAt(ctx);
   const from = `${y}-${pad(m)}-01`,
     to = `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+  const ps = planFor(ctx)(y, m);
+  const plan = monthPlan(y, m, ps, jk, ps.feePct);
+  const ticketsByKey = ticketIndex(ctx.tickets ?? []);
   const rows = GAME_ORDER.flatMap((g) =>
-    plannedSlots(g, from, to, planFor(ctx), jk).map((slot) =>
-      rowOf(ctx, g, slot, jk),
+    (plan.games[g]?.slots ?? []).map((slot) =>
+      rowOf(ctx, g, slot, jk, ticketsByKey),
     ),
   );
   const seen = new Set(rows.map((r) => `${r.game}|${r.slot.key}`));
-  for (const t of ctx.tickets)
+  for (const t of ctx.tickets ?? [])
     if (
       t.draw_date >= from &&
       t.draw_date <= to &&
@@ -749,6 +766,7 @@ export function ledger(ctx: Ctx, now: number) {
     conflict: 0,
     skipped: 0,
   };
+  const ticketsByKey = ticketIndex(ctx.tickets ?? []);
   for (const t of ctx.tickets) {
     const s = ctx.settlements[t.id];
     const at = Date.parse(t.draw_at);
@@ -782,7 +800,11 @@ export function ledger(ctx: Ctx, now: number) {
       planFor(ctx),
       jackpotsAt(ctx),
     )) {
-      if (slot.closeAt > now || slot.released || ticketFor(ctx, g, slot.key))
+      if (
+        slot.closeAt > now ||
+        slot.released ||
+        ticketsByKey.has(`${g}|${slot.key}`)
+      )
         continue;
       if (g !== 'bingo18')
         slot.expectedId = expectedIdForSlot(
