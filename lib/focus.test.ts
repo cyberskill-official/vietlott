@@ -1,0 +1,350 @@
+// Tests for focus restoration, optimistic ticket mutations, and WCAG 2.4.3 compliance.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveFocusTarget, focusElement, type FocusTarget } from './focus.ts';
+import { msFromVN } from './schedule.ts';
+import { DEFAULT_PLAN } from './planner.ts';
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
+const { todayRows, slotState } = await import('./app.ts');
+type Ticket = import('./app.ts').Ticket;
+
+// Helper to create a mock DOM element hierarchy
+class MockDOMElement {
+  tagName: string;
+  id?: string;
+  className: string;
+  attributes: Record<string, string> = {};
+  children: MockDOMElement[] = [];
+  focused = false;
+
+  constructor(tagName: string, options: { id?: string; className?: string; attributes?: Record<string, string> } = {}) {
+    this.tagName = tagName.toUpperCase();
+    this.id = options.id;
+    this.className = options.className || '';
+    this.attributes = { ...options.attributes };
+  }
+
+  appendChild(child: MockDOMElement) {
+    this.children.push(child);
+    return child;
+  }
+
+  hasAttribute(name: string): boolean {
+    return name in this.attributes;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+
+  getAttribute(name: string): string | undefined {
+    return this.attributes[name];
+  }
+
+  focus(): void {
+    this.focused = true;
+  }
+
+  querySelector(selector: string): MockDOMElement | null {
+    return matchSelector(this, selector);
+  }
+
+  getElementById(id: string): MockDOMElement | null {
+    if (this.id === id) return this;
+    for (const child of this.children) {
+      const found = child.getElementById(id);
+      if (found) return found;
+    }
+    return null;
+  }
+}
+
+function matchSelector(root: MockDOMElement, selector: string): MockDOMElement | null {
+  // Simple CSS selector matcher supporting:
+  // tag, .class, #id, [data-slot="..."], and combinations like li[data-slot="..."] or .next:not(.is-clear) .buy button
+  const parts = selector.split(/\s+/);
+  if (parts.length > 1) {
+    // descendant search
+    let currentCandidates = [root];
+    for (const part of parts) {
+      const nextCandidates: MockDOMElement[] = [];
+      for (const cand of currentCandidates) {
+        collectDescendants(cand, part, nextCandidates);
+      }
+      if (nextCandidates.length === 0) return null;
+      currentCandidates = nextCandidates;
+    }
+    return currentCandidates[0] || null;
+  }
+
+  // Single part
+  const single = parts[0];
+  const results: MockDOMElement[] = [];
+  collectDescendants(root, single, results);
+  return results[0] || null;
+}
+
+function matchesSingle(el: MockDOMElement, sel: string): boolean {
+  if (sel === 'section.split') {
+    return el.tagName === 'SECTION' && el.className.split(/\s+/).includes('split');
+  }
+  if (sel.startsWith('li[data-slot="')) {
+    const slotVal = sel.slice('li[data-slot="'.length, -2);
+    return el.tagName === 'LI' && el.attributes['data-slot'] === slotVal;
+  }
+  if (sel === '.next:not(.is-clear)') {
+    const classes = el.className.split(/\s+/);
+    return classes.includes('next') && !classes.includes('is-clear');
+  }
+  if (sel === '.next') {
+    return el.className.split(/\s+/).includes('next');
+  }
+  if (sel === '.buy') {
+    return el.className.split(/\s+/).includes('buy');
+  }
+  if (sel === '.dayrow__act') {
+    return el.className.split(/\s+/).includes('dayrow__act');
+  }
+  if (sel === '.act') {
+    return el.className.split(/\s+/).includes('act');
+  }
+  if (sel === '.status.ok' || sel === '.status') {
+    return el.className.split(/\s+/).includes('status');
+  }
+  if (sel === 'button.ghost') {
+    return el.tagName === 'BUTTON' && el.className.split(/\s+/).includes('ghost');
+  }
+  if (sel === 'button:not(.ghost)') {
+    return el.tagName === 'BUTTON' && !el.className.split(/\s+/).includes('ghost');
+  }
+  if (sel === 'button') {
+    return el.tagName === 'BUTTON';
+  }
+  if (sel === '#day-h') {
+    return el.id === 'day-h';
+  }
+  return false;
+}
+
+function collectDescendants(el: MockDOMElement, sel: string, results: MockDOMElement[]): void {
+  for (const child of el.children) {
+    if (matchesSingle(child, sel)) {
+      results.push(child);
+    }
+    collectDescendants(child, sel, results);
+  }
+}
+
+test('focusElement: sets tabindex="-1" on non-form elements and calls focus()', () => {
+  const heading = new MockDOMElement('h2', { id: 'day-h' });
+  assert.equal(heading.hasAttribute('tabindex'), false);
+  assert.equal(heading.focused, false);
+
+  const ok = focusElement(heading);
+  assert.equal(ok, true);
+  assert.equal(heading.getAttribute('tabindex'), '-1');
+  assert.equal(heading.focused, true);
+
+  // Buttons should not get tabindex="-1"
+  const button = new MockDOMElement('button');
+  focusElement(button);
+  assert.equal(button.hasAttribute('tabindex'), false);
+  assert.equal(button.focused, true);
+
+  // Null check returns false
+  assert.equal(focusElement(null), false);
+});
+
+test('resolveFocusTarget: buying a ticket in Day row focuses replacement Hoàn tác button', () => {
+  const doc = new MockDOMElement('body');
+  const row = new MockDOMElement('li', { attributes: { 'data-slot': 'power655_2026-11-10' } });
+  const actSpan = new MockDOMElement('span', { className: 'dayrow__act' });
+  const undoBtn = new MockDOMElement('button', { className: 'btn ghost sm' });
+  actSpan.appendChild(undoBtn);
+  row.appendChild(actSpan);
+  doc.appendChild(row);
+
+  const target: FocusTarget = {
+    slotId: 'power655_2026-11-10',
+    source: 'row',
+    action: 'buy',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, undoBtn);
+  assert.equal(description, 'replacement undo button in day row');
+});
+
+test('resolveFocusTarget: undoing a ticket in Day row focuses replacement Tôi đã mua button', () => {
+  const doc = new MockDOMElement('body');
+  const row = new MockDOMElement('li', { attributes: { 'data-slot': 'power655_2026-11-10' } });
+  const actSpan = new MockDOMElement('span', { className: 'dayrow__act' });
+  const buyBtn = new MockDOMElement('button', { className: 'btn ghost' });
+  actSpan.appendChild(buyBtn);
+  row.appendChild(actSpan);
+  doc.appendChild(row);
+
+  const target: FocusTarget = {
+    slotId: 'power655_2026-11-10',
+    source: 'row',
+    action: 'undo',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, buyBtn);
+  assert.equal(description, 'replacement buy button in day row');
+});
+
+test('resolveFocusTarget edge case: final planned ticket purchase unmounts next card -> focuses day heading #day-h', () => {
+  const doc = new MockDOMElement('body');
+  // Next card has unmounted or is clear (no .next:not(.is-clear) .buy button)
+  const clearNext = new MockDOMElement('section', { className: 'next is-clear' });
+  const dayHeading = new MockDOMElement('h2', { id: 'day-h' });
+  doc.appendChild(clearNext);
+  doc.appendChild(dayHeading);
+
+  const target: FocusTarget = {
+    slotId: 'power655_2026-11-10',
+    source: 'next',
+    action: 'buy',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, dayHeading);
+  assert.equal(description, 'day list heading (#day-h)');
+});
+
+test('resolveFocusTarget: non-final ticket purchase in next card focuses replacement buy button', () => {
+  const doc = new MockDOMElement('body');
+  const nextSection = new MockDOMElement('section', { className: 'next' });
+  const buyDiv = new MockDOMElement('div', { className: 'buy' });
+  const newBuyBtn = new MockDOMElement('button', { className: 'btn' });
+  buyDiv.appendChild(newBuyBtn);
+  nextSection.appendChild(buyDiv);
+  doc.appendChild(nextSection);
+
+  const target: FocusTarget = {
+    slotId: 'power655_2026-11-10',
+    source: 'next',
+    action: 'buy',
+    revert: false,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, newBuyBtn);
+  assert.equal(description, 'replacement buy button in next card');
+});
+
+test('resolveFocusTarget edge case: network mutation failure restores focus to original button', () => {
+  const doc = new MockDOMElement('body');
+  const row = new MockDOMElement('li', { attributes: { 'data-slot': 'mega645_2026-11-11' } });
+  const actSpan = new MockDOMElement('span', { className: 'dayrow__act' });
+  const originalBuyBtn = new MockDOMElement('button', { className: 'btn ghost' });
+  actSpan.appendChild(originalBuyBtn);
+  row.appendChild(actSpan);
+  doc.appendChild(row);
+
+  // Buy mutation failed: revert = true
+  const target: FocusTarget = {
+    slotId: 'mega645_2026-11-11',
+    source: 'row',
+    action: 'buy',
+    revert: true,
+  };
+
+  const { element, description } = resolveFocusTarget(target, doc as any);
+  assert.equal(element, originalBuyBtn);
+  assert.equal(description, 'original buy button in day row');
+});
+
+test('resolveFocusTarget: SplitCard batch purchase and undo focus replacement actions', () => {
+  const doc = new MockDOMElement('body');
+  const splitSection = new MockDOMElement('section', { className: 'next split' });
+  const actDiv = new MockDOMElement('div', { className: 'act' });
+  const undoBtn = new MockDOMElement('button', { className: 'btn ghost sm' });
+  actDiv.appendChild(undoBtn);
+  splitSection.appendChild(actDiv);
+  doc.appendChild(splitSection);
+
+  // On batch buy:
+  const buyTarget: FocusTarget = {
+    slotId: 'split',
+    source: 'split',
+    action: 'buy',
+    revert: false,
+  };
+  const resBuy = resolveFocusTarget(buyTarget, doc as any);
+  assert.equal(resBuy.element, undoBtn);
+
+  // Now replace undo button with buy button (simulate undo)
+  actDiv.children = [];
+  const buyBtn = new MockDOMElement('button', { className: 'btn' });
+  actDiv.appendChild(buyBtn);
+
+  const undoTarget: FocusTarget = {
+    slotId: 'split',
+    source: 'split',
+    action: 'undo',
+    revert: false,
+  };
+  const resUndo = resolveFocusTarget(undoTarget, doc as any);
+  assert.equal(resUndo.element, buyBtn);
+});
+
+test('Optimistic ticket updates: slotState transitions and final ticket unmount', () => {
+  const baseCtx = {
+    settings: { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: '2026-11-08', email: null, plan: DEFAULT_PLAN, pauseUntil: null },
+    settlements: {}, lastSync: null, history: [], jackpotRuns: [],
+    signal: { max3d: null, max3dpro: null },
+    last: { power655: { draw_id: 1421, draw_date: '2026-11-07' }, mega645: { draw_id: 1585, draw_date: '2026-11-06' } },
+    tickets: [] as Ticket[],
+  };
+
+  const now = msFromVN('2026-11-10', 10, 0); // Power655 draw day
+  const rowsBefore = todayRows(baseCtx as any, now);
+  const powerRow = rowsBefore.find((r) => r.game === 'power655');
+  assert.ok(powerRow, 'Power655 row exists for today');
+  assert.equal(slotState(powerRow, now, null), 'open');
+
+  // Optimistic buy:
+  const optimisticTicket: Ticket = {
+    id: `power655_${powerRow.slot.key}_user1`,
+    game: 'power655',
+    draw_key: powerRow.slot.key,
+    draw_date: powerRow.slot.date,
+    draw_ti: powerRow.slot.ti,
+    draw_id: powerRow.slot.expectedId ?? null,
+    draw_at: new Date(powerRow.slot.drawAt).toISOString(),
+    pick: powerRow.pick,
+    method: powerRow.method,
+    stake: 10000,
+    fee: 300,
+    confirmed_at: new Date().toISOString(),
+    actual_won: null,
+  };
+
+  const optimisticCtx = {
+    ...baseCtx,
+    tickets: [optimisticTicket],
+  };
+
+  const rowsAfter = todayRows(optimisticCtx as any, now);
+  const powerRowAfter = rowsAfter.find((r) => r.game === 'power655');
+  assert.ok(powerRowAfter?.ticket, 'Ticket is present in row');
+  assert.equal(slotState(powerRowAfter!, now, null), 'bought');
+
+  // Optimistic undo:
+  const undoneCtx = {
+    ...baseCtx,
+    tickets: optimisticCtx.tickets.filter((t) => t.id !== optimisticTicket.id),
+  };
+  const rowsUndone = todayRows(undoneCtx as any, now);
+  const powerRowUndone = rowsUndone.find((r) => r.game === 'power655');
+  assert.equal(powerRowUndone?.ticket, null);
+  assert.equal(slotState(powerRowUndone!, now, null), 'open');
+});
