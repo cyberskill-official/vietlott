@@ -1,31 +1,47 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { Session } from '@supabase/supabase-js';
-import { accountState, supabase, APP } from '@/lib/app';
+import { useEffect, useRef, useState } from 'react';
+import { APP, accountState, supabase } from '@/lib/app';
+import { Logo } from './brand-icon';
 import { openAuth } from './hooks';
 import { GoogleG, Icon } from './icons';
-import { Logo } from './brand-icon';
 import ThemeToggle, { TextSize } from './theme';
 
-const TABS = [['/', 'Lịch chơi', 'today'], ['/ket-qua', 'Kết quả', 'results'], ['/phuong-phap', 'Phương pháp', 'method'], ['/thiet-lap', 'Thiết lập', 'settings']] as const;
+const TABS = [
+  ['/', 'Lịch chơi', 'today'],
+  ['/ket-qua', 'Kết quả', 'results'],
+  ['/phuong-phap', 'Phương pháp', 'method'],
+  ['/thiet-lap', 'Thiết lập', 'settings'],
+] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const path = usePathname(); const dlg = useRef<HTMLDialogElement>(null);
-  const account = accountState(session), registered = account === 'registered';
+  const path = usePathname();
+  const dlg = useRef<HTMLDialogElement>(null);
+  const account = accountState(session),
+    registered = account === 'registered';
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     // public/sw.js: push notifications and, with no connection, today's tickets saved by Lịch chơi
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if ('serviceWorker' in navigator)
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     const open = () => dlg.current?.showModal();
     window.addEventListener('vf-auth', open);
     // Android/desktop Chrome offers installing once; keep the offer for "Cài ứng dụng" in Thiết lập (app/thiet-lap/push.tsx)
-    const keep = (e: Event) => { e.preventDefault(); (window as any).__vfInstall = e; window.dispatchEvent(new Event('vf-installable')); };
+    const keep = (e: Event) => {
+      e.preventDefault();
+      (window as any).__vfInstall = e;
+      window.dispatchEvent(new Event('vf-installable'));
+    };
     window.addEventListener('beforeinstallprompt', keep);
-    return () => { data.subscription.unsubscribe(); window.removeEventListener('vf-auth', open); window.removeEventListener('beforeinstallprompt', keep); };
+    return () => {
+      data.subscription.unsubscribe();
+      window.removeEventListener('vf-auth', open);
+      window.removeEventListener('beforeinstallprompt', keep);
+    };
   }, []);
   // Signed in and registered: the modal has done its job. Back from "Đăng nhập bằng Google" (vf-google): register without
   // asking, the player chose this app. Signed in elsewhere but not registered here: ask in the modal.
@@ -33,29 +49,83 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const fromGoogle = !!session && !!sessionStorage.getItem('vf-google');
     if (session) sessionStorage.removeItem('vf-google'); // once signed in, used or not (an account already registered keeps it otherwise)
     if (registered) dlg.current?.close();
-    else if (fromGoogle) supabase.auth.updateUser({ data: { app: APP } }).then(() => supabase.auth.refreshSession());
+    else if (fromGoogle)
+      supabase.auth
+        .updateUser({ data: { app: APP } })
+        .then(() => supabase.auth.refreshSession());
     else if (session) dlg.current?.showModal();
   }, [session, registered]);
 
   return (
     <div className="container">
+      <a href="#main-content" className="skip-link">
+        Chuyển đến nội dung chính
+      </a>
       <header className="topbar">
-        <Link className="wordmark" href="/"><Logo size={26} /><span className="wordmark__t">Vietlott Fortune</span></Link>
+        <Link className="wordmark" href="/">
+          <Logo size={26} />
+          <span className="wordmark__t">Vietlott Fortune</span>
+        </Link>
         <div className="topbar__user">
-          {session && <span className="topbar__email" title={session.user.email}>{session.user.email}</span>}
-          {session ? <button className="linkish" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
-            : session === null && <button className="btn ghost sm" type="button" onClick={openAuth}>Đăng nhập</button>}
+          {session && (
+            <span className="topbar__email" title={session.user.email}>
+              {session.user.email}
+            </span>
+          )}
+          {session ? (
+            <button
+              className="linkish"
+              type="button"
+              onClick={() => supabase.auth.signOut({ scope: 'local' })}
+            >
+              Đăng xuất
+            </button>
+          ) : (
+            session === null && (
+              <button className="btn ghost sm" type="button" onClick={openAuth}>
+                Đăng nhập
+              </button>
+            )
+          )}
           <TextSize />
           <ThemeToggle />
         </div>
       </header>
       <nav className="tabs" aria-label="Khu vực">
-        {TABS.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon name={icon} />{label}</Link>)}
+        {TABS.map(([href, label, icon]) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={path === href ? 'page' : undefined}
+          >
+            <Icon name={icon} />
+            {label}
+          </Link>
+        ))}
       </nav>
-      <main className="panel">{children}</main>
-      <dialog ref={dlg} className="modal" aria-label={account === 'unregistered' ? 'Dùng tài khoản này' : 'Đăng nhập'}>
-        <button className="iconbtn modal__x" type="button" aria-label="Đóng" onClick={() => dlg.current?.close()}><Icon name="close" /></button>
-        {account === 'unregistered' && session ? <Register email={session.user.email ?? ''} /> : <Login />}
+      <main id="main-content" tabIndex={-1} className="panel">
+        {children}
+      </main>
+      <dialog
+        ref={dlg}
+        className="modal"
+        aria-label={
+          account === 'unregistered' ? 'Dùng tài khoản này' : 'Đăng nhập'
+        }
+      >
+        <button
+          className="iconbtn modal__x"
+          type="button"
+          aria-label="Đóng"
+          onClick={() => dlg.current?.close()}
+        >
+          <Icon name="close" />
+        </button>
+        {account === 'unregistered' && session ? (
+          <Register email={session.user.email ?? ''} />
+        ) : (
+          <Login />
+        )}
       </dialog>
     </div>
   );
@@ -64,14 +134,22 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 /** A guest's empty state on pages that need an account: says what is there and opens the modal. */
 export function NeedsLogin({ text }: { text: string }) {
   return (
-    <div className="section empty"><p className="meta">{text}</p><div className="done"><button className="btn" type="button" onClick={openAuth}>Đăng nhập hoặc tạo tài khoản</button></div></div>
+    <div className="section empty">
+      <p className="meta">{text}</p>
+      <div className="done">
+        <button className="btn" type="button" onClick={openAuth}>
+          Đăng nhập hoặc tạo tài khoản
+        </button>
+      </div>
+    </div>
   );
 }
 
 /** Supabase's English auth messages, in the user's words. Anything unlisted is shown as received. */
 const AUTH_VI: Record<string, string> = {
   'Invalid login credentials': 'Email hoặc mật khẩu không đúng.',
-  'Email not confirmed': 'Email chưa được xác nhận: mở email xác nhận rồi đăng nhập lại.',
+  'Email not confirmed':
+    'Email chưa được xác nhận: mở email xác nhận rồi đăng nhập lại.',
   'User already registered': 'Email này đã có tài khoản: hãy đăng nhập.',
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
 };
@@ -80,39 +158,137 @@ const AUTH_VI: Record<string, string> = {
  *  account (Supabase links identities by confirmed email). Rejects only when the request cannot start. */
 export async function signInWithGoogle() {
   sessionStorage.setItem('vf-google', '1');
-  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } });
-  if (error) { sessionStorage.removeItem('vf-google'); throw error; }
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: location.origin + location.pathname,
+      queryParams: { prompt: 'select_account' },
+    },
+  });
+  if (error) {
+    sessionStorage.removeItem('vf-google');
+    throw error;
+  }
 }
 
-
 function Login() {
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
-  const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
   async function run(kind: 'in' | 'up') {
-    setBusy(true); setMsg('');
-    const { data, error } = kind === 'in' ? await supabase.auth.signInWithPassword({ email, password }) : await supabase.auth.signUp({ email, password, options: { data: { app: APP } } });
+    setBusy(true);
+    setMsg('');
+    const { data, error } =
+      kind === 'in'
+        ? await supabase.auth.signInWithPassword({ email, password })
+        : await supabase.auth.signUp({
+            email,
+            password,
+            options: { data: { app: APP } },
+          });
     setBusy(false);
     if (error) setMsg(error.message);
-    else if (kind === 'up' && data.user?.identities?.length === 0) setMsg('Email này đã có tài khoản ở một ứng dụng khác của chúng tôi. Hãy bấm “Đăng nhập” bằng mật khẩu của tài khoản đó, rồi bấm “Dùng tài khoản này”.');
-    else if (kind === 'up' && !data.session) setMsg('Đã tạo tài khoản. Mở email và bấm liên kết xác nhận (trang mở ra sau đó có thể trông lạ, cứ bỏ qua), rồi quay lại đây đăng nhập.');
+    else if (kind === 'up' && data.user?.identities?.length === 0)
+      setMsg(
+        'Email này đã có tài khoản ở một ứng dụng khác của chúng tôi. Hãy bấm “Đăng nhập” bằng mật khẩu của tài khoản đó, rồi bấm “Dùng tài khoản này”.',
+      );
+    else if (kind === 'up' && !data.session)
+      setMsg(
+        'Đã tạo tài khoản. Mở email và bấm liên kết xác nhận (trang mở ra sau đó có thể trông lạ, cứ bỏ qua), rồi quay lại đây đăng nhập.',
+      );
   }
   const bad = !!msg && !msg.startsWith('Đã tạo');
   return (
-    <form className="auth" onSubmit={(e) => { e.preventDefault(); run('in'); }}>
-      <div className="balls" aria-hidden="true"><span className="ball" data-game="power655">6</span><span className="ball" data-game="mega645">4</span><span className="ball" data-game="lotto535">5</span><span className="ball" data-game="max3d">3</span><span className="ball" data-game="bingo18">18</span></div>
+    <form
+      className="auth"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run('in');
+      }}
+    >
+      <div className="balls" aria-hidden="true">
+        <span className="ball" data-game="power655">
+          6
+        </span>
+        <span className="ball" data-game="mega645">
+          4
+        </span>
+        <span className="ball" data-game="lotto535">
+          5
+        </span>
+        <span className="ball" data-game="max3d">
+          3
+        </span>
+        <span className="ball" data-game="bingo18">
+          18
+        </span>
+      </div>
       <h1>Đăng nhập</h1>
       <p className="meta">Đăng nhập để lưu vé và kế hoạch của bạn.</p>
-      <button className="btn ghost google" type="button" disabled={busy} onClick={() => signInWithGoogle().catch((e) => setMsg(e.message))}><GoogleG />Đăng nhập bằng Google</button>
-      <p className="auth__or meta"><span>hoặc dùng email</span></p>
-      <p className="meta">Chưa có tài khoản? Điền email và mật khẩu (ít nhất 6 ký tự) rồi bấm “Tạo tài khoản”.</p>
-      <label className="field"><span>Email</span><input className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-      <label className="field"><span>Mật khẩu</span><input className="input" type="password" autoComplete="current-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-      {msg && <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status"><Icon name={bad ? 'alert' : 'check'} /><span>{AUTH_VI[msg] ?? msg}</span></p>}
+      <button
+        className="btn ghost google"
+        type="button"
+        disabled={busy}
+        onClick={() => signInWithGoogle().catch((e) => setMsg(e.message))}
+      >
+        <GoogleG />
+        Đăng nhập bằng Google
+      </button>
+      <p className="auth__or meta">
+        <span>hoặc dùng email</span>
+      </p>
+      <p className="meta">
+        Chưa có tài khoản? Điền email và mật khẩu (ít nhất 6 ký tự) rồi bấm “Tạo
+        tài khoản”.
+      </p>
+      <label className="field">
+        <span>Email</span>
+        <input
+          className="input"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Mật khẩu</span>
+        <input
+          className="input"
+          type="password"
+          autoComplete="current-password"
+          required
+          minLength={6}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      {msg && (
+        <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
+          <Icon name={bad ? 'alert' : 'check'} />
+          <span>{AUTH_VI[msg] ?? msg}</span>
+        </p>
+      )}
       <div className="done">
-        <button className="btn" type="submit" disabled={busy}>Đăng nhập</button>
-        <button className="btn ghost" type="button" disabled={busy} onClick={() => run('up')}>Tạo tài khoản</button>
+        <button className="btn" type="submit" disabled={busy}>
+          Đăng nhập
+        </button>
+        <button
+          className="btn ghost"
+          type="button"
+          disabled={busy}
+          onClick={() => run('up')}
+        >
+          Tạo tài khoản
+        </button>
       </div>
-      <p className="meta"><a href="/chinh-sach-rieng-tu" target="_blank" rel="noopener">Chính sách quyền riêng tư</a></p>
+      <p className="meta">
+        <a href="/chinh-sach-rieng-tu" target="_blank" rel="noopener">
+          Chính sách quyền riêng tư
+        </a>
+      </p>
     </form>
   );
 }
@@ -121,17 +297,34 @@ function Register({ email }: { email: string }) {
   const [msg, setMsg] = useState('');
   async function register() {
     const { error } = await supabase.auth.updateUser({ data: { app: APP } });
-    if (error) setMsg(error.message); else await supabase.auth.refreshSession();
+    if (error) setMsg(error.message);
+    else await supabase.auth.refreshSession();
   }
   return (
     <div className="auth">
       <h1>Dùng tài khoản này?</h1>
-      <p className="meta">Tài khoản {email} đang dùng cho một ứng dụng khác của chúng tôi. Bấm bên dưới để dùng luôn tài khoản này cho Vietlott Fortune.</p>
+      <p className="meta">
+        Tài khoản {email} đang dùng cho một ứng dụng khác của chúng tôi. Bấm bên
+        dưới để dùng luôn tài khoản này cho Vietlott Fortune.
+      </p>
       <div className="done">
-        <button className="btn" type="button" onClick={register}>Dùng tài khoản này</button>
-        <button className="btn ghost" type="button" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Đăng xuất</button>
+        <button className="btn" type="button" onClick={register}>
+          Dùng tài khoản này
+        </button>
+        <button
+          className="btn ghost"
+          type="button"
+          onClick={() => supabase.auth.signOut({ scope: 'local' })}
+        >
+          Đăng xuất
+        </button>
       </div>
-      {msg && <p className="notice is-error" role="status"><Icon name="alert" /><span>{msg}</span></p>}
+      {msg && (
+        <p className="notice is-error" role="status">
+          <Icon name="alert" />
+          <span>{msg}</span>
+        </p>
+      )}
     </div>
   );
 }
