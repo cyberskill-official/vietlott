@@ -465,6 +465,17 @@ export function parsePick(g: GameCode, text: string): Pick | null {
   if (g === 'max3d') return t.length === 1 && d3 ? { num: t[0] } : null;
   return t.length === 2 && d3 ? { a: t[0], b: t[1] } : null;
 }
+/** Detect a Vietlott game name in a pasted SMS or ticket text (e.g. "Power 6/55", "Mega 6/45", "Max 3D Pro"), or null. */
+export function parseSmsGame(text: string): GameCode | null {
+  if (/max\s*3d\s*pro\b/i.test(text)) return 'max3dpro';
+  if (/max\s*3d\s*(?:\+|plus\b)/i.test(text)) return 'max3dplus';
+  if (/max\s*3d\b/i.test(text)) return 'max3d';
+  if (/power\s*(?:6\s*[/\\-]?\s*55)?\b|\b6\s*\/\s*55\b/i.test(text)) return 'power655';
+  if (/mega\s*(?:6\s*[/\\-]?\s*45)?\b|\b6\s*\/\s*45\b/i.test(text)) return 'mega645';
+  if (/lotto\s*(?:5\s*[/\\-]?\s*35)?\b|\b5\s*\/\s*35\b/i.test(text)) return 'lotto535';
+  if (/bingo\s*18?\b/i.test(text)) return 'bingo18';
+  return null;
+}
 /** Extract a draw id from a pasted Vietlott SMS or ticket text (e.g. "Ky #01421", "Kỳ 1421", "#01421"), or null. */
 export function parseSmsDrawId(text: string): number | null {
   const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
@@ -475,6 +486,7 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
   const single = parsePick(g, text);
   if (single) return [single];
   const cleaned = text
+    .replace(/\b(?:power\s*6\s*[/\\-]?\s*55|mega\s*6\s*[/\\-]?\s*45|lotto\s*5\s*[/\\-]?\s*35|max\s*3d\s*(?:pro|\+|plus)?|bingo\s*18?)\b/gi, ' ')
     .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ')
     .replace(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)\d{3,6}\b/gi, ' ')
     .replace(/\b\d{1,3}(?:[.,]\d{3})+\s*(?:đ|d|vnđ|vnd)?\b|\b\d{4,6}\s*[dđ]\b/gi, ' ');

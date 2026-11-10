@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { GAMES, GAME_ORDER, dataGameOf } from '@/lib/schedule';
 import type { GameCode, Pick } from '@/lib/picks';
 import { settle, type Prize } from '@/lib/prizes';
-import { PICK_HINT, fmtId, fmtMoney, fmtVN, parsePicks, parseSmsDrawId, supabase } from '@/lib/app';
+import { PICK_HINT, fmtId, fmtMoney, fmtVN, parsePicks, parseSmsDrawId, parseSmsGame, supabase } from '@/lib/app';
 import { historyCheck, type BtDraw } from '@/lib/backtest';
 import { Balls, ResultBalls, hitsOf } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
@@ -22,25 +22,40 @@ export function Check() {
   const [hist, setHist] = useState<(ReturnType<typeof historyCheck> & { first: string; last: string }) | null>(null); const [busy, setBusy] = useState(false);
   const [fwKey, setFwKey] = useState(0); const [shareMsg, setShareMsg] = useState('');
   async function checkAll() {
-    const picks = parsePicks(game, text), pick = picks?.[0] ?? null; if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
+    const gTarget = parseSmsGame(text) ?? game;
+    if (gTarget !== game) setGame(gTarget);
+    const picks = parsePicks(gTarget, text), pick = picks?.[0] ?? null; if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[gTarget]}.`);
     setErr(''); setRes(null); setHist(null); setShareMsg(''); setBusy(true);
     try {
-      const g = dataGameOf(game), all: BtDraw[] = [];
+      const g = dataGameOf(gTarget), all: BtDraw[] = [];
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,prizes').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).range(from, from + 999);
         if (error) throw new Error(error.message);
         all.push(...(data ?? []).map((d) => ({ ...d, draw_at: Date.parse(d.draw_at) })));
         if ((data?.length ?? 0) < 1000 || (g === 'bingo18' && all.length >= 5000)) break;
       }
-      setHist({ ...historyCheck(game, pick, all), first: all[all.length - 1]?.draw_date ?? '', last: all[0]?.draw_date ?? '' });
+      setHist({ ...historyCheck(gTarget, pick, all), first: all[all.length - 1]?.draw_date ?? '', last: all[0]?.draw_date ?? '' });
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
   useEffect(() => {
     let live = true; setRes(null); setErr(''); setHist(null); setShareMsg('');
     supabase.from('vietlott_draws').select('draw_id,draw_at,numbers').eq('game', dataGameOf(game)).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(30)
-      .then(({ data }) => { if (live) { setDraws(data ?? []); setId(data?.[0]?.draw_id ?? null); } });
+      .then(({ data }) => {
+        if (!live) return;
+        const rows = data ?? [];
+        setDraws(rows);
+        const smsDid = parseSmsDrawId(text);
+        setId((smsDid != null && rows.some((x) => x.draw_id === smsDid) ? smsDid : rows[0]?.draw_id) ?? null);
+      });
     return () => { live = false; };
-  }, [game]);
+  }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+  function updateText(next: string) {
+    setText(next); setRes(null); setHist(null); setShareMsg('');
+    const gSms = parseSmsGame(next);
+    if (gSms && gSms !== game) { setDraws([]); setId(null); setGame(gSms); return; }
+    const smsDid = parseSmsDrawId(next);
+    if (smsDid != null && draws.some((x) => x.draw_id === smsDid)) setId(smsDid);
+  }
   function check() {
     const picks = parsePicks(game, text);
     if (!picks) return setErr(`Số chưa đúng: cần ${PICK_HINT[game]} (nhiều dãy cách nhau bằng dấu ; hoặc dán từ SMS).`);
@@ -75,11 +90,10 @@ export function Check() {
               const clip = e.clipboardData?.getData('text');
               if (clip && /[\r\n]/.test(clip)) {
                 e.preventDefault();
-                setText(clip.trim().replace(/\s*[\r\n]+\s*/g, ' ; '));
-                setRes(null); setHist(null); setShareMsg('');
+                updateText(clip.trim().replace(/\s*[\r\n]+\s*/g, ' ; '));
               }
             }}
-            onChange={(e) => { setText(e.target.value); setRes(null); setHist(null); setShareMsg(''); }} /></label>
+            onChange={(e) => updateText(e.target.value)} /></label>
         <div className="check__btns">
           <button className="btn" type="submit" disabled={!draws.length || !text.trim()}>Dò</button>
           <button className="btn ghost" type="button" disabled={busy || !text.trim()} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>

@@ -40,7 +40,7 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
 });
 
 test('parsePick: a ticket typed in by the player, or null', async () => {
-  const { parsePick, parsePicks, parseSmsDrawId, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
+  const { parsePick, parsePicks, parseSmsDrawId, parseSmsGame, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
   assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
   assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
   assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
@@ -54,6 +54,13 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
     { nums: [2, 11, 19, 25, 38, 44] },
   ]);
   const sms = 'Vietlott SMS: Power 6/55 Ky #01421 Ngay 07/11/2026 A: 05 14 27 28 33 36 10.000d B: 02 11 19 25 38 44 10.000d';
+  assert.equal(parseSmsGame(sms), 'power655');
+  assert.equal(parseSmsGame('Mega 6/45 Ky #01585 A: 03 11 19 27 38 44'), 'mega645');
+  assert.equal(parseSmsGame('Lotto 5/35 Ky #00994'), 'lotto535');
+  assert.equal(parseSmsGame('Max 3D Pro Ky #00802 A: 156 036'), 'max3dpro');
+  assert.equal(parseSmsGame('Max 3D+ Ky #01155 A: 156 036'), 'max3dplus');
+  assert.equal(parseSmsGame('Max 3D Ky #01155 A: 516'), 'max3d');
+  assert.equal(parseSmsGame('Bingo18 Ky #195112: 4'), 'bingo18');
   assert.equal(parseSmsDrawId(sms), 1421);
   assert.deepEqual(parsePicks('power655', sms), [
     { nums: [5, 14, 27, 28, 33, 36] },

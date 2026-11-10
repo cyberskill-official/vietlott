@@ -35,17 +35,32 @@ test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => 
   await page.getByRole('button', { name: /^Mega 6\/45/ }).click(); await expect(page.getByText(/Mới nhất: kỳ #/)).toBeVisible();
 });
 
-test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1', async ({ page }) => {
+test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1, and multi-line SMS settles Dãy A & B', async ({ page }) => {
   await page.goto('/ket-qua');
   await expect(page.getByText(/Tự động cập nhật mỗi 30 phút sau giờ quay/)).toBeVisible();
   const latest = page.locator('.latest .ball:not(.special)'); await expect(latest.nth(5)).toBeVisible();
-  const nums = (await latest.allTextContents()).slice(0, 6).join(' ');
+  const balls = (await latest.allTextContents()).slice(0, 6);
+  const nums = balls.join(' ');
   await expect(page.locator('.check select').nth(1).locator('option')).not.toHaveCount(0);
   await page.locator('.check input').fill(nums); await page.getByRole('button', { name: 'Dò', exact: true }).click();
   await expect(page.locator('.check__verdict')).toContainText('Jackpot 1');
   await expect(page.locator('.check__res.is-win .fw')).toBeAttached();
   await page.getByRole('button', { name: 'Khoe vé trúng' }).click();
   await expect(page.getByText(/Đã tải ảnh vé trúng về máy/)).toBeVisible();
+
+  // Multi-line SMS format: Dãy A matches first 3 numbers (50.000 đ), Dãy B matches all 6
+  const allDrawn = new Set((await page.locator('.latest .ball').allTextContents()).map((x) => x.replace('ĐB', '').trim()));
+  const misses: string[] = [];
+  for (let i = 1; i <= 55 && misses.length < 3; i++) {
+    const s = String(i).padStart(2, '0');
+    if (!allDrawn.has(s)) misses.push(s);
+  }
+  const lineA = [...balls.slice(0, 3), ...misses].join(' ');
+  await page.locator('.check input').fill(`Power 6/55 A: ${lineA} 10.000đ B: ${nums} 10.000đ`);
+  await page.getByRole('button', { name: 'Dò', exact: true }).click();
+  await expect(page.getByText('Dãy A')).toBeVisible();
+  await expect(page.getByText('Dãy B')).toBeVisible();
+  await expect(page.locator('.check__verdict')).toContainText('Trúng 2/2 dãy');
 });
 
 test('sign-in dialog offers Google and email', async ({ page }) => {
