@@ -47,6 +47,9 @@ Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, 
 ```bash
 set -a; . ./.env.local; set +a
 npm run dev                              # web app on http://localhost:3000
+npm run lint                             # static analysis: Biome (TS/JS) and Ruff (Python)
+npm run format                           # format files: Biome and Ruff
+npm run check                            # check format and lint: Biome and Ruff
 npm test                                 # picks, schedule, planner, ledger, prizes, state machines
 npm run e2e                              # browser tests (Playwright): a signed-out visitor on phone and desktop, prod build
 python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
@@ -90,7 +93,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 | Phone notifications on this device | loading, unsupported, ios (add to home screen first), denied, off, on | `State` in `app/thiet-lap/push.tsx` |
 | The plan wizard | saved ↔ changed (the sticky "Áp dụng kế hoạch" bar) | `dirty` in `app/thiet-lap/page.tsx` |
 
-`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (18 checks) covers RLS and `vietlott_delete_me()`.
+`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (19 checks) covers RLS and `vietlott_delete_me()`.
 
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).
@@ -206,7 +209,7 @@ Each has one function or type that answers "what state is this in now?". Change 
   - One message per user per crawl, to that user's `vietlott_settings.email`, with only the alerts new since the last
     run (`summary.alerts`): their wins, the Lotto split-draw warning, and "sắp có ngày chia giải" once the Lotto jackpot reaches 11 tỷ (with how
     much to set aside for the plan's split-day tickets; Lịch chơi shows the same notice).
-  - Operator alerts go only to emails in `vietlott_members`: results missing after 3 h, source conflicts, and
+  - Operator alerts go only to verified accounts in `vietlott_admin_owners` (joining `auth.users` with `vietlott_members`): results missing after 3 h, source conflicts, and
     prize-table mismatches (a fixed tier of Power, Mega or Lotto paid ≠ `PRIZES`, last 3 draws, Lotto split days
     excluded; `prize_mismatches`).
   - Add a member: `supabase db query --linked --project-ref lvnzcwjxreamelewdwql "insert into vietlott_members values ('x@y');"`.
@@ -223,7 +226,7 @@ Each has one function or type that answers "what state is this in now?". Change 
     anon key and reads through `vietlott_calendar(token)` (security definer: plan settings and the newest jackpots,
     nothing else). Calendar apps re-read it every few hours.
 - **Branch and pull request checks** (`checks.yml`): runs on pushes to `main`, pull requests, and manual dispatch.
-  Verifies unit tests, types, standalone production build (`npm run build`), crawler and reminder selftests, then `npm run e2e`
+  Verifies Biome lint (`npm run lint:ts`), unit tests, types, standalone production build (`npm run build`), Ruff lint (`npm run lint:py`), crawler and reminder selftests, then `npm run e2e`
   against a production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). Top-level concurrency cancels superseded
   pull request runs while ensuring `main` runs never cancel in progress (`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`).
   No signed-in flows: a test account in the live project would show up in shared numbers.

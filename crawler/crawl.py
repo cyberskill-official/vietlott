@@ -14,33 +14,54 @@ GitHub mirrors were retired in 11/2026 after cross-checking the full history aga
 Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY (+ RESEND_FROM): alerts go to each user's settings.email.
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
 """
-import os, sys, json, datetime, hashlib, collections, argparse, re, time, concurrent.futures
+
+import os, sys, json, datetime, hashlib, collections, argparse, re, urllib.parse
 import requests
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
-GAMES = ('power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18')
-WEEKDAYS = {'power655': {1, 3, 5}, 'mega645': {2, 4, 6}, 'max3d': {0, 2, 4}, 'max3dpro': {1, 3, 5}, 'lotto535': {0, 1, 2, 3, 4, 5, 6}}  # Monday = 0
-DRAW_TIME = {'power655': '18:00', 'mega645': '18:00', 'max3d': '18:00', 'max3dpro': '18:00'}
-BINGO_REF = (datetime.date(2026, 11, 7), 194944, 159)  # (date, first id of that day, draws per day); id -> time mapping is an estimate
+GAMES = ("power655", "mega645", "lotto535", "max3d", "max3dpro", "bingo18")
+WEEKDAYS = {
+    "power655": {1, 3, 5},
+    "mega645": {2, 4, 6},
+    "max3d": {0, 2, 4},
+    "max3dpro": {1, 3, 5},
+    "lotto535": {0, 1, 2, 3, 4, 5, 6},
+}  # Monday = 0
+DRAW_TIME = {"power655": "18:00", "mega645": "18:00", "max3d": "18:00", "max3dpro": "18:00"}
+BINGO_REF = (
+    datetime.date(2026, 11, 7),
+    194944,
+    159,
+)  # (date, first id of that day, draws per day); id -> time mapping is an estimate
 
 
 # ----------------------------------------------------------------------------- validation / normalisation
 def normalise(game, raw):
     """Return canonical numbers for a draw row, or None if the row is malformed (malformed rows are dropped, never fixed)."""
-    res = raw.get('result')
-    if game in ('max3d', 'max3dpro'):
-        keys = ('Giải Đặc biệt', 'Giải Nhất', 'Giải Nhì', 'Giải ba')
-        if not isinstance(res, dict) or not all(k in res for k in keys): return None
+    res = raw.get("result")
+    if game in ("max3d", "max3dpro"):
+        keys = ("Giải Đặc biệt", "Giải Nhất", "Giải Nhì", "Giải ba")
+        if not isinstance(res, dict) or not all(k in res for k in keys):
+            return None
         nums = [x for k in keys for x in res[k]]
         return nums if len(nums) == 20 and all(len(x) == 3 and x.isdigit() for x in nums) else None
-    if not isinstance(res, list): return None
-    if game == 'power655':
-        return sorted(res[:6]) + [res[6]] if len(res) == 7 and len(set(res[:6])) == 6 and all(1 <= x <= 55 for x in res) and res[6] not in res[:6] else None
-    if game == 'mega645':
+    if not isinstance(res, list):
+        return None
+    if game == "power655":
+        return (
+            sorted(res[:6]) + [res[6]]
+            if len(res) == 7 and len(set(res[:6])) == 6 and all(1 <= x <= 55 for x in res) and res[6] not in res[:6]
+            else None
+        )
+    if game == "mega645":
         return sorted(res) if len(res) == 6 and len(set(res)) == 6 and all(1 <= x <= 45 for x in res) else None
-    if game == 'lotto535':
-        return sorted(res[:5]) + [res[5]] if len(res) == 6 and len(set(res[:5])) == 5 and all(1 <= x <= 35 for x in res[:5]) and 1 <= res[5] <= 12 else None
-    if game == 'bingo18':
+    if game == "lotto535":
+        return (
+            sorted(res[:5]) + [res[5]]
+            if len(res) == 6 and len(set(res[:5])) == 5 and all(1 <= x <= 35 for x in res[:5]) and 1 <= res[5] <= 12
+            else None
+        )
+    if game == "bingo18":
         return list(res) if len(res) == 3 and all(1 <= x <= 6 for x in res) else None
 
 
@@ -49,28 +70,38 @@ def bingo_ref(rows):
     highest id + 1. Ids run on across breaks (Tết) while the days off have no draws, so this re-anchors after a break; a draw
     missing at either end of the boundary just leaves the previous anchor in force. rows: [{'draw_id', 'draw_date'}]."""
     by = collections.defaultdict(list)
-    for r in rows: by[str(r['draw_date'])].append(r['draw_id'])
-    days = sorted(by); ref = None
+    for r in rows:
+        by[str(r["draw_date"])].append(r["draw_id"])
+    days = sorted(by)
+    ref = None
     for a, b in zip(days, days[1:]):
-        if min(by[b]) == max(by[a]) + 1: ref = (b, min(by[b]))
+        if min(by[b]) == max(by[a]) + 1:
+            ref = (b, min(by[b]))
     return ref
 
 
 def draw_time(game, draw_id, date, ref=None):
-    if game == 'lotto535': return '13:00' if draw_id % 2 == 1 else '21:00'   # observed pattern; override from an official source when available
-    if game == 'bingo18':
+    if game == "lotto535":
+        return (
+            "13:00" if draw_id % 2 == 1 else "21:00"
+        )  # observed pattern; override from an official source when available
+    if game == "bingo18":
         ref_date, ref_first, per_day = BINGO_REF
-        if ref and datetime.date.fromisoformat(ref[0]) <= date: ref_date, ref_first = datetime.date.fromisoformat(ref[0]), ref[1]
-        off = draw_id - (ref_first + per_day * (date - ref_date).days); k = max(0, min(per_day - 1, off))
-        m = 6 * 60 + 6 + 6 * k; return f'{m // 60:02d}:{m % 60:02d}'  # first draw 06:06 (see lib/schedule.ts)
+        if ref and datetime.date.fromisoformat(ref[0]) <= date:
+            ref_date, ref_first = datetime.date.fromisoformat(ref[0]), ref[1]
+        off = draw_id - (ref_first + per_day * (date - ref_date).days)
+        k = max(0, min(per_day - 1, off))
+        m = 6 * 60 + 6 + 6 * k
+        return f"{m // 60:02d}:{m % 60:02d}"  # first draw 06:06 (see lib/schedule.ts)
     return DRAW_TIME[game]
 
 
 def canon(game, nums):
     """Order-insensitive form where order carries no prize meaning: within each Max 3D tier (and the ĐB pair of Max 3D, not of Pro,
     whose ĐB order is the giải phụ). Sources list a tier's numbers in different orders; that must not count as a conflict."""
-    if game not in ('max3d', 'max3dpro') or len(nums) != 20: return nums
-    db = sorted(nums[:2]) if game == 'max3d' else nums[:2]
+    if game not in ("max3d", "max3dpro") or len(nums) != 20:
+        return nums
+    db = sorted(nums[:2]) if game == "max3d" else nums[:2]
     return db + sorted(nums[2:6]) + sorted(nums[6:12]) + sorted(nums[12:20])
 
 
@@ -78,16 +109,24 @@ def consensus(observations, game=None):
     """observations: {source: {'date','numbers'}} -> (status, winning_obs, note).
     'verified' needs >= 2 agreeing independent sources; a single source gives 'single' (provisional)."""
     votes = collections.defaultdict(list)
-    observations = {s: {**o, 'numbers': canon(game, o['numbers'])} for s, o in observations.items()}
-    for src, o in observations.items(): votes[(json.dumps(o['numbers']), o['date'].isoformat())].append(src)
-    best_key = max(votes, key=lambda k: len(votes[k])); best = observations[votes[best_key][0]]
-    official = [s for s in observations if s.startswith('official:')]
-    if official:  # vietlott.vn is the issuer: it settles any disagreement among scrapers (that is what manual entry is for)
-        others = [f'{v}: {k[0]} {k[1]}' for k, v in votes.items() if official[0] not in v]
-        return 'official', observations[official[0]], ('Nguồn khác lệch, lấy theo vietlott.vn: ' + ' | '.join(others)) if others else None
+    observations = {s: {**o, "numbers": canon(game, o["numbers"])} for s, o in observations.items()}
+    for src, o in observations.items():
+        votes[(json.dumps(o["numbers"]), o["date"].isoformat())].append(src)
+    best_key = max(votes, key=lambda k: len(votes[k]))
+    best = observations[votes[best_key][0]]
+    official = [s for s in observations if s.startswith("official:")]
+    if (
+        official
+    ):  # vietlott.vn is the issuer: it settles any disagreement among scrapers (that is what manual entry is for)
+        others = [f"{v}: {k[0]} {k[1]}" for k, v in votes.items() if official[0] not in v]
+        return (
+            "official",
+            observations[official[0]],
+            ("Nguồn khác lệch, lấy theo vietlott.vn: " + " | ".join(others)) if others else None,
+        )
     if len(votes) > 1:
-        return 'conflict', best, 'Nguồn mâu thuẫn: ' + ' | '.join(f'{v}: {k[0]} {k[1]}' for k, v in votes.items())
-    return ('verified' if len(votes[best_key]) >= 2 else 'single'), best, None
+        return "conflict", best, "Nguồn mâu thuẫn: " + " | ".join(f"{v}: {k[0]} {k[1]}" for k, v in votes.items())
+    return ("verified" if len(votes[best_key]) >= 2 else "single"), best, None
 
 
 # ----------------------------------------------------------------------------- online web sources
@@ -96,26 +135,78 @@ def consensus(observations, game=None):
 #                up to that date (Lotto: both 13:00 and 21:00).
 # html:minhngoc  xosominhngoc.net.vn: /kqxs-{slug} and /kqxs-{slug}-ngay-DD-MM-YYYY for all 6 games (all 159 Bingo18 draws/day).
 # html:minhchinh minhchinh.com: /kqxs-bingo18-ngay-DD-MM-YYYY (15 latest), /ajax/?view=ketqua&id=bingo18&page=P (10/page), /kqxs-bingo18-ky-<id>.
-XSKT_DAYS = os.environ.get('XSKT_DAYS', '30')  # 30 | 90 | 100 | 200; larger only for a one-off backfill (with REREAD)
-XSKT_SLUG = {'power655': 'xspower', 'mega645': 'xsmega645', 'lotto535': 'xslotto-5-35', 'max3d': 'xsmax3d', 'max3dpro': 'xsmax3dpro'}
-XSKT = {g: f'https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay' for g, p in XSKT_SLUG.items()}
-KQDT_SLUG = {'power655': 'power-655', 'mega645': 'mega-6-45', 'lotto535': 'lotto-535', 'max3d': 'max-3d', 'max3dpro': 'max3d-pro'}
-MINHNGOC_SLUG = {'power655': 'power-655', 'mega645': 'mega-645', 'lotto535': 'lotto-535', 'max3d': 'max3d', 'max3dpro': 'max3d-pro', 'bingo18': 'bingo18'}
-WEB_UA = 'Mozilla/5.0 (compatible; vietlott-fortune/1.0; personal results checker)'
-FIRST_DRAW = {'power655': datetime.date(2017, 8, 1), 'mega645': datetime.date(2016, 7, 20), 'lotto535': datetime.date(2025, 6, 29), 'max3d': datetime.date(2019, 4, 22), 'max3dpro': datetime.date(2021, 9, 14)}
-KQDT_TIERS = {'Độc đắc': 'J.pot', 'Giải nhất': 'G.1', 'Giải nhì': 'G.2', 'Giải ba': 'G.3', 'Giải tư': 'G.4', 'Giải năm': 'G.5', 'Giải KK': 'KK'}
+XSKT_DAYS = os.environ.get("XSKT_DAYS", "30")  # 30 | 90 | 100 | 200; larger only for a one-off backfill (with REREAD)
+XSKT_SLUG = {
+    "power655": "xspower",
+    "mega645": "xsmega645",
+    "lotto535": "xslotto-5-35",
+    "max3d": "xsmax3d",
+    "max3dpro": "xsmax3dpro",
+}
+XSKT = {g: f"https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay" for g, p in XSKT_SLUG.items()}
+KQDT_SLUG = {
+    "power655": "power-655",
+    "mega645": "mega-6-45",
+    "lotto535": "lotto-535",
+    "max3d": "max-3d",
+    "max3dpro": "max3d-pro",
+}
+MINHNGOC_SLUG = {
+    "power655": "power-655",
+    "mega645": "mega-645",
+    "lotto535": "lotto-535",
+    "max3d": "max3d",
+    "max3dpro": "max3d-pro",
+    "bingo18": "bingo18",
+}
+WEB_UA = "Mozilla/5.0 (compatible; vietlott-fortune/1.0; personal results checker)"
+FIRST_DRAW = {
+    "power655": datetime.date(2017, 8, 1),
+    "mega645": datetime.date(2016, 7, 20),
+    "lotto535": datetime.date(2025, 6, 29),
+    "max3d": datetime.date(2019, 4, 22),
+    "max3dpro": datetime.date(2021, 9, 14),
+}
+KQDT_TIERS = {
+    "Độc đắc": "J.pot",
+    "Giải nhất": "G.1",
+    "Giải nhì": "G.2",
+    "Giải ba": "G.3",
+    "Giải tư": "G.4",
+    "Giải năm": "G.5",
+    "Giải KK": "KK",
+}
 
 
-def xskt_url(game, date): return f'https://xskt.com.vn/{XSKT_SLUG[game]}/ngay-{date.day}-{date.month}-{date.year}'
-def kqdt_url(game, date): return f'https://www.ketquadientoan.com/ket-qua-xo-so-dien-toan-{KQDT_SLUG[game]}/{date:%d-%m-%Y}.html'
+def xskt_url(game, date):
+    return f"https://xskt.com.vn/{XSKT_SLUG[game]}/ngay-{date.day}-{date.month}-{date.year}"
+
+
+def kqdt_url(game, date):
+    return f"https://www.ketquadientoan.com/ket-qua-xo-so-dien-toan-{KQDT_SLUG[game]}/{date:%d-%m-%Y}.html"
+
+
 def minhngoc_url(game, date=None):
-    s = MINHNGOC_SLUG[game]; return f'https://xosominhngoc.net.vn/kqxs-{s}-ngay-{date:%d-%m-%Y}' if date else f'https://xosominhngoc.net.vn/kqxs-{s}'
+    s = MINHNGOC_SLUG[game]
+    return (
+        f"https://xosominhngoc.net.vn/kqxs-{s}-ngay-{date:%d-%m-%Y}"
+        if date
+        else f"https://xosominhngoc.net.vn/kqxs-{s}"
+    )
+
+
 def minhchinh_bingo_url(date=None, draw_id=None, page=None):
-    if page: return f'https://www.minhchinh.com/ajax/?view=ketqua&id=bingo18&page={page}'
-    return f'https://www.minhchinh.com/kqxs-bingo18-ky-{draw_id}' if draw_id else f'https://www.minhchinh.com/kqxs-bingo18-ngay-{date:%d-%m-%Y}'
+    if page:
+        return f"https://www.minhchinh.com/ajax/?view=ketqua&id=bingo18&page={page}"
+    return (
+        f"https://www.minhchinh.com/kqxs-bingo18-ky-{draw_id}"
+        if draw_id
+        else f"https://www.minhchinh.com/kqxs-bingo18-ngay-{date:%d-%m-%Y}"
+    )
 
 
-def _vnd(x): return int(re.sub(r'[.,]', '', x))
+def _vnd(x):
+    return int(re.sub(r"[.,]", "", x))
 
 
 def parse_xskt(game, page):
@@ -124,63 +215,107 @@ def parse_xskt(game, page):
     out = {}
     for block in page.split('class="kmt"')[1:]:
         m = re.match(r'[^#]*?/ngay-(\d{1,2})-(\d{1,2})-(\d{4})"[^#]*#0*(\d+)', block)
-        if not m: continue
-        date = datetime.date(int(m[3]), int(m[2]), int(m[1])); did = int(m[4])
-        if game in ('max3d', 'max3dpro'):
+        if not m:
+            continue
+        date = datetime.date(int(m[3]), int(m[2]), int(m[1]))
+        did = int(m[4])
+        if game in ("max3d", "max3dpro"):
             pairs = re.findall(r'<b(?: class="red")?>(\d{3}) (\d{3})</b>', block)
-            if game == 'max3dpro':
-                if len(pairs) != 11 or pairs[1] != pairs[0][::-1]: continue  # 2nd row is the reversed ĐB (giải phụ), not a result
+            if game == "max3dpro":
+                if len(pairs) != 11 or pairs[1] != pairs[0][::-1]:
+                    continue  # 2nd row is the reversed ĐB (giải phụ), not a result
                 pairs = pairs[:1] + pairs[2:]
             nums = [x for p in pairs for x in p]
-            if len(nums) != 20: continue
-            out[did] = {'date': date, 'numbers': nums}; continue
-        r = re.search(r'<em>([\d ]+?)(?: ?<span>(\d+)</span>)?</em>', block)
-        if not r: continue
+            if len(nums) != 20:
+                continue
+            out[did] = {"date": date, "numbers": nums}
+            continue
+        r = re.search(r"<em>([\d ]+?)(?: ?<span>(\d+)</span>)?</em>", block)
+        if not r:
+            continue
         main = [int(x) for x in r[1].split()]
-        if game == 'lotto535':
-            raw = {'result': main + [int(r[2])]} if r[2] else {}
-            hm = re.search(r'\((\d+)h\)', block[:300])   # '#00983 (13h)': the hour must match the id parity (odd = 13:00)
-            if not hm or draw_time(game, did, date) != f'{hm[1]}:00': continue
-        elif game == 'power655':
+        if game == "lotto535":
+            raw = {"result": main + [int(r[2])]} if r[2] else {}
+            hm = re.search(
+                r"\((\d+)h\)", block[:300]
+            )  # '#00983 (13h)': the hour must match the id parity (odd = 13:00)
+            if not hm or draw_time(game, did, date) != f"{hm[1]}:00":
+                continue
+        elif game == "power655":
             jp2 = re.search(r'Số JP2</td><td class="megaresult">(\d+)<', block)
-            raw = {'result': main + [int(jp2[1])]} if jp2 else {}
-        else: raw = {'result': main}
+            raw = {"result": main + [int(jp2[1])]} if jp2 else {}
+        else:
+            raw = {"result": main}
         nums = normalise(game, raw)
-        if nums is None: continue
-        tiers = re.findall(r'<tr><td>([^<]+)</td><td>.*?</td><td><(?:b|em)>([\d,]+)</(?:b|em)></td><td>(?:<em>)?([\d,]+)', block)
-        prizes = [{'tier': t, 'winners': _vnd(w), 'value': _vnd(v)} for t, w, v in tiers]
+        if nums is None:
+            continue
+        tiers = re.findall(
+            r"<tr><td>([^<]+)</td><td>.*?</td><td><(?:b|em)>([\d,]+)</(?:b|em)></td><td>(?:<em>)?([\d,]+)", block
+        )
+        prizes = [{"tier": t, "winners": _vnd(w), "value": _vnd(v)} for t, w, v in tiers]
         # the J.pot cell is the pot only when nobody won it (otherwise the per-winner share); kqdt states the pot explicitly
-        out[did] = {'date': date, 'numbers': nums, 'prizes': prizes or None, 'jackpot': prizes[0]['value'] if prizes and prizes[0]['tier'] == 'J.pot' and prizes[0]['winners'] == 0 else None}
-    cur = re.search(r'Jackpot [^<]*? hiện tại: <strong>([\d,]+)', page)
+        out[did] = {
+            "date": date,
+            "numbers": nums,
+            "prizes": prizes or None,
+            "jackpot": prizes[0]["value"]
+            if prizes and prizes[0]["tier"] == "J.pot" and prizes[0]["winners"] == 0
+            else None,
+        }
+    cur = re.search(r"Jackpot [^<]*? hiện tại: <strong>([\d,]+)", page)
     return out, (_vnd(cur[1]) if cur else None)
 
 
 def parse_kqdt(game, page):
     """-> {draw_id: {'date','numbers','prizes'?, 'jackpot'?}} for every 'Kỳ vé' block on a ketquadientoan.com page. Malformed blocks are dropped."""
     out = {}
-    for block in page.split('Kỳ vé #')[1:]:
-        h = re.match(r'0*(\d+) \|[^<]*?(\d{2})/(\d{2})/(\d{4})(?: - (\d{2})H)?', block)
-        if not h: continue
-        did = int(h[1]); date = datetime.date(int(h[4]), int(h[3]), int(h[2]))
-        if game in ('max3d', 'max3dpro'):
-            tds = [re.findall(r'<span>(\d)</span>', td) for td in re.findall(r'class="max3d_number[^"]*">(.*?)</td>', block, re.S)]
-            groups = [[''.join(d[i:i + 3]) for i in range(0, len(d), 3)] for d in tds]
-            if game == 'max3dpro':
-                if len(groups) != 5 or groups[1] != groups[0][::-1]: continue  # "ĐB Phụ" row = reversed ĐB, not a result
+    for block in page.split("Kỳ vé #")[1:]:
+        h = re.match(r"0*(\d+) \|[^<]*?(\d{2})/(\d{2})/(\d{4})(?: - (\d{2})H)?", block)
+        if not h:
+            continue
+        did = int(h[1])
+        date = datetime.date(int(h[4]), int(h[3]), int(h[2]))
+        if game in ("max3d", "max3dpro"):
+            tds = [
+                re.findall(r"<span>(\d)</span>", td)
+                for td in re.findall(r'class="max3d_number[^"]*">(.*?)</td>', block, re.S)
+            ]
+            groups = [["".join(d[i : i + 3]) for i in range(0, len(d), 3)] for d in tds]
+            if game == "max3dpro":
+                if len(groups) != 5 or groups[1] != groups[0][::-1]:
+                    continue  # "ĐB Phụ" row = reversed ĐB, not a result
                 groups = groups[:1] + groups[2:]
             nums = [x for g in groups for x in g]
-            if len(groups) != 4 or len(nums) != 20 or not all(len(x) == 3 for x in nums): continue
-            out[did] = {'date': date, 'numbers': nums}; continue
+            if len(groups) != 4 or len(nums) != 20 or not all(len(x) == 3 for x in nums):
+                continue
+            out[did] = {"date": date, "numbers": nums}
+            continue
         balls = [int(x) for x in re.findall(r'<span class="ball [^"]*">(\d+)</span>', block)]
-        if len(balls) != {'power655': 7, 'mega645': 6, 'lotto535': 6}[game]: continue
-        if game == 'lotto535' and draw_time(game, did, date) != f'{h[5]}:00': continue
-        nums = normalise(game, {'result': balls})
-        if nums is None: continue
-        jp = re.search(r'(?:Độc đắc|Jackpot|Jackpot 1): (?:</td>\s*<td[^>]*><span[^>]*>)?([\d.,]+) đồng', block)  # the pot for this draw
-        o = {'date': date, 'numbers': nums, 'jackpot': _vnd(jp[1]) if jp else None}
-        if game == 'lotto535':
-            rows = [re.match(r'\s*<td align="left"[^>]*>([^<]+)</td>.*<td align="center">([\d.,]+)</td>\s*<td align="right">(?:<span>)?([\d.,]+)đ', tr, re.S) for tr in re.findall(r'<tr>(.*?)</tr>', block, re.S)]
-            o['prizes'] = [{'tier': KQDT_TIERS[m[1]], 'winners': _vnd(m[2]), 'value': _vnd(m[3])} for m in rows if m and m[1] in KQDT_TIERS] or None  # row-scoped: a malformed row is dropped, never merged into the next
+        if len(balls) != {"power655": 7, "mega645": 6, "lotto535": 6}[game]:
+            continue
+        if game == "lotto535" and draw_time(game, did, date) != f"{h[5]}:00":
+            continue
+        nums = normalise(game, {"result": balls})
+        if nums is None:
+            continue
+        jp = re.search(
+            r"(?:Độc đắc|Jackpot|Jackpot 1): (?:</td>\s*<td[^>]*><span[^>]*>)?([\d.,]+) đồng", block
+        )  # the pot for this draw
+        o = {"date": date, "numbers": nums, "jackpot": _vnd(jp[1]) if jp else None}
+        if game == "lotto535":
+            rows = [
+                re.match(
+                    r'\s*<td align="left"[^>]*>([^<]+)</td>.*<td align="center">([\d.,]+)</td>\s*<td align="right">(?:<span>)?([\d.,]+)đ',
+                    tr,
+                    re.S,
+                )
+                for tr in re.findall(r"<tr>(.*?)</tr>", block, re.S)
+            ]
+            o["prizes"] = [
+                {"tier": KQDT_TIERS[m[1]], "winners": _vnd(m[2]), "value": _vnd(m[3])}
+                for m in rows
+                if m and m[1] in KQDT_TIERS
+            ] or None  # row-scoped: a malformed row is dropped, never merged into the next
         out[did] = o
     return out
 
@@ -190,23 +325,28 @@ def parse_minhngoc(game, page):
     Checks Lotto 5/35's hour against draw_id parity and Bingo18's printed sum against the 3 dice; malformed cards are dropped."""
     out = {}
     for block in page.split('<article class="vk ')[1:]:
-        h = re.search(r'Mở thưởng (?:(\d+) giờ, )?[^<]*?ngày (\d{2})/(\d{2})/(\d{4})</p>.*?#0*(\d+)</b>', block, re.S)
-        if not h: continue
+        h = re.search(r"Mở thưởng (?:(\d+) giờ, )?[^<]*?ngày (\d{2})/(\d{2})/(\d{4})</p>.*?#0*(\d+)</b>", block, re.S)
+        if not h:
+            continue
         did, date = int(h[5]), datetime.date(int(h[4]), int(h[3]), int(h[2]))
-        if game in ('max3d', 'max3dpro'):
+        if game in ("max3d", "max3dpro"):
             tb = re.search(r'<table class="vk-bo">.*?<tbody>(.*?)</tbody>', block, re.S)
-            nums = re.findall(r'<span>(\d{3})</span>', tb[1]) if tb else []
-            if len(nums) == 20: out[did] = {'date': date, 'numbers': nums}
+            nums = re.findall(r"<span>(\d{3})</span>", tb[1]) if tb else []
+            if len(nums) == 20:
+                out[did] = {"date": date, "numbers": nums}
             continue
         ul = re.search(r'<ul class="vk-bong">(.*?)</ul>', block, re.S)
-        balls = [int(x) for x in re.findall(r'<li[^>]*>(\d+)</li>', ul[1])] if ul else []
-        nums = normalise(game, {'result': balls})
-        if nums is None: continue
-        if game == 'lotto535' and (not h[1] or draw_time(game, did, date) != f'{int(h[1]):02d}:00'): continue
-        if game == 'bingo18':
-            sm = re.search(r'Tổng 3 số:\s*(\d+)', block)
-            if not sm or sum(nums) != int(sm[1]): continue
-        out[did] = {'date': date, 'numbers': nums}
+        balls = [int(x) for x in re.findall(r"<li[^>]*>(\d+)</li>", ul[1])] if ul else []
+        nums = normalise(game, {"result": balls})
+        if nums is None:
+            continue
+        if game == "lotto535" and (not h[1] or draw_time(game, did, date) != f"{int(h[1]):02d}:00"):
+            continue
+        if game == "bingo18":
+            sm = re.search(r"Tổng 3 số:\s*(\d+)", block)
+            if not sm or sum(nums) != int(sm[1]):
+                continue
+        out[did] = {"date": date, "numbers": nums}
     return out
 
 
@@ -215,57 +355,82 @@ def parse_minhchinh_bingo(page):
     ajax page: 10 draws/page; per-draw page /kqxs-bingo18-ky-<id>). Checks the printed sum against the 3 dice."""
     out = {}
     for block in page.split('class="keno_header"')[1:]:
-        m = re.search(r'class="kq_ky"[^>]*>#0*(\d+)</a>.*?<span class="kq_ngay">(\d{2})/(\d{2})/(\d{4})</span>.*?id="ball_1">(\d+)</span><span class="keno_ball" id="ball_2">(\d+)</span><span class="keno_ball" id="ball_3">(\d+)</span>.*?TỔNG\s*(\d+)', block, re.S)
-        if not m: continue
-        nums = normalise('bingo18', {'result': [int(m[5]), int(m[6]), int(m[7])]})
-        if nums is None or sum(nums) != int(m[8]): continue
-        out[int(m[1])] = {'date': datetime.date(int(m[4]), int(m[3]), int(m[2])), 'numbers': nums}
+        m = re.search(
+            r'class="kq_ky"[^>]*>#0*(\d+)</a>.*?<span class="kq_ngay">(\d{2})/(\d{2})/(\d{4})</span>.*?id="ball_1">(\d+)</span><span class="keno_ball" id="ball_2">(\d+)</span><span class="keno_ball" id="ball_3">(\d+)</span>.*?TỔNG\s*(\d+)',
+            block,
+            re.S,
+        )
+        if not m:
+            continue
+        nums = normalise("bingo18", {"result": [int(m[5]), int(m[6]), int(m[7])]})
+        if nums is None or sum(nums) != int(m[8]):
+            continue
+        out[int(m[1])] = {"date": datetime.date(int(m[4]), int(m[3]), int(m[2])), "numbers": nums}
     return out
 
 
 def extract_kqdt_cur(game, page, out):
     """Current jackpot (for the upcoming draw) from ketquadientoan HTML or its latest draw block."""
-    if not out or game not in ('power655', 'mega645', 'lotto535'): return None
-    cur_m = re.search(r'(?:Jackpot [^<]*?|Độc đắc) hiện tại:.*?([\d.,]+)', page)
-    if cur_m: return _vnd(cur_m[1])
+    if not out or game not in ("power655", "mega645", "lotto535"):
+        return None
+    cur_m = re.search(r"(?:Jackpot [^<]*?|Độc đắc) hiện tại:.*?([\d.,]+)", page)
+    if cur_m:
+        return _vnd(cur_m[1])
     latest_id = max(out.keys())
     latest = out[latest_id]
-    if game == 'power655':
+    if game == "power655":
         w = re.search(r'<td>Jackpot 1</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
-        if w and _vnd(w[1]) > 0: return 30_000_000_000
-        return latest.get('jackpot')
-    if game == 'mega645':
+        if w and _vnd(w[1]) > 0:
+            return 30_000_000_000
+        return latest.get("jackpot")
+    if game == "mega645":
         w = re.search(r'<td>Jackpot</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
-        if w and _vnd(w[1]) > 0: return 12_000_000_000
-        return latest.get('jackpot')
-    if game == 'lotto535':
+        if w and _vnd(w[1]) > 0:
+            return 12_000_000_000
+        return latest.get("jackpot")
+    if game == "lotto535":
         w = re.search(r'<td>Độc đắc</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
-        if w and _vnd(w[1]) > 0: return 3_000_000_000
-        return latest.get('jackpot')
+        if w and _vnd(w[1]) > 0:
+            return 3_000_000_000
+        return latest.get("jackpot")
     return None
 
 
 def fetch_web(src, game, date=None, draw_id=None, page=None):
     """One page -> ({draw_id: obs}, current_jackpot). src 'html:xskt', 'html:kqdt', 'html:minhngoc' or 'html:minhchinh'."""
     today = datetime.datetime.now(VN).date()
-    url = ((XSKT[game] if date is None else xskt_url(game, date)) if src == 'html:xskt'
-           else minhngoc_url(game, date) if src == 'html:minhngoc'
-           else minhchinh_bingo_url(date or today, draw_id, page) if src == 'html:minhchinh'
-           else kqdt_url(game, date or today))
+    url = (
+        (XSKT[game] if date is None else xskt_url(game, date))
+        if src == "html:xskt"
+        else minhngoc_url(game, date)
+        if src == "html:minhngoc"
+        else minhchinh_bingo_url(date or today, draw_id, page)
+        if src == "html:minhchinh"
+        else kqdt_url(game, date or today)
+    )
     try:
-        r = requests.get(url, timeout=60, headers={'User-Agent': WEB_UA}); r.raise_for_status()
+        r = requests.get(url, timeout=60, headers={"User-Agent": WEB_UA})
+        r.raise_for_status()
     except Exception as e:
-        print(f'  {src} {game}: fetch failed ({e})'); return {}, None
-    out, cur = (parse_xskt(game, r.text) if src == 'html:xskt'
-                else (parse_minhngoc(game, r.text), None) if src == 'html:minhngoc'
-                else (parse_minhchinh_bingo(r.text), None) if src == 'html:minhchinh'
-                else ((lambda o: (o, extract_kqdt_cur(game, r.text, o)))(parse_kqdt(game, r.text))))
-    if game in WEEKDAYS: out = {k: v for k, v in out.items() if v['date'].weekday() in WEEKDAYS[game]}
-    print(f'  {src} {game}: {len(out)} draws'); return out, cur
+        print(f"  {src} {game}: fetch failed ({e})")
+        return {}, None
+    out, cur = (
+        parse_xskt(game, r.text)
+        if src == "html:xskt"
+        else (parse_minhngoc(game, r.text), None)
+        if src == "html:minhngoc"
+        else (parse_minhchinh_bingo(r.text), None)
+        if src == "html:minhchinh"
+        else ((lambda o: (o, extract_kqdt_cur(game, r.text, o)))(parse_kqdt(game, r.text)))
+    )
+    if game in WEEKDAYS:
+        out = {k: v for k, v in out.items() if v["date"].weekday() in WEEKDAYS[game]}
+    print(f"  {src} {game}: {len(out)} draws")
+    return out, cur
 
 
 # ----------------------------------------------------------------------------- Supabase (PostgREST)
-PREFIX = 'vietlott_'  # tables live in the shared 'playground' project
+PREFIX = "vietlott_"  # tables live in the shared 'playground' project
 
 
 def uniform(rows):
@@ -277,52 +442,97 @@ def uniform(rows):
 
 class Supa:
     def __init__(self, url, key):
-        self.url = url.rstrip('/') + '/rest/v1'; self.h = {'apikey': key, 'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
+        self.url = url.rstrip("/") + "/rest/v1"
+        self.h = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
     def get(self, table, params):
-        r = requests.get(f'{self.url}/{PREFIX}{table}', headers=self.h, params=params, timeout=60); r.raise_for_status(); return r.json()
+        r = requests.get(f"{self.url}/{PREFIX}{table}", headers=self.h, params=params, timeout=60)
+        r.raise_for_status()
+        return r.json()
 
-    def get_all(self, table, params, order='draw_id,source'):  # PostgREST caps a response at 1000 rows
+    def get_all(self, table, params, order="draw_id,source"):  # PostgREST caps a response at 1000 rows
         out = []
         while True:
-            page = self.get(table, {**params, 'order': order, 'offset': len(out), 'limit': 1000}); out += page
-            if len(page) < 1000: return out
+            page = self.get(table, {**params, "order": order, "offset": len(out), "limit": 1000})
+            out += page
+            if len(page) < 1000:
+                return out
 
     def patch(self, table, params, row):
-        r = requests.patch(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, data=json.dumps(row), timeout=60)
-        if r.status_code >= 300: raise RuntimeError(f'{table} patch failed {r.status_code}: {r.text[:300]}')
+        r = requests.patch(
+            f"{self.url}/{PREFIX}{table}",
+            headers={**self.h, "Prefer": "return=minimal"},
+            params=params,
+            data=json.dumps(row),
+            timeout=60,
+        )
+        if r.status_code >= 300:
+            raise RuntimeError(f"{table} patch failed {r.status_code}: {r.text[:300]}")
 
     def delete(self, table, params):
-        r = requests.delete(f'{self.url}/{PREFIX}{table}', headers={**self.h, 'Prefer': 'return=minimal'}, params=params, timeout=60)
-        if r.status_code >= 300: raise RuntimeError(f'{table} delete failed {r.status_code}: {r.text[:300]}')
+        r = requests.delete(
+            f"{self.url}/{PREFIX}{table}", headers={**self.h, "Prefer": "return=minimal"}, params=params, timeout=60
+        )
+        if r.status_code >= 300:
+            raise RuntimeError(f"{table} delete failed {r.status_code}: {r.text[:300]}")
 
     def upsert(self, table, rows, on_conflict):
-        if not rows: return
+        if not rows:
+            return
         rows = uniform(rows)
-        for i in range(0, len(rows), 500): self._post(table, rows[i:i + 500], on_conflict)
+        for i in range(0, len(rows), 500):
+            self._post(table, rows[i : i + 500], on_conflict)
 
     def _post(self, table, batch, on_conflict):
-        h = {**self.h, 'Prefer': 'resolution=merge-duplicates,return=minimal'}
-        r = requests.post(f'{self.url}/{PREFIX}{table}?on_conflict={on_conflict}', headers=h, data=json.dumps(batch, default=str), timeout=120)
-        if r.status_code >= 300: raise RuntimeError(f'{table} upsert failed {r.status_code}: {r.text[:300]}')
+        h = {**self.h, "Prefer": "resolution=merge-duplicates,return=minimal"}
+        r = requests.post(
+            f"{self.url}/{PREFIX}{table}?on_conflict={on_conflict}",
+            headers=h,
+            data=json.dumps(batch, default=str),
+            timeout=120,
+        )
+        if r.status_code >= 300:
+            raise RuntimeError(f"{table} upsert failed {r.status_code}: {r.text[:300]}")
 
     def max_id(self, game):
-        rows = self.get('draws', {'select': 'draw_id', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 1}); return rows[0]['draw_id'] if rows else 0
+        rows = self.get("draws", {"select": "draw_id", "game": f"eq.{game}", "order": "draw_id.desc", "limit": 1})
+        return rows[0]["draw_id"] if rows else 0
 
 
 # ----------------------------------------------------------------------------- settlement (same rules as the app)
 PRIZES = {
-    'power655': {5: 40_000_000, 4: 500_000, 3: 50_000}, 'mega645': {5: 10_000_000, 4: 300_000, 3: 30_000},
-    'lotto535': {'5': 10_000_000, '4s': 5_000_000, '4': 500_000, '3s': 100_000, '3': 30_000, 'kk': 10_000},
-    'max3d': {'DB': 1_000_000, 'G1': 350_000, 'G2': 210_000, 'G3': 100_000},
-    'max3dplus': {'DB': 1_000_000_000, 'G1': 40_000_000, 'G2': 10_000_000, 'G3': 5_000_000, 'G4': 1_000_000, 'G5': 150_000, 'G6': 40_000},
-    'max3dpro': {'DB': 2_000_000_000, 'PDB': 400_000_000, 'G1': 30_000_000, 'G2': 10_000_000, 'G3': 4_000_000, 'G4': 1_000_000, 'G5': 100_000, 'G6': 40_000},
+    "power655": {5: 40_000_000, 4: 500_000, 3: 50_000},
+    "mega645": {5: 10_000_000, 4: 300_000, 3: 30_000},
+    "lotto535": {"5": 10_000_000, "4s": 5_000_000, "4": 500_000, "3s": 100_000, "3": 30_000, "kk": 10_000},
+    "max3d": {"DB": 1_000_000, "G1": 350_000, "G2": 210_000, "G3": 100_000},
+    "max3dplus": {
+        "DB": 1_000_000_000,
+        "G1": 40_000_000,
+        "G2": 10_000_000,
+        "G3": 5_000_000,
+        "G4": 1_000_000,
+        "G5": 150_000,
+        "G6": 40_000,
+    },
+    "max3dpro": {
+        "DB": 2_000_000_000,
+        "PDB": 400_000_000,
+        "G1": 30_000_000,
+        "G2": 10_000_000,
+        "G3": 4_000_000,
+        "G4": 1_000_000,
+        "G5": 100_000,
+        "G6": 40_000,
+    },
 }
 
 
 # Prize-table rows (xskt / ketquadientoan) -> PRIZES keys, for the fixed tiers only (jackpots are pari-mutuel).
-TIER_KEY = {'power655': {'G.1': 5, 'G.2': 4, 'G.3': 3}, 'mega645': {'G.1': 5, 'G.2': 4, 'G.3': 3},
-            'lotto535': {'G.1': '5', 'G.2': '4s', 'G.3': '4', 'G.4': '3s', 'G.5': '3', 'KK': 'kk'}}
+TIER_KEY = {
+    "power655": {"G.1": 5, "G.2": 4, "G.3": 3},
+    "mega645": {"G.1": 5, "G.2": 4, "G.3": 3},
+    "lotto535": {"G.1": "5", "G.2": "4s", "G.3": "4", "G.4": "3s", "G.5": "3", "KK": "kk"},
+}
 
 
 def prize_mismatches(game, draws):
@@ -330,26 +540,40 @@ def prize_mismatches(game, draws):
     above 12 tỷ is skipped: on a split day those tiers share the pool. Max 3D and Bingo18 publish no prize table to check."""
     out = []
     for d in draws:
-        p = d.get('prizes') or []; j = next((t for t in p if t['tier'] == 'J.pot'), None)
-        if game == 'lotto535' and j and (j['value'] or 0) > 12_000_000_000: continue
+        p = d.get("prizes") or []
+        j = next((t for t in p if t["tier"] == "J.pot"), None)
+        if game == "lotto535" and j and (j["value"] or 0) > 12_000_000_000:
+            continue
         for t in p:
-            k = TIER_KEY[game].get(t['tier'])
-            if k is not None and t['value'] and t['value'] != PRIZES[game][k]: out.append((d['draw_id'], t['tier'], PRIZES[game][k], t['value']))
+            k = TIER_KEY[game].get(t["tier"])
+            if k is not None and t["value"] and t["value"] != PRIZES[game][k]:
+                out.append((d["draw_id"], t["tier"], PRIZES[game][k], t["value"]))
     return out
 
 
 # settle() labels -> prize-table tiers whose paid amount can differ from PRIZES: a won jackpot's share per winner, and every
 # Lotto 5/35 tier on a split day (the pool is shared out). None of these needs typing in by hand any more.
-PAID_TIER = {'lotto535': {'Độc đắc': 'J.pot', 'Giải Nhất': 'G.1', 'Giải Nhì': 'G.2', 'Giải Ba': 'G.3', 'Giải Tư': 'G.4', 'Giải Năm': 'G.5', 'Khuyến khích': 'KK'},
-             'power655': {'Jackpot 1': 'J.pot', 'Jackpot 2': 'Jpot2'}, 'mega645': {'Jackpot': 'J.pot'}}
+PAID_TIER = {
+    "lotto535": {
+        "Độc đắc": "J.pot",
+        "Giải Nhất": "G.1",
+        "Giải Nhì": "G.2",
+        "Giải Ba": "G.3",
+        "Giải Tư": "G.4",
+        "Giải Năm": "G.5",
+        "Khuyến khích": "KK",
+    },
+    "power655": {"Jackpot 1": "J.pot", "Jackpot 2": "Jpot2"},
+    "mega645": {"Jackpot": "J.pot"},
+}
 
 
 def paid(game, label, prizes):
     """What Vietlott paid each winning 10.000 đ ticket of that tier at that draw (its prize table), or None if not published.
     A tier nobody won shows the pot, not a payment, so it is ignored."""
     tier = PAID_TIER.get(game, {}).get(label)
-    t = next((p for p in prizes or [] if p['tier'] == tier), None) if tier else None
-    return t['value'] if t and t.get('winners') and t.get('value') else None
+    t = next((p for p in prizes or [] if p["tier"] == tier), None) if tier else None
+    return t["value"] if t and t.get("winners") and t.get("value") else None
 
 
 def settle(game, pick, numbers, stake=10000):
@@ -360,50 +584,81 @@ def settle(game, pick, numbers, stake=10000):
 
 def _settle(game, pick, numbers):
     """Highest tier only, except Max 3D+/Pro single-number tiers which add per number."""
-    if game in ('power655', 'mega645'):
-        main = numbers[:6]; m = len([x for x in pick['nums'] if x in main])
-        if game == 'power655' and m == 6: return 'Jackpot 1', None
-        if game == 'power655' and m == 5 and numbers[6] in pick['nums']: return 'Jackpot 2', None
-        if game == 'mega645' and m == 6: return 'Jackpot', None
-        return (f'Trúng {m}/6', PRIZES[game][m]) if m in PRIZES[game] else ('Không trúng', 0)
-    if game == 'lotto535':
-        main = numbers[:5]; m = len([x for x in pick['nums'] if x in main]); sp = pick['special'] == numbers[5]; P = PRIZES[game]
-        if m == 5 and sp: return 'Độc đắc', None
-        if m == 5: return 'Giải Nhất', P['5']
-        if m == 4: return ('Giải Nhì', P['4s']) if sp else ('Giải Ba', P['4'])
-        if m == 3: return ('Giải Tư', P['3s']) if sp else ('Giải Năm', P['3'])
-        return ('Khuyến khích', P['kk']) if sp else ('Không trúng', 0)
+    if game in ("power655", "mega645"):
+        main = numbers[:6]
+        m = len([x for x in pick["nums"] if x in main])
+        if game == "power655" and m == 6:
+            return "Jackpot 1", None
+        if game == "power655" and m == 5 and numbers[6] in pick["nums"]:
+            return "Jackpot 2", None
+        if game == "mega645" and m == 6:
+            return "Jackpot", None
+        return (f"Trúng {m}/6", PRIZES[game][m]) if m in PRIZES[game] else ("Không trúng", 0)
+    if game == "lotto535":
+        main = numbers[:5]
+        m = len([x for x in pick["nums"] if x in main])
+        sp = pick["special"] == numbers[5]
+        P = PRIZES[game]
+        if m == 5 and sp:
+            return "Độc đắc", None
+        if m == 5:
+            return "Giải Nhất", P["5"]
+        if m == 4:
+            return ("Giải Nhì", P["4s"]) if sp else ("Giải Ba", P["4"])
+        if m == 3:
+            return ("Giải Tư", P["3s"]) if sp else ("Giải Năm", P["3"])
+        return ("Khuyến khích", P["kk"]) if sp else ("Không trúng", 0)
     DB, G1, G2, G3 = numbers[:2], numbers[2:6], numbers[6:12], numbers[12:20]
-    if game == 'max3d':
-        for grp, lab, key in ((DB, 'Giải Đặc biệt', 'DB'), (G1, 'Giải Nhất', 'G1'), (G2, 'Giải Nhì', 'G2'), (G3, 'Giải Ba', 'G3')):
-            if pick['num'] in grp: return lab, PRIZES[game][key]
-        return 'Không trúng', 0
-    a, b = pick['a'], pick['b']; P = PRIZES[game]
-    def both(grp): return a in grp and b in grp and (a != b or grp.count(a) >= 2)
-    if game == 'max3dpro':
-        if a == DB[0] and b == DB[1]: return 'Giải Đặc biệt', P['DB']
-        if a == DB[1] and b == DB[0]: return 'Giải Phụ Đặc biệt', P['PDB']
+    if game == "max3d":
+        for grp, lab, key in (
+            (DB, "Giải Đặc biệt", "DB"),
+            (G1, "Giải Nhất", "G1"),
+            (G2, "Giải Nhì", "G2"),
+            (G3, "Giải Ba", "G3"),
+        ):
+            if pick["num"] in grp:
+                return lab, PRIZES[game][key]
+        return "Không trúng", 0
+    a, b = pick["a"], pick["b"]
+    P = PRIZES[game]
+
+    def both(grp):
+        return a in grp and b in grp and (a != b or grp.count(a) >= 2)
+
+    if game == "max3dpro":
+        if a == DB[0] and b == DB[1]:
+            return "Giải Đặc biệt", P["DB"]
+        if a == DB[1] and b == DB[0]:
+            return "Giải Phụ Đặc biệt", P["PDB"]
     else:
-        if both(DB): return 'Giải Đặc biệt', P['DB']
-    for grp, lab, key in ((G1, 'Giải Nhất', 'G1'), (G2, 'Giải Nhì', 'G2'), (G3, 'Giải Ba', 'G3')):
-        if both(grp): return lab, P[key]
-    if both(DB + G1 + G2 + G3): return 'Giải Tư', P['G4']
+        if both(DB):
+            return "Giải Đặc biệt", P["DB"]
+    for grp, lab, key in ((G1, "Giải Nhất", "G1"), (G2, "Giải Nhì", "G2"), (G3, "Giải Ba", "G3")):
+        if both(grp):
+            return lab, P[key]
+    if both(DB + G1 + G2 + G3):
+        return "Giải Tư", P["G4"]
     amt = 0
     for x in (a, b):
-        if x in DB: amt += P['G5']
-        elif x in G1 + G2 + G3: amt += P['G6']
-    return ('Giải Năm/Sáu' if amt else 'Không trúng'), amt
+        if x in DB:
+            amt += P["G5"]
+        elif x in G1 + G2 + G3:
+            amt += P["G6"]
+    return ("Giải Năm/Sáu" if amt else "Không trúng"), amt
 
 
 def settle_bingo(bet, numbers, stake):
-    if bet['type'] != 'one': raise ValueError('only the "1 số" bet is implemented')
-    c = numbers.count(bet['num']); mult = [0, 1.2, 2.0, 3.0][c]; return (f'Trúng x{mult}' if mult else 'Không trúng'), round(mult * stake)
+    if bet["type"] != "one":
+        raise ValueError('only the "1 số" bet is implemented')
+    c = numbers.count(bet["num"])
+    mult = [0, 1.2, 2.0, 3.0][c]
+    return (f"Trúng x{mult}" if mult else "Không trúng"), round(mult * stake)
 
 
 def after_tax(amount, day=None):
     """10% personal income tax on the part of one ticket's prize above the threshold: 10 tr until 30/6/2026,
     20 tr from 1/7/2026 (Luật Thuế TNCN 109/2025/QH15). day: draw date 'YYYY-MM-DD' (None = today's law)."""
-    free = 10_000_000 if day and day < '2026-07-01' else 20_000_000
+    free = 10_000_000 if day and day < "2026-07-01" else 20_000_000
     return amount if amount is None or amount <= free else round(amount - 0.1 * (amount - free))
 
 
@@ -411,12 +666,20 @@ def split_date(draws):
     """Lotto 5/35 split day ('YYYY-MM-DD') from recent draws (ascending dicts: draw_date, draw_time, prizes), or None.
     When an unwon jackpot passes 12 tỷ at a draw, the 21:00 draw of the NEXT day shares the whole pool out; a jackpot
     passing 12 tỷ at 13:00 leaves that evening's 21:00 an ordinary draw (every split since 2025-07 follows this)."""
-    cross = None; nxt = lambda d: (datetime.date.fromisoformat(d) + datetime.timedelta(days=1)).isoformat()
+    cross = None
+    nxt = lambda d: (datetime.date.fromisoformat(d) + datetime.timedelta(days=1)).isoformat()
     for d in draws:
-        j = next((p for p in d.get('prizes') or [] if p['tier'] == 'J.pot'), None)
-        if j is None: continue
-        if j['winners'] or j['value'] <= 12_000_000_000 or (cross and d['draw_date'] == nxt(cross) and d['draw_time'].startswith('21')): cross = None
-        elif cross is None: cross = d['draw_date']
+        j = next((p for p in d.get("prizes") or [] if p["tier"] == "J.pot"), None)
+        if j is None:
+            continue
+        if (
+            j["winners"]
+            or j["value"] <= 12_000_000_000
+            or (cross and d["draw_date"] == nxt(cross) and d["draw_time"].startswith("21"))
+        ):
+            cross = None
+        elif cross is None:
+            cross = d["draw_date"]
     return cross and nxt(cross)
 
 
@@ -430,149 +693,341 @@ def consensus_jackpot(obs, game=None):
     """
     valid = {s: v for s, v in obs.items() if v is not None}
     if not valid:
-        return None, 'single_source', [], 'no data'
+        return None, "single_source", [], "no data"
     sources = sorted(valid.keys())
     if len(valid) == 1:
         s, v = next(iter(valid.items()))
-        return v, 'single_source', [s], None
+        return v, "single_source", [s], None
     vals = set(valid.values())
     if len(vals) == 1:
-        return next(iter(vals)), 'verified', sources, None
+        return next(iter(vals)), "verified", sources, None
     note = f"discrepancy: {', '.join(f'{s}={v:,}' for s, v in valid.items())}"
     print(f"WARNING: {game or 'game'} jackpot {note}", flush=True)
-    fallback = valid.get('html:xskt') or next(iter(valid.values()))
-    return fallback, 'conflict', sources, note
+    fallback = valid.get("html:xskt") or next(iter(valid.values()))
+    return fallback, "conflict", sources, note
+
+
 def run(db):
-    summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {},
-               'jackpots': {'power655': {'jackpot1': None, 'jackpot2': None}, 'mega645': {'jackpot': None}, 'lotto535': {'jackpot': None, 'split_next': False}}}
+    summary = {
+        "ran_at": datetime.datetime.now(VN).isoformat(),
+        "games": {},
+        "jackpots": {
+            "power655": {"jackpot1": None, "jackpot2": None},
+            "mega645": {"jackpot": None},
+            "lotto535": {"jackpot": None, "split_next": False},
+        },
+    }
     for game in GAMES:
         since = db.max_id(game) if db else 0
         # Re-read recent ids too (200 for Bingo18 = over a full day of 159 draws), so second sources upgrade 'single' -> 'verified'.
-        window = max(0, since - int(os.environ.get('REREAD', 200 if game == 'bingo18' else 60)))
+        window = max(0, since - int(os.environ.get("REREAD", 200 if game == "bingo18" else 60)))
         obs = collections.defaultdict(dict)
         if db:  # stored observations still vote, so a re-read never downgrades a draw verified by an older source
-            stored = db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f'gt.{window}'})
+            stored = db.get_all(
+                "draw_sources",
+                {"select": "draw_id,source,numbers,draw_date", "game": f"eq.{game}", "draw_id": f"gt.{window}"},
+            )
             # results entered by hand in the app (any draw, however old) are re-reconciled with all their stored sources
-            old = sorted({r['draw_id'] for r in db.get_all('draw_sources', {'select': 'draw_id,source', 'game': f'eq.{game}', 'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual)', 'draw_id': f'lte.{window}'})})
+            old = sorted(
+                {
+                    r["draw_id"]
+                    for r in db.get_all(
+                        "draw_sources",
+                        {
+                            "select": "draw_id,source",
+                            "game": f"eq.{game}",
+                            "source": "in.(official:vietlott.vn,official:vietlott-sms,manual)",
+                            "draw_id": f"lte.{window}",
+                        },
+                    )
+                }
+            )
             for i in range(0, len(old), 200):
-                stored += db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f"in.({','.join(map(str, old[i:i + 200]))})"})
+                stored += db.get_all(
+                    "draw_sources",
+                    {
+                        "select": "draw_id,source,numbers,draw_date",
+                        "game": f"eq.{game}",
+                        "draw_id": f"in.({','.join(map(str, old[i : i + 200]))})",
+                    },
+                )
             for r in stored:
-                obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
+                obs[r["draw_id"]][r["source"]] = {
+                    "date": datetime.date.fromisoformat(r["draw_date"]),
+                    "numbers": r["numbers"],
+                }
         extra = {}
         if game in XSKT:
             jk_obs, jk_did = {}, {}
-            for src in ('html:minhngoc', 'html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins in `extra`
+            for src in ("html:minhngoc", "html:kqdt", "html:xskt"):  # xskt last: its Lotto prize table wins in `extra`
                 got, cur = fetch_web(src, game)
-                if cur is not None and got: jk_obs[src] = cur; jk_did[src] = max(got)
+                if cur is not None and got:
+                    jk_obs[src] = cur
+                    jk_did[src] = max(got)
                 for did, o in got.items():
-                    if did > window: obs[did][src] = {'date': o['date'], 'numbers': o['numbers']}
+                    if did > window:
+                        obs[did][src] = {"date": o["date"], "numbers": o["numbers"]}
                     extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
-            if game == 'lotto535' and 'html:xskt' in jk_obs:
-                jk_obs = {'html:xskt': jk_obs['html:xskt']}  # only xskt prints the live upcoming Lotto pot (especially after split draws)
+            if game == "lotto535" and "html:xskt" in jk_obs:
+                jk_obs = {
+                    "html:xskt": jk_obs["html:xskt"]
+                }  # only xskt prints the live upcoming Lotto pot (especially after split draws)
             elif jk_did:
                 top_did = max(jk_did.values())
                 jk_obs = {s: v for s, v in jk_obs.items() if jk_did.get(s) == top_did}
             val, status, sources, note = consensus_jackpot(jk_obs, game)
             now_iso = datetime.datetime.now(VN).isoformat()
-            if game == 'power655':
-                summary['jackpots'][game]['jackpot1'] = val
-                summary['jackpots'][game]['fetched_at'] = now_iso
-                summary['jackpots'][game]['sources'] = sources
-                summary['jackpots'][game]['status'] = status
-                if note: summary['jackpots'][game]['note'] = note
-            elif game == 'mega645':
-                summary['jackpots'][game]['jackpot'] = val
-                summary['jackpots'][game]['fetched_at'] = now_iso
-                summary['jackpots'][game]['sources'] = sources
-                summary['jackpots'][game]['status'] = status
-                if note: summary['jackpots'][game]['note'] = note
-            elif game == 'lotto535':
-                summary['jackpots'][game] = {
-                    'jackpot': val,
-                    'split_next': bool(val and val > 12_000_000_000),
-                    'fetched_at': now_iso,
-                    'sources': sources,
-                    'status': status,
-                    **({'note': note} if note else {})
+            if game == "power655":
+                summary["jackpots"][game]["jackpot1"] = val
+                summary["jackpots"][game]["fetched_at"] = now_iso
+                summary["jackpots"][game]["sources"] = sources
+                summary["jackpots"][game]["status"] = status
+                if note:
+                    summary["jackpots"][game]["note"] = note
+            elif game == "mega645":
+                summary["jackpots"][game]["jackpot"] = val
+                summary["jackpots"][game]["fetched_at"] = now_iso
+                summary["jackpots"][game]["sources"] = sources
+                summary["jackpots"][game]["status"] = status
+                if note:
+                    summary["jackpots"][game]["note"] = note
+            elif game == "lotto535":
+                summary["jackpots"][game] = {
+                    "jackpot": val,
+                    "split_next": bool(val and val > 12_000_000_000),
+                    "fetched_at": now_iso,
+                    "sources": sources,
+                    "status": status,
+                    **({"note": note} if note else {}),
                 }
-                summary['lotto_jackpot'] = val
-            for d in sorted({next(iter(v.values()))['date'] for k, v in obs.items() if k > window and len(v) < 2 and 'html:minhngoc' not in v}):
-                for did, o in fetch_web('html:minhngoc', game, d)[0].items():
-                    if did > window: obs[did]['html:minhngoc'] = o
-        if game == 'power655' and extra:  # xskt shows no current Jackpot 2: the latest draw's unwon Jackpot 2 carries over, a won one restarts at 3 tỷ
-            j2 = next((p for p in extra[max(extra)].get('prizes') or [] if p['tier'] == 'Jpot2'), None)
-            if j2: summary['jackpots'][game]['jackpot2'] = j2['value'] if j2['winners'] == 0 else 3_000_000_000
+                summary["lotto_jackpot"] = val
+            for d in sorted(
+                {
+                    next(iter(v.values()))["date"]
+                    for k, v in obs.items()
+                    if k > window and len(v) < 2 and "html:minhngoc" not in v
+                }
+            ):
+                for did, o in fetch_web("html:minhngoc", game, d)[0].items():
+                    if did > window:
+                        obs[did]["html:minhngoc"] = o
+        if (
+            game == "power655" and extra
+        ):  # xskt shows no current Jackpot 2: the latest draw's unwon Jackpot 2 carries over, a won one restarts at 3 tỷ
+            j2 = next((p for p in extra[max(extra)].get("prizes") or [] if p["tier"] == "Jpot2"), None)
+            if j2:
+                summary["jackpots"][game]["jackpot2"] = j2["value"] if j2["winners"] == 0 else 3_000_000_000
         bref = None
-        if game == 'bingo18':  # live web sources: minhngoc (all 159 draws/day) + minhchinh (date page + ajax pages + per-draw)
+        if (
+            game == "bingo18"
+        ):  # live web sources: minhngoc (all 159 draws/day) + minhchinh (date page + ajax pages + per-draw)
             today = datetime.datetime.now(VN).date()
             for d in (today - datetime.timedelta(days=1), today):
-                for did, o in fetch_web('html:minhngoc', game, d)[0].items():
-                    if did > window: obs[did]['html:minhngoc'] = o
-            for did, o in fetch_web('html:minhchinh', game, today)[0].items():
-                if did > window: obs[did]['html:minhchinh'] = o
+                for did, o in fetch_web("html:minhngoc", game, d)[0].items():
+                    if did > window:
+                        obs[did]["html:minhngoc"] = o
+            for did, o in fetch_web("html:minhchinh", game, today)[0].items():
+                if did > window:
+                    obs[did]["html:minhchinh"] = o
             for p in range(2, 22):  # 10 draws/page: walk back until every recent draw in window has html:minhchinh
-                need_mc = [k for k, v in obs.items() if k > window and 'html:minhchinh' not in v]
-                if not need_mc: break
-                got = fetch_web('html:minhchinh', game, page=p)[0]
+                need_mc = [k for k, v in obs.items() if k > window and "html:minhchinh" not in v]
+                if not need_mc:
+                    break
+                got = fetch_web("html:minhchinh", game, page=p)[0]
                 for did, o in got.items():
-                    if did > window: obs[did]['html:minhchinh'] = o
-                if not got or min(got) <= min(need_mc): break
+                    if did > window:
+                        obs[did]["html:minhchinh"] = o
+                if not got or min(got) <= min(need_mc):
+                    break
             if db:  # verify any bought Bingo18 ticket whose draw was older than the ajax pages
-                need = {r['draw_id'] for r in db.get('tickets', {'select': 'draw_id', 'game': 'eq.bingo18', 'draw_id': f'gt.{window}'}) if r.get('draw_id')}
-                for did in sorted(need - {k for k, v in obs.items() if 'html:minhchinh' in v}):
-                    for k, o in fetch_web('html:minhchinh', game, draw_id=did)[0].items():
-                        if k > window: obs[k]['html:minhchinh'] = o
-            seen = [{'draw_id': did, 'draw_date': next(iter(o.values()))['date'].isoformat()} for did, o in obs.items() if o]
-            bref = bingo_ref((db.get('draws', {'select': 'draw_id,draw_date', 'game': 'eq.bingo18', 'order': 'draw_id.desc', 'limit': 800}) if db else []) + seen)
-            if bref: summary['bingo_ref'] = {'date': bref[0], 'first_id': bref[1]}  # read by the app's Bingo18 ids (setBingoRefs)
-        draws, sources = [], []; st = collections.Counter()
+                need = {
+                    r["draw_id"]
+                    for r in db.get("tickets", {"select": "draw_id", "game": "eq.bingo18", "draw_id": f"gt.{window}"})
+                    if r.get("draw_id")
+                }
+                for did in sorted(need - {k for k, v in obs.items() if "html:minhchinh" in v}):
+                    for k, o in fetch_web("html:minhchinh", game, draw_id=did)[0].items():
+                        if k > window:
+                            obs[k]["html:minhchinh"] = o
+            seen = [
+                {"draw_id": did, "draw_date": next(iter(o.values()))["date"].isoformat()} for did, o in obs.items() if o
+            ]
+            bref = bingo_ref(
+                (
+                    db.get(
+                        "draws",
+                        {"select": "draw_id,draw_date", "game": "eq.bingo18", "order": "draw_id.desc", "limit": 800},
+                    )
+                    if db
+                    else []
+                )
+                + seen
+            )
+            if bref:
+                summary["bingo_ref"] = {
+                    "date": bref[0],
+                    "first_id": bref[1],
+                }  # read by the app's Bingo18 ids (setBingoRefs)
+        draws, sources = [], []
+        st = collections.Counter()
         for did in sorted(obs):
-            status, best, note = consensus(obs[did], game); st[status] += 1
-            t = draw_time(game, did, best['date'], bref); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
-            draws.append({'game': game, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': draw_at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': datetime.datetime.now(VN).isoformat()})
+            status, best, note = consensus(obs[did], game)
+            st[status] += 1
+            t = draw_time(game, did, best["date"], bref)
+            draw_at = datetime.datetime.combine(best["date"], datetime.time.fromisoformat(t), VN)
+            draws.append(
+                {
+                    "game": game,
+                    "draw_id": did,
+                    "draw_date": best["date"].isoformat(),
+                    "draw_time": t,
+                    "draw_at": draw_at.isoformat(),
+                    "numbers": best["numbers"],
+                    "status": status,
+                    "note": note,
+                    "updated_at": datetime.datetime.now(VN).isoformat(),
+                }
+            )
             for src, o in obs[did].items():
-                sources.append({'game': game, 'draw_id': did, 'source': src, 'numbers': o['numbers'], 'draw_date': o['date'].isoformat(), 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
-        summary['games'][game] = {'since': since, 'rows': len(draws), 'status': dict(st)}
-        print(f'{game}: {len(draws)} rows from id>{window} {dict(st)}')
+                sources.append(
+                    {
+                        "game": game,
+                        "draw_id": did,
+                        "source": src,
+                        "numbers": o["numbers"],
+                        "draw_date": o["date"].isoformat(),
+                        "payload_hash": hashlib.sha1(json.dumps(o["numbers"]).encode()).hexdigest(),
+                    }
+                )
+        summary["games"][game] = {"since": since, "rows": len(draws), "status": dict(st)}
+        print(f"{game}: {len(draws)} rows from id>{window} {dict(st)}")
         if db:
-            db.upsert('draw_sources', sources, 'game,draw_id,source'); db.upsert('draws', draws, 'game,draw_id')
-            for did, o in extra.items():  # actual prize table / jackpot (Lotto split draws, Power/Mega pots), informational
-                ex = {k: o[k] for k in ('prizes', 'jackpot') if o.get(k)}
-                if ex and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, ex)
+            db.upsert("draw_sources", sources, "game,draw_id,source")
+            db.upsert("draws", draws, "game,draw_id")
+            for (
+                did,
+                o,
+            ) in extra.items():  # actual prize table / jackpot (Lotto split draws, Power/Mega pots), informational
+                ex = {k: o[k] for k in ("prizes", "jackpot") if o.get(k)}
+                if ex and did > window:
+                    db.patch("draws", {"game": f"eq.{game}", "draw_id": f"eq.{did}"}, ex)
     if db:
-        prev = db.get('sync_runs', {'select': 'summary', 'order': 'id.desc', 'limit': 1})
-        for k in ('methods', 'signal', 'market', 'worth', 'backtest'):
-            if prev and (prev[0].get('summary') or {}).get(k) is not None: summary[k] = prev[0]['summary'][k]
-        if 'backtest' not in summary:
-            bt = db.get('sync_runs', {'select': 'summary', 'summary->>backtest': 'not.is.null', 'order': 'id.desc', 'limit': 1})
-            if bt and (bt[0].get('summary') or {}).get('backtest') is not None: summary['backtest'] = bt[0]['summary']['backtest']
-        sd = split_date(db.get('draws', {'select': 'draw_date,draw_time,prizes', 'game': 'eq.lotto535', 'order': 'draw_id.desc', 'limit': 12})[::-1])
-        summary['jackpots']['lotto535']['split_date'] = sd  # the planner buys split tickets on that day's 21:00 draw only
-        settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd, summary.get('jackpots')); db.upsert('sync_runs', [{'summary': summary}], 'id')
+        prev = db.get("sync_runs", {"select": "summary", "order": "id.desc", "limit": 1})
+        for k in ("methods", "signal", "market", "worth", "backtest"):
+            if prev and (prev[0].get("summary") or {}).get(k) is not None:
+                summary[k] = prev[0]["summary"][k]
+        if "backtest" not in summary:
+            bt = db.get(
+                "sync_runs", {"select": "summary", "summary->>backtest": "not.is.null", "order": "id.desc", "limit": 1}
+            )
+            if bt and (bt[0].get("summary") or {}).get("backtest") is not None:
+                summary["backtest"] = bt[0]["summary"]["backtest"]
+        sd = split_date(
+            db.get(
+                "draws",
+                {"select": "draw_date,draw_time,prizes", "game": "eq.lotto535", "order": "draw_id.desc", "limit": 12},
+            )[::-1]
+        )
+        summary["jackpots"]["lotto535"]["split_date"] = (
+            sd  # the planner buys split tickets on that day's 21:00 draw only
+        )
+        settle_tickets(db)
+        summary["alerts"] = notify(db, summary.get("lotto_jackpot"), sd, summary.get("jackpots"))
+        db.upsert("sync_runs", [{"summary": summary}], "id")
     return summary
 
 
 def settle_tickets(db):
-    tickets = db.get('tickets', {'select': '*'}); out = []
+    tickets = db.get("tickets", {"select": "*"})
+    if not tickets:
+        db.upsert("settlements", [], "ticket_id")
+        print("settled 0 tickets")
+        return
+
+    dates_by_game = collections.defaultdict(set)
+    bingo_ids = set()
     for t in tickets:
-        game = t['game']; data_game = 'max3d' if game == 'max3dplus' else game
-        if game == 'bingo18':
-            rows = db.get('draws', {'select': '*', 'game': 'eq.bingo18', 'draw_id': f"eq.{t['draw_id']}"})
+        game = t["game"]
+        if game == "bingo18":
+            if t.get("draw_id") is not None:
+                bingo_ids.add(t["draw_id"])
         else:
-            rows = db.get('draws', {'select': '*', 'game': f'eq.{data_game}', 'draw_date': f"eq.{t['draw_date']}"})
-            if game == 'lotto535': rows = [r for r in rows if r['draw_time'] == ('13:00:00' if t['draw_ti'] == 0 else '21:00:00')]
+            if t.get("draw_date"):
+                data_game = "max3d" if game == "max3dplus" else game
+                dates_by_game[data_game].add(t["draw_date"])
+
+    draws_by_game_date = collections.defaultdict(list)
+    for data_game, dates in dates_by_game.items():
+        dates_list = sorted(dates)
+        for i in range(0, len(dates_list), 200):
+            chunk = dates_list[i : i + 200]
+            rows = db.get(
+                "draws",
+                {
+                    "select": "*",
+                    "game": f"eq.{data_game}",
+                    "draw_date": f"in.({','.join(chunk)})",
+                },
+            )
+            for d in rows:
+                draws_by_game_date[(d["game"], d["draw_date"])].append(d)
+
+    draws_by_bingo_id = collections.defaultdict(list)
+    if bingo_ids:
+        bingo_list = sorted(bingo_ids)
+        for i in range(0, len(bingo_list), 200):
+            chunk = bingo_list[i : i + 200]
+            rows = db.get(
+                "draws",
+                {
+                    "select": "*",
+                    "game": "eq.bingo18",
+                    "draw_id": f"in.({','.join(map(str, chunk))})",
+                },
+            )
+            for d in rows:
+                draws_by_bingo_id[d["draw_id"]].append(d)
+
+    out = []
+    for t in tickets:
+        game = t["game"]
+        data_game = "max3d" if game == "max3dplus" else game
+        if game == "bingo18":
+            rows = draws_by_bingo_id.get(t.get("draw_id"), [])
+        else:
+            rows = draws_by_game_date.get((data_game, t.get("draw_date")), [])
+            if game == "lotto535":
+                target_time = "13:00:00" if t.get("draw_ti", 0) == 0 else "21:00:00"
+                rows = [r for r in rows if r.get("draw_time") == target_time]
         if not rows:
-            status = 'open' if datetime.datetime.fromisoformat(t['draw_at']) > datetime.datetime.now(VN) else 'unverified'
-            out.append({'ticket_id': t['id'], 'status': status}); continue
+            status = (
+                "open" if datetime.datetime.fromisoformat(t["draw_at"]) > datetime.datetime.now(VN) else "unverified"
+            )
+            out.append({"ticket_id": t["id"], "status": status})
+            continue
         d = rows[0]
-        if d['status'] == 'conflict': out.append({'ticket_id': t['id'], 'status': 'conflict', 'draw_status': 'conflict'}); continue
-        if game == 'bingo18': label, amt = settle_bingo(t['pick']['bet'], d['numbers'], t['stake'])
+        if d["status"] == "conflict":
+            out.append({"ticket_id": t["id"], "status": "conflict", "draw_status": "conflict"})
+            continue
+        if game == "bingo18":
+            label, amt = settle_bingo(t["pick"]["bet"], d["numbers"], t["stake"])
         else:
-            label, amt = settle(game, t['pick'], d['numbers'], t['stake'])
-            v = paid(game, label, d.get('prizes'))
-            if v is not None: amt = v * t['stake'] // 10000
-        out.append({'ticket_id': t['id'], 'status': 'provisional' if d['status'] in ('single', 'mirror') else 'settled', 'prize_label': label, 'prize_rule': amt, 'prize_after_tax': after_tax(amt, t['draw_date']), 'draw_status': d['status']})
-    db.upsert('settlements', out, 'ticket_id'); print(f'settled {len(out)} tickets')
+            label, amt = settle(game, t["pick"], d["numbers"], t["stake"])
+            v = paid(game, label, d.get("prizes"))
+            if v is not None:
+                amt = v * t["stake"] // 10000
+        out.append(
+            {
+                "ticket_id": t["id"],
+                "status": "provisional" if d["status"] in ("single", "mirror") else "settled",
+                "prize_label": label,
+                "prize_rule": amt,
+                "prize_after_tax": after_tax(amt, t["draw_date"]),
+                "draw_status": d["status"],
+            }
+        )
+    db.upsert("settlements", out, "ticket_id")
+    print(f"settled {len(out)} tickets")
 
 
 # ----------------------------------------------------------------------------- email alerts (Resend, optional)
@@ -583,30 +1038,54 @@ def due_missing(last_at, now):
         d = at0.astimezone(VN).date()
         while d <= now.astimezone(VN).date():
             if d.weekday() in WEEKDAYS[game]:
-                for t in (('13:00', '21:00') if game == 'lotto535' else (DRAW_TIME[game],)):
+                for t in ("13:00", "21:00") if game == "lotto535" else (DRAW_TIME[game],):
                     at = datetime.datetime.combine(d, datetime.time.fromisoformat(t), VN)
-                    if at0 < at <= now - datetime.timedelta(hours=3): out.append(f'{game} {d.isoformat()} {t}')
+                    if at0 < at <= now - datetime.timedelta(hours=3):
+                        out.append(f"{game} {d.isoformat()} {t}")
             d += datetime.timedelta(days=1)
     return out
 
 
-NAMES = {'power655': 'Power 6/55', 'mega645': 'Mega 6/45', 'lotto535': 'Lotto 5/35', 'max3d': 'Max 3D', 'max3dplus': 'Max 3D+', 'max3dpro': 'Max 3D Pro', 'bingo18': 'Bingo18'}
+NAMES = {
+    "power655": "Power 6/55",
+    "mega645": "Mega 6/45",
+    "lotto535": "Lotto 5/35",
+    "max3d": "Max 3D",
+    "max3dplus": "Max 3D+",
+    "max3dpro": "Max 3D Pro",
+    "bingo18": "Bingo18",
+}
 
 
 def month_report(tickets, now):
     """Pure: during the first 3 days of a month, {owner: {'month:YYYY-MM': text}} summing each owner's tickets of the month
     before (count, spent incl. fee, received as the ledger counts it: actual_won, else the prize after tax once settled)."""
-    if now.day > 3: return {}
-    last = (now.replace(day=1) - datetime.timedelta(days=1)); ym = f'{last.year}-{last.month:02d}'; out = {}
+    if now.day > 3:
+        return {}
+    last = now.replace(day=1) - datetime.timedelta(days=1)
+    ym = f"{last.year}-{last.month:02d}"
+    out = {}
     for t in tickets:
-        if not t['draw_date'].startswith(ym): continue
-        s = t.get('settlements') or {}; o = out.setdefault(t['owner'], [0, 0, 0])
-        o[0] += 1; o[1] += t.get('stake', 10000) + (t.get('fee') or 0)
-        if s.get('status') in ('settled', 'provisional'): o[2] += t['actual_won'] if t.get('actual_won') is not None else (s.get('prize_after_tax') or 0)
-    def vnd(v): return f'{v:,} đ'.replace(',', '.')
-    return {o: {f'month:{ym}': f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, " + (f'lỗ {vnd(sp - g)}.' if g < sp else f'lãi {vnd(g - sp)}.' if g > sp else 'hòa vốn.')
-                                    + (f' Xem cả năm ở “Năm {last.year} của bạn” trong Kết quả.' if last.month == 12 else '')}
-            for o, (n, sp, g) in out.items()}
+        if not t["draw_date"].startswith(ym):
+            continue
+        s = t.get("settlements") or {}
+        o = out.setdefault(t["owner"], [0, 0, 0])
+        o[0] += 1
+        o[1] += t.get("stake", 10000) + (t.get("fee") or 0)
+        if s.get("status") in ("settled", "provisional"):
+            o[2] += t["actual_won"] if t.get("actual_won") is not None else (s.get("prize_after_tax") or 0)
+
+    def vnd(v):
+        return f"{v:,} đ".replace(",", ".")
+
+    return {
+        o: {
+            f"month:{ym}": f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, "
+            + (f"lỗ {vnd(sp - g)}." if g < sp else f"lãi {vnd(g - sp)}." if g > sp else "hòa vốn.")
+            + (f" Xem cả năm ở “Năm {last.year} của bạn” trong Kết quả." if last.month == 12 else "")
+        }
+        for o, (n, sp, g) in out.items()
+    }
 
 
 def claim_alerts(tickets, today):
@@ -615,15 +1094,27 @@ def claim_alerts(tickets, today):
     then 3, of its 60 days left (vietlott.vn quy định lĩnh thưởng: void after 60 days from the draw)."""
     out = collections.defaultdict(dict)
     for t in tickets:
-        s = t.get('settlements') or {}; label = s.get('prize_label') or ''
-        if s.get('status') not in ('settled', 'provisional') or not label or 'không trúng' in label.lower() or s.get('prize_rule') == 0 or t.get('actual_won') is not None: continue
-        amount = s.get('prize_rule') if s.get('prize_rule') is not None else s.get('prize_after_tax')
-        if (t.get('fee') or 0) > 0 and amount is not None and amount <= 10_000_000: continue
-        deadline = datetime.date.fromisoformat(t['draw_date']) + datetime.timedelta(days=60); left = (deadline - today).days
+        s = t.get("settlements") or {}
+        label = s.get("prize_label") or ""
+        if (
+            s.get("status") not in ("settled", "provisional")
+            or not label
+            or "không trúng" in label.lower()
+            or s.get("prize_rule") == 0
+            or t.get("actual_won") is not None
+        ):
+            continue
+        amount = s.get("prize_rule") if s.get("prize_rule") is not None else s.get("prize_after_tax")
+        if (t.get("fee") or 0) > 0 and amount is not None and amount <= 10_000_000:
+            continue
+        deadline = datetime.date.fromisoformat(t["draw_date"]) + datetime.timedelta(days=60)
+        left = (deadline - today).days
         for n in (15, 3):
             if 0 <= left <= n:
-                out[t['owner']][f"claim:{t['id']}:{n}"] = (f"Còn {left} ngày để lĩnh thưởng vé {NAMES.get(t['game'], t['game'])} ngày {'/'.join(reversed(t['draw_date'].split('-')))} "
-                                                         f"({label}), hạn {deadline:%d/%m/%Y}. Xem cách lĩnh ở Lịch chơi; đã nhận tiền thì bấm “Đã nhận tiền” để thôi nhắc.")
+                out[t["owner"]][f"claim:{t['id']}:{n}"] = (
+                    f"Còn {left} ngày để lĩnh thưởng vé {NAMES.get(t['game'], t['game'])} ngày {'/'.join(reversed(t['draw_date'].split('-')))} "
+                    f"({label}), hạn {deadline:%d/%m/%Y}. Xem cách lĩnh ở Lịch chơi; đã nhận tiền thì bấm “Đã nhận tiền” để thôi nhắc."
+                )
     return out
 
 
@@ -632,289 +1123,1045 @@ def worth_alerts(jackpots, worth, settings, now=None):
     (summary.worth, from scripts/methods.ts), for players whose plan has that game and who are not on a break."""
     out = {}
     now_dt = now or datetime.datetime.now(VN)
-    for g, cur in (('power655', (jackpots.get('power655') or {}).get('jackpot1')), ('mega645', (jackpots.get('mega645') or {}).get('jackpot'))):
+    for g, cur in (
+        ("power655", (jackpots.get("power655") or {}).get("jackpot1")),
+        ("mega645", (jackpots.get("mega645") or {}).get("jackpot")),
+    ):
         entry = jackpots.get(g) or {}
-        if entry.get('status') == 'conflict':
+        if entry.get("status") == "conflict":
             continue
-        if entry.get('fetched_at'):
+        if entry.get("fetched_at"):
             try:
-                fa = datetime.datetime.fromisoformat(entry['fetched_at'])
+                fa = datetime.datetime.fromisoformat(entry["fetched_at"])
                 if (now_dt - fa).total_seconds() > 24 * 3600:
                     continue
             except Exception:
                 pass
         need = (worth or {}).get(g)
-        if not (cur and need and cur >= need): continue
-        ty = lambda v: f'{v / 1e9:.1f}'.replace('.', ',') + ' tỷ'
+        if not (cur and need and cur >= need):
+            continue
+        ty = lambda v: f"{v / 1e9:.1f}".replace(".", ",") + " tỷ"
         for r in settings:
-            if ((r.get('plan') or {}).get(g) or {}).get('on'):
-                out.setdefault(r['owner'], {})[f'worth:{g}:{cur}'] = f'{NAMES[g]} đáng mua: jackpot đang {ty(cur)}, vượt mức khoảng {ty(need)}. Kế hoạch của bạn có vé {NAMES[g]} ở kỳ tới.'
+            if ((r.get("plan") or {}).get(g) or {}).get("on"):
+                out.setdefault(r["owner"], {})[f"worth:{g}:{cur}"] = (
+                    f"{NAMES[g]} đáng mua: jackpot đang {ty(cur)}, vượt mức khoảng {ty(need)}. Kế hoạch của bạn có vé {NAMES[g]} ở kỳ tới."
+                )
     return out
+
+
+ALLOWED_PUSH_DOMAINS = (
+    "googleapis.com",
+    "push.apple.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
+)
+
+
+def is_valid_push_endpoint(endpoint):
+    """Check that a web push subscription endpoint uses HTTPS and targets an allowed
+    browser push service domain (Google, Apple, Mozilla, Microsoft)."""
+    if not isinstance(endpoint, str) or not endpoint.strip():
+        return False
+    try:
+        p = urllib.parse.urlparse(endpoint)
+        if (p.scheme or "").lower() != "https":
+            return False
+        host = (p.hostname or "").lower()
+        if not host:
+            return False
+        return any(host == d or host.endswith("." + d) for d in ALLOWED_PUSH_DOMAINS)
+    except Exception:
+        return False
+
+
+valid_push_endpoint = is_valid_push_endpoint
+is_valid_endpoint = is_valid_push_endpoint
+valid_endpoint = is_valid_push_endpoint
 
 
 def push(db, new):
     """Web push of each owner's new alerts ({owner: [text]}) to every phone they turned notifications on for
     (vietlott_push). Needs VAPID_PRIVATE_KEY (the public half is NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app); a subscription
-    the browser dropped (404/410) is deleted."""
-    key = os.environ.get('VAPID_PRIVATE_KEY')
-    if not key or not any(new.values()): return print('push skipped' + ('' if key else ' (no VAPID_PRIVATE_KEY)'))
+    the browser dropped (404/410) or with an invalid endpoint is deleted."""
+    key = os.environ.get("VAPID_PRIVATE_KEY")
+    if not key or not any(new.values()):
+        return print("push skipped" + ("" if key else " (no VAPID_PRIVATE_KEY)"))
     from pywebpush import webpush, WebPushException  # only in CI (crawler/requirements.txt); tests never get this far
-    for s in db.get('push', {'select': 'endpoint,owner,p256dh,auth'}):
-        texts = new.get(s['owner']) or []
-        if not texts: continue
-        won = any(t.startswith(('🎉 Trúng', 'Trúng')) for t in texts)
-        title = '🎉 Chúc mừng bạn vừa trúng thưởng!' if won else 'Vietlott Fortune'
-        data = json.dumps({'title': title, 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('🎉 Trúng', 'Trúng', 'Tổng kết')) for t in texts) else '/', 'win': won}, ensure_ascii=False)
-        try: webpush({'endpoint': s['endpoint'], 'keys': {'p256dh': s['p256dh'], 'auth': s['auth']}}, data, vapid_private_key=key, vapid_claims={'sub': 'mailto:info@cyberskill.world'}, ttl=86400); print('push sent')
+
+    for s in db.get("push", {"select": "endpoint,owner,p256dh,auth"}):
+        endpoint = s.get("endpoint")
+        if not is_valid_push_endpoint(endpoint):
+            print(f"invalid push endpoint pruned: {endpoint}")
+            if endpoint:
+                db.delete("push", {"endpoint": f"eq.{endpoint}"})
+            continue
+        texts = new.get(s["owner"]) or []
+        if not texts:
+            continue
+        won = any(t.startswith(("🎉 Trúng", "Trúng")) for t in texts)
+        title = "🎉 Chúc mừng bạn vừa trúng thưởng!" if won else "Vietlott Fortune"
+        data = json.dumps(
+            {
+                "title": title,
+                "body": "\n".join(texts)[:400],
+                "url": "/ket-qua" if any(t.startswith(("🎉 Trúng", "Trúng", "Tổng kết")) for t in texts) else "/",
+                "win": won,
+            },
+            ensure_ascii=False,
+        )
+        try:
+            webpush(
+                {"endpoint": endpoint, "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
+                data,
+                vapid_private_key=key,
+                vapid_claims={"sub": "mailto:info@cyberskill.world"},
+                ttl=86400,
+            )
+            print("push sent")
         except WebPushException as e:
-            code = e.response.status_code if e.response is not None else None; print(f'push failed {code}')
-            if code in (404, 410): db.delete('push', {'endpoint': f"eq.{s['endpoint']}"})
+            code = e.response.status_code if e.response is not None else None
+            print(f"push failed {code}")
+            if code in (404, 410):
+                db.delete("push", {"endpoint": f"eq.{endpoint}"})
 
 
 def split_soon_alerts(jp, split, settings):
     """Pure: {owner: {'lotto_soon:jackpot': text}} while the Lotto 5/35 jackpot is 11 tỷ or more and no split day is set yet
     (at 12 tỷ unwon, the next day's 21:00 draw shares it out), for players whose plan has Lotto 5/35, with what to set aside
     for their split-day tickets (plan splitTickets, 10 by default)."""
-    if split or not jp or jp < 11_000_000_000: return {}
+    if split or not jp or jp < 11_000_000_000:
+        return {}
     out = {}
     for r in settings:
-        lp = (r.get('plan') or {}).get('lotto535') or {}
-        if not lp.get('on'): continue
-        n = lp.get('splitTickets') or 10
-        out[r['owner']] = {f'lotto_soon:{jp}': f"Lotto 5/35 sắp có ngày chia giải: jackpot đang {jp / 1e9:.1f} tỷ, mốc là 12 tỷ. ".replace('.', ',', 1)
-                           + f"Nếu jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau là ngày chia giải, ngày đáng mua nhất. Kế hoạch của bạn mua {n} vé hôm đó: nên để dành khoảng {n * 10000:,} đ.".replace(',', '.')}
+        lp = (r.get("plan") or {}).get("lotto535") or {}
+        if not lp.get("on"):
+            continue
+        n = lp.get("splitTickets") or 10
+        out[r["owner"]] = {
+            f"lotto_soon:{jp}": f"Lotto 5/35 sắp có ngày chia giải: jackpot đang {jp / 1e9:.1f} tỷ, mốc là 12 tỷ. ".replace(
+                ".", ",", 1
+            )
+            + f"Nếu jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau là ngày chia giải, ngày đáng mua nhất. Kế hoạch của bạn mua {n} vé hôm đó: nên để dành khoảng {n * 10000:,} đ.".replace(
+                ",", "."
+            )
+        }
     return out
 
 
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
-    and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
+    and operational alerts (missing results, source conflicts) only for admins (verified owners in vietlott_admin_owners)."""
     return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
 def notify(db, jp=None, split=None, jackpots=None):
     """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
-    now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
-    tickets = db.get('tickets', {'select': 'id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'})
-    for o, m in month_report(tickets, now).items(): wins[o].update(m)
-    for o, m in claim_alerts(tickets, now.date()).items(): wins[o].update(m)
+    now = datetime.datetime.now(VN)
+    wins, shared, ops = collections.defaultdict(dict), {}, {}
+    tickets = db.get(
+        "tickets",
+        {
+            "select": "id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)"
+        },
+    )
+    for o, m in month_report(tickets, now).items():
+        wins[o].update(m)
+    for o, m in claim_alerts(tickets, now.date()).items():
+        wins[o].update(m)
     for t in tickets:
-        s = t.get('settlements') or {}
-        if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
-            amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"+{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
-            day = '/'.join(reversed(t['draw_date'].split('-')))
-            wins[t['owner']][f"win:{t['id']}"] = f"🎉 Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']} ({amt})" + ('' if s['status'] == 'settled' else ' (tạm tính)')
+        s = t.get("settlements") or {}
+        if s.get("status") in ("settled", "provisional") and s.get("prize_rule") != 0:
+            amt = (
+                "nhập số tiền thực nhận (jackpot/chia giải)"
+                if s["prize_rule"] is None
+                else f"+{s['prize_after_tax']:,} đ sau thuế".replace(",", ".")
+            )
+            day = "/".join(reversed(t["draw_date"].split("-")))
+            wins[t["owner"]][f"win:{t['id']}"] = (
+                f"🎉 Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']} ({amt})"
+                + ("" if s["status"] == "settled" else " (tạm tính)")
+            )
     last_at = {}
-    for game in DRAW_TIME | {'lotto535': ''}:
-        r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
-        if r: last_at[game] = datetime.datetime.fromisoformat(r[0]['draw_at'])
-    for k in due_missing(last_at, now): ops[f'missing:{k}'] = f'Chưa có kết quả sau 2 lần đồng bộ: {k}'
+    for game in DRAW_TIME | {"lotto535": ""}:
+        r = db.get(
+            "draws",
+            {"select": "draw_at", "game": f"eq.{game}", "status": "neq.conflict", "order": "draw_id.desc", "limit": 1},
+        )
+        if r:
+            last_at[game] = datetime.datetime.fromisoformat(r[0]["draw_at"])
+    for k in due_missing(last_at, now):
+        ops[f"missing:{k}"] = f"Chưa có kết quả sau 2 lần đồng bộ: {k}"
     # ponytail: Bingo18 gaps are not alerted (mirrors skip draws routinely).
     if split:  # above 12 tỷ the Lotto 5/35 jackpot is shared out ("kỳ chia giải") the next day at 21:00; lower tiers pay far more
-        shared[f'lotto_split:{split}'] = f"Lotto 5/35: kỳ 21:00 ngày {'/'.join(reversed(split.split('-')))} là kỳ chia giải (jackpot {jp or 0:,} đ không ai trúng được chia cho giải Nhất đến Năm).".replace(',', '.')
-    for r in db.get('draws', {'select': 'game,draw_id,note', 'status': 'eq.conflict'}):
+        shared[f"lotto_split:{split}"] = (
+            f"Lotto 5/35: kỳ 21:00 ngày {'/'.join(reversed(split.split('-')))} là kỳ chia giải (jackpot {jp or 0:,} đ không ai trúng được chia cho giải Nhất đến Năm).".replace(
+                ",", "."
+            )
+        )
+    for r in db.get("draws", {"select": "game,draw_id,note", "status": "eq.conflict"}):
         ops[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
     for game in TIER_KEY:  # Vietlott changing a fixed prize would silently mis-settle tickets and mis-rank games
-        for did, tier, want, paid in prize_mismatches(game, db.get('draws', {'select': 'draw_id,prizes', 'game': f'eq.{game}', 'order': 'draw_id.desc', 'limit': 3})):
-            ops[f'prizes:{game}:{tier}:{paid}'] = (f'Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. '
-                                                    'Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py.').replace(',', '.')
-    settings = db.get('settings', {'select': 'owner,email,pause_until,plan'}); emails = {r['owner']: r['email'] for r in settings}
-    paused = {r['owner'] for r in settings if (r.get('pause_until') or '') > now.date().isoformat()}  # no buying alerts while on a break
-    last = db.get('sync_runs', {'select': 'summary->alerts,summary->worth', 'order': 'id.desc', 'limit': 1})
-    for o, a in worth_alerts(jackpots or {}, (last[0].get('worth') if last else None), [r for r in settings if r['owner'] not in paused]).items(): wins[o].update(a)
-    for o, a in split_soon_alerts(jp, split, [r for r in settings if r['owner'] not in paused]).items(): wins[o].update(a)
-    members = {r['email'].lower() for r in db.get('members', {'select': 'email'})}
-    alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
-    for o in paused & alerts.keys(): alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
-    prev = (last[0].get('alerts') if last else None) or {}
-    if isinstance(prev, list): prev = {o: prev for o in alerts}   # runs before per-user alerts stored one flat list (sent to the owner)
-    key, out, pushed = os.environ.get('RESEND_API_KEY'), {}, {}
+        for did, tier, want, paid in prize_mismatches(
+            game,
+            db.get("draws", {"select": "draw_id,prizes", "game": f"eq.{game}", "order": "draw_id.desc", "limit": 3}),
+        ):
+            ops[f"prizes:{game}:{tier}:{paid}"] = (
+                f"Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. "
+                "Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py."
+            ).replace(",", ".")
+    settings = db.get("settings", {"select": "owner,email,pause_until,plan"})
+    emails = {r["owner"]: r["email"] for r in settings}
+    paused = {
+        r["owner"] for r in settings if (r.get("pause_until") or "") > now.date().isoformat()
+    }  # no buying alerts while on a break
+    last = db.get("sync_runs", {"select": "summary->alerts,summary->worth", "order": "id.desc", "limit": 1})
+    for o, a in worth_alerts(
+        jackpots or {}, (last[0].get("worth") if last else None), [r for r in settings if r["owner"] not in paused]
+    ).items():
+        wins[o].update(a)
+    for o, a in split_soon_alerts(jp, split, [r for r in settings if r["owner"] not in paused]).items():
+        wins[o].update(a)
+    admin_rows = db.get("admin_owners", {"select": "owner,email"})
+    admins = set()
+    for r in admin_rows:
+        o = r.get("owner")
+        if not o:
+            print(f"WARNING: admin account {r.get('email')} does not exist in auth.users", flush=True)
+            continue
+        admins.add(o)
+    alerts = per_user(wins, shared, emails, ops, admins)
+    for o in paused & alerts.keys():
+        alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
+    prev = (last[0].get("alerts") if last else None) or {}
+    if isinstance(prev, list):
+        prev = {o: prev for o in alerts}  # runs before per-user alerts stored one flat list (sent to the owner)
+    key, out, pushed = os.environ.get("RESEND_API_KEY"), {}, {}
     for o, a in alerts.items():
-        new = sorted(set(a) - set(prev.get(o) or [])); out[o] = sorted(a); pushed[o] = [a[k] for k in new]
-        print(f'alerts {emails[o] or o}: {len(a)} current, {len(new)} new')
+        new = sorted(set(a) - set(prev.get(o) or []))
+        out[o] = sorted(a)
+        pushed[o] = [a[k] for k in new]
+        print(f"alerts {emails[o] or o}: {len(a)} current, {len(new)} new")
         if new and key and emails[o]:
-            body = '\n'.join(a[k] for k in new) + '\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world'
-            r = requests.post('https://api.resend.com/emails', timeout=30, headers={'Authorization': f'Bearer {key}'}, json={
-                'from': os.environ.get('RESEND_FROM') or 'Vietlott Fortune <onboarding@resend.dev>', 'to': [emails[o]],
-                'subject': f'Vietlott Fortune: {len(new)} thông báo mới', 'text': body})
-            print(f'email {r.status_code} {r.text[:200]}')
+            body = "\n".join(a[k] for k in new) + "\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world"
+            r = requests.post(
+                "https://api.resend.com/emails",
+                timeout=30,
+                headers={"Authorization": f"Bearer {key}"},
+                json={
+                    "from": os.environ.get("RESEND_FROM") or "Vietlott Fortune <onboarding@resend.dev>",
+                    "to": [emails[o]],
+                    "subject": f"Vietlott Fortune: {len(new)} thông báo mới",
+                    "text": body,
+                },
+            )
+            print(f"email {r.status_code} {r.text[:200]}")
     push(db, pushed)
     return out
 
 
 class FakeDB(Supa):
-    """In-memory stand-in for PostgREST in selftest: get() applies eq./neq. filters, order .desc and limit; _post() rejects a
+    """In-memory stand-in for PostgREST in selftest: get() applies eq./neq./in. filters, order .desc and limit; _post() rejects a
     batch with mixed keys as PostgREST does (PGRST102, the 09/11/2026 crawl failure) and records what was written."""
-    def __init__(self, tables): self.t, self.posted = tables, collections.defaultdict(list)
+
+    def __init__(self, tables):
+        self.t, self.posted, self.deleted = tables, collections.defaultdict(list), collections.defaultdict(list)
 
     def get(self, table, params):
         rows = list(self.t.get(table, []))
         for k, v in params.items():
-            if isinstance(v, str) and v.startswith(('eq.', 'neq.')):
-                op, val = v.split('.', 1); rows = [r for r in rows if (str(r.get(k)) == val) == (op == 'eq')]
-        if str(params.get('order', '')).endswith('.desc'): rows.sort(key=lambda r: r[params['order'][:-5]], reverse=True)
-        return rows[:params['limit']] if 'limit' in params else rows
+            if isinstance(v, str) and v.startswith(("eq.", "neq.")):
+                op, val = v.split(".", 1)
+                rows = [r for r in rows if (str(r.get(k)) == val) == (op == "eq")]
+            elif isinstance(v, str) and v.startswith("in."):
+                raw = v[3:]
+                if raw.startswith("(") and raw.endswith(")"):
+                    raw = raw[1:-1]
+                vals = set(raw.split(",")) if raw else set()
+                rows = [r for r in rows if r.get(k) is not None and str(r.get(k)) in vals]
+        if str(params.get("order", "")).endswith(".desc"):
+            rows.sort(key=lambda r: r[params["order"][:-5]], reverse=True)
+        return rows[: params["limit"]] if "limit" in params else rows
+
+    def delete(self, table, params):
+        rows = list(self.t.get(table, []))
+        for k, v in params.items():
+            if isinstance(v, str) and v.startswith("eq."):
+                val = v.split(".", 1)[1]
+                rows = [r for r in rows if str(r.get(k)) != val]
+        self.t[table] = rows
+        self.deleted[table].append(params)
 
     def _post(self, table, batch, on_conflict):
-        if len({tuple(r) for r in batch}) > 1: raise RuntimeError(f'{table} upsert failed 400: PGRST102 All object keys must match')
+        if len({tuple(r) for r in batch}) > 1:
+            raise RuntimeError(f"{table} upsert failed 400: PGRST102 All object keys must match")
         self.posted[table] += batch
 
 
 def selftest_settle_notify():
     """settle_tickets + notify end to end on FakeDB: a settled, an open and a conflicting ticket in one batch."""
-    now = datetime.datetime.now(VN); later = now + datetime.timedelta(days=1)
-    tk = lambda i, o, g, d, at, pick, stake=10000: {'id': i, 'owner': o, 'game': g, 'draw_date': d, 'draw_ti': 0, 'draw_id': None, 'draw_at': at, 'pick': pick, 'stake': stake, 'actual_won': None}
-    tickets = [tk('m3', 'a', 'max3d', '2026-11-09', '2026-11-09T18:00:00+07:00', {'num': '516'}, 20000),
-               tk('pw', 'b', 'power655', later.date().isoformat(), later.isoformat(), {'nums': [1, 2, 3, 4, 5, 6]}),
-               tk('mg', 'b', 'mega645', '2026-11-08', '2026-11-08T18:00:00+07:00', {'nums': [1, 2, 3, 4, 5, 6]}),
-               {**tk('lt', 'a', 'lotto535', '2026-11-09', '2026-11-09T21:00:00+07:00', {'nums': [1, 2, 3, 10, 11], 'special': 7}), 'draw_ti': 1}]
-    m3 = ['111', '222', '516'] + [f'{n:03d}' for n in range(300, 317)]
-    db = FakeDB({'tickets': tickets, 'settings': [{'owner': 'a', 'email': 'a@x'}, {'owner': 'b', 'email': 'b@x'}, {'owner': 'c', 'email': 'c@x', 'pause_until': '2999-01-01'}], 'members': [{'email': 'A@x'}],
-                 'sync_runs': [{'id': 1, 'alerts': {}}],
-                 'draws': [{'game': 'max3d', 'draw_id': 1156, 'draw_date': '2026-11-09', 'draw_at': '2026-11-09T18:00:00+07:00', 'numbers': m3, 'status': 'verified', 'note': None},
-                           {'game': 'mega645', 'draw_id': 1586, 'draw_date': '2026-11-08', 'draw_at': '2026-11-08T18:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'conflict', 'note': 'xskt ≠ kqdt'},
-                           {'game': 'lotto535', 'draw_id': 998, 'draw_date': '2026-11-09', 'draw_time': '21:00:00', 'draw_at': '2026-11-09T21:00:00+07:00', 'numbers': [1, 2, 3, 4, 5, 6], 'status': 'verified', 'note': None,
-                            'prizes': [{'tier': 'J.pot', 'winners': 0, 'value': 7_600_000_000}, {'tier': 'G.5', 'winners': 3000, 'value': 40_000}, {'tier': 'KK', 'winners': 20000, 'value': 10_000}]}]})
-    try: db._post('settlements', [{'a': 1}, {'a': 1, 'b': 2}], 'x'); raise AssertionError('FakeDB must reject mixed keys')
-    except RuntimeError: pass
+    now = datetime.datetime.now(VN)
+    later = now + datetime.timedelta(days=1)
+    tk = lambda i, o, g, d, at, pick, stake=10000: {
+        "id": i,
+        "owner": o,
+        "game": g,
+        "draw_date": d,
+        "draw_ti": 0,
+        "draw_id": None,
+        "draw_at": at,
+        "pick": pick,
+        "stake": stake,
+        "actual_won": None,
+    }
+    tickets = [
+        tk("m3", "a", "max3d", "2026-11-09", "2026-11-09T18:00:00+07:00", {"num": "516"}, 20000),
+        tk("pw", "b", "power655", later.date().isoformat(), later.isoformat(), {"nums": [1, 2, 3, 4, 5, 6]}),
+        tk("mg", "b", "mega645", "2026-11-08", "2026-11-08T18:00:00+07:00", {"nums": [1, 2, 3, 4, 5, 6]}),
+        {
+            **tk(
+                "lt",
+                "a",
+                "lotto535",
+                "2026-11-09",
+                "2026-11-09T21:00:00+07:00",
+                {"nums": [1, 2, 3, 10, 11], "special": 7},
+            ),
+            "draw_ti": 1,
+        },
+    ]
+    m3 = ["111", "222", "516"] + [f"{n:03d}" for n in range(300, 317)]
+    db = FakeDB(
+        {
+            "tickets": tickets,
+            "settings": [
+                {"owner": "a", "email": "a_changed@x"},
+                {"owner": "b", "email": "A@x"},
+                {"owner": "c", "email": "c@x", "pause_until": "2999-01-01"},
+            ],
+            "admin_owners": [
+                {"owner": "a", "email": "A@x"},
+                {"owner": None, "email": "missing_admin@x"},
+            ],
+            "sync_runs": [{"id": 1, "alerts": {}}],
+            "draws": [
+                {
+                    "game": "max3d",
+                    "draw_id": 1156,
+                    "draw_date": "2026-11-09",
+                    "draw_at": "2026-11-09T18:00:00+07:00",
+                    "numbers": m3,
+                    "status": "verified",
+                    "note": None,
+                },
+                {
+                    "game": "mega645",
+                    "draw_id": 1586,
+                    "draw_date": "2026-11-08",
+                    "draw_at": "2026-11-08T18:00:00+07:00",
+                    "numbers": [1, 2, 3, 4, 5, 6],
+                    "status": "conflict",
+                    "note": "xskt ≠ kqdt",
+                },
+                {
+                    "game": "lotto535",
+                    "draw_id": 998,
+                    "draw_date": "2026-11-09",
+                    "draw_time": "21:00:00",
+                    "draw_at": "2026-11-09T21:00:00+07:00",
+                    "numbers": [1, 2, 3, 4, 5, 6],
+                    "status": "verified",
+                    "note": None,
+                    "prizes": [
+                        {"tier": "J.pot", "winners": 0, "value": 7_600_000_000},
+                        {"tier": "G.5", "winners": 3000, "value": 40_000},
+                        {"tier": "KK", "winners": 20000, "value": 10_000},
+                    ],
+                },
+            ],
+        }
+    )
+    try:
+        db._post("settlements", [{"a": 1}, {"a": 1, "b": 2}], "x")
+        raise AssertionError("FakeDB must reject mixed keys")
+    except RuntimeError:
+        pass
     settle_tickets(db)  # raised PGRST102 before uniform()
-    st = {r['ticket_id']: r for r in db.posted['settlements']}
-    assert st['m3']['status'] == 'settled' and st['m3']['prize_label'] == 'Giải Nhất' and st['m3']['prize_rule'] == 700_000, st['m3']  # 20.000 đ stake: 2 × 350k
-    assert st['pw']['status'] == 'open' and st['pw']['prize_rule'] is None and st['mg']['status'] == 'conflict', st
-    assert st['lt']['prize_label'] == 'Giải Năm' and st['lt']['prize_rule'] == 40_000, st['lt']  # paid by the prize table, not PRIZES' 30k
-    for t in tickets: t['settlements'] = st[t['id']]
-    key = os.environ.pop('RESEND_API_KEY', None)  # never email from a test
-    try: out = notify(db, 13_000_000_000, '2026-11-12')
+    st = {r["ticket_id"]: r for r in db.posted["settlements"]}
+    assert (
+        st["m3"]["status"] == "settled" and st["m3"]["prize_label"] == "Giải Nhất" and st["m3"]["prize_rule"] == 700_000
+    ), st["m3"]  # 20.000 đ stake: 2 × 350k
+    assert st["pw"]["status"] == "open" and st["pw"]["prize_rule"] is None and st["mg"]["status"] == "conflict", st
+    assert st["lt"]["prize_label"] == "Giải Năm" and st["lt"]["prize_rule"] == 40_000, st[
+        "lt"
+    ]  # paid by the prize table, not PRIZES' 30k
+    for t in tickets:
+        t["settlements"] = st[t["id"]]
+    key = os.environ.pop("RESEND_API_KEY", None)  # never email from a test
+    try:
+        out = notify(db, 13_000_000_000, "2026-11-12")
     finally:
-        if key: os.environ['RESEND_API_KEY'] = key
-    assert 'win:m3' in out['a'] and not any(k.startswith('win:') for k in out['b']), out
-    assert 'lotto_split:2026-11-12' in out['a'] and 'lotto_split:2026-11-12' in out['b'] and 'lotto_split:2026-11-12' not in out['c'], out  # c is on a break
-    assert 'conflict:mega645:1586' in out['a'] and not any(k.startswith(('conflict:', 'missing:', 'prizes:')) for k in out['b']), out  # ops alerts: admins only
-    assert 'prizes:lotto535:G.5:40000' in out['a'] and not any(k.startswith('prizes:lotto535:KK') for k in out['a']), out  # Giải Năm 30k -> 40k
+        if key:
+            os.environ["RESEND_API_KEY"] = key
+    assert "win:m3" in out["a"] and not any(k.startswith("win:") for k in out["b"]), out
+    assert (
+        "lotto_split:2026-11-12" in out["a"]
+        and "lotto_split:2026-11-12" in out["b"]
+        and "lotto_split:2026-11-12" not in out["c"]
+    ), out  # c is on a break
+    assert "conflict:mega645:1586" in out["a"] and not any(
+        k.startswith(("conflict:", "missing:", "prizes:")) for k in out["b"]
+    ), out  # ops alerts: verified admins only; unauthorized account 'b' claiming admin email receives none
+    assert "prizes:lotto535:G.5:40000" in out["a"] and not any(k.startswith("prizes:lotto535:KK") for k in out["a"]), (
+        out
+    )  # Giải Năm 30k -> 40k
+    assert None not in out, out  # missing admin account skipped
 
 
 def selftest():
-    assert normalise('power655', {'result': [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
-    assert normalise('power655', {'result': [1, 12, 21, 28, 30, 44]}) is None          # the known 6-number mis-crawl
-    assert normalise('lotto535', {'result': [7, 9, 10, 16, 19, 9]}) == [7, 9, 10, 16, 19, 9]
+    assert normalise("power655", {"result": [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
+    assert normalise("power655", {"result": [1, 12, 21, 28, 30, 44]}) is None  # the known 6-number mis-crawl
+    assert normalise("lotto535", {"result": [7, 9, 10, 16, 19, 9]}) == [7, 9, 10, 16, 19, 9]
     d = datetime.date(2026, 11, 7)
-    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
-    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'single' and consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'manual': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
-    off = consensus({'html:kqdt': {'date': d, 'numbers': [1, 2, 3]}, 'html:xskt': {'date': d, 'numbers': [4, 5, 6]}, 'official:vietlott.vn': {'date': d, 'numbers': [1, 2, 3]}})
-    assert off[0] == 'official' and off[1]['numbers'] == [1, 2, 3] and 'html:xskt' in (off[2] or ''), off  # the issuer settles a scraper disagreement
-    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'html:minhngoc': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 4]}})[0] == 'conflict'
-    s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 4]}}); assert s == 'conflict'
-    n = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
-    assert settle('max3dpro', {'a': '478', 'b': '131'}, n) == ('Giải Đặc biệt', 2_000_000_000)
-    assert settle('max3dpro', {'a': '131', 'b': '478'}, n) == ('Giải Phụ Đặc biệt', 400_000_000)
-    assert settle('max3dpro', {'a': '131', 'b': '478'}, n, 20000) == ('Giải Phụ Đặc biệt', 800_000_000)
-    assert settle('max3dplus', {'a': '131', 'b': '478'}, n) == ('Giải Đặc biệt', 1_000_000_000)
-    assert settle('max3dplus', {'a': '478', 'b': '000'}, n) == ('Giải Năm/Sáu', 150_000)
-    assert settle('max3dpro', {'a': '000', 'b': '959'}, n) == ('Giải Sáu', 40_000) or settle('max3dpro', {'a': '000', 'b': '959'}, n)[1] == 40_000
-    assert settle('lotto535', {'nums': [6, 10, 23, 25, 34], 'special': 5}, [6, 10, 23, 25, 33, 5]) == ('Giải Nhì', 5_000_000)
-    assert settle('lotto535', {'nums': [1, 2, 3, 4, 5], 'special': 5}, [6, 10, 23, 25, 33, 5]) == ('Khuyến khích', 10_000)
-    assert settle_bingo({'type': 'one', 'num': 2}, [2, 2, 5], 10000) == ('Trúng x2.0', 20000)
-    assert draw_time('lotto535', 993, datetime.date(2026, 11, 7)) == '13:00' and draw_time('bingo18', 194944, datetime.date(2026, 11, 7)) == '06:06'
-    assert draw_time('bingo18', 195384, datetime.date(2026, 11, 9)) == '18:18'  # seen on MoMo
-    day = lambda d, first, n=159: [{'draw_id': first + k, 'draw_date': d} for k in range(n)]
-    assert bingo_ref(day('2026-11-08', 195103) + day('2026-11-09', 195262, 40)) == ('2026-11-09', 195262)
-    brk = day('2027-02-05', 230000) + day('2027-02-10', 230159, 30)  # Tết: no draws 06–09/02, ids run on
-    assert bingo_ref(brk) == ('2027-02-10', 230159) and draw_time('bingo18', 230159, datetime.date(2027, 2, 10), bingo_ref(brk)) == '06:06'
-    assert bingo_ref(day('2026-11-08', 195103, 158) + day('2026-11-09', 195262, 40)) is None  # 08/11's last draw missing: not proven
-    L = lambda d, t, v, w=0: {'draw_date': d, 'draw_time': t, 'prizes': [{'tier': 'J.pot', 'winners': w, 'value': v}]}
-    assert split_date([L('2026-09-06', '21:00:00', 11.9e9), L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9)]) == '2026-09-08'  # #871-#874: not the same evening
-    assert split_date([L('2026-07-16', '21:00:00', 12.2e9), L('2026-07-17', '13:00:00', 13.6e9)]) == '2026-07-17'  # crossed at 21:00: next day
-    assert split_date([L('2026-09-07', '13:00:00', 12.3e9), L('2026-09-07', '21:00:00', 15e9), L('2026-09-08', '13:00:00', 17e9), L('2026-09-08', '21:00:00', 36e9)]) is None  # paid out
-    assert split_date([L('2026-05-13', '13:00:00', 12.2e9), L('2026-05-14', '13:00:00', 15.2e9, 1)]) is None  # won before the split
-    assert uniform([{'ticket_id': 'a', 'status': 'open'}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]) == [{'ticket_id': 'a', 'status': 'open', 'prize_rule': None}, {'ticket_id': 'b', 'status': 'settled', 'prize_rule': 0}]
+    assert (
+        consensus({"html:xskt": {"date": d, "numbers": [1, 2, 3]}, "html:kqdt": {"date": d, "numbers": [1, 2, 3]}})[0]
+        == "verified"
+    )
+    assert (
+        consensus({"html:xskt": {"date": d, "numbers": [1, 2, 3]}})[0] == "single"
+        and consensus({"html:xskt": {"date": d, "numbers": [1, 2, 3]}, "manual": {"date": d, "numbers": [1, 2, 3]}})[0]
+        == "verified"
+    )
+    off = consensus(
+        {
+            "html:kqdt": {"date": d, "numbers": [1, 2, 3]},
+            "html:xskt": {"date": d, "numbers": [4, 5, 6]},
+            "official:vietlott.vn": {"date": d, "numbers": [1, 2, 3]},
+        }
+    )
+    assert off[0] == "official" and off[1]["numbers"] == [1, 2, 3] and "html:xskt" in (off[2] or ""), (
+        off
+    )  # the issuer settles a scraper disagreement
+    assert (
+        consensus(
+            {
+                "html:xskt": {"date": d, "numbers": [1, 2, 3]},
+                "html:minhngoc": {"date": d, "numbers": [1, 2, 3]},
+                "html:kqdt": {"date": d, "numbers": [1, 2, 4]},
+            }
+        )[0]
+        == "conflict"
+    )
+    s, best, note = consensus(
+        {
+            "a": {"date": datetime.date(2026, 11, 7), "numbers": [1, 2, 3]},
+            "b": {"date": datetime.date(2026, 11, 7), "numbers": [1, 2, 4]},
+        }
+    )
+    assert s == "conflict"
+    n = [
+        "478",
+        "131",
+        "273",
+        "921",
+        "479",
+        "617",
+        "266",
+        "626",
+        "519",
+        "555",
+        "548",
+        "546",
+        "959",
+        "827",
+        "782",
+        "648",
+        "151",
+        "103",
+        "534",
+        "523",
+    ]
+    assert settle("max3dpro", {"a": "478", "b": "131"}, n) == ("Giải Đặc biệt", 2_000_000_000)
+    assert settle("max3dpro", {"a": "131", "b": "478"}, n) == ("Giải Phụ Đặc biệt", 400_000_000)
+    assert settle("max3dpro", {"a": "131", "b": "478"}, n, 20000) == ("Giải Phụ Đặc biệt", 800_000_000)
+    assert settle("max3dplus", {"a": "131", "b": "478"}, n) == ("Giải Đặc biệt", 1_000_000_000)
+    assert settle("max3dplus", {"a": "478", "b": "000"}, n) == ("Giải Năm/Sáu", 150_000)
+    assert (
+        settle("max3dpro", {"a": "000", "b": "959"}, n) == ("Giải Sáu", 40_000)
+        or settle("max3dpro", {"a": "000", "b": "959"}, n)[1] == 40_000
+    )
+    assert settle("lotto535", {"nums": [6, 10, 23, 25, 34], "special": 5}, [6, 10, 23, 25, 33, 5]) == (
+        "Giải Nhì",
+        5_000_000,
+    )
+    assert settle("lotto535", {"nums": [1, 2, 3, 4, 5], "special": 5}, [6, 10, 23, 25, 33, 5]) == (
+        "Khuyến khích",
+        10_000,
+    )
+    assert settle_bingo({"type": "one", "num": 2}, [2, 2, 5], 10000) == ("Trúng x2.0", 20000)
+    assert (
+        draw_time("lotto535", 993, datetime.date(2026, 11, 7)) == "13:00"
+        and draw_time("bingo18", 194944, datetime.date(2026, 11, 7)) == "06:06"
+    )
+    assert draw_time("bingo18", 195384, datetime.date(2026, 11, 9)) == "18:18"  # seen on MoMo
+    day = lambda d, first, n=159: [{"draw_id": first + k, "draw_date": d} for k in range(n)]
+    assert bingo_ref(day("2026-11-08", 195103) + day("2026-11-09", 195262, 40)) == ("2026-11-09", 195262)
+    brk = day("2027-02-05", 230000) + day("2027-02-10", 230159, 30)  # Tết: no draws 06–09/02, ids run on
+    assert (
+        bingo_ref(brk) == ("2027-02-10", 230159)
+        and draw_time("bingo18", 230159, datetime.date(2027, 2, 10), bingo_ref(brk)) == "06:06"
+    )
+    assert (
+        bingo_ref(day("2026-11-08", 195103, 158) + day("2026-11-09", 195262, 40)) is None
+    )  # 08/11's last draw missing: not proven
+    L = lambda d, t, v, w=0: {"draw_date": d, "draw_time": t, "prizes": [{"tier": "J.pot", "winners": w, "value": v}]}
+    assert (
+        split_date(
+            [
+                L("2026-09-06", "21:00:00", 11.9e9),
+                L("2026-09-07", "13:00:00", 12.3e9),
+                L("2026-09-07", "21:00:00", 15e9),
+            ]
+        )
+        == "2026-09-08"
+    )  # #871-#874: not the same evening
+    assert (
+        split_date([L("2026-07-16", "21:00:00", 12.2e9), L("2026-07-17", "13:00:00", 13.6e9)]) == "2026-07-17"
+    )  # crossed at 21:00: next day
+    assert (
+        split_date(
+            [
+                L("2026-09-07", "13:00:00", 12.3e9),
+                L("2026-09-07", "21:00:00", 15e9),
+                L("2026-09-08", "13:00:00", 17e9),
+                L("2026-09-08", "21:00:00", 36e9),
+            ]
+        )
+        is None
+    )  # paid out
+    assert (
+        split_date([L("2026-05-13", "13:00:00", 12.2e9), L("2026-05-14", "13:00:00", 15.2e9, 1)]) is None
+    )  # won before the split
+    assert uniform(
+        [{"ticket_id": "a", "status": "open"}, {"ticket_id": "b", "status": "settled", "prize_rule": 0}]
+    ) == [
+        {"ticket_id": "a", "status": "open", "prize_rule": None},
+        {"ticket_id": "b", "status": "settled", "prize_rule": 0},
+    ]
     selftest_settle_notify()
-    pz = lambda did, j, **t: {'draw_id': did, 'prizes': [{'tier': 'J.pot', 'winners': 0, 'value': j}] + [{'tier': k.replace('_', '.'), 'winners': 1, 'value': v} for k, v in t.items()]}
-    assert prize_mismatches('power655', [pz(1, 30e9, G_1=40_000_000, G_3=50_000)]) == []
-    assert prize_mismatches('mega645', [pz(2, 20e9, G_3=40_000)]) == [(2, 'G.3', 30_000, 40_000)]
-    assert prize_mismatches('lotto535', [pz(3, 25e9, G_1=3_000_000_000)]) == []  # split day: the pool is shared out
-    assert paid('power655', 'Jackpot 1', [{'tier': 'J.pot', 'winners': 2, 'value': 22_636_747_050}]) == 22_636_747_050  # #1421: share per winner
-    assert paid('mega645', 'Jackpot', [{'tier': 'J.pot', 'winners': 0, 'value': 15e9}]) is None and paid('max3d', 'Giải Nhất', []) is None
-    assert after_tax(50_000_000) == 47_000_000 and after_tax(50_000_000, '2026-06-30') == 46_000_000 and after_tax(20_000_000) == 20_000_000
-    p = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
-    q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]   # same draw, tiers listed in another order
-    assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': q}}, 'max3dpro')[0] == 'verified'
-    assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3dpro')[0] == 'conflict'  # Pro ĐB order matters
-    assert consensus({'html:xskt': {'date': d, 'numbers': p}, 'html:kqdt': {'date': d, 'numbers': p[1::-1] + p[2:]}}, 'max3d')[0] == 'verified'
-    m = due_missing({'power655': datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN), 'lotto535': datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN)}, datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN))
-    assert m == ['lotto535 2026-11-07 21:00'], m   # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
-    mr = month_report([{'owner': 'a', 'draw_date': '2026-10-05', 'stake': 10000, 'fee': 300, 'actual_won': None, 'settlements': {'status': 'settled', 'prize_after_tax': 100000}},
-                       {'owner': 'a', 'draw_date': '2026-10-20', 'stake': 20000, 'fee': 0, 'actual_won': None, 'settlements': {'status': 'open'}},
-                       {'owner': 'b', 'draw_date': '2026-11-01', 'stake': 10000, 'fee': 0, 'actual_won': None, 'settlements': {}}], datetime.datetime(2026, 11, 2, 8, tzinfo=VN))
-    assert mr == {'a': {'month:2026-10': 'Tổng kết tháng 10/2026: mua 2 vé, chi 30.300 đ, nhận 100.000 đ, lãi 69.700 đ.'}}, mr
+    fdb = FakeDB(
+        {
+            "tickets": [
+                {
+                    "id": "m3p",
+                    "owner": "u",
+                    "game": "max3dplus",
+                    "draw_date": "2026-11-09",
+                    "draw_ti": 0,
+                    "draw_id": None,
+                    "draw_at": "2026-11-09T18:00:00+07:00",
+                    "pick": {"a": "111", "b": "222"},
+                    "stake": 10000,
+                },
+                {
+                    "id": "b18",
+                    "owner": "u",
+                    "game": "bingo18",
+                    "draw_date": "2026-11-09",
+                    "draw_ti": 0,
+                    "draw_id": 9999,
+                    "draw_at": "2026-11-09T18:00:00+07:00",
+                    "pick": {"bet": {"type": "one", "num": 3}},
+                    "stake": 10000,
+                },
+            ],
+            "draws": [
+                {
+                    "game": "max3d",
+                    "draw_id": 1156,
+                    "draw_date": "2026-11-09",
+                    "numbers": ["111", "222", "516"] + [f"{n:03d}" for n in range(300, 317)],
+                    "status": "verified",
+                },
+                {
+                    "game": "bingo18",
+                    "draw_id": 9999,
+                    "draw_date": "2026-11-09",
+                    "numbers": [3, 3, 5],
+                    "status": "verified",
+                },
+            ],
+        }
+    )
+    assert len(fdb.get("draws", {"draw_id": "in.(1156,9999)"})) == 2
+    assert len(fdb.get("draws", {"draw_id": "in.(9999)"})) == 1
+    assert len(fdb.get("draws", {"draw_id": "in.(0)"})) == 0
+    settle_tickets(fdb)
+    res = {r["ticket_id"]: r for r in fdb.posted["settlements"]}
+    assert res["m3p"]["status"] == "settled" and res["m3p"]["prize_label"] == "Giải Đặc biệt"
+    assert res["b18"]["status"] == "settled" and res["b18"]["prize_label"] == "Trúng x2.0"
+    pz = lambda did, j, **t: {
+        "draw_id": did,
+        "prizes": [{"tier": "J.pot", "winners": 0, "value": j}]
+        + [{"tier": k.replace("_", "."), "winners": 1, "value": v} for k, v in t.items()],
+    }
+    assert prize_mismatches("power655", [pz(1, 30e9, G_1=40_000_000, G_3=50_000)]) == []
+    assert prize_mismatches("mega645", [pz(2, 20e9, G_3=40_000)]) == [(2, "G.3", 30_000, 40_000)]
+    assert prize_mismatches("lotto535", [pz(3, 25e9, G_1=3_000_000_000)]) == []  # split day: the pool is shared out
+    assert (
+        paid("power655", "Jackpot 1", [{"tier": "J.pot", "winners": 2, "value": 22_636_747_050}]) == 22_636_747_050
+    )  # #1421: share per winner
+    assert (
+        paid("mega645", "Jackpot", [{"tier": "J.pot", "winners": 0, "value": 15e9}]) is None
+        and paid("max3d", "Giải Nhất", []) is None
+    )
+    assert (
+        after_tax(50_000_000) == 47_000_000
+        and after_tax(50_000_000, "2026-06-30") == 46_000_000
+        and after_tax(20_000_000) == 20_000_000
+    )
+    p = [
+        "478",
+        "131",
+        "273",
+        "921",
+        "479",
+        "617",
+        "266",
+        "626",
+        "519",
+        "555",
+        "548",
+        "546",
+        "959",
+        "827",
+        "782",
+        "648",
+        "151",
+        "103",
+        "534",
+        "523",
+    ]
+    q = p[:2] + p[2:6][::-1] + p[6:12][::-1] + p[12:20][::-1]  # same draw, tiers listed in another order
+    assert (
+        consensus({"html:xskt": {"date": d, "numbers": p}, "html:kqdt": {"date": d, "numbers": q}}, "max3dpro")[0]
+        == "verified"
+    )
+    assert (
+        consensus(
+            {"html:xskt": {"date": d, "numbers": p}, "html:kqdt": {"date": d, "numbers": p[1::-1] + p[2:]}}, "max3dpro"
+        )[0]
+        == "conflict"
+    )  # Pro ĐB order matters
+    assert (
+        consensus(
+            {"html:xskt": {"date": d, "numbers": p}, "html:kqdt": {"date": d, "numbers": p[1::-1] + p[2:]}}, "max3d"
+        )[0]
+        == "verified"
+    )
+    m = due_missing(
+        {
+            "power655": datetime.datetime(2026, 11, 7, 18, 0, tzinfo=VN),
+            "lotto535": datetime.datetime(2026, 11, 7, 13, 0, tzinfo=VN),
+        },
+        datetime.datetime(2026, 11, 8, 0, 30, tzinfo=VN),
+    )
+    assert m == ["lotto535 2026-11-07 21:00"], m  # Power: next draw is Tuesday; Lotto 21:00 is 3.5 h old
+    mr = month_report(
+        [
+            {
+                "owner": "a",
+                "draw_date": "2026-10-05",
+                "stake": 10000,
+                "fee": 300,
+                "actual_won": None,
+                "settlements": {"status": "settled", "prize_after_tax": 100000},
+            },
+            {
+                "owner": "a",
+                "draw_date": "2026-10-20",
+                "stake": 20000,
+                "fee": 0,
+                "actual_won": None,
+                "settlements": {"status": "open"},
+            },
+            {"owner": "b", "draw_date": "2026-11-01", "stake": 10000, "fee": 0, "actual_won": None, "settlements": {}},
+        ],
+        datetime.datetime(2026, 11, 2, 8, tzinfo=VN),
+    )
+    assert mr == {
+        "a": {"month:2026-10": "Tổng kết tháng 10/2026: mua 2 vé, chi 30.300 đ, nhận 100.000 đ, lãi 69.700 đ."}
+    }, mr
     assert month_report([], datetime.datetime(2026, 11, 4, tzinfo=VN)) == {}
-    ss = split_soon_alerts(11_400_000_000, None, [{'owner': 'a', 'plan': {'lotto535': {'on': True, 'splitTickets': 20}}}, {'owner': 'b', 'plan': {'lotto535': {'on': False}}}])
-    assert list(ss) == ['a'] and '11,4 tỷ' in ss['a']['lotto_soon:11400000000'] and '20 vé' in ss['a']['lotto_soon:11400000000'] and '200.000 đ' in ss['a']['lotto_soon:11400000000'], ss
-    assert split_soon_alerts(11_400_000_000, '2026-11-12', [{'owner': 'a', 'plan': {'lotto535': {'on': True}}}]) == {}   # split day known: the split alert says it
-    assert split_soon_alerts(9_000_000_000, None, [{'owner': 'a', 'plan': {'lotto535': {'on': True}}}]) == {}
-    won = lambda i, fee, rule, actual=None, label='Giải Nhì': {'id': i, 'owner': 'a', 'game': 'max3d', 'draw_date': '2026-10-01', 'fee': fee, 'actual_won': actual,
-                                                              'settlements': {'status': 'settled', 'prize_label': label, 'prize_rule': rule, 'prize_after_tax': rule}}
-    T = [won('shop', 0, 350_000), won('momo_small', 300, 350_000), won('momo_big', 300, 50_000_000), won('paid', 0, 350_000, 350_000), won('lost', 0, 0, label='Không trúng')]
-    assert set(claim_alerts(T, datetime.date(2026, 11, 20))['a']) == {'claim:shop:15', 'claim:momo_big:15'}, claim_alerts(T, datetime.date(2026, 11, 20))  # deadline 30/11: 10 days left
-    assert len(claim_alerts(T, datetime.date(2026, 11, 28))['a']) == 4 and claim_alerts(T, datetime.date(2026, 12, 1)) == {}  # 2 days left: both keys; past the deadline: none
-    wa = worth_alerts({'power655': {'jackpot1': 30e9}, 'mega645': {'jackpot': 47_000_000_000}}, {'power655': 129e9, 'mega645': 46e9},
-                      [{'owner': 'a', 'plan': {'mega645': {'on': True}}}, {'owner': 'b', 'plan': {'mega645': {'on': False}}}])
-    assert wa == {'a': {'worth:mega645:47000000000': 'Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới.'}}, wa
+    ss = split_soon_alerts(
+        11_400_000_000,
+        None,
+        [
+            {"owner": "a", "plan": {"lotto535": {"on": True, "splitTickets": 20}}},
+            {"owner": "b", "plan": {"lotto535": {"on": False}}},
+        ],
+    )
+    assert (
+        list(ss) == ["a"]
+        and "11,4 tỷ" in ss["a"]["lotto_soon:11400000000"]
+        and "20 vé" in ss["a"]["lotto_soon:11400000000"]
+        and "200.000 đ" in ss["a"]["lotto_soon:11400000000"]
+    ), ss
+    assert (
+        split_soon_alerts(11_400_000_000, "2026-11-12", [{"owner": "a", "plan": {"lotto535": {"on": True}}}]) == {}
+    )  # split day known: the split alert says it
+    assert split_soon_alerts(9_000_000_000, None, [{"owner": "a", "plan": {"lotto535": {"on": True}}}]) == {}
+    won = lambda i, fee, rule, actual=None, label="Giải Nhì": {
+        "id": i,
+        "owner": "a",
+        "game": "max3d",
+        "draw_date": "2026-10-01",
+        "fee": fee,
+        "actual_won": actual,
+        "settlements": {"status": "settled", "prize_label": label, "prize_rule": rule, "prize_after_tax": rule},
+    }
+    T = [
+        won("shop", 0, 350_000),
+        won("momo_small", 300, 350_000),
+        won("momo_big", 300, 50_000_000),
+        won("paid", 0, 350_000, 350_000),
+        won("lost", 0, 0, label="Không trúng"),
+    ]
+    assert set(claim_alerts(T, datetime.date(2026, 11, 20))["a"]) == {"claim:shop:15", "claim:momo_big:15"}, (
+        claim_alerts(T, datetime.date(2026, 11, 20))
+    )  # deadline 30/11: 10 days left
+    assert (
+        len(claim_alerts(T, datetime.date(2026, 11, 28))["a"]) == 4
+        and claim_alerts(T, datetime.date(2026, 12, 1)) == {}
+    )  # 2 days left: both keys; past the deadline: none
+    wa = worth_alerts(
+        {"power655": {"jackpot1": 30e9}, "mega645": {"jackpot": 47_000_000_000}},
+        {"power655": 129e9, "mega645": 46e9},
+        [{"owner": "a", "plan": {"mega645": {"on": True}}}, {"owner": "b", "plan": {"mega645": {"on": False}}}],
+    )
+    assert wa == {
+        "a": {
+            "worth:mega645:47000000000": "Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới."
+        }
+    }, wa
     # consensus jackpot verification tests
-    assert consensus_jackpot({'html:xskt': 12e9, 'html:kqdt': 12e9}) == (12e9, 'verified', ['html:kqdt', 'html:xskt'], None)
-    assert consensus_jackpot({'html:xskt': 12e9}) == (12e9, 'single_source', ['html:xskt'], None)
-    c_val, c_st, c_src, c_note = consensus_jackpot({'html:xskt': 12e9, 'html:kqdt': 13e9})
-    assert c_st == 'conflict' and 'discrepancy' in c_note and c_src == ['html:kqdt', 'html:xskt']
+    assert consensus_jackpot({"html:xskt": 12e9, "html:kqdt": 12e9}) == (
+        12e9,
+        "verified",
+        ["html:kqdt", "html:xskt"],
+        None,
+    )
+    assert consensus_jackpot({"html:xskt": 12e9}) == (12e9, "single_source", ["html:xskt"], None)
+    c_val, c_st, c_src, c_note = consensus_jackpot({"html:xskt": 12e9, "html:kqdt": 13e9})
+    assert c_st == "conflict" and "discrepancy" in c_note and c_src == ["html:kqdt", "html:xskt"]
     # conflict blocks automatic purchase triggers
-    assert worth_alerts({'mega645': {'jackpot': 47e9, 'status': 'conflict'}}, {'mega645': 46e9}, [{'owner': 'a', 'plan': {'mega645': {'on': True}}}]) == {}
+    assert (
+        worth_alerts(
+            {"mega645": {"jackpot": 47e9, "status": "conflict"}},
+            {"mega645": 46e9},
+            [{"owner": "a", "plan": {"mega645": {"on": True}}}],
+        )
+        == {}
+    )
     # data older than 24h blocks automatic purchase triggers
-    assert worth_alerts({'mega645': {'jackpot': 47e9, 'fetched_at': '2026-11-08T00:00:00+07:00'}}, {'mega645': 46e9},
-                        [{'owner': 'a', 'plan': {'mega645': {'on': True}}}], now=datetime.datetime(2026, 11, 10, 0, 0, tzinfo=VN)) == {}
-    assert per_user({'a': {'win:1': 'x'}}, {'split': 's'}, {'a': 'a@x', 'b': None}, {'missing:k': 'm'}, {'a'}) == {'a': {'split': 's', 'missing:k': 'm', 'win:1': 'x'}, 'b': {'split': 's'}}  # wins per owner, split for all, ops for admins
-    fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
-    lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
-    assert lt[993]['numbers'] == [6, 10, 23, 25, 33, 5] and lt[994]['date'] == datetime.date(2026, 11, 7) and lt[994]['jackpot'] == 7_025_242_500 and cur == 6_929_145_000, (lt, cur)
-    pro, _ = parse_xskt('max3dpro', open(f'{fx}/xskt_max3dpro.html', encoding='utf-8').read())
-    assert pro[801]['numbers'] == ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523'], pro[801]
-    m3, _ = parse_xskt('max3d', open(f'{fx}/xskt_max3d.html', encoding='utf-8').read())
-    assert m3[1155]['numbers'][:2] == ['962', '391'] and len(m3[1155]['numbers']) == 20
-    assert parse_xskt('max3dpro', 'class="kmt">/ngay-7-11-2026" #00802 <b class="red">810 193</b><b class="red">810 193</b>')[0] == {}  # malformed -> dropped
-    pw, cur = parse_xskt('power655', open(f'{fx}/xskt_power655.html', encoding='utf-8').read())
-    assert pw[1421] == {'date': datetime.date(2026, 11, 7), 'numbers': [5, 19, 20, 26, 44, 53, 39], 'prizes': pw[1421]['prizes'], 'jackpot': None} and cur == 30_000_000_000 and pw[1421]['prizes'][0] == {'tier': 'J.pot', 'winners': 2, 'value': 22_636_747_050}, (pw, cur)  # won: cell = share, pot unknown
-    mg, cur = parse_xskt('mega645', open(f'{fx}/xskt_mega645.html', encoding='utf-8').read())
-    assert mg[1585]['numbers'] == [1, 10, 37, 38, 39, 45] and mg[1585]['jackpot'] == 13_783_788_500 and cur == 13_783_788_500, (mg, cur)
-    lt2, _ = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535_ngay.html', encoding='utf-8').read())   # per-date page: 13:00 and 21:00 in one box
-    assert sorted(lt2) == [983, 984] and lt2[983]['numbers'] == [2, 8, 10, 13, 30, 6] and lt2[984]['numbers'] == [4, 19, 25, 33, 35, 5] and len(lt2[983]['prizes']) == 7 and lt2[984]['jackpot'] == 9_849_543_500, lt2
-    kq = parse_kqdt('power655', open(f'{fx}/kqdt_power655.html', encoding='utf-8').read())
-    assert kq[1421] == {'date': datetime.date(2026, 11, 7), 'numbers': [5, 19, 20, 26, 44, 53, 39], 'jackpot': 45_273_494_100} and 1420 in kq, kq
-    kq = parse_kqdt('mega645', open(f'{fx}/kqdt_mega645.html', encoding='utf-8').read())
-    assert kq[1585] == {'date': datetime.date(2026, 11, 6), 'numbers': [1, 10, 37, 38, 39, 45], 'jackpot': 13_783_788_500}, kq
-    kq = parse_kqdt('lotto535', open(f'{fx}/kqdt_lotto535.html', encoding='utf-8').read())
-    assert kq[984]['numbers'] == [4, 19, 25, 33, 35, 5] and kq[984]['date'] == datetime.date(2026, 11, 2) and kq[983]['numbers'] == [2, 8, 10, 13, 30, 6], kq
-    assert kq[984]['jackpot'] == 9_849_543_500 and kq[984]['prizes'][0] == {'tier': 'J.pot', 'winners': 0, 'value': 9_849_543_500} and kq[984]['prizes'][2] == {'tier': 'G.2', 'winners': 11, 'value': 5_000_000} and len(kq[984]['prizes']) == 7, kq[984]
+    assert (
+        worth_alerts(
+            {"mega645": {"jackpot": 47e9, "fetched_at": "2026-11-08T00:00:00+07:00"}},
+            {"mega645": 46e9},
+            [{"owner": "a", "plan": {"mega645": {"on": True}}}],
+            now=datetime.datetime(2026, 11, 10, 0, 0, tzinfo=VN),
+        )
+        == {}
+    )
+    assert per_user({"a": {"win:1": "x"}}, {"split": "s"}, {"a": "a@x", "b": None}, {"missing:k": "m"}, {"a"}) == {
+        "a": {"split": "s", "missing:k": "m", "win:1": "x"},
+        "b": {"split": "s"},
+    }  # wins per owner, split for all, ops for admins
+    fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+    lt, cur = parse_xskt("lotto535", open(f"{fx}/xskt_lotto535.html", encoding="utf-8").read())
+    assert (
+        lt[993]["numbers"] == [6, 10, 23, 25, 33, 5]
+        and lt[994]["date"] == datetime.date(2026, 11, 7)
+        and lt[994]["jackpot"] == 7_025_242_500
+        and cur == 6_929_145_000
+    ), (lt, cur)
+    pro, _ = parse_xskt("max3dpro", open(f"{fx}/xskt_max3dpro.html", encoding="utf-8").read())
+    assert pro[801]["numbers"] == [
+        "478",
+        "131",
+        "273",
+        "921",
+        "479",
+        "617",
+        "266",
+        "626",
+        "519",
+        "555",
+        "548",
+        "546",
+        "959",
+        "827",
+        "782",
+        "648",
+        "151",
+        "103",
+        "534",
+        "523",
+    ], pro[801]
+    m3, _ = parse_xskt("max3d", open(f"{fx}/xskt_max3d.html", encoding="utf-8").read())
+    assert m3[1155]["numbers"][:2] == ["962", "391"] and len(m3[1155]["numbers"]) == 20
+    assert (
+        parse_xskt(
+            "max3dpro", 'class="kmt">/ngay-7-11-2026" #00802 <b class="red">810 193</b><b class="red">810 193</b>'
+        )[0]
+        == {}
+    )  # malformed -> dropped
+    pw, cur = parse_xskt("power655", open(f"{fx}/xskt_power655.html", encoding="utf-8").read())
+    assert (
+        pw[1421]
+        == {
+            "date": datetime.date(2026, 11, 7),
+            "numbers": [5, 19, 20, 26, 44, 53, 39],
+            "prizes": pw[1421]["prizes"],
+            "jackpot": None,
+        }
+        and cur == 30_000_000_000
+        and pw[1421]["prizes"][0] == {"tier": "J.pot", "winners": 2, "value": 22_636_747_050}
+    ), (pw, cur)  # won: cell = share, pot unknown
+    mg, cur = parse_xskt("mega645", open(f"{fx}/xskt_mega645.html", encoding="utf-8").read())
+    assert (
+        mg[1585]["numbers"] == [1, 10, 37, 38, 39, 45]
+        and mg[1585]["jackpot"] == 13_783_788_500
+        and cur == 13_783_788_500
+    ), (mg, cur)
+    lt2, _ = parse_xskt(
+        "lotto535", open(f"{fx}/xskt_lotto535_ngay.html", encoding="utf-8").read()
+    )  # per-date page: 13:00 and 21:00 in one box
+    assert (
+        sorted(lt2) == [983, 984]
+        and lt2[983]["numbers"] == [2, 8, 10, 13, 30, 6]
+        and lt2[984]["numbers"] == [4, 19, 25, 33, 35, 5]
+        and len(lt2[983]["prizes"]) == 7
+        and lt2[984]["jackpot"] == 9_849_543_500
+    ), lt2
+    kq = parse_kqdt("power655", open(f"{fx}/kqdt_power655.html", encoding="utf-8").read())
+    assert (
+        kq[1421]
+        == {"date": datetime.date(2026, 11, 7), "numbers": [5, 19, 20, 26, 44, 53, 39], "jackpot": 45_273_494_100}
+        and 1420 in kq
+    ), kq
+    kq = parse_kqdt("mega645", open(f"{fx}/kqdt_mega645.html", encoding="utf-8").read())
+    assert kq[1585] == {
+        "date": datetime.date(2026, 11, 6),
+        "numbers": [1, 10, 37, 38, 39, 45],
+        "jackpot": 13_783_788_500,
+    }, kq
+    kq = parse_kqdt("lotto535", open(f"{fx}/kqdt_lotto535.html", encoding="utf-8").read())
+    assert (
+        kq[984]["numbers"] == [4, 19, 25, 33, 35, 5]
+        and kq[984]["date"] == datetime.date(2026, 11, 2)
+        and kq[983]["numbers"] == [2, 8, 10, 13, 30, 6]
+    ), kq
+    assert (
+        kq[984]["jackpot"] == 9_849_543_500
+        and kq[984]["prizes"][0] == {"tier": "J.pot", "winners": 0, "value": 9_849_543_500}
+        and kq[984]["prizes"][2] == {"tier": "G.2", "winners": 11, "value": 5_000_000}
+        and len(kq[984]["prizes"]) == 7
+    ), kq[984]
     # test extract_kqdt_cur
-    assert extract_kqdt_cur('mega645', open(f'{fx}/kqdt_mega645.html', encoding='utf-8').read(), parse_kqdt('mega645', open(f'{fx}/kqdt_mega645.html', encoding='utf-8').read())) == 13_783_788_500
-    assert extract_kqdt_cur('power655', open(f'{fx}/kqdt_power655.html', encoding='utf-8').read(), parse_kqdt('power655', open(f'{fx}/kqdt_power655.html', encoding='utf-8').read())) == 30_000_000_000
-    assert extract_kqdt_cur('lotto535', open(f'{fx}/kqdt_lotto535.html', encoding='utf-8').read(), kq) == 9_849_543_500
-    kq = parse_kqdt('max3d', open(f'{fx}/kqdt_max3d.html', encoding='utf-8').read())
-    assert kq[1155]['numbers'] == ['962', '391', '752', '667', '631', '564', '559', '207', '819', '866', '222', '900', '238', '068', '874', '470', '884', '246', '338', '909'], kq
-    kq = parse_kqdt('max3dpro', open(f'{fx}/kqdt_max3dpro.html', encoding='utf-8').read())
-    assert kq[802]['numbers'] == ['810', '193', '654', '602', '266', '197', '174', '755', '427', '978', '155', '865', '582', '633', '766', '263', '626', '744', '479', '274'], kq
-    assert parse_kqdt('lotto535', 'Kỳ vé #00984 | Thứ hai, 02/11/2026 - 13H<span class="ball ball_lotto">04</span>') == {}   # wrong time for an even id -> dropped
-    assert parse_kqdt('max3dpro', 'Kỳ vé #00802 | Thứ bảy, Ngày 07/11/2026' + '<td class="max3d_number"><span>8</span><span>1</span><span>0</span></td>' * 5) == {}  # not the reversed ĐB -> dropped
-    mn = parse_minhngoc('bingo18', open(f'{fx}/minhngoc_bingo18.html', encoding='utf-8').read())
-    mc = parse_minhchinh_bingo(open(f'{fx}/minhchinh_bingo18.html', encoding='utf-8').read())
-    assert mn == {195481: {'date': datetime.date(2026, 11, 10), 'numbers': [6, 3, 1]}, 195480: {'date': datetime.date(2026, 11, 10), 'numbers': [1, 1, 2]}} and mc == mn, (mn, mc)
-    assert parse_minhngoc('bingo18', '<article class="vk ">Mở thưởng ngày 10/11/2026</p><b>#195481</b><ul class="vk-bong"><li>6</li><li>3</li><li>1</li></ul>Tổng 3 số: 99') == {}  # wrong sum -> dropped
-    assert parse_minhngoc('lotto535', '<article class="vk ">Mở thưởng 13 giờ, ngày 02/11/2026</p><b>#00983</b><ul class="vk-bong"><li>02</li><li>08</li><li>10</li><li>13</li><li>30</li><li class="db">06</li></ul>') == {983: {'date': datetime.date(2026, 11, 2), 'numbers': [2, 8, 10, 13, 30, 6]}}
-    assert parse_minhngoc('lotto535', '<article class="vk ">Mở thưởng 13 giờ, ngày 02/11/2026</p><b>#00984</b><ul class="vk-bong"><li>02</li><li>08</li><li>10</li><li>13</li><li>30</li><li class="db">06</li></ul>') == {}  # wrong hour for even id -> dropped
-    assert parse_minhchinh_bingo('class="keno_header"><a class="kq_ky">#195481</a><span class="kq_ngay">10/11/2026</span><span id="ball_1">6</span><span class="keno_ball" id="ball_2">3</span><span class="keno_ball" id="ball_3">1</span>TỔNG 99') == {}
-    print('selftest OK')
+    assert (
+        extract_kqdt_cur(
+            "mega645",
+            open(f"{fx}/kqdt_mega645.html", encoding="utf-8").read(),
+            parse_kqdt("mega645", open(f"{fx}/kqdt_mega645.html", encoding="utf-8").read()),
+        )
+        == 13_783_788_500
+    )
+    assert (
+        extract_kqdt_cur(
+            "power655",
+            open(f"{fx}/kqdt_power655.html", encoding="utf-8").read(),
+            parse_kqdt("power655", open(f"{fx}/kqdt_power655.html", encoding="utf-8").read()),
+        )
+        == 30_000_000_000
+    )
+    assert extract_kqdt_cur("lotto535", open(f"{fx}/kqdt_lotto535.html", encoding="utf-8").read(), kq) == 9_849_543_500
+    kq = parse_kqdt("max3d", open(f"{fx}/kqdt_max3d.html", encoding="utf-8").read())
+    assert kq[1155]["numbers"] == [
+        "962",
+        "391",
+        "752",
+        "667",
+        "631",
+        "564",
+        "559",
+        "207",
+        "819",
+        "866",
+        "222",
+        "900",
+        "238",
+        "068",
+        "874",
+        "470",
+        "884",
+        "246",
+        "338",
+        "909",
+    ], kq
+    kq = parse_kqdt("max3dpro", open(f"{fx}/kqdt_max3dpro.html", encoding="utf-8").read())
+    assert kq[802]["numbers"] == [
+        "810",
+        "193",
+        "654",
+        "602",
+        "266",
+        "197",
+        "174",
+        "755",
+        "427",
+        "978",
+        "155",
+        "865",
+        "582",
+        "633",
+        "766",
+        "263",
+        "626",
+        "744",
+        "479",
+        "274",
+    ], kq
+    assert (
+        parse_kqdt("lotto535", 'Kỳ vé #00984 | Thứ hai, 02/11/2026 - 13H<span class="ball ball_lotto">04</span>') == {}
+    )  # wrong time for an even id -> dropped
+    assert (
+        parse_kqdt(
+            "max3dpro",
+            "Kỳ vé #00802 | Thứ bảy, Ngày 07/11/2026"
+            + '<td class="max3d_number"><span>8</span><span>1</span><span>0</span></td>' * 5,
+        )
+        == {}
+    )  # not the reversed ĐB -> dropped
+    mn = parse_minhngoc("bingo18", open(f"{fx}/minhngoc_bingo18.html", encoding="utf-8").read())
+    mc = parse_minhchinh_bingo(open(f"{fx}/minhchinh_bingo18.html", encoding="utf-8").read())
+    assert (
+        mn
+        == {
+            195481: {"date": datetime.date(2026, 11, 10), "numbers": [6, 3, 1]},
+            195480: {"date": datetime.date(2026, 11, 10), "numbers": [1, 1, 2]},
+        }
+        and mc == mn
+    ), (mn, mc)
+    assert (
+        parse_minhngoc(
+            "bingo18",
+            '<article class="vk ">Mở thưởng ngày 10/11/2026</p><b>#195481</b><ul class="vk-bong"><li>6</li><li>3</li><li>1</li></ul>Tổng 3 số: 99',
+        )
+        == {}
+    )  # wrong sum -> dropped
+    assert parse_minhngoc(
+        "lotto535",
+        '<article class="vk ">Mở thưởng 13 giờ, ngày 02/11/2026</p><b>#00983</b><ul class="vk-bong"><li>02</li><li>08</li><li>10</li><li>13</li><li>30</li><li class="db">06</li></ul>',
+    ) == {983: {"date": datetime.date(2026, 11, 2), "numbers": [2, 8, 10, 13, 30, 6]}}
+    assert (
+        parse_minhngoc(
+            "lotto535",
+            '<article class="vk ">Mở thưởng 13 giờ, ngày 02/11/2026</p><b>#00984</b><ul class="vk-bong"><li>02</li><li>08</li><li>10</li><li>13</li><li>30</li><li class="db">06</li></ul>',
+        )
+        == {}
+    )  # wrong hour for even id -> dropped
+    assert (
+        parse_minhchinh_bingo(
+            'class="keno_header"><a class="kq_ky">#195481</a><span class="kq_ngay">10/11/2026</span><span id="ball_1">6</span><span class="keno_ball" id="ball_2">3</span><span class="keno_ball" id="ball_3">1</span>TỔNG 99'
+        )
+        == {}
+    )
+
+    # push endpoint allowlist validation tests
+    assert is_valid_push_endpoint("https://fcm.googleapis.com/fcm/send/token123")
+    assert is_valid_push_endpoint("https://android.googleapis.com/gcm/send/token123")
+    assert is_valid_push_endpoint("https://web.push.apple.com/send/token123")
+    assert is_valid_push_endpoint("https://push.apple.com/send/token123")
+    assert is_valid_push_endpoint("https://updates.push.services.mozilla.com/wpush/v2/token123")
+    assert is_valid_push_endpoint("https://push.services.mozilla.com/wpush/v2/token123")
+    assert is_valid_push_endpoint("https://wns2-sn1p.notify.windows.com/w/?token=abc")
+    assert is_valid_push_endpoint("https://bn2.notify.windows.com/w/?token=abc")
+    assert is_valid_push_endpoint("https://fcm.googleapis.com:443/fcm/send/token123")
+
+    # invalid push endpoints: wrong scheme, untrusted host, SSRF, injection attacks, malformed
+    assert not is_valid_push_endpoint("http://fcm.googleapis.com/fcm/send/token123")
+    assert not is_valid_push_endpoint("ftp://fcm.googleapis.com/test")
+    assert not is_valid_push_endpoint("javascript:alert(1)")
+    assert not is_valid_push_endpoint("https://evil.com/fcm.googleapis.com")
+    assert not is_valid_push_endpoint("https://evil-googleapis.com/test")
+    assert not is_valid_push_endpoint("https://fcm.googleapis.com.evil.com/test")
+    assert not is_valid_push_endpoint("https://attacker.com")
+    assert not is_valid_push_endpoint("https://localhost:8080/push")
+    assert not is_valid_push_endpoint("https://127.0.0.1/push")
+    assert not is_valid_push_endpoint("https://169.254.169.254/latest/meta-data")
+    assert not is_valid_push_endpoint("")
+    assert not is_valid_push_endpoint("   ")
+    assert not is_valid_push_endpoint(None)
+    assert not is_valid_push_endpoint(123)
+    assert not is_valid_push_endpoint("not-a-url")
+
+    # push dispatch skips and prunes invalid endpoints in database
+    push_test_db = FakeDB(
+        {
+            "push": [
+                {"endpoint": "https://fcm.googleapis.com/fcm/send/ok1", "owner": "u1", "p256dh": "k", "auth": "a"},
+                {"endpoint": "https://evil.com/fcm.googleapis.com", "owner": "u1", "p256dh": "k", "auth": "a"},
+                {"endpoint": "http://fcm.googleapis.com/bad_scheme", "owner": "u1", "p256dh": "k", "auth": "a"},
+            ]
+        }
+    )
+    dispatched = []
+    orig_webpush = sys.modules.get("pywebpush")
+
+    class MockWebPushMod:
+        class WebPushException(Exception):
+            pass
+
+        @staticmethod
+        def webpush(sub, data, **kwargs):
+            dispatched.append(sub["endpoint"])
+
+    sys.modules["pywebpush"] = MockWebPushMod
+    old_vapid = os.environ.get("VAPID_PRIVATE_KEY")
+    os.environ["VAPID_PRIVATE_KEY"] = "mock_vapid_key"
+    try:
+        push(push_test_db, {"u1": ["Alert!"]})
+    finally:
+        if old_vapid is not None:
+            os.environ["VAPID_PRIVATE_KEY"] = old_vapid
+        else:
+            os.environ.pop("VAPID_PRIVATE_KEY", None)
+        if orig_webpush:
+            sys.modules["pywebpush"] = orig_webpush
+        else:
+            sys.modules.pop("pywebpush", None)
+
+    assert dispatched == ["https://fcm.googleapis.com/fcm/send/ok1"], dispatched
+    assert [r["endpoint"] for r in push_test_db.get("push", {})] == ["https://fcm.googleapis.com/fcm/send/ok1"]
+    assert len(push_test_db.deleted["push"]) == 2
+    assert push_test_db.deleted["push"] == [
+        {"endpoint": "eq.https://evil.com/fcm.googleapis.com"},
+        {"endpoint": "eq.http://fcm.googleapis.com/bad_scheme"},
+    ]
+
+    print("selftest OK")
 
 
-if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('--selftest', action='store_true'); ap.add_argument('--dry-run', action='store_true'); a = ap.parse_args()
-    if a.selftest: selftest(); sys.exit(0)
-    url, key = os.environ.get('SUPABASE_URL'), os.environ.get('SUPABASE_SERVICE_KEY')
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    if a.selftest:
+        selftest()
+        sys.exit(0)
+    url, key = os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_SERVICE_KEY")
     db = None if (a.dry_run or not url or not key) else Supa(url, key)
-    if db is None: print('dry run: no Supabase credentials, fetching only')
+    if db is None:
+        print("dry run: no Supabase credentials, fetching only")
     print(json.dumps(run(db), ensure_ascii=False)[:2000])

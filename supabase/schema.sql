@@ -97,6 +97,14 @@ alter table vietlott_members enable row level security;   -- no policies: read o
 create function vietlott_is_member() returns boolean language sql stable security definer set search_path = '' as
 $$ select exists (select 1 from public.vietlott_members where email = coalesce(auth.jwt() ->> 'email', '')) $$;
 
+-- Administrative owner view: joins auth.users with vietlott_members on lower-case email addresses
+-- to expose verified user identifiers so callers can check administrative membership directly.
+create or replace view vietlott_admin_owners as
+select u.id as owner, coalesce(u.email, m.email) as email
+from public.vietlott_members m
+left join auth.users u on lower(u.email) = lower(m.email);
+grant select on vietlott_admin_owners to authenticated, service_role;
+
 -- Row-level security. The crawler uses the service-role key (bypasses RLS) from CI only.
 alter table vietlott_draws enable row level security;
 alter table vietlott_draw_sources enable row level security;
@@ -408,13 +416,19 @@ alter table vietlott_settings add column if not exists pause_until date;
 -- One row per device that turned on "Thông báo trên điện thoại"; the crawler (service role) sends to it and deletes
 -- subscriptions the browser dropped.
 create table if not exists vietlott_push (
-  endpoint   text primary key,
+  endpoint   text primary key check (
+    endpoint ~* '^https://([a-zA-Z0-9-]+\.)*(googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)(:[0-9]+)?([/?].*)?$'
+  ),
   owner      uuid not null default auth.uid() references auth.users on delete cascade,
   p256dh     text not null,
   auth       text not null,
   created_at timestamptz not null default now()
 );
 alter table vietlott_push enable row level security;
+alter table vietlott_push drop constraint if exists vietlott_push_endpoint_check;
+alter table vietlott_push add constraint vietlott_push_endpoint_check check (
+  endpoint ~* '^https://([a-zA-Z0-9-]+\.)*(googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)(:[0-9]+)?([/?].*)?$'
+);
 drop policy if exists "vietlott push own" on vietlott_push;
 create policy "vietlott push own" on vietlott_push for all to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 
