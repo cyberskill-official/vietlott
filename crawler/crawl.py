@@ -939,16 +939,66 @@ def run(db):
 
 def settle_tickets(db):
     tickets = db.get("tickets", {"select": "*"})
+    if not tickets:
+        db.upsert("settlements", [], "ticket_id")
+        print("settled 0 tickets")
+        return
+
+    dates_by_game = collections.defaultdict(set)
+    bingo_ids = set()
+    for t in tickets:
+        game = t["game"]
+        if game == "bingo18":
+            if t.get("draw_id") is not None:
+                bingo_ids.add(t["draw_id"])
+        else:
+            if t.get("draw_date"):
+                data_game = "max3d" if game == "max3dplus" else game
+                dates_by_game[data_game].add(t["draw_date"])
+
+    draws_by_game_date = collections.defaultdict(list)
+    for data_game, dates in dates_by_game.items():
+        dates_list = sorted(dates)
+        for i in range(0, len(dates_list), 200):
+            chunk = dates_list[i : i + 200]
+            rows = db.get(
+                "draws",
+                {
+                    "select": "*",
+                    "game": f"eq.{data_game}",
+                    "draw_date": f"in.({','.join(chunk)})",
+                },
+            )
+            for d in rows:
+                draws_by_game_date[(d["game"], d["draw_date"])].append(d)
+
+    draws_by_bingo_id = collections.defaultdict(list)
+    if bingo_ids:
+        bingo_list = sorted(bingo_ids)
+        for i in range(0, len(bingo_list), 200):
+            chunk = bingo_list[i : i + 200]
+            rows = db.get(
+                "draws",
+                {
+                    "select": "*",
+                    "game": "eq.bingo18",
+                    "draw_id": f"in.({','.join(map(str, chunk))})",
+                },
+            )
+            for d in rows:
+                draws_by_bingo_id[d["draw_id"]].append(d)
+
     out = []
     for t in tickets:
         game = t["game"]
         data_game = "max3d" if game == "max3dplus" else game
         if game == "bingo18":
-            rows = db.get("draws", {"select": "*", "game": "eq.bingo18", "draw_id": f"eq.{t['draw_id']}"})
+            rows = draws_by_bingo_id.get(t.get("draw_id"), [])
         else:
-            rows = db.get("draws", {"select": "*", "game": f"eq.{data_game}", "draw_date": f"eq.{t['draw_date']}"})
+            rows = draws_by_game_date.get((data_game, t.get("draw_date")), [])
             if game == "lotto535":
-                rows = [r for r in rows if r["draw_time"] == ("13:00:00" if t["draw_ti"] == 0 else "21:00:00")]
+                target_time = "13:00:00" if t.get("draw_ti", 0) == 0 else "21:00:00"
+                rows = [r for r in rows if r.get("draw_time") == target_time]
         if not rows:
             status = (
                 "open" if datetime.datetime.fromisoformat(t["draw_at"]) > datetime.datetime.now(VN) else "unverified"
@@ -1200,7 +1250,7 @@ def split_soon_alerts(jp, split, settings):
 
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
-    and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
+    and operational alerts (missing results, source conflicts) only for admins (verified owners in vietlott_admin_owners)."""
     return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
@@ -1271,8 +1321,15 @@ def notify(db, jp=None, split=None, jackpots=None):
         wins[o].update(a)
     for o, a in split_soon_alerts(jp, split, [r for r in settings if r["owner"] not in paused]).items():
         wins[o].update(a)
-    members = {r["email"].lower() for r in db.get("members", {"select": "email"})}
-    alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
+    admin_rows = db.get("admin_owners", {"select": "owner,email"})
+    admins = set()
+    for r in admin_rows:
+        o = r.get("owner")
+        if not o:
+            print(f"WARNING: admin account {r.get('email')} does not exist in auth.users", flush=True)
+            continue
+        admins.add(o)
+    alerts = per_user(wins, shared, emails, ops, admins)
     for o in paused & alerts.keys():
         alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
     prev = (last[0].get("alerts") if last else None) or {}
@@ -1303,7 +1360,7 @@ def notify(db, jp=None, split=None, jackpots=None):
 
 
 class FakeDB(Supa):
-    """In-memory stand-in for PostgREST in selftest: get() applies eq./neq. filters, order .desc and limit; _post() rejects a
+    """In-memory stand-in for PostgREST in selftest: get() applies eq./neq./in. filters, order .desc and limit; _post() rejects a
     batch with mixed keys as PostgREST does (PGRST102, the 09/11/2026 crawl failure) and records what was written."""
 
     def __init__(self, tables):
@@ -1315,6 +1372,12 @@ class FakeDB(Supa):
             if isinstance(v, str) and v.startswith(("eq.", "neq.")):
                 op, val = v.split(".", 1)
                 rows = [r for r in rows if (str(r.get(k)) == val) == (op == "eq")]
+            elif isinstance(v, str) and v.startswith("in."):
+                raw = v[3:]
+                if raw.startswith("(") and raw.endswith(")"):
+                    raw = raw[1:-1]
+                vals = set(raw.split(",")) if raw else set()
+                rows = [r for r in rows if r.get(k) is not None and str(r.get(k)) in vals]
         if str(params.get("order", "")).endswith(".desc"):
             rows.sort(key=lambda r: r[params["order"][:-5]], reverse=True)
         return rows[: params["limit"]] if "limit" in params else rows
@@ -1371,11 +1434,14 @@ def selftest_settle_notify():
         {
             "tickets": tickets,
             "settings": [
-                {"owner": "a", "email": "a@x"},
-                {"owner": "b", "email": "b@x"},
+                {"owner": "a", "email": "a_changed@x"},
+                {"owner": "b", "email": "A@x"},
                 {"owner": "c", "email": "c@x", "pause_until": "2999-01-01"},
             ],
-            "members": [{"email": "A@x"}],
+            "admin_owners": [
+                {"owner": "a", "email": "A@x"},
+                {"owner": None, "email": "missing_admin@x"},
+            ],
             "sync_runs": [{"id": 1, "alerts": {}}],
             "draws": [
                 {
@@ -1444,10 +1510,11 @@ def selftest_settle_notify():
     ), out  # c is on a break
     assert "conflict:mega645:1586" in out["a"] and not any(
         k.startswith(("conflict:", "missing:", "prizes:")) for k in out["b"]
-    ), out  # ops alerts: admins only
+    ), out  # ops alerts: verified admins only; unauthorized account 'b' claiming admin email receives none
     assert "prizes:lotto535:G.5:40000" in out["a"] and not any(k.startswith("prizes:lotto535:KK") for k in out["a"]), (
         out
     )  # Giải Năm 30k -> 40k
+    assert None not in out, out  # missing admin account skipped
 
 
 def selftest():
@@ -1581,6 +1648,57 @@ def selftest():
         {"ticket_id": "b", "status": "settled", "prize_rule": 0},
     ]
     selftest_settle_notify()
+    fdb = FakeDB(
+        {
+            "tickets": [
+                {
+                    "id": "m3p",
+                    "owner": "u",
+                    "game": "max3dplus",
+                    "draw_date": "2026-11-09",
+                    "draw_ti": 0,
+                    "draw_id": None,
+                    "draw_at": "2026-11-09T18:00:00+07:00",
+                    "pick": {"a": "111", "b": "222"},
+                    "stake": 10000,
+                },
+                {
+                    "id": "b18",
+                    "owner": "u",
+                    "game": "bingo18",
+                    "draw_date": "2026-11-09",
+                    "draw_ti": 0,
+                    "draw_id": 9999,
+                    "draw_at": "2026-11-09T18:00:00+07:00",
+                    "pick": {"bet": {"type": "one", "num": 3}},
+                    "stake": 10000,
+                },
+            ],
+            "draws": [
+                {
+                    "game": "max3d",
+                    "draw_id": 1156,
+                    "draw_date": "2026-11-09",
+                    "numbers": ["111", "222", "516"] + [f"{n:03d}" for n in range(300, 317)],
+                    "status": "verified",
+                },
+                {
+                    "game": "bingo18",
+                    "draw_id": 9999,
+                    "draw_date": "2026-11-09",
+                    "numbers": [3, 3, 5],
+                    "status": "verified",
+                },
+            ],
+        }
+    )
+    assert len(fdb.get("draws", {"draw_id": "in.(1156,9999)"})) == 2
+    assert len(fdb.get("draws", {"draw_id": "in.(9999)"})) == 1
+    assert len(fdb.get("draws", {"draw_id": "in.(0)"})) == 0
+    settle_tickets(fdb)
+    res = {r["ticket_id"]: r for r in fdb.posted["settlements"]}
+    assert res["m3p"]["status"] == "settled" and res["m3p"]["prize_label"] == "Giải Đặc biệt"
+    assert res["b18"]["status"] == "settled" and res["b18"]["prize_label"] == "Trúng x2.0"
     pz = lambda did, j, **t: {
         "draw_id": did,
         "prizes": [{"tier": "J.pot", "winners": 0, "value": j}]
