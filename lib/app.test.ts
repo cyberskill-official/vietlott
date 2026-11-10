@@ -228,6 +228,149 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
   assert.equal(validatePurchase(ctxEdge, '2026-11', 10000), null);
 });
 
+test('NumberGrid logic: matrix game identification, ball selection toggles, count constraints, clear actions, and pick formatting', async () => {
+  const {
+    isMatrixGame,
+    toggleGridBall,
+    clearGridSelection,
+    canSelectBall,
+    formatGridSelection,
+    parseGridSelection,
+    parsePick,
+  } = await import('./app.ts');
+
+  // Matrix game identification
+  assert.equal(isMatrixGame('power655'), true);
+  assert.equal(isMatrixGame('mega645'), true);
+  assert.equal(isMatrixGame('lotto535'), true);
+  assert.equal(isMatrixGame('bingo18'), true);
+  assert.equal(isMatrixGame('max3d'), false);
+  assert.equal(isMatrixGame('max3dplus'), false);
+  assert.equal(isMatrixGame('max3dpro'), false);
+
+  // Ball selection toggles (Power 6/55)
+  let s655 = clearGridSelection();
+  assert.deepEqual(s655, { nums: [], special: null });
+  assert.equal(formatGridSelection('power655', s655), '');
+
+  s655 = toggleGridBall('power655', s655, 36);
+  assert.deepEqual(s655.nums, [36]);
+  assert.equal(formatGridSelection('power655', s655), '36');
+
+  s655 = toggleGridBall('power655', s655, 5);
+  assert.deepEqual(s655.nums, [5, 36]); // preserves ascending sort order
+  assert.equal(formatGridSelection('power655', s655), '05 36');
+
+  // Deselecting a ball
+  s655 = toggleGridBall('power655', s655, 36);
+  assert.deepEqual(s655.nums, [5]);
+  assert.equal(formatGridSelection('power655', s655), '05');
+
+  // Count constraints for Power 6/55 (limit: 6 numbers)
+  const nums655 = [5, 14, 27, 28, 33, 36];
+  for (const n of [14, 27, 28, 33, 36]) {
+    s655 = toggleGridBall('power655', s655, n);
+  }
+  assert.deepEqual(s655.nums, nums655);
+  assert.equal(formatGridSelection('power655', s655), '05 14 27 28 33 36');
+  // Matching parsePick test scenario from line 44
+  assert.deepEqual(
+    parsePick('power655', formatGridSelection('power655', s655)),
+    { nums: nums655 },
+  );
+
+  // Unselected balls are disabled when limit is reached
+  assert.equal(canSelectBall('power655', s655, 55), false);
+  assert.equal(canSelectBall('power655', s655, 5), true); // already selected ball can still be toggled
+  // Attempting to toggle an unselected 7th ball when full does nothing
+  const unchanged = toggleGridBall('power655', s655, 55);
+  assert.deepEqual(unchanged.nums, nums655);
+
+  // Clear action
+  s655 = clearGridSelection();
+  assert.deepEqual(s655, { nums: [], special: null });
+  assert.equal(formatGridSelection('power655', s655), '');
+
+  // Raw text synchronization (pasting/typing text updates grid active states)
+  const parsedFromText = parseGridSelection('power655', '36 5 14 27 28 33');
+  assert.deepEqual(parsedFromText.nums, [5, 14, 27, 28, 33, 36]);
+  assert.equal(
+    formatGridSelection('power655', parsedFromText),
+    '05 14 27 28 33 36',
+  );
+
+  // Mega 6/45 count constraints and formatting
+  const s645 = parseGridSelection('mega645', '03 11 19 27 38 44');
+  assert.deepEqual(s645.nums, [3, 11, 19, 27, 38, 44]);
+  assert.equal(canSelectBall('mega645', s645, 45), false);
+  assert.equal(canSelectBall('mega645', s645, 11), true);
+  assert.deepEqual(parsePick('mega645', formatGridSelection('mega645', s645)), {
+    nums: [3, 11, 19, 27, 38, 44],
+  });
+
+  // Lotto 5/35: separate limits for primary numbers (limit 5) and special ball (limit 1)
+  let s535 = clearGridSelection();
+  for (const n of [3, 21, 27, 29, 30]) {
+    s535 = toggleGridBall('lotto535', s535, n, false);
+  }
+  assert.deepEqual(s535.nums, [3, 21, 27, 29, 30]);
+  assert.equal(s535.special, null);
+  // Primary limit reached (5 numbers): unselected primary balls disabled, but special ball still selectable!
+  assert.equal(canSelectBall('lotto535', s535, 15, false), false);
+  assert.equal(canSelectBall('lotto535', s535, 8, true), true);
+
+  // Select special ball 8
+  s535 = toggleGridBall('lotto535', s535, 8, true);
+  assert.equal(s535.special, 8);
+  // Special limit reached (1 ball): unselected special balls disabled, but selected special ball still toggleable
+  assert.equal(canSelectBall('lotto535', s535, 12, true), false);
+  assert.equal(canSelectBall('lotto535', s535, 8, true), true);
+
+  // Formatting and compatibility with parsePick test scenario from line 46-47
+  const lottoFormatted = formatGridSelection('lotto535', s535);
+  assert.equal(lottoFormatted, '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(parsePick('lotto535', lottoFormatted), {
+    nums: [3, 21, 27, 29, 30],
+    special: 8,
+  });
+
+  // Deselect special ball
+  s535 = toggleGridBall('lotto535', s535, 8, true);
+  assert.equal(s535.special, null);
+  assert.equal(formatGridSelection('lotto535', s535), '03 21 27 29 30');
+
+  // Lotto 5/35 raw text synchronization (parsing both with and without "ĐB" keyword)
+  const lottoWithDb = parseGridSelection('lotto535', '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(lottoWithDb, { nums: [3, 21, 27, 29, 30], special: 8 });
+
+  const lottoHyphen = parseGridSelection('lotto535', '03, 21, 27, 29, 30 - 08');
+  assert.deepEqual(lottoHyphen, { nums: [3, 21, 27, 29, 30], special: 8 });
+
+  // Bingo 18: limit 1, numbers 1–6
+  let s18 = clearGridSelection();
+  assert.equal(canSelectBall('bingo18', s18, 6), true);
+  s18 = toggleGridBall('bingo18', s18, 6);
+  assert.deepEqual(s18.nums, [6]);
+  assert.equal(formatGridSelection('bingo18', s18), '6');
+  assert.deepEqual(parsePick('bingo18', formatGridSelection('bingo18', s18)), {
+    bet: { type: 'one', num: 6 },
+  });
+  // Unselected numbers disabled when 1 is chosen
+  assert.equal(canSelectBall('bingo18', s18, 3), false);
+  assert.equal(canSelectBall('bingo18', s18, 6), true);
+
+  // Toggle off bingo18
+  s18 = toggleGridBall('bingo18', s18, 6);
+  assert.deepEqual(s18.nums, []);
+  assert.equal(formatGridSelection('bingo18', s18), '');
+
+  // Bingo 18 raw text parsing
+  assert.deepEqual(parseGridSelection('bingo18', '6'), {
+    nums: [6],
+    special: null,
+  });
+});
+
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
   const run = (date: string, h: number, jackpots: any) => ({
     at: msFromVN(date, h),
