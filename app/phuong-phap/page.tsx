@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
 import { climbs, fmtMoney, fmtPct, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
-import { breakEven, expectedReturn, returnFloor, type Market } from '@/lib/planner';
+import { breakEven, expectedReturn, gameJackpotEntry, returnFloor, type Market } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { useCtx } from '../hooks';
 import { ReturnBars, per10k } from '../returns';
 import { Icon } from '../icons';
+import { FreshnessBadge } from '../freshness';
 
 const ORDER = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dpro', 'bingo18'] as const;
 const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
@@ -86,7 +87,12 @@ export default function MethodsPage() {
   const special = ctx.signal.lotto535;
   const need = (g: 'power655' | 'mega645', now: number | null | undefined) => {
     const be = breakEven(g, cur, floor);
-    return be == null ? `${GAMES[g].name}: không mức jackpot nào đủ` : `${GAMES[g].name} cần jackpot khoảng ${fmtTy(be)} (đang ${now ? fmtTy(now) : 'chưa rõ'})`;
+    const telem = gameJackpotEntry(g, cur);
+    return be == null ? `${GAMES[g].name}: không mức jackpot nào đủ` : (
+      <>
+        {GAMES[g].name} cần jackpot khoảng {fmtTy(be)} (đang {now ? fmtTy(now) : 'chưa rõ'}) <FreshnessBadge telemetry={telem} />
+      </>
+    );
   };
   const tested = m ? (['power655', 'mega645', 'lotto535'] as const).reduce((a, g) => a + (m[g]?.tested ?? 0), 0) : 0;
 
@@ -107,16 +113,28 @@ export default function MethodsPage() {
           <li><h3>Power, Mega: chỉ mua khi jackpot lớn</h3>
             <div className="cards__vis">{(['mega645', 'power655'] as const).map((g) => {
               const nowJ = g === 'mega645' ? cur?.mega645?.jackpot : cur?.power655?.jackpot1; const be = breakEven(g, cur, floor);
+              const telem = gameJackpotEntry(g, cur);
               return be == null ? null : (
                 <div key={g} className="meter" data-game={g}>
-                  <span className="meter__l"><span className="game">{GAMES[g].name}</span><span className="num">đang {nowJ ? fmtTy(nowJ) : '?'}, cần {fmtTy(be)}</span></span>
+                  <span className="meter__l">
+                    <span className="game">{GAMES[g].name}</span>
+                    <span className="num">đang {nowJ ? fmtTy(nowJ) : '?'}, cần {fmtTy(be)}</span>
+                    <FreshnessBadge telemetry={telem} />
+                  </span>
                   <span className="meter__b" role="img" aria-label={`Jackpot ${nowJ ? fmtTy(nowJ) : 'chưa rõ'}, cần ${fmtTy(be)}`}><i style={{ '--w': Math.min(1, (nowJ ?? 0) / be) } as React.CSSProperties} /></span>
                   <JackpotChart series={jp?.[g] ?? []} need={be} />
                 </div>
               );
             })}</div>
             <p className="meta">Jackpot càng lớn, vé càng đáng tiền. Khi thanh chạy tới cuối, vé đáng mua hơn Max 3D và ứng dụng mới mua.</p></li>
-          <li><h3>Ngày Lotto chia giải: mua nhiều</h3><span className="cards__big num">{per10k(split)}</span><p className="meta">nhận lại trên mỗi 10.000 đ. Khi jackpot Lotto 5/35 lên quá 12 tỷ mà chưa ai trúng, tối hôm sau (kỳ 21:00) toàn bộ tiền jackpot được chia cho người trúng các giải nhỏ. Hôm đó vé đáng giá nhất{special ? `; ứng dụng chọn số đặc biệt ${String(special.special).padStart(2, '0')} vì ít người chọn, trúng thì được chia nhiều hơn` : ''}.</p></li>
+          <li><h3>Ngày Lotto chia giải: mua nhiều</h3>
+            <span className="cards__big num">{per10k(split)}</span>
+            {cur?.lotto535?.jackpot != null && (
+              <p className="meta" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', margin: 'var(--space-2xs) 0' }}>
+                Jackpot Lotto 5/35: {fmtTy(cur.lotto535.jackpot)} <FreshnessBadge telemetry={cur.lotto535} />
+              </p>
+            )}
+            <p className="meta">nhận lại trên mỗi 10.000 đ. Khi jackpot Lotto 5/35 lên quá 12 tỷ mà chưa ai trúng, tối hôm sau (kỳ 21:00) toàn bộ tiền jackpot được chia cho người trúng các giải nhỏ. Hôm đó vé đáng giá nhất{special ? `; ứng dụng chọn số đặc biệt ${String(special.special).padStart(2, '0')} vì ít người chọn, trúng thì được chia nhiều hơn` : ''}.</p></li>
           <li><h3>Max 3D: chọn ngẫu nhiên</h3><span className="cards__big num">10 / 100</span><p className="meta">Mỗi kỳ quay độc lập và ngẫu nhiên; mỗi chữ số từ 0 đến 9 có xác suất xuất hiện như nhau (10 / 100), nên các số Max 3D được chọn ngẫu nhiên.</p></li>
         </ul>
         <p className="meta">Ngoài ra, với Power và Mega ứng dụng tránh các bộ số nhiều người hay chọn (như ngày sinh, dãy số liên tiếp), để nếu trúng jackpot thì ít phải chia với người khác.</p>

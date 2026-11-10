@@ -244,3 +244,43 @@ test('backtest: split days as the crawler finds them; tickets settle on the real
   assert.ok(r.got >= m3.length * 1_000_000, `every Max 3D ticket wins the special prize: ${r.got}`);
   assert.equal(r.best?.game === 'max3d' || r.best?.game === 'max3dplus', true);
 });
+
+test('telemetry provenance: schema, age calculation, and freshness helpers', async () => {
+  const { gameJackpotEntry, telemetryAgeHours, isTelemetryStale } = await import('./planner.ts');
+  const jk = {
+    power655: { jackpot1: 30e9, jackpot2: 3e9, fetched_at: '2026-11-10T10:00:00+07:00', sources: ['html:kqdt', 'html:xskt'], status: 'verified' as const },
+    mega645: { jackpot: 15e9, fetched_at: '2026-11-09T18:00:00+07:00', sources: ['html:xskt'], status: 'single_source' as const },
+    lotto535: { jackpot: 10e9, split_next: false, fetched_at: '2026-11-08T00:00:00+07:00', sources: ['html:xskt', 'html:kqdt'], status: 'conflict' as const },
+  };
+
+  const pw = gameJackpotEntry('power655', jk);
+  assert.equal(pw?.status, 'verified');
+  assert.deepEqual(pw?.sources, ['html:kqdt', 'html:xskt']);
+
+  const now = Date.parse('2026-11-10T12:00:00+07:00');
+  // Power: 2 hours old
+  assert.equal(Math.round(telemetryAgeHours(pw, now) ?? 0), 2);
+  assert.equal(isTelemetryStale(pw, 12, now), false);
+
+  // Mega: 18 hours old (> 12h, <= 24h)
+  const mg = gameJackpotEntry('mega645', jk);
+  assert.equal(Math.round(telemetryAgeHours(mg, now) ?? 0), 18);
+  assert.equal(isTelemetryStale(mg, 12, now), true);
+  assert.equal(isTelemetryStale(mg, 24, now), false);
+
+  // Lotto: > 24 hours old (> 24h)
+  const lt = gameJackpotEntry('lotto535', jk);
+  assert.equal(isTelemetryStale(lt, 24, now), true);
+  assert.equal(lt?.status, 'conflict');
+
+  // freshness helper functions
+  const { formatRelativeAge, formatSourceNames, isJackpotStale } = await import('./freshness.ts');
+  assert.equal(formatRelativeAge(30_000), 'vừa xong');
+  assert.equal(formatRelativeAge(15 * 60_000), '15 phút trước');
+  assert.equal(formatRelativeAge(4 * 3600_000), '4 giờ trước');
+  assert.equal(formatRelativeAge(26 * 3600_000), '1 ngày trước');
+  assert.equal(formatSourceNames(['html:xskt', 'html:kqdt']), 'xskt, kqdt');
+  assert.equal(formatSourceNames(null), '');
+  assert.equal(isJackpotStale(pw, 12, now), false);
+  assert.equal(isJackpotStale(mg, 12, now), true);
+});
