@@ -1,12 +1,20 @@
-# Dữ liệu kỳ quay (snapshot 07/11/2026 ~07:00 giờ VN)
-| Tệp | Kỳ | Ghi chú |
-|---|---|---|
-| power655.csv | #1–#1420 (01/08/2017–05/11/2026) | 100% khớp ≥2 nguồn. Kỳ #944 của kho vietvudanh bị lỗi (chứa kết quả Mega) đã thay bằng bản thanhnhu/WhiteKing. |
-| mega645.csv | #1–#1585 (20/07/2016–06/11/2026) | 100% khớp. Kỳ #1–197 chỉ có ở hai kho cũ (TruongPhanNT, WhiteKing) → crawler không tự lấy được, phải seed từ CSV này. |
-| lotto535.csv | #1–#993 (29/06/2025–07/11/2026 13:00) | cột draw_time suy từ chẵn/lẻ của kỳ (lẻ 13:00, chẵn 21:00). 795 khớp 2 nguồn, 198 kỳ gần nhất 1 nguồn. |
-| max3d.csv | #1–#1155 (22/04/2019–06/11/2026) | 20 bộ ba số theo thứ tự chính thức DB1 DB2, G1×4, G2×6, G3×8. Max 3D+ dùng chung. Kỳ #346: một kho (WhiteKing) gán nhầm ID, đã loại. |
-| max3dpro.csv | #1–#801 (14/09/2021–05/11/2026) | 24 kỳ gần nhất 1 nguồn. |
-| bingo18.csv | #83123–#194953 (03/12/2024–07/11/2026 06:54) | 99.117 kỳ; thiếu toàn bộ trước 03/12/2024 (kỳ #1 ngày 10/09/2022) và 12.714 kỳ rải rác; 159 kỳ/ngày. |
+# Dữ liệu kỳ quay và nguồn đối chiếu trực tuyến
 
-status: verified = ≥2 bản cào độc lập khớp; single = 1 nguồn; chưa có nguồn chính thức nào (official) vì vietlott.vn chặn bot. sources: danh sách nguồn phân tách bằng "|". Mô tả nguồn: sources.json; thống kê: stats.json.
-Seed Supabase: import CSV → draws (numbers = JSON array theo định dạng trong schema.sql) và draw_sources (một dòng mỗi nguồn). Script gợi ý: viết `seed.py` đọc CSV này; crawler chỉ lấy kỳ mới (> max draw_id) nên seed trước khi chạy crawler.
+Từ tháng 11/2026, hệ thống đã ngừng hoàn toàn việc đọc các kho GitHub mirror (`gh:*`) và chuyển sang đối chiếu trực tiếp từ 4 nguồn web công khai độc lập (`crawler/crawl.py` và `crawler/backfill.py`):
+
+| Nguồn | Địa chỉ | Phạm vi |
+|---|---|---|
+| `html:xskt` | https://xskt.com.vn | Power 6/55, Mega 6/45, Lotto 5/35, Max 3D, Max 3D Pro từ kỳ #1 đến hiện tại + bảng giải & jackpot hiện tại |
+| `html:kqdt` | https://www.ketquadientoan.com | Power 6/55, Mega 6/45, Lotto 5/35, Max 3D, Max 3D Pro từ kỳ #1 đến hiện tại + bảng giải & jackpot |
+| `html:minhngoc` | https://xosominhngoc.net.vn | Cả 6 trò chơi (gồm toàn bộ 159 kỳ Bingo18/ngày từ kỳ #1 ngày 10/09/2022 đến hiện tại) |
+| `html:minhchinh` | https://www.minhchinh.com | Bingo18 trực tiếp theo ngày, phân trang AJAX và từng kỳ (`/kqxs-bingo18-ky-<id>`) |
+
+## Trạng thái đối chiếu trên Supabase (`vietlott_draws`)
+- **Power 6/55** (`#1`–nay, từ 01/08/2017): 100% `verified` (≥ 2 nguồn web độc lập khớp).
+- **Mega 6/45** (`#1`–nay, từ 20/07/2016): 100% `verified`.
+- **Lotto 5/35** (`#1`–nay, từ 29/06/2025): 100% `verified`.
+- **Max 3D / 3D+** (`#1`–nay, từ 22/04/2019): 100% `verified`.
+- **Max 3D Pro** (`#1`–nay, từ 14/09/2021): 100% `verified`.
+- **Bingo18** (`#1`–nay, từ 10/09/2022): đầy đủ từ kỳ #1; các kỳ mới đối chiếu chéo `html:minhngoc` + `html:minhchinh`.
+
+Các tệp `.csv` trong thư mục này là bản snapshot lưu trữ ban đầu; dữ liệu chính thức và mới nhất nằm trực tiếp trong bảng `vietlott_draws` và `vietlott_draw_sources` trên Supabase.

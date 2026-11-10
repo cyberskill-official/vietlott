@@ -8,9 +8,9 @@ const url = process.env.SUPABASE_URL + '/rest/v1/'; const key = process.env.SUPA
 const h = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' };
 async function get(path: string) { const r = await fetch(url + path, { headers: h }); if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`); return r.json(); }
 
-// The last 24 complete months, from the first full month of Bingo18 data (2025-01: the data starts on 2024-12-03).
+// The last 24 complete months (Bingo18 data starts on 2022-09-10, so every month from 2022-10 is complete).
 const p = vnParts(Date.now()), months: [number, number][] = [], ym = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
-for (let y = p.y, m = p.m, i = 0; i < 24; i++) { if (--m === 0) { y--; m = 12; } if (ym(y, m) < '2025-01') break; months.unshift([y, m]); }
+for (let y = p.y, m = p.m, i = 0; i < 24; i++) { if (--m === 0) { y--; m = 12; } if (ym(y, m) < '2022-10') break; months.unshift([y, m]); }
 const from = `${months[0][0]}-${String(months[0][1]).padStart(2, '0')}-01`;
 const toLast = months[months.length - 1], to = `${toLast[0]}-${String(toLast[1]).padStart(2, '0')}`;
 

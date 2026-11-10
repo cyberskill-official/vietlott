@@ -72,11 +72,13 @@ export function Check() {
         <div className="check__res" data-game={game}>
           <div className="check__row"><span className="meta">Vé của bạn</span><Balls pick={res.pick} mini hit={hitsOf(g, res.d.numbers)} /></div>
           <div className="check__row"><span className="meta">Kỳ {fmtId(g, res.d.draw_id)} ra</span><ResultBalls game={g} r={res.d.numbers} mini /></div>
-          <p className={`check__verdict ${res.prize.amount === 0 ? '' : 'is-win'}`}>
-            {res.prize.amount === 0 ? 'Không trúng.'
-              : res.prize.amount == null ? `${res.prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
-              : `Trúng ${res.prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.prize.amount)}${res.prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.prize.amount))})` : ''}.`}
-          </p>
+          <div role="status" aria-live="polite">
+            <p className={`check__verdict ${res.prize.amount === 0 ? '' : 'is-win'}`}>
+              {res.prize.amount === 0 ? 'Không trúng.'
+                : res.prize.amount == null ? `${res.prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
+                : `Trúng ${res.prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.prize.amount)}${res.prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.prize.amount))})` : ''}.`}
+            </p>
+          </div>
         </div>
       )}
     </section>

@@ -17,12 +17,11 @@ test('test_vectors.json', () => {
   assert.deepEqual(lottoPick(S, 'power655', '2026-11-07'), V.power655);
   assert.deepEqual(lottoPick(S, 'mega645', '2026-11-08'), V.mega645);
   assert.deepEqual(lotto535Pick(S, '2026-11-09T21'), V.lotto535);
-  assert.equal(pick3d(S, 'max3d', '2026-11-09', null), V.max3d_nosig);
-  assert.equal(pick3d(S, 'max3d', '2026-11-09', 6), V.max3d_hot6);
-  assert.deepEqual(pick3d(S, 'max3dpro', '2026-11-10', 6), V.max3dpro_hot6);
-  assert.deepEqual(pick3d(S, 'max3dplus', '2026-11-09', 6), V.max3dplus_hot6);
+  assert.equal(pick3d(S, 'max3d', '2026-11-09'), V.max3d_nosig);
+  assert.deepEqual(pick3d(S, 'max3dpro', '2026-11-10'), ['150', '317']);
+  assert.deepEqual(pick3d(S, 'max3dplus', '2026-11-09'), ['056', '987']);
   assert.equal(bingoNum(S, '195219'), V.bingo);
-  assert.deepEqual(derivePick('max3dpro', '2026-11-10', { salt: S, avoidPopular: true, hotUnit: 6 }), { a: '156', b: '036' });
+  assert.deepEqual(derivePick('max3dpro', '2026-11-10', { salt: S, avoidPopular: true }), { a: '150', b: '317' });
 });
 
 test('bit-exact with reference JS on 2000 keys, sha256 matches node:crypto', () => {
@@ -32,7 +31,7 @@ test('bit-exact with reference JS on 2000 keys, sha256 matches node:crypto', () 
     assert.deepEqual(lottoPick(S, 'power655', key), ref.lottoPick(S, 'power655', key, 55));
     assert.deepEqual(lottoPick(S, 'mega645', key, false), ref.lottoPick(S, 'mega645', key, 45, false));
     assert.deepEqual(lotto535Pick(S, key), ref.lotto535Pick(S, key));
-    assert.deepEqual(pick3d(S, 'max3dpro', key, null), ref.pick3d(S, 'max3dpro', key, null, true));
+    assert.deepEqual(pick3d(S, 'max3dpro', key), ref.pick3d(S, 'max3dpro', key, null, true));
     assert.equal(bingoNum(S, key), ref.bingoNum(S, key));
   }
 });
@@ -71,6 +70,14 @@ test('planner: default 1,000,000 đ in Nov 2026 = 100 tickets', () => {
   assert.ok(p.games.lotto535!.slots.every((s) => s.key.endsWith('T21'))); // 13:00 closes 12:30, before the 17:30 session
   const next = nextPlanned('power655', msFromVN('2026-11-08', 10, 0), { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN });
   assert.equal(next?.key, '2026-11-10');
+
+  // Reserving 3% MoMo fee margin (10,300 đ/ticket): Math.floor(1,000,000 / 10,300) = 97 tickets
+  const pFee = monthPlan(2026, 11, { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN, feePct: 3 });
+  assert.equal(pFee.total, 97);
+  const nFee = Object.fromEntries(Object.entries(pFee.games).map(([g, v]) => [g, [v!.n, v!.eligible]]));
+  assert.deepEqual(nFee, { bingo18: [30, 30], max3d: [13, 13], max3dpro: [12, 12], power655: [12, 12], mega645: [13, 13], lotto535: [17, 30] });
+  const pFeeArg = monthPlan(2026, 11, { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN }, undefined, 3);
+  assert.equal(pFeeArg.total, 97);
 });
 
 test('methods: units-digit signal turns on only for a real, stable bias', async () => {
@@ -103,7 +110,7 @@ test('settings history: a change in December never re-plans November', async () 
   assert.equal(slots.filter((s) => s.date < '2026-12-01').length, 12); // November keeps its 12 Power tickets
 });
 
-test('expected return: after tax, jackpot sharing, digit boost, split days', async () => {
+test('expected return: after tax, jackpot sharing, split days', async () => {
   const { expectedReturn, returnFloor } = await import('./planner.ts');
   const near = (a: number, b: number, tol = 0.01) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
   near(expectedReturn('power655', null), 0.1345, 1e-9);
@@ -113,11 +120,11 @@ test('expected return: after tax, jackpot sharing, digit boost, split days', asy
   near(expectedReturn('mega645', { mega645: { jackpot: 80e9 } }), 0.93);
   assert.ok(expectedReturn('mega645', { mega645: { jackpot: 80e9 } }) < 0.137 + 80e9 / 8_145_060 / 10000 - 0.1, 'below the gross figure');
   near(expectedReturn('power655', { power655: { jackpot1: 45e9, jackpot2: 3e9 } }), 0.1345 + (0.9 * 45e9 * 0.95 + 0.9 * 3e9 * 6 * 0.9) / 28_989_675 / 10000, 0.02);
-  near(expectedReturn('max3dpro', { boost: { max3dpro: 1.109 } }), 0.551 * 1.109, 1e-9);
+  near(expectedReturn('max3dpro', { boost: { max3dpro: 1.109 } }), 0.551, 1e-9);
   near(expectedReturn('lotto535', null, true), 1.0, 1e-9);
   near(expectedReturn('lotto535', { market: { sales: {}, splitReturn: 0.9 } }, true), 0.9, 1e-9);
   near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, null), 0.5694, 1e-9); // Bingo18 "1 số"
-  near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, { boost: { max3dpro: 1.109 } }), 0.551 * 1.109, 1e-9);
+  near(returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, { boost: { max3dpro: 1.109 } }), 0.5694, 1e-9);
   assert.equal(returnFloor({ budget: 1, buyTime: '17:30', plan: { power655: { on: true } } }, null), 0);
 });
 
@@ -239,4 +246,44 @@ test('backtest: split days as the crawler finds them; tickets settle on the real
   // Empirical backtest outcome (got) and theoretical mathematical expectation (expected) are distinct
   assert.ok(r.got !== r.expected, 'empirical payout got reflects simulated draw outcomes while expected reflects analytical odds');
   assert.ok(r.expected > 0, 'theoretical expectation is positive');
+});
+
+test('telemetry provenance: schema, age calculation, and freshness helpers', async () => {
+  const { gameJackpotEntry, telemetryAgeHours, isTelemetryStale } = await import('./planner.ts');
+  const jk = {
+    power655: { jackpot1: 30e9, jackpot2: 3e9, fetched_at: '2026-11-10T10:00:00+07:00', sources: ['html:kqdt', 'html:xskt'], status: 'verified' as const },
+    mega645: { jackpot: 15e9, fetched_at: '2026-11-09T18:00:00+07:00', sources: ['html:xskt'], status: 'single_source' as const },
+    lotto535: { jackpot: 10e9, split_next: false, fetched_at: '2026-11-08T00:00:00+07:00', sources: ['html:xskt', 'html:kqdt'], status: 'conflict' as const },
+  };
+
+  const pw = gameJackpotEntry('power655', jk);
+  assert.equal(pw?.status, 'verified');
+  assert.deepEqual(pw?.sources, ['html:kqdt', 'html:xskt']);
+
+  const now = Date.parse('2026-11-10T12:00:00+07:00');
+  // Power: 2 hours old
+  assert.equal(Math.round(telemetryAgeHours(pw, now) ?? 0), 2);
+  assert.equal(isTelemetryStale(pw, 12, now), false);
+
+  // Mega: 18 hours old (> 12h, <= 24h)
+  const mg = gameJackpotEntry('mega645', jk);
+  assert.equal(Math.round(telemetryAgeHours(mg, now) ?? 0), 18);
+  assert.equal(isTelemetryStale(mg, 12, now), true);
+  assert.equal(isTelemetryStale(mg, 24, now), false);
+
+  // Lotto: > 24 hours old (> 24h)
+  const lt = gameJackpotEntry('lotto535', jk);
+  assert.equal(isTelemetryStale(lt, 24, now), true);
+  assert.equal(lt?.status, 'conflict');
+
+  // freshness helper functions
+  const { formatRelativeAge, formatSourceNames, isJackpotStale } = await import('./freshness.ts');
+  assert.equal(formatRelativeAge(30_000), 'vừa xong');
+  assert.equal(formatRelativeAge(15 * 60_000), '15 phút trước');
+  assert.equal(formatRelativeAge(4 * 3600_000), '4 giờ trước');
+  assert.equal(formatRelativeAge(26 * 3600_000), '1 ngày trước');
+  assert.equal(formatSourceNames(['html:xskt', 'html:kqdt']), 'xskt, kqdt');
+  assert.equal(formatSourceNames(null), '');
+  assert.equal(isJackpotStale(pw, 12, now), false);
+  assert.equal(isJackpotStale(mg, 12, now), true);
 });

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
-import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
+import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, gameJackpotEntry, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
@@ -13,6 +13,7 @@ import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
 import { InstallApp, PushToggle } from './push';
 import { CalendarLink } from './calendar';
 import { Icon } from '../icons';
+import { FreshnessBadge } from '../freshness';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
 const BUDGETS = [300_000, 500_000, 1_000_000, 2_000_000];
@@ -51,7 +52,7 @@ export default function SettingsPage() {
   if (!ctx || !d) return <p className="loading" role="status">Đang tải thiết lập…</p>;
 
   const now = Date.now(), p = vnParts(now), jk = jackpotsAt(ctx), cur = jk(now);
-  const planOf = (plan: Settings['plan']) => monthPlan(p.y, p.m, { budget: d.budget, buyTime: d.buyTime, plan }, jk);
+  const planOf = (plan: Settings['plan']) => monthPlan(p.y, p.m, { budget: d.budget, buyTime: d.buyTime, plan, feePct: d.feePct }, jk, d.feePct);
   /** Tickets from today to the month's end and their average money back per 10.000 đ: what choosing a strategy now changes. */
   const ahead = (m: MonthPlan) => {
     let n = 0, r = 0;
@@ -65,10 +66,12 @@ export default function SettingsPage() {
   // This month from the day the ledger starts (as Lịch chơi counts): draws before it were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = d.startDate ?? first ?? vnDate(now);
   const sched = Object.entries(mp.games).flatMap(([g, G]) => G!.slots.filter((x) => !x.released && x.date >= start).map((x) => ({ g: g as GameCode, x })));
-  const before = Object.values(mp.games).reduce((a, G) => a + G!.slots.filter((x) => !x.released && x.date < start && x.date.startsWith(`${mp.y}-${pad(mp.m)}`)).length, 0) * 10000;
-  const schedCost = sched.length * 10000, schedBack = sched.length ? sched.reduce((a, { g, x }) => a + expectedReturn(g, jk(x.closeAt), x.split), 0) / sched.length : 0;
+  const feePerTicket = Math.round((10000 * (d.feePct ?? 0)) / 100);
+  const ticketCost = 10000 + feePerTicket;
+  const before = Object.values(mp.games).reduce((a, G) => a + G!.slots.filter((x) => !x.released && x.date < start && x.date.startsWith(`${mp.y}-${pad(mp.m)}`)).length, 0) * ticketCost;
+  const schedCost = sched.length * ticketCost, schedBack = sched.length ? sched.reduce((a, { g, x }) => a + expectedReturn(g, jk(x.closeAt), x.split), 0) / sched.length : 0;
   // Budget left after the scheduled tickets: one split day's tickets kept back (if Lotto is on), the rest unused.
-  const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - before - schedCost), (d.plan.lotto535.splitTickets ?? 10) * 10000) : 0;
+  const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - before - schedCost), (d.plan.lotto535.splitTickets ?? 10) * ticketCost) : 0;
   const spare = Math.max(0, d.budget - before - schedCost - reserve);
   const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
@@ -202,7 +205,26 @@ export default function SettingsPage() {
           <li>Power, Mega, Lotto chỉ được mua khi kỳ vọng nhận lại cao hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ). Điều đó chỉ xảy ra khi jackpot rất lớn.</li>
           <li>Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải nhỏ. Những lần gần đây, kỳ vọng mỗi 10.000 đ nhận lại khoảng {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó ứng dụng mua nhiều vé và chọn số đặc biệt ít người đánh.</li>
           <li>Power, Mega tránh các bộ số nhiều người hay chọn (ví dụ toàn số dưới 32, dãy số liên tiếp): nếu trúng jackpot thì ít phải chia với người khác.</li>
-          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_date ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải` : ''}.` : 'Chưa có số jackpot hiện tại.'}</li>
+          <li>
+            {cur ? (
+              <>
+                Jackpot hiện tại:{' '}
+                {(['power655', 'mega645', 'lotto535'] as GameCode[])
+                  .map((g) => {
+                    const j = mainJackpot(g, cur);
+                    if (j == null) return null;
+                    const telem = gameJackpotEntry(g, cur);
+                    return (
+                      <span key={g} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: 'var(--space-xs)' }}>
+                        <strong>{GAMES[g].name}</strong> {fmtTy(j)} <FreshnessBadge telemetry={telem} now={now} />
+                      </span>
+                    );
+                  })
+                  .filter(Boolean)}
+                {cur.lotto535?.split_date ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải` : ''}.
+              </>
+            ) : 'Chưa có số jackpot hiện tại.'}
+          </li>
         </ul></details>
       </section>
 

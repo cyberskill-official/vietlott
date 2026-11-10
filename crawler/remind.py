@@ -37,6 +37,12 @@ def has_unsettled_due(tickets, now):
     return False
 
 
+def needs_sync(last_ran_at, now):
+    """Pure: True if no sync run is recorded or the last sync run was >= 25 minutes ago."""
+    if not last_ran_at: return True
+    return (now - datetime.datetime.fromisoformat(last_ran_at).astimezone(VN)) >= datetime.timedelta(minutes=25)
+
+
 def selftest():
     s = [{'owner': 'a', 'buy_time': '12:00:00', 'reminder_min': 30}, {'owner': 'b', 'buy_time': '17:30:00', 'reminder_min': 15},
          {'owner': 'c', 'buy_time': '12:00:00', 'reminder_min': 30, 'pause_until': '2999-01-01'}]
@@ -48,6 +54,7 @@ def selftest():
     tk = lambda h, m, st=None: {'draw_at': at(h, m).isoformat(), 'settlements': {'status': st} if st else None}
     assert has_unsettled_due([tk(12, 6, 'open')], at(12, 30)) and has_unsettled_due([tk(12, 6)], at(12, 30))
     assert not has_unsettled_due([tk(12, 6, 'settled'), tk(13, 0, 'open')], at(12, 30))  # 13:00 not drawn yet
+    assert needs_sync(None, at(12, 30)) and needs_sync(at(12, 0).isoformat(), at(12, 30)) and not needs_sync(at(12, 10).isoformat(), at(12, 30))
     print('remind selftest OK')
 
 
@@ -59,5 +66,7 @@ if __name__ == '__main__':
     bought = frozenset(t['owner'] for t in tickets if t['draw_date'] == today)
     new = due(db.get('settings', {'select': 'owner,buy_time,reminder_min,pause_until'}), now, bought)
     print(f'{now:%H:%M}: {len(new)} reminder(s)'); push(db, new)
-    if has_unsettled_due(tickets, now):
-        print('unsettled ticket(s) past draw time: running crawl'); run_crawl(db)
+    last = db.get('sync_runs', {'select': 'ran_at', 'order': 'id.desc', 'limit': 1})
+    if has_unsettled_due(tickets, now) or needs_sync(last[0].get('ran_at') if last else None, now):
+        print('sync due or unsettled ticket(s) past draw time: running crawl'); run_crawl(db)
+

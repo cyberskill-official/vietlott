@@ -2,7 +2,9 @@
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import { GAMES, GAME_ORDER, addDays, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
-import { expectedReturn, suggestPlan, plannedSlots, settingsFor, type Jackpots, type Market, type PlanSettings, type SettingsHistory } from './planner.ts';
+import { expectedReturn, suggestPlan, plannedSlots, settingsFor, gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type Jackpots, type Market, type PlanSettings, type SettingsHistory, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot } from './planner.ts';
+
+export { gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot };
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -84,13 +86,11 @@ export async function loadCtx(): Promise<Ctx> {
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan });
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan, ...(s.feePct != null ? { feePct: s.feePct } : {}) });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
-/** With the units-digit signal on, the 3rd digit hits at the observed rate instead of 10%, so fixed prizes return mean / 10% more. */
-const boostOf = (sg: Signal | null | undefined) => { const b = (x?: { mean?: number } | null) => (x?.mean ? x.mean / 0.1 : 1); return sg ? { max3d: b(sg.max3d), max3dplus: b(sg.max3d), max3dpro: b(sg.max3dpro) } : null; };
-export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at, market: r[i].market, boost: boostOf(r[i].signal) }; return null; };
+export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at, market: r[i].market }; return null; };
 /** Record the plan settings as in force from a date (upsert: one row per day). */
 export async function saveHistory(s: PlanSettings, from: string) {
   const { error } = await supabase.from('vietlott_settings_history').upsert({ effective_from: from, settings: planPart(s) }, { onConflict: 'owner,effective_from' });
@@ -99,19 +99,16 @@ export async function saveHistory(s: PlanSettings, from: string) {
 
 /** The fixed pick of a planned slot (Lịch chơi and the calendar feed both use it, so their numbers match). */
 export function pickFor(g: GameCode, slot: Slot, s: { salt: string; avoidPopular: boolean }, signal: Signal | null) {
-  const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
-  const sg = fam ? signal?.[g === 'max3dpro' ? 'max3dpro' : 'max3d'] ?? null : null;
   const sp = slot.split ? signal?.lotto535 ?? null : null; // split draw: prizes are shared, so the least-picked special number
-  return { sg, sp, pick: derivePick(g, slot.key, { salt: s.salt, avoidPopular: s.avoidPopular, hotUnit: sg?.unit ?? null, special: sp?.special ?? null }) };
+  return { sg: null, sp, pick: derivePick(g, slot.key, { salt: s.salt, avoidPopular: s.avoidPopular, special: sp?.special ?? null }) };
 }
 
 export type Row = { game: GameCode; slot: Slot; pick: Pick; method: string; rtp: number; ticket: Ticket | null; jackpots: Jackpots | null };
 /** A planned slot with its fixed pick, why that pick, its expected return and the ticket bought for it (if any). */
 function rowOf(ctx: Ctx, g: GameCode, slot: Slot, jk: (ms: number) => Jackpots | null): Row {
   if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
-  const { pick, sg, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
-  const method = sg ? `Số có đuôi ${sg.unit}: gần đây đuôi ${sg.unit} ra nhiều hơn các đuôi khác${sg.weak ? ' (chưa chắc chắn)' : ''}`
-    : g === 'bingo18' ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
+  const { pick, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
+  const method = g === 'bingo18' ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
     : sp ? `Ngày chia giải: số đặc biệt ${pad(sp.special)} ít người chọn nhất, nếu trúng thì được chia nhiều hơn`
     : 'Chọn ngẫu nhiên' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh các bộ số nhiều người hay chọn' : '');
   return { game: g, slot, pick, method, rtp: expectedReturn(g, jk(slot.closeAt), slot.split), ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) };
@@ -178,6 +175,30 @@ export function claims(ctx: Pick_<Ctx, 'tickets' | 'settlements'>, now: number):
   return out.sort((a, b) => a.daysLeft - b.daysLeft);
 }
 export const momoFee = (stake: number) => Math.round((stake * MOMO_FEE_PCT) / 100);
+/** Total expenditure (stake + fee) for a given month (YYYY-MM). */
+export function spentInMonth(tickets: Ticket[], ym: string): number {
+  return tickets.filter((t) => t.draw_date.startsWith(ym)).reduce((a, t) => a + t.stake + (t.fee ?? 0), 0);
+}
+
+/** Remaining budget for a month: month's budget ceiling minus tickets already recorded. */
+export function remainingBudget(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, ym: string): number {
+  const [y, m] = ym.split('-').map(Number);
+  const budget = (ctx.history ? settingsFor(ctx.history, y, m, ctx.settings) : ctx.settings).budget;
+  return Math.max(0, budget - spentInMonth(ctx.tickets ?? [], ym));
+}
+
+/** Pre-purchase validation: returns null if the purchase fits within the remaining monthly budget,
+ *  or an error message if total cost (stake + fee) exceeds the budget ceiling. */
+export function validatePurchase(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, ym: string, totalCost: number): string | null {
+  const [y, m] = ym.split('-').map(Number);
+  const budget = (ctx.history ? settingsFor(ctx.history, y, m, ctx.settings) : ctx.settings).budget;
+  const spent = spentInMonth(ctx.tickets ?? [], ym);
+  if (spent + totalCost > budget) {
+    const remaining = Math.max(0, budget - spent);
+    return `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`;
+  }
+  return null;
+}
 /** The payment choice to offer first: the one used for the latest purchase (MoMo when its fee was 3% of the stake). */
 export const lastPaidByMomo = (ctx: Ctx) => { const t = ctx.tickets.reduce<Ticket | null>((a, x) => (!a || x.confirmed_at > a.confirmed_at ? x : a), null); return !!t && (t.fee ?? 0) === momoFee(t.stake); };
 type BuyItem = { game: GameCode; slot: Slot; pick: Pick; method: string; stake?: number; note?: string | null };
@@ -237,6 +258,20 @@ export function ledger(ctx: Ctx, now: number) {
   return { rows, cost, actual, net: actual - cost, n };
 }
 
+export type TicketStatusFilter = 'all' | 'won' | 'open' | 'settled';
+
+/** Filters ticket ledger rows by game code and ticket status (all, won, open, settled). */
+export function filterTickets(rows: LedgerRow[], game: 'all' | GameCode, status: TicketStatusFilter): Extract<LedgerRow, { kind: 'ticket' }>[] {
+  return rows.filter((r): r is Extract<LedgerRow, { kind: 'ticket' }> => {
+    if (r.kind !== 'ticket') return false;
+    if (game !== 'all' && r.t.game !== game) return false;
+    if (status === 'won') return resultOf(r.status, r.label).stage === 'won';
+    if (status === 'open') return r.status === 'open';
+    if (status === 'settled') return hasResult(r.status);
+    return true;
+  });
+}
+
 // ---- formatting
 export const fmtVN = (ms: number, sec = false) => { const p = vnParts(ms); return `${pad(p.d)}/${pad(p.m)}/${p.y} ${pad(p.h)}:${pad(p.mi)}${sec ? ':' + pad(p.s) : ''}`; };
 export const fmtTime = (ms: number) => fmtVN(ms).slice(11);
@@ -281,19 +316,20 @@ const STRATEGY_KEYS = ['return', 'steady', 'jackpot'] as const;
 const b64u = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
 export function planLink(s: PlanSettings, strategy: string | null): string {
-  return b64u(JSON.stringify(strategy ? { b: s.budget, t: s.buyTime, s: strategy } : { b: s.budget, t: s.buyTime, p: s.plan }));
+  return b64u(JSON.stringify(strategy ? { b: s.budget, t: s.buyTime, s: strategy, ...(s.feePct != null ? { f: s.feePct } : {}) } : { b: s.budget, t: s.buyTime, p: s.plan, ...(s.feePct != null ? { f: s.feePct } : {}) }));
 }
 export function readPlanLink(token: string | null): PlanSettings | null {
   try {
     const o = JSON.parse(unb64u(token ?? ''));
     if (!Number.isInteger(o.b) || o.b < 0 || o.b > 100_000_000 || !/^\d\d:\d\d$/.test(o.t)) return null;
-    if (STRATEGY_KEYS.includes(o.s)) return { budget: o.b, buyTime: o.t, plan: suggestPlan(o.s, o.b) };
+    const feePct = typeof o.f === 'number' && Number.isFinite(o.f) ? { feePct: o.f } : {};
+    if (STRATEGY_KEYS.includes(o.s)) return { budget: o.b, buyTime: o.t, plan: suggestPlan(o.s, o.b), ...feePct };
     const plan: PlanSettings['plan'] = {};
     for (const [g, v] of Object.entries(o.p ?? {}) as [GameCode, any][]) {
       if (!GAME_ORDER.includes(g) || typeof v?.on !== 'boolean' || !(v.target == null || Number.isInteger(v.target))) return null;
       plan[g] = { on: v.on, target: v.target ?? null, ...(Number.isInteger(v.splitTickets) ? { splitTickets: v.splitTickets } : {}) };
     }
-    return Object.keys(plan).length ? { budget: o.b, buyTime: o.t, plan } : null;
+    return Object.keys(plan).length ? { budget: o.b, buyTime: o.t, plan, ...feePct } : null;
   } catch { return null; }
 }
 export function pickText(p: Pick) {
@@ -318,7 +354,19 @@ export function myStats(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, row
     const done = mine.filter((r) => r.t.game === g && hasResult(r.status)), spent = done.reduce((a, r) => a + r.t.stake, 0), got = done.reduce((a, r) => a + r.got, 0);
     return { game: g, n: done.length, won: done.filter((r) => r.got > 0).length, back: spent ? Math.round((got / spent) * 1000) * 10 : null };
   }).filter((x) => x.n > 0);
-  return { streak, best, games, tickets: mine.length };
+  const byNum = new Map<string, { game: GameCode; num: string; played: number; won: number; got: number }>();
+  for (const r of mine) {
+    if (!hasResult(r.status) || !r.t.pick) continue;
+    const p = r.t.pick, g = r.t.game;
+    const nums = 'nums' in p ? p.nums.map(pad) : 'num' in p ? [p.num] : 'a' in p ? [p.a, p.b] : 'bet' in p ? [String(p.bet.num)] : [];
+    for (const num of new Set(nums)) {
+      const k = `${g}:${num}`, cur = byNum.get(k) ?? { game: g, num, played: 0, won: 0, got: 0 };
+      cur.played++; if (r.got > 0) { cur.won++; cur.got += r.got; }
+      byNum.set(k, cur);
+    }
+  }
+  const lucky = [...byNum.values()].sort((a, b) => b.won - a.won || b.got - a.got || b.played - a.played || a.num.localeCompare(b.num)).slice(0, 6);
+  return { streak, best, games, lucky, tickets: mine.length };
 }
 
 /** "Năm … của bạn" (Kết quả → Vé của tôi): one year of tickets with a result. expected: what those tickets were expected to
@@ -444,7 +492,7 @@ const icsEsc = (v: string) => v.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/
  *  player can buy from the calendar alone. Days on a break are left out. Future draws are judged with the newest jackpots, like Lịch chơi; calendar apps re-read it every few hours. */
 export function icsFeed(c: CalendarRow, now: number, days = 14): string {
   const from = vnDate(now), to = addDays(from, days - 1), buyTime = String(c.buy_time).slice(0, 5), [bh, bm] = buyTime.split(':').map(Number);
-  const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market, boost: boostOf(c.run.signal) } : null;
+  const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market } : null;
   const byDay = new Map<string, { g: GameCode; sl: Slot }[]>();
   for (const g of GAME_ORDER) for (const sl of plannedSlots(g, from, to, { budget: c.budget, buyTime, plan: c.plan }, jk)) {
     if (sl.released || (c.pause_until && sl.date < c.pause_until)) continue;
