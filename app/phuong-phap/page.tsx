@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
-import { climbs, fmtMoney, fmtPct, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
+import { climbs, fmtMoney, fmtTy, fmtVN, jackpotsAt, supabase } from '@/lib/app';
 import type { Result } from '@/lib/methods';
 import { breakEven, expectedReturn, gameJackpotEntry, returnFloor, type Market } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';

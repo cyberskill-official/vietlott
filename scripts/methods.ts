@@ -1,6 +1,6 @@
 // Recompute the strategy table and the active signal after each crawl; merge them into the latest vietlott_sync_runs row
 // (summary.methods, summary.signal, summary.market). Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  Run: node scripts/methods.ts [--dry-run]
-import { evalBingo, evalLotto, evalMarket, evalMax3dFamily, signalOf, type Draw, type PrizeDraw } from '../lib/methods.ts';
+import { evalBingo, evalLotto, evalMarket, evalMax3dFamily, signalOf, type PrizeDraw } from '../lib/methods.ts';
 import { DEFAULT_PLAN, breakEven, returnFloor } from '../lib/planner.ts';
 
 const url = process.env.SUPABASE_URL + '/rest/v1/'; const key = process.env.SUPABASE_SERVICE_KEY!;

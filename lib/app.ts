@@ -543,13 +543,6 @@ export const PICK_HINT: Record<GameCode, string> = {
   lotto535: '5 số từ 01 đến 35 rồi số đặc biệt 01–12, ví dụ 03 21 27 29 30 08', max3d: 'một số 3 chữ số, ví dụ 516',
   max3dplus: 'hai số 3 chữ số, ví dụ 156 036', max3dpro: 'hai số 3 chữ số, ví dụ 156 036', bingo18: 'một số từ 1 đến 6 (cược “1 số”)',
 };
-export function resText(g: DataGame, r: any[]) {
-  if (g === 'power655') return r.slice(0, 6).map(pad).join(' ') + ' và ' + pad(r[6]);
-  if (g === 'mega645') return r.map(pad).join(' ');
-  if (g === 'lotto535') return r.slice(0, 5).map(pad).join(' ') + ' và ĐB ' + pad(r[5]);
-  if (g === 'bingo18') return `${r.join(' ')} (tổng ${r[0] + r[1] + r[2]})`;
-  return `ĐB ${r.slice(0, 2).join(' ')}; Nhất ${r.slice(2, 6).join(' ')}; Nhì ${r.slice(6, 12).join(' ')}; Ba ${r.slice(12).join(' ')}`;
-}
 export const MANUAL_SOURCES = ['official:vietlott.vn', 'official:vietlott-sms', 'manual', 'press'] as const;
 
 /** Scheduled draws already drawn with no usable result, newest first (non-Bingo games). */
