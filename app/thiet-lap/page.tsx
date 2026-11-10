@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
 import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, gameJackpotEntry, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings, pickText, renameFavorite, deleteFavorite, MAX_FAVORITES_PER_GAME, type FavoritePick } from '@/lib/app';
 import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
@@ -105,7 +105,7 @@ export default function SettingsPage() {
   }
   async function exportJson() {
     const { data: manual } = await supabase.from('vietlott_draw_sources').select('*').in('source', [...MANUAL_SOURCES]);
-    download(`vietlott-fortune-sao-luu-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), tickets: ctx!.tickets, manual, settings: d }, null, 1), 'application/json');
+    download(`vietlott-fortune-sao-luu-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), tickets: ctx!.tickets, manual, settings: d, favorites: ctx!.favorites }, null, 1), 'application/json');
   }
   async function importJson(file: File) {
     try { say('notify', await importBackup(JSON.parse(await file.text()))); reload(); } catch (e) { say('notify', 'Không nhập được: ' + (e as Error).message, true); }
@@ -251,6 +251,11 @@ export default function SettingsPage() {
         <InstallApp />
         <PushToggle />
         {note('notify')}
+      </section>
+
+      <section className="section" aria-labelledby="favs-h">
+        <h2 id="favs-h">Bộ số yêu thích</h2>
+        <FavoritePicksManager favorites={ctx.favorites ?? []} onReload={reload} />
       </section>
 
       <section className="section">
@@ -504,5 +509,144 @@ async function importBackup(j: any): Promise<string> {
     if (!error) m++;
   }
   if (j.manual?.length) out.push(`${m}/${j.manual.length} kết quả nhập tay`);
+  let favCount = 0;
+  for (const f of j.favorites ?? []) {
+    if (f.game && f.pick) {
+      const { error } = await supabase.from('vietlott_favorite_picks').upsert({
+        ...(f.id ? { id: f.id } : {}),
+        game: f.game,
+        pick: f.pick,
+        label: f.label ?? null,
+      }, { onConflict: 'id', ignoreDuplicates: true });
+      if (!error) favCount++;
+    }
+  }
+  if (j.favorites?.length) out.push(`${favCount} bộ số yêu thích`);
   return out.length ? out.join('; ') + '.' : 'Tệp không có vé, kết quả hay thiết lập.';
 }
+
+function FavoritePicksManager({ favorites, onReload }: { favorites: FavoritePick[]; onReload: () => void }) {
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const byGame = favorites.reduce<Partial<Record<GameCode, FavoritePick[]>>>((acc, fav) => {
+    (acc[fav.game] ??= []).push(fav);
+    return acc;
+  }, {});
+
+  const gamesWithFavs = PLAN_ORDER.filter((g) => (byGame[g]?.length ?? 0) > 0);
+
+  return (
+    <div className="fav-manager">
+      <p className="meta">Các bộ số đã lưu để chọn nhanh khi mua vé. Bạn có thể đổi tên gợi nhớ hoặc xóa các bộ số không còn dùng (tối đa {MAX_FAVORITES_PER_GAME} bộ số mỗi trò).</p>
+      {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+      {msg && <p className="notice is-ok" role="status"><Icon name="check" /><span>{msg}</span></p>}
+      {gamesWithFavs.length === 0 ? (
+        <p className="meta empty-favs">Chưa có bộ số yêu thích nào. Khi mua vé ở trang Lịch chơi, bạn có thể lưu bộ số tự chọn làm số yêu thích.</p>
+      ) : (
+        gamesWithFavs.map((g) => {
+          const list = byGame[g] ?? [];
+          return (
+            <div key={g} className="fav-group" data-game={g}>
+              <div className="fav-group__head">
+                <span className="game" data-game={g}>{GAMES[g].name}</span>
+                <span className="meta">{list.length}/{MAX_FAVORITES_PER_GAME} bộ số</span>
+              </div>
+              <ul className="plain fav-list">
+                {list.map((fav) => (
+                  <FavoriteItem
+                    key={fav.id}
+                    fav={fav}
+                    onReload={onReload}
+                    setErr={setErr}
+                    setMsg={setMsg}
+                  />
+                ))}
+              </ul>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function FavoriteItem({
+  fav,
+  onReload,
+  setErr,
+  setMsg,
+}: {
+  fav: FavoritePick;
+  onReload: () => void;
+  setErr: (e: string) => void;
+  setMsg: (m: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(fav.label ?? '');
+  const [busy, setBusy] = useState(false);
+
+  async function handleRename(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    try {
+      await renameFavorite(fav.id, label.trim() || null);
+      setEditing(false);
+      setMsg(`Đã đổi tên bộ số ${pickText(fav.pick)}.`);
+      setTimeout(() => setMsg(''), 3000);
+      onReload();
+    } catch (err: any) {
+      setErr(err.message ?? 'Không thể đổi tên bộ số.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete() {
+    setBusy(true);
+    setErr('');
+    try {
+      await deleteFavorite(fav.id);
+      setMsg(`Đã xóa bộ số ${pickText(fav.pick)} khỏi danh sách yêu thích.`);
+      setTimeout(() => setMsg(''), 3000);
+      onReload();
+    } catch (err: any) {
+      setErr(err.message ?? 'Không thể xóa bộ số.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="fav-item">
+      {editing ? (
+        <form className="fav-item__edit" onSubmit={handleRename}>
+          <input
+            className="input sm"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="Tên gợi nhớ (ví dụ: Vé may mắn)"
+            maxLength={30}
+            autoFocus
+            aria-label="Tên gợi nhớ"
+          />
+          <button type="submit" className="btn sm" disabled={busy}>Lưu</button>
+          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { setEditing(false); setLabel(fav.label ?? ''); }}>Hủy</button>
+        </form>
+      ) : (
+        <>
+          <div className="fav-item__info">
+            <span className="fav-item__label">{fav.label || <em className="meta">Chưa đặt tên</em>}</span>
+            <span className="fav-item__pick num">{pickText(fav.pick)}</span>
+          </div>
+          <div className="fav-item__actions">
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => { setLabel(fav.label ?? ''); setEditing(true); }}>Đổi tên</button>
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={handleDelete}>Xóa</button>
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+

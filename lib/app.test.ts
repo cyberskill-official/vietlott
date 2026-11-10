@@ -10,7 +10,7 @@ type LedgerRow = import('./app.ts').LedgerRow;
 
 const base = {
   settings: { salt: 'VF-2026', budget: 1_000_000, buyTime: '17:30', avoidPopular: true, startDate: '2026-11-08', email: null, plan: DEFAULT_PLAN },
-  settlements: {}, lastSync: null, history: [], jackpotRuns: [],
+  settlements: {}, lastSync: null, history: [], jackpotRuns: [], favorites: [],
   signal: { max3d: { unit: 6, weak: true, z: 2.75, pooledZ: 4.3 }, max3dpro: { unit: 6, weak: false, z: 3.43, pooledZ: 4.3 } },
   last: { power655: { draw_id: 1421, draw_date: '2026-11-07' }, mega645: { draw_id: 1585, draw_date: '2026-11-06' }, lotto535: { draw_id: 994, draw_date: '2026-11-07' },
     max3d: { draw_id: 1155, draw_date: '2026-11-06' }, max3dpro: { draw_id: 802, draw_date: '2026-11-07' }, bingo18: { draw_id: 195112, draw_date: '2026-11-07' } },
@@ -93,6 +93,71 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
   assert.ok(validatePurchase(ctxEdge, '2026-11', 10300)?.includes('Vượt ngân sách tháng'));
   assert.equal(validatePurchase(ctxEdge, '2026-11', 10000), null);
 });
+
+test('favorite picks: pickToInputText round-trip, MAX_FAVORITES_PER_GAME guardrail, and validation rules', async () => {
+  const { pickToInputText, MAX_FAVORITES_PER_GAME, parsePick, saveFavorite } = await import('./app.ts');
+  assert.equal(MAX_FAVORITES_PER_GAME, 20);
+
+  // 1. Power 6/55 round-trip
+  const pPower: import('./picks.ts').Pick = { nums: [5, 14, 27, 28, 33, 36] };
+  const strPower = pickToInputText(pPower);
+  assert.equal(strPower, '05 14 27 28 33 36');
+  assert.deepEqual(parsePick('power655', strPower), pPower);
+
+  // 2. Mega 6/45 round-trip
+  const pMega: import('./picks.ts').Pick = { nums: [3, 11, 19, 27, 38, 44] };
+  const strMega = pickToInputText(pMega);
+  assert.equal(strMega, '03 11 19 27 38 44');
+  assert.deepEqual(parsePick('mega645', strMega), pMega);
+
+  // 3. Lotto 5/35 round-trip with special number
+  const pLotto: import('./picks.ts').Pick = { nums: [3, 21, 27, 29, 30], special: 8 };
+  const strLotto = pickToInputText(pLotto);
+  assert.equal(strLotto, '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(parsePick('lotto535', strLotto), pLotto);
+
+  // 4. Max 3D round-trip
+  const p3d: import('./picks.ts').Pick = { num: '516' };
+  const str3d = pickToInputText(p3d);
+  assert.equal(str3d, '516');
+  assert.deepEqual(parsePick('max3d', str3d), p3d);
+
+  // 5. Max 3D+ / Max 3D Pro round-trip
+  const p3dPro: import('./picks.ts').Pick = { a: '156', b: '036' };
+  const str3dPro = pickToInputText(p3dPro);
+  assert.equal(str3dPro, '156 036');
+  assert.deepEqual(parsePick('max3dpro', str3dPro), p3dPro);
+  assert.deepEqual(parsePick('max3dplus', str3dPro), p3dPro);
+
+  // 6. Bingo 18 round-trip
+  const pBingo: import('./picks.ts').Pick = { bet: { type: 'one', num: 6 } };
+  const strBingo = pickToInputText(pBingo);
+  assert.equal(strBingo, '6');
+  assert.deepEqual(parsePick('bingo18', strBingo), pBingo);
+
+  // 7. Validation error when saving invalid pick format
+  await assert.rejects(
+    () => saveFavorite('user1', 'power655', { nums: [1, 2, 3] } as any),
+    (err: any) => err.message.includes('Số chưa đúng')
+  );
+
+  // 8. Favorite chip formatting and label handling
+  const fav: import('./app.ts').FavoritePick = {
+    id: 'fav-1',
+    game: 'mega645',
+    label: 'Số may mắn',
+    pick: pMega,
+    created_at: '2026-11-10T08:00:00Z',
+  };
+  const ctxWithFavs = {
+    ...base,
+    favorites: [fav],
+  };
+  const gameFavs = ctxWithFavs.favorites.filter((f) => f.game === 'mega645');
+  assert.equal(gameFavs.length, 1);
+  assert.equal(pickToInputText(gameFavs[0].pick), '03 11 19 27 38 44');
+});
+
 
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
   const run = (date: string, h: number, jackpots: any) => ({ at: msFromVN(date, h), jackpots });

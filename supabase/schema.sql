@@ -427,6 +427,7 @@ declare me uuid := auth.uid();
 begin
   if me is null then raise exception 'not signed in'; end if;
   delete from public.vietlott_tickets where owner = me;
+  delete from public.vietlott_favorite_picks where owner = me;
   delete from public.vietlott_settings_history where owner = me;
   delete from public.vietlott_settings where owner = me;
   delete from auth.users where id = me;
@@ -452,3 +453,20 @@ create or replace function vietlott_calendar(p_token uuid) returns jsonb languag
 $$;
 revoke execute on function vietlott_calendar(uuid) from public;
 grant execute on function vietlott_calendar(uuid) to anon, authenticated;
+
+-- ==== Favorite picks (applied 2026-11-10) ====
+-- Cloud-synchronized favorite number picks for authenticated players.
+-- Up to 20 picks per lottery game per user.
+create table if not exists vietlott_favorite_picks (
+  id         uuid primary key default gen_random_uuid(),
+  owner      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  game       text not null,
+  label      text,
+  pick       jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists vietlott_favorite_picks_owner_game on vietlott_favorite_picks (owner, game, created_at desc);
+alter table vietlott_favorite_picks enable row level security;
+drop policy if exists "vietlott own favorite picks" on vietlott_favorite_picks;
+create policy "vietlott own favorite picks" on vietlott_favorite_picks for all to authenticated
+  using (owner = (select auth.uid())) with check (owner = (select auth.uid()));

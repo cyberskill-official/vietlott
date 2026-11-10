@@ -19,7 +19,8 @@ export const DATA_GAMES: DataGame[] = ['power655', 'mega645', 'lotto535', 'max3d
 export type User = { id: string; email: string };
 export type Profile = { nickname: string | null; share_wins: boolean };
 export type FeedItem = { key: string; kind: 'win' | 'draw'; nickname: string | null; game: GameCode; draw_id: number | null; prize_label: string | null; amount: number | null; at: string; numbers: any[] | null; cheers: number; mine: boolean };
-export type Ctx = { user: User | null; profile: Profile; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
+export type FavoritePick = { id: string; game: GameCode; label: string | null; pick: Pick; created_at: string };
+export type Ctx = { user: User | null; profile: Profile; feed: FeedItem[]; settings: Settings; history: SettingsHistory; tickets: Ticket[]; settlements: Record<string, Settlement>; favorites: FavoritePick[]; last: Partial<Record<DataGame, LastDraw>>; lastSync: string | null; signal: Signal; jackpotRuns: JackpotRun[] };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = { at: number; jackpots: Jackpots; signal?: Signal | null; market?: Market | null; bingo?: { date: string; first_id: number } | null };
 /** Published by scripts/methods.ts after each crawl. Max 3D+ follows Max 3D. null = no strategy passed, picks stay random. */
@@ -65,8 +66,15 @@ export async function loadCtx(): Promise<Ctx> {
     q(supabase.from('vietlott_settlements').select('*')),
     q(supabase.from('vietlott_settings_history').select('effective_from,settings').order('effective_from')),
     q(supabase.from('vietlott_profiles').select('nickname,share_wins').maybeSingle()),
-  ]) : Promise.resolve([[], [], [], null] as const);
-  const [[runs, sig, jruns, feed, lasts], [tickets, settlements, history, profile]] = await Promise.all([pub, mine]);
+    supabase.from('vietlott_favorite_picks').select('id,game,label,pick,created_at').order('created_at', { ascending: true }).then(({ data, error }) => {
+      if (error) {
+        console.warn('vietlott_favorite_picks load error:', error.message);
+        return [] as FavoritePick[];
+      }
+      return (data ?? []) as FavoritePick[];
+    }),
+  ]) : Promise.resolve([[], [], [], null, []] as const);
+  const [[runs, sig, jruns, feed, lasts], [tickets, settlements, history, profile, favorites]] = await Promise.all([pub, mine]);
   setBingoRefs((jruns as any[]).flatMap((r) => (r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [])));
   const s = srow as Record<string, any> | null;
   let hist = history as SettingsHistory;
@@ -81,6 +89,7 @@ export async function loadCtx(): Promise<Ctx> {
     settings, history: hist,
     tickets: tickets as Ticket[],
     settlements: Object.fromEntries((settlements as Settlement[]).map((x) => [x.ticket_id, x])),
+    favorites: (favorites as FavoritePick[]) ?? [],
     last: Object.fromEntries(DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(([, v]) => v)),
     lastSync: (runs as any[])[0]?.ran_at ?? null,
     signal: (sig as any[])[0]?.signal ?? { max3d: null, max3dpro: null },
@@ -233,6 +242,48 @@ export async function undo(id: string) {
   if (!count) throw new Error('Đã qua giờ khóa, không hoàn tác được.');
 }
 
+export const MAX_FAVORITES_PER_GAME = 20;
+
+export async function saveFavorite(owner: string, game: GameCode, pick: Pick, label: string | null = null) {
+  const text = pickToInputText(pick);
+  if (!parsePick(game, text)) {
+    throw new Error(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
+  }
+  const { data: existing, error: countErr } = await supabase
+    .from('vietlott_favorite_picks')
+    .select('id')
+    .eq('game', game);
+  if (countErr) throw new Error(countErr.message);
+  if ((existing?.length ?? 0) >= MAX_FAVORITES_PER_GAME) {
+    throw new Error(`Mỗi trò chỉ được lưu tối đa ${MAX_FAVORITES_PER_GAME} bộ số yêu thích.`);
+  }
+  const { data, error } = await supabase.from('vietlott_favorite_picks').insert({
+    owner,
+    game,
+    pick,
+    label: label?.trim() || null,
+  }).select().single();
+  if (error) throw new Error(error.message);
+  return data as FavoritePick;
+}
+
+export async function renameFavorite(id: string, label: string | null) {
+  const { error } = await supabase
+    .from('vietlott_favorite_picks')
+    .update({ label: label?.trim() || null })
+    .eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteFavorite(id: string) {
+  const { error } = await supabase
+    .from('vietlott_favorite_picks')
+    .delete()
+    .eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+
 export type LedgerRow =
   | { kind: 'ticket'; at: number; t: Ticket; status: Settlement['status']; label: string | null; got: number }
   | { kind: 'skipped'; at: number; game: GameCode; slot: Slot };
@@ -340,6 +391,16 @@ export function pickText(p: Pick) {
   if ('a' in p) return `${p.a} ${p.b}`;
   return `1 số: ${p.bet.num}`;
 }
+export function pickToInputText(p: Pick): string {
+  if ('nums' in p) {
+    const s = p.nums.map(pad).join(' ');
+    return p.special != null ? `${s} ĐB ${pad(p.special)}` : s;
+  }
+  if ('num' in p) return p.num;
+  if ('a' in p) return `${p.a} ${p.b}`;
+  return String(p.bet.num);
+}
+
 /** "Thống kê của tôi" from the ledger: months in a row within budget (counting back from this month, a month with no tickets
  *  counts as within), the biggest prize, and per game: tickets with a result, how many won, and money back per 10.000 đ
  *  (the page sets it against the game's average from expectedReturn, as Phương pháp shows it). */

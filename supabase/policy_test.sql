@@ -59,6 +59,7 @@ begin
   perform vietlott_delete_me();
   reset role;
   ok := not exists (select 1 from auth.users where id = other_id) and not exists (select 1 from vietlott_tickets where owner = other_id)
+        and not exists (select 1 from vietlott_favorite_picks where owner = other_id)
         and not exists (select 1 from vietlott_settings where owner = other_id) and exists (select 1 from vietlott_tickets where owner = owner_id);
   rep := rep || E'\n17 stranger deletes own account (rows and Auth user), owner untouched: ' || case when ok then 'OK' else 'FAIL' end;
   set local role anon;
