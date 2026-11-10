@@ -31,17 +31,26 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(verdict).toBeVisible();
     await expect(verdict).toContainText('Trúng');
 
-    // Check 2: Ticket view announces "khớp" for hit numbers and "không khớp" for missed numbers
+    // Check 2: Ticket view announces "khớp" for hit numbers and "không khớp" for missed numbers via .visually-hidden
     const hitBalls = page.locator('.check__row').first().locator('.ball:not(.is-miss)');
     const missBalls = page.locator('.check__row').first().locator('.ball.is-miss');
     await expect(hitBalls).toHaveCount(5);
     await expect(missBalls).toHaveCount(1);
 
-    const hitLabel = await hitBalls.first().getAttribute('aria-label');
-    expect(hitLabel).toMatch(/Số \d+: khớp/);
+    // Visual ball elements are aria-hidden with zero aria-label on generic span tags
+    await expect(hitBalls.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(hitBalls.first()).not.toHaveAttribute('aria-label');
+    await expect(missBalls.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(missBalls.first()).not.toHaveAttribute('aria-label');
 
-    const missLabel = await missBalls.first().getAttribute('aria-label');
-    expect(missLabel).toMatch(/Số \d+: không khớp/);
+    const ticketVhs = page.locator('.check__row').first().locator('.balls .visually-hidden');
+    await expect(ticketVhs).toHaveCount(6);
+    const hitTexts = await ticketVhs.filter({ hasText: /: khớp$/ }).allTextContents();
+    const missTexts = await ticketVhs.filter({ hasText: /: không khớp$/ }).allTextContents();
+    expect(hitTexts).toHaveLength(5);
+    expect(missTexts).toHaveLength(1);
+    expect(hitTexts[0]).toMatch(/Số \d+: khớp$/);
+    expect(missTexts[0]).toMatch(/Số \d+: không khớp$/);
 
     // Check 3: Live region updates dynamically without a full page refresh
     await page.locator('.check input').fill('01 02 03 04 05 06');
@@ -57,23 +66,34 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     const powerLatest = page.locator('.latest .ball');
     await expect(powerLatest).toHaveCount(7);
 
-    // Regular balls have "Số XX", special ball has "Số đặc biệt XX"
+    // Visual balls are aria-hidden with zero aria-label on generic span tags
+    await expect(powerLatest.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(powerLatest.first()).not.toHaveAttribute('aria-label');
+    await expect(page.locator('.latest .ball[aria-label]')).toHaveCount(0);
+
+    // Regular balls have "Số XX", special ball has "Số đặc biệt XX" in .visually-hidden
+    const powerVhs = page.locator('.latest .balls .visually-hidden');
+    await expect(powerVhs).toHaveCount(7);
     for (let i = 0; i < 6; i++) {
-      const label = await powerLatest.nth(i).getAttribute('aria-label');
-      expect(label).toMatch(/^Số \d{2}$/);
+      const text = await powerVhs.nth(i).textContent();
+      expect(text).toMatch(/^Số \d{2}$/);
     }
-    const specialLabel = await powerLatest.nth(6).getAttribute('aria-label');
-    expect(specialLabel).toMatch(/^Số đặc biệt \d{2}$/);
+    const specialText = await powerVhs.nth(6).textContent();
+    expect(specialText).toMatch(/^Số đặc biệt \d{2}$/);
 
     // Mega 6/45: 6 regular balls, no special ball
     await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
     const megaLatest = page.locator('.latest .ball');
     await expect(megaLatest).toHaveCount(6);
+    await expect(megaLatest.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(megaLatest.first()).not.toHaveAttribute('aria-label');
 
+    const megaVhs = page.locator('.latest .balls .visually-hidden');
+    await expect(megaVhs).toHaveCount(6);
     for (let i = 0; i < 6; i++) {
-      const label = await megaLatest.nth(i).getAttribute('aria-label');
-      expect(label).toMatch(/^Số \d{2}$/);
-      expect(label).not.toContain('đặc biệt');
+      const text = await megaVhs.nth(i).textContent();
+      expect(text).toMatch(/^Số \d{2}$/);
+      expect(text).not.toContain('đặc biệt');
     }
   });
 
@@ -84,16 +104,27 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     const tiers = page.locator('.latest .tier');
     await expect(tiers).toHaveCount(4);
 
+    // Visual stubs are aria-hidden with zero aria-label on generic span tags
+    await expect(page.locator('.latest .stub[aria-label]')).toHaveCount(0);
+
     const specialTierStubs = tiers.nth(0).locator('.stub');
-    await expect(specialTierStubs.first()).toHaveAttribute('aria-label', /^Giải đặc biệt: \d{3}$/);
+    await expect(specialTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(specialTierStubs.first()).not.toHaveAttribute('aria-label');
+    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(/^Giải đặc biệt: \d{3}$/);
 
     const firstTierStubs = tiers.nth(1).locator('.stub');
-    await expect(firstTierStubs.first()).toHaveAttribute('aria-label', /^Giải nhất: \d{3}$/);
+    await expect(firstTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(firstTierStubs.first()).not.toHaveAttribute('aria-label');
+    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(/^Giải nhất: \d{3}$/);
 
     const secondTierStubs = tiers.nth(2).locator('.stub');
-    await expect(secondTierStubs.first()).toHaveAttribute('aria-label', /^Giải nhì: \d{3}$/);
+    await expect(secondTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(secondTierStubs.first()).not.toHaveAttribute('aria-label');
+    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(/^Giải nhì: \d{3}$/);
 
     const thirdTierStubs = tiers.nth(3).locator('.stub');
-    await expect(thirdTierStubs.first()).toHaveAttribute('aria-label', /^Giải ba: \d{3}$/);
+    await expect(thirdTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(thirdTierStubs.first()).not.toHaveAttribute('aria-label');
+    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(/^Giải ba: \d{3}$/);
   });
 });
