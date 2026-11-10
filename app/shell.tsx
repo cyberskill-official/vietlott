@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { APP, accountState, supabase } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
+
 import { Logo } from './brand-icon';
 import { openAuth } from './hooks';
 import { GoogleG, Icon } from './icons';
@@ -19,6 +20,7 @@ const TABS = [
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [recovering, setRecovering] = useState(false);
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -43,13 +45,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       }
     }, 0);
   };
-
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     // public/sw.js: push notifications and, with no connection, today's tickets saved by Lịch chơi
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.register('/sw.js').catch(() => {});
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      setSession(s);
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecovering(true);
+        dlg.current?.showModal();
+      }
+    });
     const open = (e: Event) => {
       const custom = (e as CustomEvent)?.detail?.trigger;
       const active =
@@ -59,7 +66,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       triggerRef.current = active && active !== document.body ? active : null;
       dlg.current?.showModal();
     };
+    const openRecovery = (e?: Event) => {
+      const custom = (e as CustomEvent)?.detail?.trigger;
+      const active =
+        custom instanceof HTMLElement
+          ? custom
+          : (document.activeElement as HTMLElement | null);
+      triggerRef.current = active && active !== document.body ? active : null;
+      setRecovering(true);
+      dlg.current?.showModal();
+    };
     window.addEventListener('vf-auth', open);
+    window.addEventListener('vf-recovery', openRecovery);
     // Android/desktop Chrome offers installing once; keep the offer for "Cài ứng dụng" in Thiết lập (app/thiet-lap/push.tsx)
     const keep = (e: Event) => {
       e.preventDefault();
@@ -70,12 +88,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => {
       data.subscription.unsubscribe();
       window.removeEventListener('vf-auth', open);
+      window.removeEventListener('vf-recovery', openRecovery);
       window.removeEventListener('beforeinstallprompt', keep);
     };
   }, []);
   // Signed in and registered: the modal has done its job. Back from "Đăng nhập bằng Google" (vf-google): register without
   // asking, the player chose this app. Signed in elsewhere but not registered here: ask in the modal.
   useEffect(() => {
+    if (recovering) return;
     const fromGoogle = !!session && !!sessionStorage.getItem('vf-google');
     if (session) sessionStorage.removeItem('vf-google'); // once signed in, used or not (an account already registered keeps it otherwise)
     if (registered) dlg.current?.close();
@@ -84,10 +104,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         .updateUser({ data: { app: APP } })
         .then(() => supabase.auth.refreshSession());
     else if (session) dlg.current?.showModal();
-  }, [session, registered]);
+  }, [session, registered, recovering]);
 
   return (
     <div className="container">
+      <a href="#main-content" className="skip-link">
+        Chuyển đến nội dung chính
+      </a>
       <header className="topbar">
         <Link className="wordmark" href="/">
           <Logo size={26} />
@@ -130,25 +153,47 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </nav>
-      <main className="panel">{children}</main>
+      <main id="main-content" tabIndex={-1} className="panel">
+        {children}
+      </main>
       <dialog
         ref={dlg}
         className="modal"
         aria-label={
-          account === 'unregistered' ? 'Dùng tài khoản này' : 'Đăng nhập'
+          recovering
+            ? 'Đặt lại mật khẩu'
+            : account === 'unregistered'
+              ? 'Dùng tài khoản này'
+              : 'Đăng nhập'
         }
-        onClose={restoreFocus}
-        onCancel={restoreFocus}
+        onClose={() => {
+          setRecovering(false);
+          restoreFocus();
+        }}
+        onCancel={() => {
+          setRecovering(false);
+          restoreFocus();
+        }}
       >
         <button
           className="iconbtn modal__x"
           type="button"
           aria-label="Đóng"
-          onClick={() => dlg.current?.close()}
+          onClick={() => {
+            setRecovering(false);
+            dlg.current?.close();
+          }}
         >
           <Icon name="close" />
         </button>
-        {account === 'unregistered' && session ? (
+        {recovering ? (
+          <UpdatePassword
+            onDone={() => {
+              setRecovering(false);
+              dlg.current?.close();
+            }}
+          />
+        ) : account === 'unregistered' && session ? (
           <Register email={session.user.email ?? ''} />
         ) : (
           <Login />
@@ -173,12 +218,25 @@ export function NeedsLogin({ text }: { text: string }) {
 }
 
 /** Supabase's English auth messages, in the user's words. Anything unlisted is shown as received. */
-const AUTH_VI: Record<string, string> = {
+export const AUTH_VI: Record<string, string> = {
   'Invalid login credentials': 'Email hoặc mật khẩu không đúng.',
   'Email not confirmed':
     'Email chưa được xác nhận: mở email xác nhận rồi đăng nhập lại.',
   'User already registered': 'Email này đã có tài khoản: hãy đăng nhập.',
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
+  'For security purposes, you can only request this once every 60 seconds':
+    'Vì lý do bảo mật, bạn chỉ có thể yêu cầu lại sau 60 giây.',
+  'Email rate limit exceeded':
+    'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
+  'Over email send rate limit':
+    'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
+  'Unable to validate email address: invalid format':
+    'Địa chỉ email không hợp lệ.',
+  'New password should be different from the old password':
+    'Mật khẩu mới phải khác mật khẩu cũ.',
+  'Auth session missing!':
+    'Phiên làm việc đã hết hạn. Vui lòng yêu cầu lại liên kết khôi phục.',
+  'User not found': 'Không tìm thấy tài khoản với email này.',
 };
 
 /** Google sign-in: back on this page afterwards, a new account is registered (Shell) and one with the same email is the same
@@ -225,7 +283,27 @@ function Login() {
         'Đã tạo tài khoản. Mở email và bấm liên kết xác nhận (trang mở ra sau đó có thể trông lạ, cứ bỏ qua), rồi quay lại đây đăng nhập.',
       );
   }
-  const bad = !!msg && !msg.startsWith('Đã tạo');
+  async function reset() {
+    if (!email.trim()) {
+      setMsg('Vui lòng nhập email để đặt lại mật khẩu.');
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo:
+        typeof location !== 'undefined'
+          ? `${location.origin}${location.pathname}`
+          : undefined,
+    });
+    setBusy(false);
+    if (error) setMsg(error.message);
+    else
+      setMsg(
+        'Đã gửi email khôi phục mật khẩu. Vui lòng kiểm tra hộp thư của bạn.',
+      );
+  }
+  const bad = !!msg && !msg.startsWith('Đã tạo') && !msg.startsWith('Đã gửi');
   return (
     <form
       className="auth"
@@ -310,12 +388,87 @@ function Login() {
         >
           Tạo tài khoản
         </button>
+        <button
+          className="btn ghost"
+          type="button"
+          disabled={busy}
+          onClick={reset}
+        >
+          Quên mật khẩu?
+        </button>
       </div>
       <p className="meta">
         <a href="/chinh-sach-rieng-tu" target="_blank" rel="noopener">
           Chính sách quyền riêng tư
         </a>
       </p>
+    </form>
+  );
+}
+
+function UpdatePassword({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function update(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg('');
+    const { error } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (error) setMsg(error.message);
+    else {
+      setMsg('Đã cập nhật mật khẩu mới.');
+      setTimeout(() => onDone(), 1200);
+    }
+  }
+  const bad = !!msg && !msg.startsWith('Đã');
+  return (
+    <form className="auth" onSubmit={update}>
+      <div className="balls" aria-hidden="true">
+        <span className="ball" data-game="power655">
+          6
+        </span>
+        <span className="ball" data-game="mega645">
+          4
+        </span>
+        <span className="ball" data-game="lotto535">
+          5
+        </span>
+        <span className="ball" data-game="max3d">
+          3
+        </span>
+        <span className="ball" data-game="bingo18">
+          18
+        </span>
+      </div>
+      <h1>Đặt lại mật khẩu</h1>
+      <p className="meta">
+        Nhập mật khẩu mới (ít nhất 6 ký tự) cho tài khoản của bạn.
+      </p>
+      <label className="field">
+        <span>Mật khẩu mới</span>
+        <input
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={6}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      {msg && (
+        <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
+          <Icon name={bad ? 'alert' : 'check'} />
+          <span>{AUTH_VI[msg] ?? msg}</span>
+        </p>
+      )}
+      <div className="done">
+        <button className="btn" type="submit" disabled={busy}>
+          Lưu mật khẩu
+        </button>
+      </div>
     </form>
   );
 }

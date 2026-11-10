@@ -1,39 +1,100 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { type Ctx, loadCtx, supabase } from '../lib/app.ts';
 
+export const EVENT_COOLDOWN_MS = 2_000;
+
 /** Loads the context and loads it again whenever someone signs in or out (the auth modal closes on its own). */
-export function useCtx() {
+export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [err, setErr] = useState('');
-  const reload = () =>
-    loadCtx().then(
-      (c) => {
-        setCtx(c);
-        setErr('');
-      },
-      (e) => setErr(String(e.message ?? e)),
-    );
+  const inflightRef = useRef<Promise<void> | null>(null);
+  const mountedRef = useRef(true);
+  const lastTriggerRef = useRef(0);
+
+  const reload = useCallback(() => {
+    if (inflightRef.current) return inflightRef.current;
+    const p = fetchCtx()
+      .then(
+        (c) => {
+          if (mountedRef.current) {
+            setCtx(c);
+            setErr('');
+          }
+        },
+        (e) => {
+          if (mountedRef.current) {
+            setErr(String(e.message ?? e));
+          }
+        },
+      )
+      .finally(() => {
+        inflightRef.current = null;
+      });
+    inflightRef.current = p;
+    return p;
+  }, [fetchCtx]);
+
   useEffect(() => {
+    mountedRef.current = true;
+    lastTriggerRef.current = Date.now();
     reload();
+
     // No supabase calls inside the callback itself (supabase-js holds a lock there): defer the reload.
     const { data } = supabase.auth.onAuthStateChange((e) => {
-      if (e === 'SIGNED_IN' || e === 'SIGNED_OUT' || e === 'USER_UPDATED')
-        setTimeout(reload, 0);
+      if (e === 'SIGNED_IN' || e === 'SIGNED_OUT' || e === 'USER_UPDATED') {
+        setTimeout(() => {
+          lastTriggerRef.current = Date.now();
+          scheduleInterval();
+          reload();
+        }, 0);
+      }
     });
-    const onVis = () => {
-      if (document.visibilityState === 'visible') reload();
+
+    let id: ReturnType<typeof setInterval> | null = null;
+    const scheduleInterval = () => {
+      if (id) clearInterval(id);
+      id = setInterval(() => {
+        if (
+          typeof document !== 'undefined' &&
+          document.visibilityState !== 'visible'
+        )
+          return;
+        lastTriggerRef.current = Date.now();
+        reload();
+      }, 60_000);
     };
-    const id = setInterval(onVis, 60_000);
-    window.addEventListener('focus', onVis);
-    document.addEventListener('visibilitychange', onVis);
+
+    const onEvent = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      )
+        return;
+      const now = Date.now();
+      if (now - lastTriggerRef.current < EVENT_COOLDOWN_MS) return;
+      lastTriggerRef.current = now;
+      scheduleInterval();
+      reload();
+    };
+
+    scheduleInterval();
+    if (typeof window !== 'undefined')
+      window.addEventListener('focus', onEvent);
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', onEvent);
+
     return () => {
+      mountedRef.current = false;
       data.subscription.unsubscribe();
-      clearInterval(id);
-      window.removeEventListener('focus', onVis);
-      document.removeEventListener('visibilitychange', onVis);
+      if (id) clearInterval(id);
+      if (typeof window !== 'undefined')
+        window.removeEventListener('focus', onEvent);
+      if (typeof document !== 'undefined')
+        document.removeEventListener('visibilitychange', onEvent);
     };
-  }, []);
+  }, [reload]);
+
   return { ctx, err, reload };
 }
 
