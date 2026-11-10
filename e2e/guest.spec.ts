@@ -37,7 +37,7 @@ test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => 
 
 test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1', async ({ page }) => {
   await page.goto('/ket-qua');
-  await expect(page.getByText(/Hệ thống tự lấy kết quả mới mỗi 30 phút/)).toBeVisible();
+  await expect(page.getByText(/Tự động cập nhật mỗi 30 phút sau giờ quay/)).toBeVisible();
   const latest = page.locator('.latest .ball:not(.special)'); await expect(latest.nth(5)).toBeVisible();
   const nums = (await latest.allTextContents()).slice(0, 6).join(' ');
   await expect(page.locator('.check select').nth(1).locator('option')).not.toHaveCount(0);

@@ -156,12 +156,11 @@ export default function MethodsPage() {
         return (
           <li key={g} data-game={g}><details className="more method">
             <summary><span className="game lg">{GAMES[g].name}</span>
-              {e.active ? <span className="tag ok">{e.active.name}</span> : <span className="tag">{g === 'bingo18' ? 'Không cách nào tốt hơn' : 'Chọn ngẫu nhiên'}</span>}</summary>
+              <span className="tag">{g === 'bingo18' ? 'Không cách nào tốt hơn' : 'Chọn ngẫu nhiên'}</span></summary>
             <p className="meta" style={{ margin: 'var(--space-xs) 0' }}>{g === 'max3d' && 'Dùng chung cho Max 3D+. '}
               Đã thử trên {e.tested.toLocaleString('vi-VN')} kỳ. Chọn bừa thì: {e.baselineText}.{' '}
-              {e.active ? `Đang dùng: chọn số có đuôi ${e.unitsHot ?? ''}${e.active.weak ? ' (bằng chứng còn yếu: phải gộp cả Max 3D và Max 3D Pro mới đủ)' : ''}.`
-                : g === 'bingo18' ? 'Không cách nào tốt hơn chọn bừa; chỉ loại cược quyết định lỗ nhiều hay ít.' : 'Không cách nào tốt hơn chọn bừa, nên ứng dụng chọn ngẫu nhiên.'}
-              {e.pooled && ` Gộp Max 3D và Max 3D Pro: đuôi ${e.unitsHot} ra ${pct(e.pooled.mean)} trong ${e.pooled.n.toLocaleString('vi-VN')} số đã quay (độ lệch z ${dec(e.pooled.z)}).`}
+              {g === 'bingo18' ? 'Không cách nào tốt hơn chọn bừa; chỉ loại cược quyết định lỗ nhiều hay ít.' : 'Mỗi kỳ quay độc lập nên ứng dụng chọn ngẫu nhiên.'}
+              {e.pooled && ` Gộp lịch sử Max 3D và Max 3D Pro: đuôi ${e.unitsHot} từng ra ${pct(e.pooled.mean)} trong ${e.pooled.n.toLocaleString('vi-VN')} số đã quay (độ lệch z ${dec(e.pooled.z)}).`}
             </p>
             <details className="more" style={{ marginBottom: 'var(--space-sm)' }}><summary>Kết quả thử {e.table.length} cách chọn số</summary><div className="scroll fold">
               <table>

@@ -47,9 +47,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await page.locator('.check input').fill('01 02 03 04 05 06');
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
     await expect(verdict).toBeVisible();
-
-    // Capture screenshot for PR
-    await page.screenshot({ path: '/tmp/ticket-check-a11y.png', fullPage: false });
   });
 
   test('Power 6/55 and Mega 6/45: special ball distinctions', async ({ page }) => {
@@ -78,9 +75,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
       expect(label).toMatch(/^Số \d{2}$/);
       expect(label).not.toContain('đặc biệt');
     }
-
-    // Capture screenshot of results page for PR
-    await page.screenshot({ path: '/tmp/results-balls-a11y.png', fullPage: false });
   });
 
   test('Max 3D: stubs announce prize tier status', async ({ page }) => {
