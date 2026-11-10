@@ -22,7 +22,7 @@ test('Today: next planned slot per game with the fixed pick', () => {
   assert.ok(!by.max3dplus, 'Max 3D+ is off by default');
   assert.ok(rows.every((r, i) => i === 0 || rows[i - 1].slot.closeAt <= r.slot.closeAt), 'sorted by sale close');
   assert.equal(by.power655.slot.key, '2026-11-10'); assert.equal(by.power655.slot.expectedId, 1422);
-  assert.deepEqual(by.max3dpro.pick, { a: '156', b: '036' }); // test vector: max3dpro 2026-11-10, units 6
+  assert.deepEqual(by.max3dpro.pick, { a: '150', b: '317' }); // random pick: max3dpro 2026-11-10
 });
 
 test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought is "không chơi" at 0', () => {
@@ -100,15 +100,16 @@ test('spoken: numbers read one by one, Max 3D digit by digit', async () => {
   assert.equal(spoken('bingo18', { bet: { type: 'one', num: 4 } }), 'Bingo18: cược 1 số, số 4.');
 });
 
-test('myStats: budget streak, biggest prize, per game against the average', async () => {
+test('myStats: budget streak, biggest prize, per game against the average, and lucky numbers', async () => {
   const { myStats } = await import('./app.ts');
-  const tk = (id: string, game: string, date: string, got: number, status = 'settled', stake = 10000) => ({ kind: 'ticket', at: 0, status, label: null, got, t: { id, game, draw_date: date, stake, fee: 300 } }) as any;
-  const rows = [tk('a', 'max3d', '2026-09-05', 0), tk('b', 'max3d', '2026-10-05', 100000), tk('c', 'bingo18', '2026-11-05', 12000), tk('d', 'max3d', '2026-11-09', 0, 'open')];
+  const tk = (id: string, game: string, date: string, got: number, status = 'settled', stake = 10000, pick?: any) => ({ kind: 'ticket', at: 0, status, label: null, got, t: { id, game, draw_date: date, stake, fee: 300, pick } }) as any;
+  const rows = [tk('a', 'max3d', '2026-09-05', 0, 'settled', 10000, { num: '516' }), tk('b', 'max3d', '2026-10-05', 100000, 'settled', 10000, { num: '516' }), tk('c', 'bingo18', '2026-11-05', 12000, 'settled', 10000, { bet: { type: 'one', num: 2 } }), tk('d', 'max3d', '2026-11-09', 0, 'open', 10000, { num: '999' })];
   const ctx = { tickets: [], history: [], settings: { budget: 1_000_000, buyTime: '17:30', plan: {} } } as any;
   const s = myStats(ctx, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(s.streak, 3);                                   // Nov, Oct, Sep all within 1 tr
   assert.equal(s.best?.t.id, 'b'); assert.equal(s.tickets, 4);
   assert.deepEqual(s.games.map((g) => [g.game, g.n, g.won, g.back]), [['bingo18', 1, 1, 12000], ['max3d', 2, 1, 50000]]);  // open ticket left out
+  assert.deepEqual(s.lucky.map((l) => [l.game, l.num, l.played, l.won, l.got]), [['max3d', '516', 2, 1, 100000], ['bingo18', '2', 1, 1, 12000]]);
   const over = myStats({ ...ctx, settings: { ...ctx.settings, budget: 15000 } }, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(over.streak, 0);                                // Nov: 20.600 đ > 15.000 đ
 });

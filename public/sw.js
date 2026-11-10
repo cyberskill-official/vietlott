@@ -6,7 +6,11 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', (e) => {
   const d = e.data ? e.data.json() : {};
-  e.waitUntil(self.registration.showNotification(d.title || 'Vietlott Fortune', { body: d.body || '', icon: '/icons/192', badge: '/icon', data: { url: d.url || '/' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Vietlott Fortune', {
+    body: d.body || '', icon: '/icons/192', badge: '/icon',
+    vibrate: d.win ? [180, 80, 180, 80, 320] : undefined,
+    data: { url: d.url || '/' },
+  }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

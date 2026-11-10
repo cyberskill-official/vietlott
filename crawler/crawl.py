@@ -76,8 +76,7 @@ def canon(game, nums):
 
 def consensus(observations, game=None):
     """observations: {source: {'date','numbers'}} -> (status, winning_obs, note).
-    'verified' needs >= 2 agreeing sources of which at least one is not a GitHub mirror (the mirrors share crawl bugs);
-    mirrors agreeing among themselves only give 'mirror' (usable like 'single': provisional)."""
+    'verified' needs >= 2 agreeing independent sources; a single source gives 'single' (provisional)."""
     votes = collections.defaultdict(list)
     observations = {s: {**o, 'numbers': canon(game, o['numbers'])} for s, o in observations.items()}
     for src, o in observations.items(): votes[(json.dumps(o['numbers']), o['date'].isoformat())].append(src)
@@ -88,10 +87,7 @@ def consensus(observations, game=None):
         return 'official', observations[official[0]], ('Nguồn khác lệch, lấy theo vietlott.vn: ' + ' | '.join(others)) if others else None
     if len(votes) > 1:
         return 'conflict', best, 'Nguồn mâu thuẫn: ' + ' | '.join(f'{v}: {k[0]} {k[1]}' for k, v in votes.items())
-    srcs = votes[best_key]
-    if len(srcs) < 2: return 'single', best, None
-    web = [s for s in srcs if not s.startswith('gh:')]
-    return ('verified' if web else 'mirror'), best, None
+    return ('verified' if len(votes[best_key]) >= 2 else 'single'), best, None
 
 
 # ----------------------------------------------------------------------------- online web sources
@@ -446,81 +442,7 @@ def consensus_jackpot(obs, game=None):
     print(f"WARNING: {game or 'game'} jackpot {note}", flush=True)
     fallback = valid.get('html:xskt') or next(iter(valid.values()))
     return fallback, 'conflict', sources, note
-
-
-def reconcile_online(db):
-    """One-time full reconciliation of all historical draws against online web sources (runs once until bingo18 #83123 has html:minhngoc)."""
-    if db.get('draw_sources', {'select': 'draw_id', 'game': 'eq.bingo18', 'source': 'eq.html:minhngoc', 'draw_id': 'eq.83123'}): return
-    print('reconciling full history against online web sources...', flush=True)
-    fill = [('power655', 'html:xskt', datetime.date(2023, 8, 8)), ('power655', 'html:minhngoc', datetime.date(2023, 8, 8)),
-            ('mega645', 'html:minhngoc', datetime.date(2022, 10, 19)), ('mega645', 'html:minhngoc', datetime.date(2023, 1, 20)),
-            ('mega645', 'html:minhngoc', datetime.date(2023, 1, 25)), ('mega645', 'html:minhngoc', datetime.date(2023, 7, 9)),
-            ('lotto535', 'html:minhngoc', datetime.date(2025, 7, 1)), ('lotto535', 'html:minhngoc', datetime.date(2026, 10, 23)),
-            ('max3d', 'html:minhngoc', datetime.date(2023, 9, 11)), ('max3d', 'html:minhngoc', datetime.date(2023, 9, 13)),
-            ('max3d', 'html:minhngoc', datetime.date(2023, 9, 15)), ('max3dpro', 'html:minhngoc', datetime.date(2022, 2, 3))]
-    add_src = []
-    for g, src, d in fill:
-        for did, o in fetch_web(src, g, d)[0].items():
-            add_src.append({'game': g, 'draw_id': did, 'source': src, 'numbers': o['numbers'], 'draw_date': o['date'].isoformat(), 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
-    db.upsert('draw_sources', add_src, 'game,draw_id,source')
-    now_iso = datetime.datetime.now(VN).isoformat()
-    for g in XSKT:
-        db.delete('draw_sources', {'game': f'eq.{g}', 'source': 'like.gh:*'})
-        obs = collections.defaultdict(dict)
-        for r in db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{g}'}):
-            obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
-        cur_rows = {r['draw_id']: r for r in db.get_all('draws', {'select': 'draw_id,draw_date,draw_time,draw_at,numbers,status,note', 'game': f'eq.{g}'}, order='draw_id')}
-        st, patch = collections.Counter(), []
-        for did, o in sorted(obs.items()):
-            status, best, note = consensus(o, g); st[status] += 1; c = cur_rows.get(did)
-            if not c or c['status'] != status or c['note'] != note or c['numbers'] != best['numbers']:
-                t = draw_time(g, did, best['date']); at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
-                patch.append({'game': g, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': now_iso})
-        db.upsert('draws', patch, 'game,draw_id')
-        print(f'  reconciled {g}: {len(obs)} draws {dict(st)} ({len(patch)} updated)', flush=True)
-    today = datetime.datetime.now(VN).date()
-    dates = [today - datetime.timedelta(days=i) for i in range((today - datetime.date(2024, 12, 3)).days + 1)]
-    sess = requests.Session(); sess.headers.update({'User-Agent': WEB_UA})
-    def fetch_mn_day(d):
-        for _ in range(3):
-            try:
-                r = sess.get(minhngoc_url('bingo18', d), timeout=30)
-                if r.status_code == 200: return parse_minhngoc('bingo18', r.text)
-            except Exception: pass
-            time.sleep(1)
-        return {}
-    mn_obs = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-        for got in ex.map(fetch_mn_day, dates): mn_obs.update(got)
-    mn_obs = {did: o for did, o in mn_obs.items() if did >= 83123}
-    ranges = [(lo, lo + 999) for lo in range(83000, max(mn_obs) + 1000, 1000)]
-    def fetch_db_range(rng):
-        return db.get('draws', {'select': 'draw_id,draw_date,draw_time,draw_at,numbers,status,note', 'game': 'eq.bingo18', 'and': f'(draw_id.gte.{rng[0]},draw_id.lte.{rng[1]})', 'order': 'draw_id.asc', 'limit': 1000})
-    existing = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        for part in ex.map(fetch_db_range, ranges):
-            for r in part: existing[r['draw_id']] = r
-    draw_updates, src_rows, diffs = [], [], 0
-    for did in sorted(mn_obs, reverse=True):
-        o = mn_obs[did]; d_iso = o['date'].isoformat()
-        src_rows.append({'game': 'bingo18', 'draw_id': did, 'source': 'html:minhngoc', 'numbers': o['numbers'], 'draw_date': d_iso, 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
-        ex_row = existing.get(did)
-        if ex_row:
-            if ex_row['numbers'] != o['numbers'] or ex_row['draw_date'] != d_iso: diffs += 1
-            elif ex_row['status'] != 'verified':
-                draw_updates.append({'game': 'bingo18', 'draw_id': did, 'draw_date': d_iso, 'draw_time': ex_row['draw_time'], 'draw_at': ex_row['draw_at'], 'numbers': o['numbers'], 'status': 'verified', 'note': None, 'updated_at': now_iso})
-        else:
-            t = draw_time('bingo18', did, o['date']); at = datetime.datetime.combine(o['date'], datetime.time.fromisoformat(t), VN)
-            draw_updates.append({'game': 'bingo18', 'draw_id': did, 'draw_date': d_iso, 'draw_time': t, 'draw_at': at.isoformat(), 'numbers': o['numbers'], 'status': 'single', 'note': None, 'updated_at': now_iso})
-    print(f'  bingo18 online check: {len(mn_obs)} minhngoc draws vs {len(existing)} DB draws, {diffs} diffs, {len(draw_updates)} draws to upsert', flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        list(ex.map(lambda b: db._post('draws', b, 'game,draw_id'), [draw_updates[i:i + 1000] for i in range(0, len(draw_updates), 1000)]))
-        list(ex.map(lambda b: db._post('draw_sources', b, 'game,draw_id,source'), [src_rows[i:i + 1000] for i in range(0, max(0, len(src_rows) - 1000), 1000)]))
-    if src_rows: db._post('draw_sources', src_rows[max(0, len(src_rows) - 1000):], 'game,draw_id,source')  # #83123 written last as completion marker
-
-
 def run(db):
-    if db: reconcile_online(db)
     summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {},
                'jackpots': {'power655': {'jackpot1': None, 'jackpot2': None}, 'mega645': {'jackpot': None}, 'lotto535': {'jackpot': None, 'split_next': False}}}
     for game in GAMES:
@@ -569,7 +491,7 @@ def run(db):
                     **({'note': note} if note else {})
                 }
                 summary['lotto_jackpot'] = val
-            for d in sorted({next(iter(v.values()))['date'] for k, v in obs.items() if k > window and len([s for s in v if not s.startswith('gh:')]) < 2 and 'html:minhngoc' not in v}):
+            for d in sorted({next(iter(v.values()))['date'] for k, v in obs.items() if k > window and len(v) < 2 and 'html:minhngoc' not in v}):
                 for did, o in fetch_web('html:minhngoc', game, d)[0].items():
                     if did > window: obs[did]['html:minhngoc'] = o
         if game == 'power655' and extra:  # xskt shows no current Jackpot 2: the latest draw's unwon Jackpot 2 carries over, a won one restarts at 3 tỷ
@@ -732,7 +654,9 @@ def push(db, new):
     for s in db.get('push', {'select': 'endpoint,owner,p256dh,auth'}):
         texts = new.get(s['owner']) or []
         if not texts: continue
-        data = json.dumps({'title': 'Vietlott Fortune', 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('Trúng', 'Tổng kết')) for t in texts) else '/'}, ensure_ascii=False)
+        won = any(t.startswith(('🎉 Trúng', 'Trúng')) for t in texts)
+        title = '🎉 Chúc mừng bạn vừa trúng thưởng!' if won else 'Vietlott Fortune'
+        data = json.dumps({'title': title, 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('🎉 Trúng', 'Trúng', 'Tổng kết')) for t in texts) else '/', 'win': won}, ensure_ascii=False)
         try: webpush({'endpoint': s['endpoint'], 'keys': {'p256dh': s['p256dh'], 'auth': s['auth']}}, data, vapid_private_key=key, vapid_claims={'sub': 'mailto:info@cyberskill.world'}, ttl=86400); print('push sent')
         except WebPushException as e:
             code = e.response.status_code if e.response is not None else None; print(f'push failed {code}')
@@ -769,9 +693,9 @@ def notify(db, jp=None, split=None, jackpots=None):
     for t in tickets:
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
-            amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
+            amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"+{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
             day = '/'.join(reversed(t['draw_date'].split('-')))
-            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính)')
+            wins[t['owner']][f"win:{t['id']}"] = f"🎉 Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']} ({amt})" + ('' if s['status'] == 'settled' else ' (tạm tính)')
     last_at = {}
     for game in DRAW_TIME | {'lotto535': ''}:
         r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})
@@ -866,13 +790,11 @@ def selftest():
     assert normalise('power655', {'result': [1, 12, 21, 28, 30, 44]}) is None          # the known 6-number mis-crawl
     assert normalise('lotto535', {'result': [7, 9, 10, 16, 19, 9]}) == [7, 9, 10, 16, 19, 9]
     d = datetime.date(2026, 11, 7)
-    assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
-    assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'gh:b': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'mirror'       # mirrors only: not verified
     assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
-    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'single' and consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'manual': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
-    off = consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'html:xskt': {'date': d, 'numbers': [4, 5, 6]}, 'official:vietlott.vn': {'date': d, 'numbers': [1, 2, 3]}})
+    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'single' and consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'manual': {'date': d, 'numbers': [1, 2, 3]}})[0] == 'verified'
+    off = consensus({'html:kqdt': {'date': d, 'numbers': [1, 2, 3]}, 'html:xskt': {'date': d, 'numbers': [4, 5, 6]}, 'official:vietlott.vn': {'date': d, 'numbers': [1, 2, 3]}})
     assert off[0] == 'official' and off[1]['numbers'] == [1, 2, 3] and 'html:xskt' in (off[2] or ''), off  # the issuer settles a scraper disagreement
-    assert consensus({'gh:a': {'date': d, 'numbers': [1, 2, 3]}, 'gh:b': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 4]}})[0] == 'conflict'  # no primary source
+    assert consensus({'html:xskt': {'date': d, 'numbers': [1, 2, 3]}, 'html:minhngoc': {'date': d, 'numbers': [1, 2, 3]}, 'html:kqdt': {'date': d, 'numbers': [1, 2, 4]}})[0] == 'conflict'
     s, best, note = consensus({'a': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 3]}, 'b': {'date': datetime.date(2026, 11, 7), 'numbers': [1, 2, 4]}}); assert s == 'conflict'
     n = ['478', '131', '273', '921', '479', '617', '266', '626', '519', '555', '548', '546', '959', '827', '782', '648', '151', '103', '534', '523']
     assert settle('max3dpro', {'a': '478', 'b': '131'}, n) == ('Giải Đặc biệt', 2_000_000_000)

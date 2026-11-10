@@ -59,7 +59,7 @@ export type Lotto535Jackpot = JackpotTelemetry & { jackpot: number | null; split
 export type Jackpots = {
   at?: number; // crawl time (ms); split_next then applies only to the first 21:00 draw after it. Absent: to every 21:00 draw.
   market?: Market | null;
-  boost?: Partial<Record<GameCode, number>> | null; // fixed-prize return multiplier from the Max 3D units-digit signal (mean / 10%)
+  boost?: Partial<Record<GameCode, number>> | null; // deprecated: frequency multipliers removed
   power655?: Power655Jackpot | null;
   mega645?: Mega645Jackpot | null;
   // split_date: the 21:00 draw that shares the pool out (the day after the jackpot passed 12 tỷ); runs before it had only split_next
@@ -107,13 +107,13 @@ const afterTax = (v: number) => (v <= TAX_FREE ? v : v - 0.1 * (v - TAX_FREE));
 const keptShare = (lambda: number) => (lambda < 1e-9 ? 1 : (1 - Math.exp(-lambda)) / lambda);
 
 /** Expected return of one ticket as a fraction of its price, before the payment fee (the same for every game).
- *  Fixed prizes: RTP × the units-digit boost. Jackpot tiers: jackpot after tax × the share kept when other tickets also win
+ *  Fixed prizes: theoretical RTP. Jackpot tiers: jackpot after tax × the share kept when other tickets also win
  *  (sales from market.sales at that jackpot) ÷ odds. Lotto 5/35 split draw: the realised return of recent split days.
  *  An unknown jackpot adds 0. */
 export function expectedReturn(game: GameCode, jk: Jackpots | null | undefined, split = false): number {
   const mk = jk?.market ?? DEFAULT_MARKET;
   if (split && game === 'lotto535') return mk.splitReturn;
-  let r = GAMES[game].rtp * (jk?.boost?.[game] ?? 1);
+  let r = GAMES[game].rtp;
   const tiers = JACKPOT_ODDS[game as keyof typeof JACKPOT_ODDS] as Record<string, number> | undefined;
   const j = jk?.[game as 'power655'] as Record<string, number | null | undefined> | null | undefined;
   if (tiers && j) {

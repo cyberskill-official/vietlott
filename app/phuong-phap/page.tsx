@@ -84,7 +84,7 @@ export default function MethodsPage() {
 
   const cur = jackpotsAt(ctx)(Date.now()); const floor = returnFloor(ctx.settings, cur);
   const split = expectedReturn('lotto535', cur, true);
-  const sig = ctx.signal.max3dpro ?? ctx.signal.max3d; const special = ctx.signal.lotto535;
+  const special = ctx.signal.lotto535;
   const need = (g: 'power655' | 'mega645', now: number | null | undefined) => {
     const be = breakEven(g, cur, floor);
     const telem = gameJackpotEntry(g, cur);
@@ -98,7 +98,7 @@ export default function MethodsPage() {
 
   return (
     <>
-      <p className="lede">Xổ số là may rủi: không có cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số. Nó làm 4 việc dưới đây để bạn mất ít tiền nhất.</p>
+      <p className="lede">Xổ số là may rủi: không có cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số; các số Max 3D được chọn ngẫu nhiên. Nó làm 4 việc dưới đây để bạn mất ít tiền nhất.</p>
 
       <section className="section" aria-labelledby="back-h">
         <h2 id="back-h">Mỗi 10.000 đ tiền vé nhận lại bao nhiêu</h2>
@@ -135,7 +135,7 @@ export default function MethodsPage() {
               </p>
             )}
             <p className="meta">nhận lại trên mỗi 10.000 đ. Khi jackpot Lotto 5/35 lên quá 12 tỷ mà chưa ai trúng, tối hôm sau (kỳ 21:00) toàn bộ tiền jackpot được chia cho người trúng các giải nhỏ. Hôm đó vé đáng giá nhất{special ? `; ứng dụng chọn số đặc biệt ${String(special.special).padStart(2, '0')} vì ít người chọn, trúng thì được chia nhiều hơn` : ''}.</p></li>
-          <li><h3>{sig?.mean ? `Max 3D: chọn số có đuôi ${sig.unit}` : 'Max 3D: chọn ngẫu nhiên'}</h3><span className="cards__big num">{sig?.mean ? `${Math.round(sig.mean * 100)} / 100` : '10 / 100'}</span><p className="meta">{sig?.mean ? `số trúng gần đây có chữ số cuối là ${sig.unit}, nhiều hơn mức bình thường (10 / 100). Ứng dụng chọn số có đuôi ${sig.unit}; nếu điều này hết đúng thì cũng không thiệt gì, vì giải Max 3D cố định.` : 'gần đây không chữ số cuối nào ra nhiều bất thường, nên chọn ngẫu nhiên.'}</p></li>
+          <li><h3>Max 3D: chọn ngẫu nhiên</h3><span className="cards__big num">10 / 100</span><p className="meta">Mỗi kỳ quay độc lập và ngẫu nhiên; mỗi chữ số từ 0 đến 9 có xác suất xuất hiện như nhau (10 / 100), nên các số Max 3D được chọn ngẫu nhiên.</p></li>
         </ul>
         <p className="meta">Ngoài ra, với Power và Mega ứng dụng tránh các bộ số nhiều người hay chọn (như ngày sinh, dãy số liên tiếp), để nếu trúng jackpot thì ít phải chia với người khác.</p>
       </section>

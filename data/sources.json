@@ -1,36 +1,31 @@
 {
- "gh:vietvudanh": {
-  "label": "GitHub vietvudanh/vietlott-data (cào từ vietlott.vn, cập nhật hằng ngày; gồm Lotto 5/35)",
-  "url": "https://github.com/vietvudanh/vietlott-data",
-  "kind": "mirror"
+ "html:xskt": {
+  "label": "XSKT (xskt.com.vn — kết quả, bảng giải và jackpot hiện tại các kỳ Power 6/55, Mega 6/45, Lotto 5/35, Max 3D, Max 3D Pro)",
+  "url": "https://xskt.com.vn",
+  "kind": "web"
  },
- "gh:thanhnhu": {
-  "label": "GitHub thanhnhu/vietlott (bản cào độc lập, 12/2024 trở đi)",
-  "url": "https://github.com/thanhnhu/vietlott",
-  "kind": "mirror"
+ "html:kqdt": {
+  "label": "Kết Quả Điện Toán (ketquadientoan.com — kết quả và bảng giải theo ngày từ kỳ #1)",
+  "url": "https://www.ketquadientoan.com",
+  "kind": "web"
  },
- "gh:Cyndaquil322": {
-  "label": "GitHub Cyndaquil322/vietlott-data (bản cào riêng, đến 09/2026)",
-  "url": "https://github.com/Cyndaquil322/vietlott-data",
-  "kind": "mirror"
+ "html:minhngoc": {
+  "label": "Xổ Số Minh Ngọc (xosominhngoc.net.vn — đầy đủ 6 trò chơi, gồm toàn bộ 159 kỳ Bingo18/ngày từ kỳ #1)",
+  "url": "https://xosominhngoc.net.vn",
+  "kind": "web"
  },
- "gh:Hai4320": {
-  "label": "GitHub Hai4320/vietlot-suggestion (bản cào riêng, đến 04/2026)",
-  "url": "https://github.com/Hai4320/vietlot-suggestion",
-  "kind": "mirror"
+ "html:minhchinh": {
+  "label": "Xổ Số Minh Chính (minhchinh.com — đối chiếu độc lập các kỳ quay Bingo18 trực tiếp)",
+  "url": "https://www.minhchinh.com",
+  "kind": "web"
  },
- "gh:WhiteKing": {
-  "label": "GitHub WhiteKingDataScience/Crawl_Analyst_And_Predict_Vietlott (cào vietlott.vn, đến 04/2024)",
-  "url": "https://github.com/WhiteKingDataScience/Crawl_Analyst_And_Predict_Vietlott",
-  "kind": "mirror"
- },
- "gh:TruongPhanNT": {
-  "label": "GitHub TruongPhanNT/Vietlott (cào vietlott.vn, đến 08/2020)",
-  "url": "https://github.com/TruongPhanNT/Vietlott",
-  "kind": "mirror"
+ "official:vietlott.vn": {
+  "label": "Vietlott chính thức (vietlott.vn — nhập/xác nhận thủ công khi cần phân xử)",
+  "url": "https://vietlott.vn",
+  "kind": "official"
  },
  "press": {
-  "label": "Báo chí (Thanh Niên, Tuổi Trẻ, Lao Động) – đối chiếu thủ công ngày 07/11/2026",
+  "label": "Báo chí (Thanh Niên, Tuổi Trẻ, Lao Động)",
   "url": "",
   "kind": "press"
  }
