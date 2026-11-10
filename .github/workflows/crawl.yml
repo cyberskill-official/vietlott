@@ -1,9 +1,11 @@
 name: vietlott-crawl
 on:
   schedule:
+    - cron: '23 6 * * *'    # 13:23 ICT — after Lotto 5/35 13:00 and midday Bingo18 draws (web sources)
+    - cron: '23 11 * * *'   # 18:23 ICT — after the 18:00 draws reach the web sources (xskt, kqdt, minhngoc, minhchinh)
     - cron: '17 12 * * *'   # 19:17 ICT — after the 18:00 draws reach the mirrors (vietvudanh refreshes ~12:00 and 00:00 UTC)
-    - cron: '47 14 * * *'   # 21:47 ICT — Lotto 5/35 21:00
-    - cron: '23 0 * * *'    # 07:23 ICT — second-source catch-up (thanhnhu refreshes overnight)
+    - cron: '47 14 * * *'   # 21:47 ICT — Lotto 5/35 21:00 and evening Bingo18 draws
+    - cron: '23 0 * * *'    # 07:23 ICT — morning catch-up (thanhnhu and vietvudanh refresh overnight)
   workflow_dispatch:
 jobs:
   crawl:

@@ -94,10 +94,10 @@ export default function Plan() {
 
   const today = vnDate(now), p = vnParts(now);
   const rows = todayRows(ctx, now);
-  // on sale and not bought; a break is shown by its own card instead of the next ticket (paused below)
-  const open = rows.filter((r) => ['open', 'later'].includes(slotState(r, now, null))); const next = open.find((r) => !r.slot.split);
+  // today's next unbought ticket and split card; a break is shown by its own card instead (paused below)
+  const open = rows.filter((r) => r.slot.date === today && slotState(r, now, null) === 'open'); const next = open.find((r) => !r.slot.split);
   const pausedUntil = ctx.settings.pauseUntil, paused = isPaused(pausedUntil, today);
-  const split = rows.filter((r) => r.slot.split);
+  const split = rows.filter((r) => r.slot.date === today && r.slot.split);
   // Count from the day the ledger starts (Thiết lập "Sổ vé tính từ ngày", else the first purchase): earlier planned draws were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = ctx.settings.startDate ?? first ?? today;
   const sel = day ?? today;

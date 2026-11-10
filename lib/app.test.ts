@@ -80,7 +80,9 @@ test('state machines: slotState, resultOf, accountState, isPaused', async () => 
   assert.equal(slotState(slot('2026-11-10', 8), now, '2026-11-20'), 'missed');                         // closed before the break counts
   assert.equal(slotState(slot('2026-11-12', 18), now, '2026-11-15'), 'paused');
   assert.equal(slotState(slot('2026-11-15', 18), now, '2026-11-15'), 'later');                         // plays again on the end date
-  assert.equal(slotState(slot('2026-11-11', 18), now, null), 'open');                                  // tomorrow
+  assert.equal(slotState(slot('2026-11-11', 18), now, null), 'open');                                  // tomorrow (non-Bingo)
+  assert.equal(slotState(slot('2026-11-11', 12, { game: 'bingo18' }), now, null), 'later');            // tomorrow's Bingo18 cannot be bought early
+  assert.equal(slotState(slot('2026-11-10', 12, { game: 'bingo18' }), now, null), 'open');             // today's Bingo18
   assert.equal(slotState(slot('2026-11-12', 18), now, null), 'later');
   assert.deepEqual(resultOf('provisional', 'Giải Nhất'), { stage: 'won', provisional: true, text: 'Giải Nhất (tạm tính)' });
   assert.equal(resultOf('settled', 'Không trúng').stage, 'lost');

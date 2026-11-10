@@ -1,10 +1,11 @@
 """Daily buying reminder by web push: at each player's buying time minus their "Nhắc trước … phút" (Thiết lập), to every
 device they turned notifications on for; and "Bạn đã mua chưa?" 45 minutes after the buying time when no ticket of that
-day is recorded yet. Run every 30 minutes by .github/workflows/remind.yml, so a reminder lands within
-the half hour it falls in. Skips players on a break. Env: SUPABASE_URL, SUPABASE_SERVICE_KEY, VAPID_PRIVATE_KEY.
+day is recorded yet. Also runs crawl.run(db) when any bought ticket drawn in the last 12 h is still unsettled, so Bingo18
+and daytime tickets settle within ≤ 30 minutes of their draw. Run every 30 minutes by .github/workflows/remind.yml.
+Skips players on a break. Env: SUPABASE_URL, SUPABASE_SERVICE_KEY, VAPID_PRIVATE_KEY (optional RESEND_API_KEY, RESEND_FROM).
 Run: python crawler/remind.py [--selftest]"""
 import datetime, os, sys
-from crawl import VN, Supa, push
+from crawl import VN, Supa, push, run as run_crawl
 
 SLOT = 30  # minutes between runs
 NUDGE = 45  # minutes after the buying time for "Bạn đã mua chưa?"
@@ -26,6 +27,16 @@ def due(settings, now, bought=frozenset()):
     return out
 
 
+def has_unsettled_due(tickets, now):
+    """Pure: True if any ticket drawn in the last 12 h still has no result ('settled', 'provisional' or 'conflict')."""
+    cutoff = now - datetime.timedelta(hours=12)
+    for t in tickets:
+        at = datetime.datetime.fromisoformat(t['draw_at']).astimezone(VN)
+        st = (t.get('settlements') or {}).get('status')
+        if cutoff <= at <= now and st not in ('settled', 'provisional', 'conflict'): return True
+    return False
+
+
 def selftest():
     s = [{'owner': 'a', 'buy_time': '12:00:00', 'reminder_min': 30}, {'owner': 'b', 'buy_time': '17:30:00', 'reminder_min': 15},
          {'owner': 'c', 'buy_time': '12:00:00', 'reminder_min': 30, 'pause_until': '2999-01-01'}]
@@ -34,13 +45,19 @@ def selftest():
     assert list(due(s, at(17, 0))) == ['b'] and due(s, at(12, 0)) == {}  # 17:15 falls in the 17:00 slot
     assert due(s, at(12, 30)) == {'a': [due(s, at(12, 30))['a'][0]]} and 'đã mua vé hôm nay chưa' in due(s, at(12, 30))['a'][0]  # 12:45 nudge
     assert due(s, at(12, 30), frozenset({'a'})) == {}                    # a has a ticket today: no nudge
+    tk = lambda h, m, st=None: {'draw_at': at(h, m).isoformat(), 'settlements': {'status': st} if st else None}
+    assert has_unsettled_due([tk(12, 6, 'open')], at(12, 30)) and has_unsettled_due([tk(12, 6)], at(12, 30))
+    assert not has_unsettled_due([tk(12, 6, 'settled'), tk(13, 0, 'open')], at(12, 30))  # 13:00 not drawn yet
     print('remind selftest OK')
 
 
 if __name__ == '__main__':
     if '--selftest' in sys.argv: selftest(); sys.exit()
     db = Supa(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_KEY'])
-    now = datetime.datetime.now(VN)
-    bought = frozenset(t['owner'] for t in db.get('tickets', {'select': 'owner', 'draw_date': f'eq.{now.date().isoformat()}'}))
+    now = datetime.datetime.now(VN); today = now.date().isoformat()
+    tickets = db.get('tickets', {'select': 'owner,draw_date,draw_at,settlements:vietlott_settlements(status)', 'draw_date': f'gte.{(now.date() - datetime.timedelta(days=1)).isoformat()}'})
+    bought = frozenset(t['owner'] for t in tickets if t['draw_date'] == today)
     new = due(db.get('settings', {'select': 'owner,buy_time,reminder_min,pause_until'}), now, bought)
     print(f'{now:%H:%M}: {len(new)} reminder(s)'); push(db, new)
+    if has_unsettled_due(tickets, now):
+        print('unsettled ticket(s) past draw time: running crawl'); run_crawl(db)

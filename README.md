@@ -123,10 +123,11 @@ Each has one function or type that answers "what state is this in now?". Change 
   run the same deletes for that owner.
 
 ## Results and sources
-- **Sources**: three GitHub mirrors of vietlott.vn, plus two web sources independent of them: `html:xskt`
-  (xskt.com.vn) and `html:kqdt` (ketquadientoan.com), for Power, Mega, Lotto 5/35, Max 3D and Max 3D Pro. Bingo18 has no
-  public results page, so it stays on the mirrors. `parse_xskt` / `parse_kqdt` drop malformed blocks rather than fix them
-  (fixtures in `crawler/fixtures/`).
+- **Sources**: three GitHub mirrors of vietlott.vn, plus four web sources independent of them: `html:xskt`
+  (xskt.com.vn) and `html:kqdt` (ketquadientoan.com) for Power, Mega, Lotto 5/35, Max 3D and Max 3D Pro; and
+  `html:minhngoc` (xosominhngoc.net.vn, all 159 draws/day) and `html:minhchinh` (minhchinh.com, 15 latest and per-draw
+  `/kqxs-bingo18-ky-<id>`) for live Bingo18 results. The parsers drop malformed blocks (and verify Bingo18's printed sum
+  against the 3 dice) rather than fix them (fixtures in `crawler/fixtures/`).
 - **Consensus** (`consensus()`):
   - `verified` needs ≥ 2 agreeing sources, at least one of them a web source (`html:*`, `official:*`, `press`, `manual`).
   - Mirrors agreeing among themselves only give `mirror`, which settles tickets provisionally like `single`.
@@ -226,8 +227,9 @@ Each has one function or type that answers "what state is this in now?". Change 
   live project would show up in shared numbers.
 - **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
   back; fails on any FAIL line. Needs the secret `SUPABASE_ACCESS_TOKEN` (a Supabase personal access token).
-- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT: the buying reminder, and
-  "Bạn đã mua chưa?" 45 minutes after the buying time when the player has no ticket of that day.
+- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT: the buying reminder,
+  "Bạn đã mua chưa?" 45 minutes after the buying time when the player has no ticket of that day, and `crawl.run(db)` whenever
+  any bought ticket drawn in the last 12 h is still unsettled (so Bingo18 and daytime tickets settle within ≤ 30 min).
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key
     batches like PostgREST), so broken code never writes.

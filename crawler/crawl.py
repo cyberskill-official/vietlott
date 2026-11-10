@@ -8,8 +8,10 @@ Sources (vietlott.vn blocks non-Vietnamese IPs and bots, so CI reads independent
   gh:vietvudanh   https://github.com/vietvudanh/vietlott-data   (daily ~12:00 and 00:00 UTC; all 6 data games)
   gh:thanhnhu     https://github.com/thanhnhu/vietlott           (power655, power645 only; independent crawl)
   gh:Cyndaquil322 https://github.com/Cyndaquil322/vietlott-data  (independent crawl, may lag by days/weeks)
-  html:xskt       https://xskt.com.vn      30-day pages (regular runs) and per-date pages back to draw #1 (backfill.py)
+  html:xskt       https://xskt.com.vn             30-day pages (regular runs) and per-date pages back to draw #1 (backfill.py)
   html:kqdt       https://www.ketquadientoan.com  per-date pages (5 latest draws up to that date) back to draw #1
+  html:minhngoc   https://xosominhngoc.net.vn     live Bingo18 per-date pages (all 159 draws of a day, updated every 6 min)
+  html:minhchinh  https://www.minhchinh.com       live Bingo18 per-date (15 latest) and per-draw (/kqxs-bingo18-ky-<id>) pages
 
 Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND_API_KEY (+ RESEND_FROM): alerts go to each user's settings.email.
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
@@ -119,9 +121,11 @@ def consensus(observations, game=None):
 
 
 # ----------------------------------------------------------------------------- web sources (independent of the GitHub mirrors)
-# html:xskt  xskt.com.vn: 30-day pages for regular runs, per-date pages (/{slug}/ngay-D-M-YYYY, no zero padding) for backfill.py.
-# html:kqdt  ketquadientoan.com: per-date pages /ket-qua-xo-so-dien-toan-{slug}/DD-MM-YYYY.html, each listing the 5 latest draws
-#            up to that date (Lotto: both 13:00 and 21:00). Bingo18 has no public results page (only the Vietlott SMS app).
+# html:xskt      xskt.com.vn: 30-day pages for regular runs, per-date pages (/{slug}/ngay-D-M-YYYY, no zero padding) for backfill.py.
+# html:kqdt      ketquadientoan.com: per-date pages /ket-qua-xo-so-dien-toan-{slug}/DD-MM-YYYY.html, each listing the 5 latest draws
+#                up to that date (Lotto: both 13:00 and 21:00).
+# html:minhngoc  xosominhngoc.net.vn: /kqxs-bingo18-ngay-DD-MM-YYYY, all 159 Bingo18 draws of a day, updated live every 6 minutes.
+# html:minhchinh minhchinh.com: /kqxs-bingo18-ngay-DD-MM-YYYY (15 latest) and /kqxs-bingo18-ky-<id> (any draw), updated live.
 XSKT_DAYS = os.environ.get('XSKT_DAYS', '30')  # 30 | 90 | 100 | 200; larger only for a one-off backfill (with REREAD)
 XSKT_SLUG = {'power655': 'xspower', 'mega645': 'xsmega645', 'lotto535': 'xslotto-5-35', 'max3d': 'xsmax3d', 'max3dpro': 'xsmax3dpro'}
 XSKT = {g: f'https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay' for g, p in XSKT_SLUG.items()}
@@ -133,6 +137,9 @@ KQDT_TIERS = {'Độc đắc': 'J.pot', 'Giải nhất': 'G.1', 'Giải nhì': '
 
 def xskt_url(game, date): return f'https://xskt.com.vn/{XSKT_SLUG[game]}/ngay-{date.day}-{date.month}-{date.year}'
 def kqdt_url(game, date): return f'https://www.ketquadientoan.com/ket-qua-xo-so-dien-toan-{KQDT_SLUG[game]}/{date:%d-%m-%Y}.html'
+def minhngoc_bingo_url(date): return f'https://xosominhngoc.net.vn/kqxs-bingo18-ngay-{date:%d-%m-%Y}'
+def minhchinh_bingo_url(date=None, draw_id=None):
+    return f'https://www.minhchinh.com/kqxs-bingo18-ky-{draw_id}' if draw_id else f'https://www.minhchinh.com/kqxs-bingo18-ngay-{date:%d-%m-%Y}'
 
 
 def _vnd(x): return int(re.sub(r'[.,]', '', x))
@@ -205,14 +212,47 @@ def parse_kqdt(game, page):
     return out
 
 
-def fetch_web(src, game, date=None):
-    """One page -> ({draw_id: obs}, current_jackpot). src 'html:xskt' (30-day page, or per-date page when date is given) or 'html:kqdt' (per-date page, default today)."""
-    url = (XSKT[game] if date is None else xskt_url(game, date)) if src == 'html:xskt' else kqdt_url(game, date or datetime.datetime.now(VN).date())
+def parse_minhngoc_bingo(page):
+    """-> {draw_id: {'date', 'numbers'}} for every Bingo18 card on an xosominhngoc.net.vn page (all 159 draws of a day).
+    Checks the printed sum against the 3 dice; malformed cards are dropped."""
+    out = {}
+    for block in page.split('<article class="vk ')[1:]:
+        m = re.search(r'ngày (\d{2})/(\d{2})/(\d{4})</p>.*?#0*(\d+)</b>.*?<ul class="vk-bong"><li>(\d+)</li><li>(\d+)</li><li>(\d+)</li></ul>.*?Tổng 3 số:\s*(\d+)', block, re.S)
+        if not m: continue
+        nums = normalise('bingo18', {'result': [int(m[5]), int(m[6]), int(m[7])]})
+        if nums is None or sum(nums) != int(m[8]): continue
+        out[int(m[4])] = {'date': datetime.date(int(m[3]), int(m[2]), int(m[1])), 'numbers': nums}
+    return out
+
+
+def parse_minhchinh_bingo(page):
+    """-> {draw_id: {'date', 'numbers'}} for every Bingo18 block on a minhchinh.com page (date page: 15 latest draws;
+    per-draw page /kqxs-bingo18-ky-<id>: that draw + recent ones). Checks the printed sum against the 3 dice."""
+    out = {}
+    for block in page.split('class="keno_header"')[1:]:
+        m = re.search(r'class="kq_ky"[^>]*>#0*(\d+)</a>.*?<span class="kq_ngay">(\d{2})/(\d{2})/(\d{4})</span>.*?id="ball_1">(\d+)</span><span class="keno_ball" id="ball_2">(\d+)</span><span class="keno_ball" id="ball_3">(\d+)</span>.*?TỔNG\s*(\d+)', block, re.S)
+        if not m: continue
+        nums = normalise('bingo18', {'result': [int(m[5]), int(m[6]), int(m[7])]})
+        if nums is None or sum(nums) != int(m[8]): continue
+        out[int(m[1])] = {'date': datetime.date(int(m[4]), int(m[3]), int(m[2])), 'numbers': nums}
+    return out
+
+
+def fetch_web(src, game, date=None, draw_id=None):
+    """One page -> ({draw_id: obs}, current_jackpot). src 'html:xskt', 'html:kqdt', 'html:minhngoc' or 'html:minhchinh'."""
+    today = datetime.datetime.now(VN).date()
+    url = ((XSKT[game] if date is None else xskt_url(game, date)) if src == 'html:xskt'
+           else minhngoc_bingo_url(date or today) if src == 'html:minhngoc'
+           else minhchinh_bingo_url(date or today, draw_id) if src == 'html:minhchinh'
+           else kqdt_url(game, date or today))
     try:
         r = requests.get(url, timeout=60, headers={'User-Agent': WEB_UA}); r.raise_for_status()
     except Exception as e:
         print(f'  {src} {game}: fetch failed ({e})'); return {}, None
-    out, cur = parse_xskt(game, r.text) if src == 'html:xskt' else (parse_kqdt(game, r.text), None)
+    out, cur = (parse_xskt(game, r.text) if src == 'html:xskt'
+                else (parse_minhngoc_bingo(r.text), None) if src == 'html:minhngoc'
+                else (parse_minhchinh_bingo(r.text), None) if src == 'html:minhchinh'
+                else (parse_kqdt(game, r.text), None))
     if game in WEEKDAYS: out = {k: v for k, v in out.items() if v['date'].weekday() in WEEKDAYS[game]}
     print(f'  {src} {game}: {len(out)} draws'); return out, cur
 
@@ -427,6 +467,9 @@ def run(db):
                 ex = {k: o[k] for k in ('prizes', 'jackpot') if o.get(k)}
                 if ex and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, ex)
     if db:
+        prev = db.get('sync_runs', {'select': 'summary', 'order': 'id.desc', 'limit': 1})
+        for k in ('methods', 'signal', 'market', 'worth'):
+            if prev and (prev[0].get('summary') or {}).get(k) is not None: summary[k] = prev[0]['summary'][k]
         sd = split_date(db.get('draws', {'select': 'draw_date,draw_time,prizes', 'game': 'eq.lotto535', 'order': 'draw_id.desc', 'limit': 12})[::-1])
         summary['jackpots']['lotto535']['split_date'] = sd  # the planner buys split tickets on that day's 21:00 draw only
         settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd, summary.get('jackpots')); db.upsert('sync_runs', [{'summary': summary}], 'id')
@@ -757,6 +800,11 @@ def selftest():
     assert kq[802]['numbers'] == ['810', '193', '654', '602', '266', '197', '174', '755', '427', '978', '155', '865', '582', '633', '766', '263', '626', '744', '479', '274'], kq
     assert parse_kqdt('lotto535', 'Kỳ vé #00984 | Thứ hai, 02/11/2026 - 13H<span class="ball ball_lotto">04</span>') == {}   # wrong time for an even id -> dropped
     assert parse_kqdt('max3dpro', 'Kỳ vé #00802 | Thứ bảy, Ngày 07/11/2026' + '<td class="max3d_number"><span>8</span><span>1</span><span>0</span></td>' * 5) == {}  # not the reversed ĐB -> dropped
+    mn = parse_minhngoc_bingo(open(f'{fx}/minhngoc_bingo18.html', encoding='utf-8').read())
+    mc = parse_minhchinh_bingo(open(f'{fx}/minhchinh_bingo18.html', encoding='utf-8').read())
+    assert mn == {195481: {'date': datetime.date(2026, 11, 10), 'numbers': [6, 3, 1]}, 195480: {'date': datetime.date(2026, 11, 10), 'numbers': [1, 1, 2]}} and mc == mn, (mn, mc)
+    assert parse_minhngoc_bingo('<article class="vk ">ngày 10/11/2026</p><b>#195481</b><ul class="vk-bong"><li>6</li><li>3</li><li>1</li></ul>Tổng 3 số: 99') == {}  # wrong sum -> dropped
+    assert parse_minhchinh_bingo('class="keno_header"><a class="kq_ky">#195481</a><span class="kq_ngay">10/11/2026</span><span id="ball_1">6</span><span class="keno_ball" id="ball_2">3</span><span class="keno_ball" id="ball_3">1</span>TỔNG 99') == {}
     print('selftest OK')
 
 

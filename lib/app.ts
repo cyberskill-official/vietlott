@@ -352,15 +352,17 @@ export function climbs(series: { day: string; j: number }[], need: number) {
 // ---- state machines: each answers "what is this thing now?" in one place, rules checked in the order listed
 /** A planned (or off-plan) ticket on Lịch chơi:
  *  bought (a ticket is recorded) → skip (released: its jackpot is too small, never bought) → missed (sale closed, not
- *  bought) → paused (a break covers its day) → open (on sale today or tomorrow: buy button) → later (on sale after
- *  tomorrow: "Tôi đã mua trước"). The top card, the day's rows and the strip's dots all read this. */
+ *  bought) → paused (a break covers its day) → open (on sale today, or tomorrow for non-Bingo games: buy button) →
+ *  later (after tomorrow, or tomorrow's Bingo18 which only sells 6 minutes per draw: "Tôi đã mua trước").
+ *  The top card, the day's rows and the strip's dots all read this. */
 export type SlotState = 'bought' | 'skip' | 'missed' | 'paused' | 'open' | 'later';
 export function slotState(r: Pick_<Row, 'ticket' | 'slot'>, now: number, pauseUntil: string | null): SlotState {
   if (r.ticket) return 'bought';
   if (r.slot.released) return 'skip';
   if (now >= r.slot.closeAt) return 'missed';
   if (pauseUntil && r.slot.date < pauseUntil) return 'paused';
-  return r.slot.date <= addDays(vnDate(now), 1) ? 'open' : 'later';
+  const lastOpen = r.slot.game === 'bingo18' ? vnDate(now) : addDays(vnDate(now), 1);
+  return r.slot.date <= lastOpen ? 'open' : 'later';
 }
 type Pick_<T, K extends keyof T> = { [P in K]: T[P] };
 /** A break (Thiết lập → Tạm nghỉ chơi) is on while its end date is after today; the player plays again on that day. */
