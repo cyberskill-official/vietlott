@@ -21,6 +21,16 @@ const noSideScroll = async (page: Page) =>
     ),
   ).toBeLessThanOrEqual(0);
 
+test.beforeEach(async ({ page }) => {
+  await page.route('http://localhost:54321/rest/v1/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '[]',
+    });
+  });
+});
+
 for (const [path, text] of [
   ['/', 'Chơi Vietlott có kế hoạch'],
   ['/ket-qua', 'Kết quả các kỳ quay'],
@@ -233,6 +243,141 @@ test('sign-in dialog offers Google and email', async ({ page }) => {
     dlg.getByRole('button', { name: 'Đăng nhập bằng Google' }),
   ).toBeVisible();
   await expect(dlg.getByLabel('Email')).toBeVisible();
+  await expect(
+    dlg.getByRole('button', { name: 'Quên mật khẩu?' }),
+  ).toBeVisible();
+});
+
+test('sign-in dialog handles password reset flow with status feedback', async ({
+  page,
+}) => {
+  await page.goto('/thiet-lap');
+  await page
+    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
+    .click();
+  const dlg = page.locator('dialog[open]');
+  const resetBtn = dlg.getByRole('button', { name: 'Quên mật khẩu?' });
+  await expect(resetBtn).toBeVisible();
+
+  // 1. Trigger reset without email to verify validation feedback
+  await resetBtn.click();
+  const notice = dlg.locator('[role="status"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-error/);
+  await expect(notice).toContainText(
+    'Vui lòng nhập email để đặt lại mật khẩu.',
+  );
+
+  // 2. Intercept Supabase recover endpoint and submit reset request
+  await page.route(/\/auth\/v1\/recover/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({}),
+    });
+  });
+
+  await dlg.getByLabel('Email').fill('guest@example.com');
+  await resetBtn.click();
+
+  // 3. Verify success confirmation feedback
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-ok/);
+  await expect(notice).toContainText(
+    'Đã gửi email khôi phục mật khẩu. Vui lòng kiểm tra hộp thư của bạn.',
+  );
+
+  // 4. Capture screenshot of password reset feedback in auth dialog
+  await page.screenshot({ path: '/tmp/auth_password_reset.png' });
+});
+
+test('sign-in dialog displays localized rate limit feedback for password reset', async ({
+  page,
+}) => {
+  await page.goto('/thiet-lap');
+  await page
+    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
+    .click();
+  const dlg = page.locator('dialog[open]');
+  const resetBtn = dlg.getByRole('button', { name: 'Quên mật khẩu?' });
+
+  await page.route(/\/auth\/v1\/recover/, async (route) => {
+    await route.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        message:
+          'For security purposes, you can only request this once every 60 seconds',
+      }),
+    });
+  });
+
+  await dlg.getByLabel('Email').fill('guest@example.com');
+  await resetBtn.click();
+
+  const notice = dlg.locator('[role="status"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-error/);
+  await expect(notice).toContainText(
+    'Vì lý do bảo mật, bạn chỉ có thể yêu cầu lại sau 60 giây.',
+  );
+});
+
+test('password recovery flow: displays UpdatePassword dialog and saves password', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Đăng nhập' })).toBeVisible();
+
+  // Mock user endpoint for updateUser
+  await page.route(/\/auth\/v1\/user/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'u1', email: 'recovered@example.com' }),
+    });
+  });
+
+  await page.evaluate(() => {
+    const dummy = {
+      access_token: 'fake-jwt',
+      refresh_token: 'fake-refresh',
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: 'bearer',
+      user: { id: 'u1', email: 'recovered@example.com' },
+    };
+    // Support either localhost or remote hostname for auth token storage
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        localStorage.setItem(key, JSON.stringify(dummy));
+      }
+    }
+    localStorage.setItem('sb-localhost-auth-token', JSON.stringify(dummy));
+    localStorage.setItem(
+      'sb-lvnzcwjxreamelewdwql-auth-token',
+      JSON.stringify(dummy),
+    );
+    window.dispatchEvent(new Event('vf-recovery'));
+  });
+
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toBeVisible();
+  await expect(
+    dlg.getByRole('heading', { name: 'Đặt lại mật khẩu' }),
+  ).toBeVisible();
+  await expect(dlg.getByLabel('Mật khẩu mới')).toBeVisible();
+
+  // Enter new password and save
+  await dlg.getByLabel('Mật khẩu mới').fill('newpassword123');
+  await dlg.getByRole('button', { name: 'Lưu mật khẩu' }).click();
+
+  const notice = dlg.locator('[role="status"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-ok/);
+  await expect(notice).toContainText('Đã cập nhật mật khẩu mới.');
+
+  await page.screenshot({ path: '/tmp/auth_password_update.png' });
 });
 
 test('Chữ to is kept after a reload', async ({ page }) => {
