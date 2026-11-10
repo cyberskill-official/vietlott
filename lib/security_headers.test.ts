@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -88,7 +87,7 @@ test('next.config.ts: headers() defines protective headers for all routes (/:pat
   );
 });
 
-test('next.config.ts: Content-Security-Policy enforces strict directives and inline theme script hash', async () => {
+test('next.config.ts: Content-Security-Policy enforces strict directives and allows unsafe-inline for Next.js hydration', async () => {
   assert.ok(nextConfig.headers);
   const headerRules = await nextConfig.headers();
   const globalRule = headerRules.find((r) => r.source === '/:path*');
@@ -123,25 +122,12 @@ test('next.config.ts: Content-Security-Policy enforces strict directives and inl
     "frame-ancestors must be 'none'",
   );
 
-  // script-src theme script hash
+  // script-src allows self and unsafe-inline for Next.js hydration and inline bootTheme script
   const scriptSrc = directives.get('script-src') ?? [];
   assert.ok(scriptSrc.includes("'self'"), "script-src must include 'self'");
-  const expectedScriptHash =
-    "'sha256-CSE4chrbv6aqj+RQj36xJ+zIoZjIMm/GDJ38G/1inhc='";
   assert.ok(
-    scriptSrc.includes(expectedScriptHash),
-    `script-src must include inline theme script hash ${expectedScriptHash}`,
-  );
-
-  // Verify that hash matches the actual bootTheme script content in app/layout.tsx
-  const layoutSource = fs.readFileSync(path.resolve('app/layout.tsx'), 'utf-8');
-  const match = layoutSource.match(/const bootTheme = `([^`]+)`;/);
-  assert.ok(match, 'bootTheme definition must exist in app/layout.tsx');
-  const computedHash = `'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`;
-  assert.equal(
-    computedHash,
-    expectedScriptHash,
-    'Computed hash from app/layout.tsx must match CSP script-src hash',
+    scriptSrc.includes("'unsafe-inline'"),
+    "script-src must include 'unsafe-inline' for Next.js hydration",
   );
 
   // connect-src for Supabase HTTP and WebSocket endpoints
