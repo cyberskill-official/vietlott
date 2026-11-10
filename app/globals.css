@@ -722,3 +722,45 @@ html[data-text="lg"] { font-size: 112.5%; }
 .year__list dd { margin: 0; font-weight: 600; text-align: right; }
 .year__share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .year .chips { margin-top: var(--space-xs); }
+/* Vé trúng thưởng (Lịch chơi & Vé của tôi): nền ánh vàng-ngọc, huy hiệu nổi bật và pháo hoa chúc mừng */
+.dayrow.is-win, .tk.is-win {
+  position: relative; overflow: clip; cursor: pointer;
+  background: linear-gradient(115deg, color-mix(in oklab, var(--color-success-soft) 82%, var(--color-card)), color-mix(in oklab, var(--color-warn-soft) 72%, var(--color-card)));
+  border-color: color-mix(in oklab, var(--color-success) 55%, var(--color-warn));
+  border-left: 5px solid var(--color-success);
+  box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in oklab, var(--color-success) 32%, transparent);
+}
+.tag.win {
+  color: var(--color-accent-ink);
+  background: linear-gradient(135deg, var(--color-success), color-mix(in oklab, var(--color-success) 68%, var(--color-warn)));
+  font-weight: 700; padding: 2px var(--space-sm); border-radius: var(--radius-pill);
+  box-shadow: 0 2px 10px -2px color-mix(in oklab, var(--color-success) 55%, transparent);
+  animation: pop 480ms var(--ease-out) both;
+}
+.tk__won { font-weight: 700; font-size: var(--text-md); }
+.fw { position: absolute; inset: 0; pointer-events: none; overflow: clip; z-index: 1; }
+.fw__burst { position: absolute; width: 0; height: 0; transform: scale(var(--s, 1)); }
+.fw__ray {
+  position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; opacity: 0;
+  transform: rotate(var(--r)) translateY(0) scale(0.35);
+  animation: fw-ray 1150ms var(--ease-out) var(--d, 0ms) 2;
+}
+.fw__ray.c0 { background: var(--color-warn); box-shadow: 0 0 6px var(--color-warn); }
+.fw__ray.c1 { background: var(--color-success); box-shadow: 0 0 6px var(--color-success); }
+.fw__ray.c2 { background: var(--game-fill, var(--color-accent)); box-shadow: 0 0 6px var(--game-fill, var(--color-accent)); }
+.fw__ray.c3 { background: var(--color-error); box-shadow: 0 0 6px var(--color-error); }
+@keyframes fw-ray {
+  0% { opacity: 0; transform: rotate(var(--r)) translateY(0) scale(0.3); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--r)) translateY(-44px) scale(1.15); }
+}
+.tk__share { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--space-xs); font-weight: 600; color: var(--color-success); }
+.stats__lucky { margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
+.stats__lucky h3 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); color: var(--color-ink-2); }
+.lucky__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-xs) var(--space-md); }
+.lucky__item { display: flex; align-items: center; gap: var(--space-xs); }
+.lucky__item .ball { min-width: 34px; height: 34px; font-size: var(--text-md); }
+.lucky__item .stub { min-width: 48px; height: 32px; padding: 0 var(--space-xs); font-size: var(--text-sm); }
+.lucky__info { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.lucky__bar { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
+.lucky__bar i { display: block; height: 100%; width: calc(var(--w, 0) * 100%); min-width: 4px; border-radius: inherit; background: var(--game-fill, var(--color-accent)); }
