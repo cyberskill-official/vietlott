@@ -247,7 +247,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch):
   - They cover settings and their history, tickets, settlements, profiles, reactions and manual results.
   - `maintain.py restore DIR` upserts them back; older backups without the newer files are skipped per file.
-  - Draws are not backed up: the CSV seed and the crawler rebuild them.
+  - Draws are not backed up: `crawler/backfill.py` and `crawler/crawl.py` rebuild them from the online web sources.
 
 ## History
 - Verification is strict: mirrors share crawl bugs, so `verified` needs a web source (`mirror` status added to the enum).

@@ -3,13 +3,13 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
-import { Fireworks } from '../fireworks';
+import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
 import { MonthReport } from './month';
 import { MyStats } from './stats';
 import { YearCard } from './year';
 import type { Pick, GameCode } from '@/lib/picks';
-import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, pickText, supabase, filterTickets, type Ctx, type DataGame, type LedgerRow, type TicketStatusFilter } from '@/lib/app';
+import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, filterTickets, type Ctx, type DataGame, type LedgerRow, type TicketStatusFilter } from '@/lib/app';
 
 const PAGE_SIZE = 20;
 const TICKET_GAMES: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplus', 'max3dpro', 'bingo18'];
@@ -102,11 +102,8 @@ export const MyTickets = memo(function MyTickets({ ctx, reload, now, led }: { ct
 
   async function shareWin(r: Extract<LedgerRow, { kind: 'ticket' }>) {
     setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
-    const blob = await winPicture(r); if (!blob) return setShareMsg((m) => ({ ...m, [r.t.id]: 'Máy này không tạo được ảnh.' }));
-    const file = new File([blob], `vietlott-fortune-ve-trung-${r.t.id}.png`, { type: 'image/png' });
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `Vé trúng ${GAMES[r.t.game].name}` }); } catch { /* closed */ } return; }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    setShareMsg((m) => ({ ...m, [r.t.id]: 'Đã tải ảnh vé trúng về máy để gửi qua Zalo hoặc Facebook.' }));
+    const msg = await shareWinCard({ id: r.t.id, game: r.t.game, drawId: r.t.draw_id, at: r.at, pick: r.t.pick, label: r.label, got: r.got });
+    if (msg) setShareMsg((m) => ({ ...m, [r.t.id]: msg }));
   }
 
   const nextBatch = Math.min(PAGE_SIZE, filtered.length - shown.length);
@@ -209,30 +206,6 @@ function Drawn({ g, r, pick }: { g: DataGame; r: any[]; pick: Pick }) {
 const TONE = { won: 'win', lost: '', conflict: 'wait', waiting: 'open', checking: 'open' } as const;
 function badge(status: Parameters<typeof resultOf>[0], label: string | null) {
   const r = resultOf(status, label); return { text: r.text, cls: TONE[r.stage], stage: r.stage };
-}
-
-/** Shareable 1080×1080 PNG card of a winning ticket (no personal account details). */
-async function winPicture(r: Extract<LedgerRow, { kind: 'ticket' }>): Promise<Blob | null> {
-  const c = document.createElement('canvas'); c.width = 1080; c.height = 1080; const x = c.getContext('2d'); if (!x) return null;
-  const css = getComputedStyle(document.documentElement), v = (n: string, f: string) => css.getPropertyValue(n).trim() || f;
-  const paper = v('--color-paper', '#f7f4ee'), card = v('--color-card', '#ffffff'), ink = v('--color-ink', '#1b1b1f'), muted = v('--color-muted', '#6b6b75'), success = v('--color-success', '#1f7a4c'), warn = v('--color-warn', '#c47600');
-  const font = (px: number, w = 400) => `${w} ${px}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-  x.fillStyle = paper; x.fillRect(0, 0, 1080, 1080);
-  x.fillStyle = success; x.fillRect(0, 0, 1080, 18);
-  for (const [cx, cy, rad, col] of [[180, 190, 8, warn], [900, 160, 10, success], [840, 260, 6, warn], [240, 280, 6, success]] as const) {
-    x.fillStyle = col; x.beginPath(); x.arc(cx, cy, rad, 0, Math.PI * 2); x.fill();
-  }
-  x.fillStyle = ink; x.font = font(38, 600); x.fillText('Vietlott Fortune', 80, 115);
-  x.fillStyle = success; x.font = font(78, 800); x.fillText('🎉 Vé trúng thưởng!', 80, 225);
-  x.fillStyle = card; x.beginPath(); x.roundRect(60, 290, 960, 640, 32); x.fill();
-  x.fillStyle = ink; x.font = font(54, 800); x.fillText(GAMES[r.t.game].name, 110, 395);
-  x.fillStyle = muted; x.font = font(34, 500); x.fillText(`Kỳ ${fmtId(r.t.game, r.t.draw_id)}, ${fmtVN(r.at).slice(0, 16)}`, 110, 455);
-  x.fillStyle = muted; x.font = font(32, 500); x.fillText('Bộ số đã chọn', 110, 545);
-  x.fillStyle = ink; x.font = font(60, 800); x.fillText(pickText(r.t.pick), 110, 625);
-  x.fillStyle = muted; x.font = font(32, 500); x.fillText('Giải thưởng', 110, 725);
-  x.fillStyle = success; x.font = font(64, 800); x.fillText(`${r.label ?? 'Trúng thưởng'}${r.got > 0 ? ` (+${fmtMoney(r.got)})` : ''}`, 110, 805);
-  x.fillStyle = muted; x.font = font(28, 600); x.fillText('vietlott.cyberskill.world, Chơi Vietlott có kế hoạch', 80, 1015);
-  return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 
 /** Money received for a settled ticket: shown as text; "Sửa" only on a winning ticket (or one already corrected) opens an

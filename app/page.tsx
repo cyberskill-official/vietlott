@@ -7,7 +7,7 @@ import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
 import { Balls } from './balls';
-import { Fireworks } from './fireworks';
+import { Fireworks, shareWinCard } from './fireworks';
 import { SpeakButton } from './speak';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, gameJackpotEntry, isTelemetryStale, returnFloor } from '@/lib/planner';
@@ -373,6 +373,7 @@ function Day({ ctx, rows, date, now, busy, act, top, pausedUntil }: { ctx: Ctx; 
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
+  const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
   return (
     <section className="section day" aria-labelledby="day-h">
       <h2 id="day-h">{dayLabel(date, now)}{date !== vnDate(now) && date !== addDays(vnDate(now), 1) ? '' : `, ${dayVN.format(Date.parse(date))}`}</h2>
@@ -393,8 +394,15 @@ function Day({ ctx, rows, date, now, busy, act, top, pausedUntil }: { ctx: Ctx; 
               {st === 'open' || st === 'later' ? <div className="pickrow"><Balls pick={r.pick} mini /><PickTools row={r} /></div> : <Balls pick={t?.pick ?? r.pick} mini />}
               <span className="dayrow__act">
                 {t && st === 'bought' ? <>
-                  {won ? <span className="tag win"><span aria-hidden="true">🎉 </span>{res!.text}{got > 0 ? ` (+${fmtMoney(got)})` : ''}</span>
-                    : <span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>}
+                  {won ? <>
+                    <span className="tag win"><span aria-hidden="true">🎉 </span>{res!.text}{got > 0 ? ` (+${fmtMoney(got)})` : ''}</span>
+                    <button className="linkish tk__share" type="button" onClick={async (e) => {
+                      e.stopPropagation(); setShareMsg((m) => ({ ...m, [t.id]: '' }));
+                      const msg = await shareWinCard({ id: t.id, game: r.game, drawId: t.draw_id, at: r.slot.drawAt, pick: t.pick, label: s?.prize_label ?? null, got });
+                      if (msg) setShareMsg((m) => ({ ...m, [t.id]: msg }));
+                    }}><Icon name="upload" />Khoe vé trúng</button>
+                    {shareMsg[t.id] && <span className="meta" role="status">{shareMsg[t.id]}</span>}
+                  </> : <span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>}
                   {!won && res && res.stage !== 'waiting' && <span className={`tag${res.stage === 'lost' ? '' : ' wait'}`}>{res.text}</span>}
                   {t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act(t.id, () => undo(t.id))}>Hoàn tác</button>}

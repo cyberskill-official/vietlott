@@ -536,8 +536,11 @@ def run(db):
                 if ex and did > window: db.patch('draws', {'game': f'eq.{game}', 'draw_id': f'eq.{did}'}, ex)
     if db:
         prev = db.get('sync_runs', {'select': 'summary', 'order': 'id.desc', 'limit': 1})
-        for k in ('methods', 'signal', 'market', 'worth'):
+        for k in ('methods', 'signal', 'market', 'worth', 'backtest'):
             if prev and (prev[0].get('summary') or {}).get(k) is not None: summary[k] = prev[0]['summary'][k]
+        if 'backtest' not in summary:
+            bt = db.get('sync_runs', {'select': 'summary', 'summary->>backtest': 'not.is.null', 'order': 'id.desc', 'limit': 1})
+            if bt and (bt[0].get('summary') or {}).get('backtest') is not None: summary['backtest'] = bt[0]['summary']['backtest']
         sd = split_date(db.get('draws', {'select': 'draw_date,draw_time,prizes', 'game': 'eq.lotto535', 'order': 'draw_id.desc', 'limit': 12})[::-1])
         summary['jackpots']['lotto535']['split_date'] = sd  # the planner buys split tickets on that day's 21:00 draw only
         settle_tickets(db); summary['alerts'] = notify(db, summary.get('lotto_jackpot'), sd, summary.get('jackpots')); db.upsert('sync_runs', [{'summary': summary}], 'id')
