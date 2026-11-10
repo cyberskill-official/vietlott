@@ -438,6 +438,11 @@ details.method > summary .game { flex: none; }
 .dot.is-missed { border-color: var(--color-rule); background: var(--color-rule); }
 .cal__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-sm); margin-top: var(--space-xs); }
 .cal__legend .cal__star { position: static; display: inline-block; }
+.day__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); margin-bottom: var(--space-xs); }
+.day__head h2 { margin: 0; }
+.day__bulk { display: grid; gap: var(--space-xs); padding: var(--space-sm); border: 1.5px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); margin-block: var(--space-xs); }
+.day__bulk-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.day__bulk-pay { display: inline-flex; align-items: center; gap: var(--space-2xs); cursor: pointer; font-size: var(--text-sm); font-weight: 500; }
 .dayrows { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
 .dayrow { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); border: 1px solid var(--color-rule); border-left: 5px solid var(--game-fill); }
 .dayrow.is-done { background: color-mix(in oklab, var(--color-success-soft) 55%, var(--color-card)); }
