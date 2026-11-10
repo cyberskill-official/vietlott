@@ -177,10 +177,8 @@ export default function Plan() {
   const curJk = jackpotsAt(effectiveCtx)(now);
   const staleJackpots = (['power655', 'mega645', 'lotto535'] as GameCode[]).filter((g) => {
     const entry = gameJackpotEntry(g, curJk);
-    return entry && (isTelemetryStale(entry, 12, now) || entry.status === 'conflict');
+    return entry && isTelemetryStale(entry, 36, now);
   });
-  const nextTelem = next ? gameJackpotEntry(next.game, next.jackpots ?? curJk) : null;
-  const nextDisabled = next && ['power655', 'mega645', 'lotto535'].includes(next.game) && !!(nextTelem && (isTelemetryStale(nextTelem, 12, now) || nextTelem.status === 'conflict'));
   async function act(id: string, f: () => Promise<void>, opt?: OptimisticUpdate) {
     setBusy(id); setActErr('');
     if (opt) {
@@ -212,13 +210,10 @@ export default function Plan() {
     <>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{liveAnnouncement}</div>
       {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa được cập nhật hơn 36 giờ, vé đã quay sẽ được dò sau.</span></p>}
-      {staleJackpots.length > 0 && (
-        <p className="notice" role="alert">
+      {!stale && staleJackpots.length > 0 && (
+        <p className="notice" role="status">
           <Icon name="clock" />
-          <span className="tag wait">Cảnh báo dữ liệu (&gt; 12 giờ)</span>
-          <span>
-            Dữ liệu jackpot ({staleJackpots.map((g) => GAMES[g].name).join(', ')}) đã cũ hơn 12 giờ. Tạm dừng gợi ý tự động cho các trò này.
-          </span>
+          <span>Số liệu jackpot ({staleJackpots.map((g) => GAMES[g].name).join(', ')}) đang chờ cập nhật mới.</span>
         </p>
       )}
       <Claims ctx={effectiveCtx} now={now} reload={reload} />
@@ -235,17 +230,9 @@ export default function Plan() {
             <div className="ticket__head">
               <span className="game lg">{GAMES[next.game].name}</span>
               <span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}{next.game === 'bingo18' && next.slot.expectedId != null ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}` : ''}</span>
-              {nextDisabled && <span className="tag wait">⚠️ Tạm dừng gợi ý (&gt; 12h)</span>}
             </div>
             <div className="pickrow"><Balls pick={next.pick} /><PickTools row={next} /></div>
-            {nextDisabled ? (
-              <div className="notice" style={{ marginTop: 'var(--space-sm)' }}>
-                <span className="tag wait">Tạm dừng tự động</span>
-                <span>Dữ liệu jackpot đã cũ hơn 12 giờ hoặc có mâu thuẫn nguồn. Ứng dụng tạm dừng gợi ý mua vé tự động cho trò chơi này.</span>
-              </div>
-            ) : (
-              <BuyForm ctx={effectiveCtx} row={next} act={act} busy={!!busy} primary setActiveSlot={setActiveSlot} />
-            )}
+            <BuyForm ctx={effectiveCtx} row={next} act={act} busy={!!busy} primary setActiveSlot={setActiveSlot} />
           </div>
           <div className="next__clock">
             <span className="next__l">Hạn mua {fmtTime(next.slot.closeAt)}, còn</span>

@@ -460,13 +460,18 @@ def run(db):
                 obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
         extra = {}
         if game in XSKT:
-            jk_obs = {}
+            jk_obs, jk_did = {}, {}
             for src in ('html:minhngoc', 'html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins in `extra`
                 got, cur = fetch_web(src, game)
-                if cur is not None: jk_obs[src] = cur
+                if cur is not None and got: jk_obs[src] = cur; jk_did[src] = max(got)
                 for did, o in got.items():
                     if did > window: obs[did][src] = {'date': o['date'], 'numbers': o['numbers']}
                     extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
+            if game == 'lotto535' and 'html:xskt' in jk_obs:
+                jk_obs = {'html:xskt': jk_obs['html:xskt']}  # only xskt prints the live upcoming Lotto pot (especially after split draws)
+            elif jk_did:
+                top_did = max(jk_did.values())
+                jk_obs = {s: v for s, v in jk_obs.items() if jk_did.get(s) == top_did}
             val, status, sources, note = consensus_jackpot(jk_obs, game)
             now_iso = datetime.datetime.now(VN).isoformat()
             if game == 'power655':

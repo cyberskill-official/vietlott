@@ -35,25 +35,25 @@ type BacktestData = { from: string; to: string; months: number; budget: number; 
 const NAMES = { return: 'Ít lỗ nhất', steady: 'Trúng nhỏ đều', jackpot: 'Săn jackpot' } as const;
 const trieu = (v: number) => `${(v / 1e6).toFixed(1).replace('.', ',')} triệu`;
 /** Each strategy replayed on the real draws: spent, money back (bar, % of spent) and what it was expected to bring back
- *  (the tick), with a line saying the real result is luck and the expected one is the method. */
+ *  (the tick), contrasting historical realized returns with theoretical expectations. */
 function Backtest({ bt }: { bt: BacktestData }) {
   const m = (ym: string) => `${Number(ym.slice(5, 7))}/${ym.slice(0, 4)}`;
   return (
     <section className="section" aria-labelledby="bt-h">
-      <h2 id="bt-h">Nếu {bt.months} tháng qua chơi theo từng kiểu</h2>
-      <p className="meta">Từ {m(bt.from)} đến {m(bt.to)}, ngân sách {fmtMoney(bt.budget)} mỗi tháng, mua lúc {bt.buyTime}, bộ số như ứng dụng chọn, đối chiếu với kết quả thật (có {bt.splitDays} ngày Lotto chia giải). Chưa tính phí MoMo.</p>
+      <h2 id="bt-h">Nếu {bt.months} tháng qua chơi theo từng kiểu (tái hiện lịch sử)</h2>
+      <p className="meta">Tái hiện thực nghiệm từ {m(bt.from)} đến {m(bt.to)}: ngân sách {fmtMoney(bt.budget)} mỗi tháng, mua lúc {bt.buyTime}, bộ số như ứng dụng chọn, đối chiếu với kết quả mở thưởng thực tế (có {bt.splitDays} ngày Lotto chia giải). Chưa tính phí MoMo.</p>
       <ul className="bt">
         {(['return', 'steady', 'jackpot'] as const).map((k) => { const r = bt.results[k], pct = r.got / r.spent, exp = r.expected / r.spent; return (
           <li key={k}>
-            <div className="bt__head"><b>{NAMES[k]}</b>{k === 'return' && <span className="tag ok">Gợi ý</span>}<span className="meta">{r.tickets} vé, chi {trieu(r.spent)}</span></div>
-            <div className="bt__bar" role="img" aria-label={`Nhận lại ${trieu(r.got)}, tức ${Math.round(pct * 100)}% tiền vé; kỳ vọng ${Math.round(exp * 100)}%`}>
+            <div className="bt__head"><b>{NAMES[k]}</b>{k === 'return' && <span className="tag ok">Gợi ý</span>}<span className="meta">Tái hiện lịch sử: {r.tickets} vé, chi {trieu(r.spent)}</span></div>
+            <div className="bt__bar" role="img" aria-label={`Thực nhận lịch sử ${trieu(r.got)} (${Math.round(pct * 100)}% tiền vé); kỳ vọng lý thuyết ${Math.round(exp * 100)}%`}>
               <i style={{ width: `${Math.min(100, pct * 100)}%` }} /><span className="bt__exp" style={{ left: `${Math.min(100, exp * 100)}%` }} />
             </div>
-            <p className="meta">Nhận lại <b className="num">{trieu(r.got)}</b> ({Math.round(pct * 100)}% tiền vé), lỗ {trieu(r.spent - r.got)}. Kỳ vọng {Math.round(exp * 100)}%.{r.best ? ` Giải lớn nhất: ${r.best.label}, ${GAMES[r.best.game].name}, ${fmtMoney(r.best.amount)}.` : ''}</p>
+            <p className="meta">Thực nhận lịch sử <b className="num">{trieu(r.got)}</b> ({Math.round(pct * 100)}% tiền vé), lỗ thực tế {trieu(r.spent - r.got)}. Kỳ vọng lý thuyết {Math.round(exp * 100)}% ({trieu(r.expected)}).{r.best ? ` Giải lớn nhất ghi nhận: ${r.best.label}, ${GAMES[r.best.game].name}, ${fmtMoney(r.best.amount)}.` : ''}</p>
           </li>
         ); })}
       </ul>
-      <p className="meta">Thanh màu là tiền thật nhận lại, vạch đen là mức kỳ vọng. Kết quả thật của một khoảng thời gian có may rủi; mức kỳ vọng mới cho biết kiểu chơi nào ít lỗ hơn về lâu dài. Kiểu nào cũng lỗ.</p>
+      <p className="meta">Chú thích: Thanh màu là kết quả thực tế tái hiện lịch sử (thực nghiệm), vạch đen là kỳ vọng toán học lý thuyết. Kết quả thực nghiệm của một khoảng thời gian có tính may rủi; mức kỳ vọng lý thuyết mới phản ánh giá trị toán học dài hạn của kiểu chơi. Cả hai đều cho thấy mọi kiểu chơi đều lỗ.</p>
     </section>
   );
 }
@@ -101,15 +101,15 @@ export default function MethodsPage() {
       <p className="lede">Xổ số là may rủi: không có cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số; các số Max 3D được chọn ngẫu nhiên. Nó làm 4 việc dưới đây để bạn mất ít tiền nhất.</p>
 
       <section className="section" aria-labelledby="back-h">
-        <h2 id="back-h">Mỗi 10.000 đ tiền vé nhận lại bao nhiêu</h2>
-        <p className="meta">Nếu chơi rất lâu, trung bình bỏ 10.000 đ thì nhận lại bấy nhiêu tiền thưởng (đã trừ thuế). Dưới 10.000 đ nghĩa là lỗ.</p>
+        <h2 id="back-h">Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé</h2>
+        <p className="meta">Kỳ vọng toán học lý thuyết tính từ xác suất và cơ cấu giải thưởng (đã trừ thuế), không phải mức trung bình thực tế được bảo đảm. Dưới 10.000 đ nghĩa là kỳ vọng lỗ.</p>
         <ReturnBars cur={cur} />
       </section>
 
       <section className="section" aria-labelledby="do-h">
         <h2 id="do-h">Ứng dụng làm gì</h2>
         <ul className="cards">
-          <li><h3>Mua Max 3D, Bingo18 trước</h3><span className="cards__big num">{per10k(floor)}</span><p className="meta">nhận lại trên mỗi 10.000 đ. Gần gấp đôi Power, Mega, Lotto khi jackpot còn nhỏ, nên ứng dụng mua các trò này trước.</p></li>
+          <li><h3>Mua Max 3D, Bingo18 trước</h3><span className="cards__big num">{per10k(floor)}</span><p className="meta">kỳ vọng nhận lại trên mỗi 10.000 đ. Gần gấp đôi Power, Mega, Lotto khi jackpot còn nhỏ, nên ứng dụng mua các trò này trước.</p></li>
           <li><h3>Power, Mega: chỉ mua khi jackpot lớn</h3>
             <div className="cards__vis">{(['mega645', 'power655'] as const).map((g) => {
               const nowJ = g === 'mega645' ? cur?.mega645?.jackpot : cur?.power655?.jackpot1; const be = breakEven(g, cur, floor);
@@ -134,7 +134,7 @@ export default function MethodsPage() {
                 Jackpot Lotto 5/35: {fmtTy(cur.lotto535.jackpot)} <FreshnessBadge telemetry={cur.lotto535} />
               </p>
             )}
-            <p className="meta">nhận lại trên mỗi 10.000 đ. Khi jackpot Lotto 5/35 lên quá 12 tỷ mà chưa ai trúng, tối hôm sau (kỳ 21:00) toàn bộ tiền jackpot được chia cho người trúng các giải nhỏ. Hôm đó vé đáng giá nhất{special ? `; ứng dụng chọn số đặc biệt ${String(special.special).padStart(2, '0')} vì ít người chọn, trúng thì được chia nhiều hơn` : ''}.</p></li>
+            <p className="meta">kỳ vọng nhận lại trên mỗi 10.000 đ. Khi jackpot Lotto 5/35 lên quá 12 tỷ mà chưa ai trúng, tối hôm sau (kỳ 21:00) toàn bộ tiền jackpot được chia cho người trúng các giải nhỏ. Hôm đó vé đáng giá nhất{special ? `; ứng dụng chọn số đặc biệt ${String(special.special).padStart(2, '0')} vì ít người chọn, trúng thì được chia nhiều hơn` : ''}.</p></li>
           <li><h3>Max 3D: chọn ngẫu nhiên</h3><span className="cards__big num">10 / 100</span><p className="meta">Mỗi kỳ quay độc lập và ngẫu nhiên; mỗi chữ số từ 0 đến 9 có xác suất xuất hiện như nhau (10 / 100), nên các số Max 3D được chọn ngẫu nhiên.</p></li>
         </ul>
         <p className="meta">Ngoài ra, với Power và Mega ứng dụng tránh các bộ số nhiều người hay chọn (như ngày sinh, dãy số liên tiếp), để nếu trúng jackpot thì ít phải chia với người khác.</p>

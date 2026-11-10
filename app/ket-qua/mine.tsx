@@ -14,10 +14,10 @@ import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, filterTi
 const PAGE_SIZE = 20;
 const TICKET_GAMES: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplus', 'max3dpro', 'bingo18'];
 const STATUS_FILTERS: { id: TicketStatusFilter; label: string; ariaLabel: string }[] = [
-  { id: 'all', label: 'Tất cả', ariaLabel: 'Tất cả trạng thái (All)' },
-  { id: 'won', label: 'Trúng thưởng', ariaLabel: 'Trúng thưởng (Won)' },
-  { id: 'open', label: 'Chờ quay', ariaLabel: 'Chờ quay (Open)' },
-  { id: 'settled', label: 'Đã có kết quả', ariaLabel: 'Đã có kết quả (Settled)' },
+  { id: 'all', label: 'Tất cả', ariaLabel: 'Tất cả trạng thái' },
+  { id: 'won', label: 'Trúng thưởng', ariaLabel: 'Vé trúng thưởng' },
+  { id: 'open', label: 'Chờ quay', ariaLabel: 'Vé chờ quay' },
+  { id: 'settled', label: 'Đã có kết quả', ariaLabel: 'Vé đã có kết quả' },
 ];
 
 export const MyTickets = memo(function MyTickets({ ctx, reload, now, led }: { ctx: Ctx; reload: () => void; now: number; led?: ReturnType<typeof ledger> }) {
@@ -123,7 +123,7 @@ export const MyTickets = memo(function MyTickets({ ctx, reload, now, led }: { ct
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
         <button
           type="button"
-          aria-label="Tất cả trò chơi (All)"
+          aria-label="Tất cả trò chơi"
           aria-pressed={gameFilter === 'all'}
           onClick={() => { setGameFilter('all'); setLimit(PAGE_SIZE); }}
         >
@@ -182,7 +182,7 @@ export const MyTickets = memo(function MyTickets({ ctx, reload, now, led }: { ct
         <button
           className="btn ghost more-btn"
           type="button"
-          aria-label={`Xem thêm ${nextBatch} vé (Load more)`}
+          aria-label={`Xem thêm ${nextBatch} vé`}
           onClick={() => setLimit((l) => l + PAGE_SIZE)}
         >
           Xem thêm {nextBatch} vé

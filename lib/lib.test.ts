@@ -243,6 +243,9 @@ test('backtest: split days as the crawler finds them; tickets settle on the real
   assert.equal(r.tickets, m3.length + plus); assert.equal(r.spent, r.tickets * 10000);   // games with no draw data are left out
   assert.ok(r.got >= m3.length * 1_000_000, `every Max 3D ticket wins the special prize: ${r.got}`);
   assert.equal(r.best?.game === 'max3d' || r.best?.game === 'max3dplus', true);
+  // Empirical backtest outcome (got) and theoretical mathematical expectation (expected) are distinct
+  assert.ok(r.got !== r.expected, 'empirical payout got reflects simulated draw outcomes while expected reflects analytical odds');
+  assert.ok(r.expected > 0, 'theoretical expectation is positive');
 });
 
 test('telemetry provenance: schema, age calculation, and freshness helpers', async () => {

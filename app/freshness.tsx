@@ -15,19 +15,13 @@ export function FreshnessBadge({
   now?: number;
   className?: string;
 }) {
-  if (!telemetry || !telemetry.fetched_at) {
-    return (
-      <span className={`tag ${className}`} title="Chưa có dữ liệu nguồn và thời gian thu thập">
-        chưa có nguồn
-      </span>
-    );
-  }
+  if (!telemetry || !telemetry.fetched_at) return null;
 
   const fetchedAtMs = Date.parse(telemetry.fetched_at);
+  if (Number.isNaN(fetchedAtMs)) return null;
   const ageMs = Math.max(0, now - fetchedAtMs);
   const ageHours = ageMs / 3600_000;
   const relAge = formatRelativeAge(ageMs);
-  const srcNames = formatSourceNames(telemetry.sources);
 
   let absoluteTime = '';
   try {
@@ -38,35 +32,14 @@ export function FreshnessBadge({
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
     });
   } catch {
     absoluteTime = telemetry.fetched_at;
   }
 
-  const hoverTitle = `${relAge} (Cập nhật: ${absoluteTime}${srcNames ? ` · Nguồn: ${srcNames}` : ''}${telemetry.status ? ` · Trạng thái: ${telemetry.status}` : ''})`;
-
-  if (telemetry.status === 'conflict') {
-    return (
-      <span className={`tag open ${className}`} title={hoverTitle}>
-        ⚠️ Bất đồng: {relAge}
-      </span>
-    );
-  }
-
-  // Older than 12 hours: amber warning badge
-  if (ageHours > 12) {
-    return (
-      <span className={`tag wait ${className}`} title={hoverTitle}>
-        ⚠️ {relAge}{srcNames ? ` · ${srcNames}` : ''}
-      </span>
-    );
-  }
-
-  // Fresh (<= 12 hours): green badge
   return (
-    <span className={`tag ok ${className}`} title={hoverTitle}>
-      {relAge}{srcNames ? ` · ${srcNames}` : ''}
+    <span className={`tag ${ageHours > 24 ? 'wait' : 'ok'} ${className}`.trim()} title={`Cập nhật lúc ${absoluteTime}`}>
+      cập nhật {relAge}
     </span>
   );
 }

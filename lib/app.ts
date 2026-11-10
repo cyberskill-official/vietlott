@@ -69,8 +69,9 @@ export async function loadCtx(): Promise<Ctx> {
   const [[runs, sig, jruns, feed, lasts], [tickets, settlements, history, profile]] = await Promise.all([pub, mine]);
   setBingoRefs((jruns as any[]).flatMap((r) => (r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [])));
   const s = srow as Record<string, any> | null;
-  const settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, pauseUntil: s.pause_until ?? null, plan: s.plan } : DEFAULT_SETTINGS;
   let hist = history as SettingsHistory;
+  const lastFeePct = hist[hist.length - 1]?.settings.feePct;
+  const settings: Settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, pauseUntil: s.pause_until ?? null, plan: s.plan, ...(lastFeePct != null ? { feePct: lastFeePct } : {}) } : DEFAULT_SETTINGS;
   if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {
     user: me ? { id: me.id, email: me.email ?? '' } : null,
