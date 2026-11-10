@@ -60,7 +60,6 @@ export type Lotto535Jackpot = JackpotTelemetry & { jackpot: number | null; split
 export type Jackpots = {
   at?: number; // crawl time (ms); split_next then applies only to the first 21:00 draw after it. Absent: to every 21:00 draw.
   market?: Market | null;
-  boost?: Partial<Record<GameCode, number>> | null; // deprecated: frequency multipliers removed
   power655?: Power655Jackpot | null;
   mega645?: Mega645Jackpot | null;
   // split_date: the 21:00 draw that shares the pool out (the day after the jackpot passed 12 tỷ); runs before it had only split_next

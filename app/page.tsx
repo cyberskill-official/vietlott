@@ -42,6 +42,7 @@ import {
   validatePurchase,
 } from '@/lib/app';
 import {
+  type FocusActionType,
   type FocusSource,
   type FocusTarget,
   focusElement,
@@ -83,7 +84,7 @@ export type OptimisticUpdate = {
   apply: (tickets: Ticket[]) => Ticket[];
   slotId: string;
   source: FocusSource;
-  action: 'buy' | 'undo';
+  action: FocusActionType;
   announcement?: string;
 };
 export type Act = (
@@ -576,7 +577,7 @@ export default function Plan() {
           </span>
         </p>
       )}
-      <Claims ctx={effectiveCtx} now={now} reload={reload} />
+      <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
       {effectiveCtx.tickets.length === 0 && (
         <section className="section" aria-labelledby="start-h">
           <h2 id="start-h">Bắt đầu trong 3 bước</h2>
@@ -989,10 +990,12 @@ function Claims({
   ctx,
   now,
   reload,
+  act,
 }: {
   ctx: Ctx;
   now: number;
   reload: () => void;
+  act: Act;
 }) {
   const list = claims(ctx, now);
   const [v, setV] = useState<Record<string, string>>({});
@@ -1003,15 +1006,25 @@ function Claims({
     const n = Math.round(Number(raw.replace(/[.\s]/g, '')));
     if (!raw.trim() || Number.isNaN(n) || n < 0)
       return setErr('Nhập số tiền bạn đã nhận.');
-    const { error } = await supabase
-      .from('vietlott_tickets')
-      .update({ actual_won: n })
-      .eq('id', c.t.id);
-    if (error) setErr(error.message);
-    else {
-      setErr('');
-      reload();
-    }
+    setErr('');
+    act(
+      c.t.id,
+      async () => {
+        const { error } = await supabase
+          .from('vietlott_tickets')
+          .update({ actual_won: n })
+          .eq('id', c.t.id);
+        if (error) throw new Error(error.message);
+      },
+      {
+        apply: (tickets) =>
+          tickets.map((t) => (t.id === c.t.id ? { ...t, actual_won: n } : t)),
+        slotId: c.t.id,
+        source: 'claim',
+        action: 'claim',
+        announcement: `Đã ghi nhận lĩnh thưởng vé ${GAMES[c.t.game].name}`,
+      },
+    );
   }
   if (!list.length) return null;
   return (
