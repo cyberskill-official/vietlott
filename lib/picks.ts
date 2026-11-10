@@ -82,7 +82,7 @@ export function lotto535Pick(salt: string, key: string, special: number | null =
 }
 
 /** Max 3D family: generates all three digits randomly from 0 through 9. */
-export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', key: string, _hotUnit?: number | null): string | [string, string] {
+export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', key: string): string | [string, string] {
   const rnd = mulberry32(seedOf(salt, game, key, 0));
   const mk = () => {
     let s = '';
