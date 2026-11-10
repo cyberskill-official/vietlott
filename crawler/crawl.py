@@ -1164,7 +1164,7 @@ def split_soon_alerts(jp, split, settings):
 
 def per_user(wins, shared, emails, ops=None, admins=()):
     """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
-    and operational alerts (missing results, source conflicts) only for admins (emails in vietlott_members)."""
+    and operational alerts (missing results, source conflicts) only for admins (verified owners in vietlott_admin_owners)."""
     return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
 
 
@@ -1235,8 +1235,15 @@ def notify(db, jp=None, split=None, jackpots=None):
         wins[o].update(a)
     for o, a in split_soon_alerts(jp, split, [r for r in settings if r["owner"] not in paused]).items():
         wins[o].update(a)
-    members = {r["email"].lower() for r in db.get("members", {"select": "email"})}
-    alerts = per_user(wins, shared, emails, ops, {o for o, e in emails.items() if e and e.lower() in members})
+    admin_rows = db.get("admin_owners", {"select": "owner,email"})
+    admins = set()
+    for r in admin_rows:
+        o = r.get("owner")
+        if not o:
+            print(f"WARNING: admin account {r.get('email')} does not exist in auth.users", flush=True)
+            continue
+        admins.add(o)
+    alerts = per_user(wins, shared, emails, ops, admins)
     for o in paused & alerts.keys():
         alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
     prev = (last[0].get("alerts") if last else None) or {}
@@ -1326,11 +1333,14 @@ def selftest_settle_notify():
         {
             "tickets": tickets,
             "settings": [
-                {"owner": "a", "email": "a@x"},
-                {"owner": "b", "email": "b@x"},
+                {"owner": "a", "email": "a_changed@x"},
+                {"owner": "b", "email": "A@x"},
                 {"owner": "c", "email": "c@x", "pause_until": "2999-01-01"},
             ],
-            "members": [{"email": "A@x"}],
+            "admin_owners": [
+                {"owner": "a", "email": "A@x"},
+                {"owner": None, "email": "missing_admin@x"},
+            ],
             "sync_runs": [{"id": 1, "alerts": {}}],
             "draws": [
                 {
@@ -1399,10 +1409,11 @@ def selftest_settle_notify():
     ), out  # c is on a break
     assert "conflict:mega645:1586" in out["a"] and not any(
         k.startswith(("conflict:", "missing:", "prizes:")) for k in out["b"]
-    ), out  # ops alerts: admins only
+    ), out  # ops alerts: verified admins only; unauthorized account 'b' claiming admin email receives none
     assert "prizes:lotto535:G.5:40000" in out["a"] and not any(k.startswith("prizes:lotto535:KK") for k in out["a"]), (
         out
     )  # Giải Năm 30k -> 40k
+    assert None not in out, out  # missing admin account skipped
 
 
 def selftest():
