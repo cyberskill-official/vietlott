@@ -344,14 +344,14 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .fold td:has(> .stack-sm) { display: block; } /* multi-line cells (Hội table): label on its own line, values below */
   .fold td:has(> .stack-sm)::before { display: block; margin-bottom: var(--space-3xs); }
   /* wide tables → one card per row, each cell labelled by its data-l */
-  .fold table, .fold thead, .fold tbody, .fold tr, .fold td { display: block; }
+  .fold table, .fold thead, .fold tbody, .fold tr, .fold td, .fold th { display: block; }
   .fold thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fold tr { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); }
   .fold td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); padding: var(--space-3xs) 0; border: 0; text-align: left; }
   .fold td.num { text-align: right; }
   .fold td::before { content: attr(data-l); color: var(--color-muted); flex: none; font-weight: 500; }
   .fold td:not([data-l])::before { content: none; }
-  .fold td.full { display: block; } .fold td.full::before { content: none; }
+  .fold td.full, .fold th.full { display: block; font-weight: normal; } .fold td.full::before, .fold th.full::before { content: none; }
   .fold td[colspan] { display: block; }
   /* Kết quả: game chips wrap (a hidden sideways scroll could not be dragged with a mouse and hid games); compact on phones */
   .chips { gap: 6px; }
