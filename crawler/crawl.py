@@ -399,48 +399,7 @@ def split_date(draws):
 
 
 # ----------------------------------------------------------------------------- main
-def reconcile_online(db):
-    """One-time cleanup of bingo18 gh:* sources and backfill of early Bingo18 draws (#1-#83122, 2022-09-10..2024-12-02) from html:minhngoc."""
-    if db.get('draw_sources', {'select': 'draw_id', 'game': 'eq.bingo18', 'source': 'eq.html:minhngoc', 'draw_id': 'eq.1'}): return
-    print('cleaning up bingo18 gh:* sources and backfilling #1..#83122 from html:minhngoc...', flush=True)
-    for lo in range(0, 200000, 10000):
-        db.delete('draw_sources', {'game': 'eq.bingo18', 'source': 'like.gh:*', 'and': f'(draw_id.gte.{lo},draw_id.lt.{lo + 10000})'})
-    start, end = datetime.date(2022, 9, 10), datetime.date(2024, 12, 2)
-    dates = [end - datetime.timedelta(days=i) for i in range((end - start).days + 1)]
-    sess = requests.Session(); sess.headers.update({'User-Agent': WEB_UA})
-    def fetch_mn_day(d):
-        for _ in range(3):
-            try:
-                r = sess.get(minhngoc_url('bingo18', d), timeout=30)
-                if r.status_code == 200: return parse_minhngoc('bingo18', r.text)
-            except Exception: pass
-            time.sleep(1)
-        return {}
-    mn_obs = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-        for got in ex.map(fetch_mn_day, dates): mn_obs.update(got)
-    mn_obs = {did: o for did, o in mn_obs.items() if did < 83123}
-    day_min = {}
-    for did, o in mn_obs.items():
-        d = o['date']
-        if d not in day_min or did < day_min[d]: day_min[d] = did
-    now_iso = datetime.datetime.now(VN).isoformat()
-    draw_rows, src_rows = [], []
-    for did in sorted(mn_obs, reverse=True):
-        o = mn_obs[did]; d_iso = o['date'].isoformat()
-        t = draw_time('bingo18', did, o['date'], ref=(d_iso, day_min[o['date']]))
-        at = datetime.datetime.combine(o['date'], datetime.time.fromisoformat(t), VN)
-        draw_rows.append({'game': 'bingo18', 'draw_id': did, 'draw_date': d_iso, 'draw_time': t, 'draw_at': at.isoformat(), 'numbers': o['numbers'], 'status': 'single', 'note': None, 'updated_at': now_iso})
-        src_rows.append({'game': 'bingo18', 'draw_id': did, 'source': 'html:minhngoc', 'numbers': o['numbers'], 'draw_date': d_iso, 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
-    print(f'  bingo18 early backfill: {len(mn_obs)} draws (#1..#83122) to upsert', flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        list(ex.map(lambda b: db._post('draws', b, 'game,draw_id'), [draw_rows[i:i + 1000] for i in range(0, len(draw_rows), 1000)]))
-        list(ex.map(lambda b: db._post('draw_sources', b, 'game,draw_id,source'), [src_rows[i:i + 1000] for i in range(0, max(0, len(src_rows) - 1000), 1000)]))
-    if src_rows: db._post('draw_sources', src_rows[max(0, len(src_rows) - 1000):], 'game,draw_id,source')  # #1 written last as completion marker
-
-
 def run(db):
-    if db: reconcile_online(db)
     summary = {'ran_at': datetime.datetime.now(VN).isoformat(), 'games': {},
                'jackpots': {'power655': {'jackpot1': None, 'jackpot2': None}, 'mega645': {'jackpot': None}, 'lotto535': {'jackpot': None, 'split_next': False}}}
     for game in GAMES:
@@ -619,7 +578,9 @@ def push(db, new):
     for s in db.get('push', {'select': 'endpoint,owner,p256dh,auth'}):
         texts = new.get(s['owner']) or []
         if not texts: continue
-        data = json.dumps({'title': 'Vietlott Fortune', 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('Trúng', 'Tổng kết')) for t in texts) else '/'}, ensure_ascii=False)
+        won = any(t.startswith(('🎉 Trúng', 'Trúng')) for t in texts)
+        title = '🎉 Chúc mừng bạn vừa trúng thưởng!' if won else 'Vietlott Fortune'
+        data = json.dumps({'title': title, 'body': '\n'.join(texts)[:400], 'url': '/ket-qua' if any(t.startswith(('🎉 Trúng', 'Trúng', 'Tổng kết')) for t in texts) else '/', 'win': won}, ensure_ascii=False)
         try: webpush({'endpoint': s['endpoint'], 'keys': {'p256dh': s['p256dh'], 'auth': s['auth']}}, data, vapid_private_key=key, vapid_claims={'sub': 'mailto:info@cyberskill.world'}, ttl=86400); print('push sent')
         except WebPushException as e:
             code = e.response.status_code if e.response is not None else None; print(f'push failed {code}')
@@ -656,9 +617,9 @@ def notify(db, jp=None, split=None, jackpots=None):
     for t in tickets:
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
-            amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
+            amt = 'nhập số tiền thực nhận (jackpot/chia giải)' if s['prize_rule'] is None else f"+{s['prize_after_tax']:,} đ sau thuế".replace(',', '.')
             day = '/'.join(reversed(t['draw_date'].split('-')))
-            wins[t['owner']][f"win:{t['id']}"] = f"Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']}, {amt}" + ('' if s['status'] == 'settled' else ' (tạm tính)')
+            wins[t['owner']][f"win:{t['id']}"] = f"🎉 Trúng: {NAMES.get(t['game'], t['game'])} ngày {day}, {s['prize_label']} ({amt})" + ('' if s['status'] == 'settled' else ' (tạm tính)')
     last_at = {}
     for game in DRAW_TIME | {'lotto535': ''}:
         r = db.get('draws', {'select': 'draw_at', 'game': f'eq.{game}', 'status': 'neq.conflict', 'order': 'draw_id.desc', 'limit': 1})

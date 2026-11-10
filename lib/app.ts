@@ -313,7 +313,19 @@ export function myStats(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, row
     const done = mine.filter((r) => r.t.game === g && hasResult(r.status)), spent = done.reduce((a, r) => a + r.t.stake, 0), got = done.reduce((a, r) => a + r.got, 0);
     return { game: g, n: done.length, won: done.filter((r) => r.got > 0).length, back: spent ? Math.round((got / spent) * 1000) * 10 : null };
   }).filter((x) => x.n > 0);
-  return { streak, best, games, tickets: mine.length };
+  const byNum = new Map<string, { game: GameCode; num: string; played: number; won: number; got: number }>();
+  for (const r of mine) {
+    if (!hasResult(r.status) || !r.t.pick) continue;
+    const p = r.t.pick, g = r.t.game;
+    const nums = 'nums' in p ? p.nums.map(pad) : 'num' in p ? [p.num] : 'a' in p ? [p.a, p.b] : 'bet' in p ? [String(p.bet.num)] : [];
+    for (const num of new Set(nums)) {
+      const k = `${g}:${num}`, cur = byNum.get(k) ?? { game: g, num, played: 0, won: 0, got: 0 };
+      cur.played++; if (r.got > 0) { cur.won++; cur.got += r.got; }
+      byNum.set(k, cur);
+    }
+  }
+  const lucky = [...byNum.values()].sort((a, b) => b.won - a.won || b.got - a.got || b.played - a.played || a.num.localeCompare(b.num)).slice(0, 6);
+  return { streak, best, games, lucky, tickets: mine.length };
 }
 
 /** "Năm … của bạn" (Kết quả → Vé của tôi): one year of tickets with a result. expected: what those tickets were expected to
