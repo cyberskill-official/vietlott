@@ -47,7 +47,7 @@ export default function Results() {
       {ctx && <Wins ctx={ctx} reload={reload} />}
       <Check />
       <h2 id="draws-h">Kết quả các kỳ quay</h2>
-      <p className="meta">Tự động cập nhật mỗi 30 phút sau giờ quay{ctx?.lastSync ? `, lần gần nhất: ${fmtVN(Date.parse(ctx.lastSync))}` : ''}.</p>
+      <p className="meta">Hệ thống tự lấy kết quả mới mỗi 30 phút sau giờ quay{ctx?.lastSync ? `, lần gần nhất: ${fmtVN(Date.parse(ctx.lastSync))}` : ''}.</p>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
         {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { if (g !== game) setDraws(null); setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}
       </div>
