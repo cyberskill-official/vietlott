@@ -26,6 +26,28 @@ export function MyStats({ ctx, rows, now }: { ctx: Ctx; rows: LedgerRow[]; now: 
           );
         })}</ul>
       )}
+      {s.months.length > 0 && (
+        <div className="stats__months">
+          <h3>Chi & nhận lại theo tháng</h3>
+          <ul className="months__list">
+            {s.months.map((x) => {
+              const scale = Math.max(x.budget, x.spent, x.got, 1);
+              return (
+                <li key={x.ym} className="months__row">
+                  <div className="months__head">
+                    <b className="num">Tháng {x.m}/{x.y}</b>
+                    <span className="meta">chi <b className="num">{fmtMoney(x.spent)}</b> / {fmtMoney(x.budget)} · nhận <b className={`num${x.got > 0 ? ' pos' : ''}`}>{fmtMoney(x.got)}</b> ({x.tickets} vé)</span>
+                  </div>
+                  <div className="months__bars" role="img" aria-label={`Tháng ${x.m}/${x.y}: chi ${fmtMoney(x.spent)} trên ngân sách ${fmtMoney(x.budget)}, nhận lại ${fmtMoney(x.got)}`}>
+                    <span className="months__bar" title="Đã chi"><i style={{ '--w': Math.min(1, x.spent / scale) } as React.CSSProperties} /></span>
+                    {x.got > 0 && <span className="months__bar is-got" title="Nhận lại"><i style={{ '--w': Math.min(1, x.got / scale) } as React.CSSProperties} /></span>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {s.lucky.length > 0 && (
         <div className="stats__lucky">
           <h3>Con số may mắn & hay xuất hiện của bạn</h3>
