@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
+import { Fireworks } from '../fireworks';
 import { MonthReport } from './month';
 import { MyStats } from './stats';
 import { YearCard } from './year';
@@ -12,6 +13,7 @@ import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, type Ctx
 export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; now: number }) {
   const L = ledger(ctx, now);
   const [all, setAll] = useState(false); const [drawn, setDrawn] = useState<Record<string, any[]>>({});
+  const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : [])), skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
   const shown = all ? tickets : tickets.slice(0, 5);
   const want = shown.filter((r) => r.status !== 'open').map((r) => ({ g: dataGameOf(r.t.game), id: r.t.draw_id })), wantKey = want.map((w) => `${w.g}_${w.id}`).join();
@@ -36,14 +38,15 @@ export function MyTickets({ ctx, reload, now }: { ctx: Ctx; reload: () => void; 
       <ul className="tks">
         {tickets.length === 0 && <li className="meta">Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi.</li>}
         {shown.map((r) => {
-          const b = badge(r.status, r.label), g = dataGameOf(r.t.game), out = drawn[`${g}_${r.t.draw_id}`];
+          const b = badge(r.status, r.label), g = dataGameOf(r.t.game), out = drawn[`${g}_${r.t.draw_id}`], won = b.stage === 'won';
           return (
-            <li key={r.t.id} className="tk" data-game={r.t.game}>
-              <div className="tk__head"><span className="game">{GAMES[r.t.game].name}</span><span className="meta num">{fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}</span><span className={`tag ${b.cls}`}>{b.text}</span></div>
+            <li key={r.t.id} className={`tk${won ? ' is-win' : ''}`} data-game={r.t.game} onClick={won ? () => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 })) : undefined}>
+              {won && <Fireworks replayKey={fwKey[r.t.id] ?? 0} />}
+              <div className="tk__head"><span className="game">{GAMES[r.t.game].name}</span><span className="meta num">{fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}</span><span className={`tag ${b.cls}`}>{won && <span aria-hidden="true">🎉 </span>}{b.text}</span></div>
               <div className="tk__body">
                 <span className="tk__pick"><Balls pick={r.t.pick} mini hit={out && hitsOf(g, out)} />{r.t.method === 'Tự chọn' ? <span className="meta">(tự chọn)</span> : null}</span>
                 <span className="tk__money"><span className="meta">Chi</span> <span className="num">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</span>
-                  {hasResult(r.status) && <><span className="meta"> · Nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
+                  {hasResult(r.status) && <><span className="meta">, nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}</span>
               </div>
               {out && <Drawn g={g} r={out} pick={r.t.pick} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
@@ -67,9 +70,9 @@ function Drawn({ g, r, pick }: { g: DataGame; r: any[]; pick: Pick }) {
 }
 
 /** The result as one coloured badge (resultOf in lib/app.ts): green once won, amber while sources disagree. */
-const TONE = { won: 'ok', lost: '', conflict: 'wait', waiting: 'open', checking: 'open' } as const;
-function badge(status: Parameters<typeof resultOf>[0], label: string | null): { text: string; cls: string } {
-  const r = resultOf(status, label); return { text: r.text, cls: TONE[r.stage] };
+const TONE = { won: 'win', lost: '', conflict: 'wait', waiting: 'open', checking: 'open' } as const;
+function badge(status: Parameters<typeof resultOf>[0], label: string | null) {
+  const r = resultOf(status, label); return { text: r.text, cls: TONE[r.stage], stage: r.stage };
 }
 
 /** Money received for a settled ticket: shown as text; "Sửa" only on a winning ticket (or one already corrected) opens an
@@ -90,6 +93,6 @@ function Received({ id, got, actual, unknown, onSaved }: { id: string; got: numb
       {err && <span className="error">{err}</span>}
     </span>
   );
-  if (unknown && actual == null) return <button className="btn ghost sm" type="button" onClick={() => setEdit(true)}>Nhập số tiền nhận</button>;
-  return <span className="received"><span className="num nowrap">{fmtMoney(got)}</span>{(got > 0 || actual != null) && <button className="linkish" type="button" onClick={() => setEdit(true)}>Sửa</button>}</span>;
+  if (unknown && actual == null) return <button className="btn ghost sm" type="button" onClick={(e) => { e.stopPropagation(); setEdit(true); }}>Nhập số tiền nhận</button>;
+  return <span className="received"><span className={`num nowrap${got > 0 ? ' pos tk__won' : ''}`}>{got > 0 ? `+${fmtMoney(got)}` : fmtMoney(got)}</span>{(got > 0 || actual != null) && <button className="linkish" type="button" onClick={(e) => { e.stopPropagation(); setEdit(true); }}>Sửa</button>}</span>;
 }

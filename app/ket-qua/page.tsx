@@ -24,7 +24,7 @@ export default function Results() {
   const [draws, setDraws] = useState<Draw[] | null>(null); const [end, setEnd] = useState(false); const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let live = true; if (before == null) setDraws(null); setBusy(true);
+    let live = true; setBusy(true);
     (async () => {
       let q = supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,status').eq('game', game).order('draw_id', { ascending: false }).limit(PAGE);
       if (before != null) q = q.lt('draw_id', before);
@@ -32,7 +32,7 @@ export default function Results() {
       const rows = data ?? []; setDraws((d) => (before == null ? rows : [...(d ?? []), ...rows])); setEnd(rows.length < PAGE); setBusy(false);
     })();
     return () => { live = false; };
-  }, [game, before]);
+  }, [game, before, ctx?.lastSync]);
 
   // opened from the "Dò vé" shortcut (manifest): scroll there once Vé của tôi above it has loaded and stopped moving it
   useEffect(() => { if (ctx && location.hash === '#check-h') requestAnimationFrame(() => document.getElementById('check-h')?.scrollIntoView({ block: 'start' })); }, [!!ctx]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -46,8 +46,9 @@ export default function Results() {
       {ctx && <Wins ctx={ctx} reload={reload} />}
       <Check />
       <h2 id="draws-h">Kết quả các kỳ quay</h2>
+      <p className="meta">Tự động cập nhật mỗi 30 phút sau giờ quay{ctx?.lastSync ? `, lần gần nhất: ${fmtVN(Date.parse(ctx.lastSync))}` : ''}.</p>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
-        {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}
+        {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { if (g !== game) setDraws(null); setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}
       </div>
       {draws?.[0] && (
         <section className="next latest" key={`${game}_${draws[0].draw_id}`} aria-label="Kỳ mới nhất">
