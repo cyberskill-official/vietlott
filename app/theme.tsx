@@ -4,15 +4,29 @@ import { Icon } from './icons';
 
 /** Light ↔ dark. Follows the system until pressed; the choice is kept in localStorage and applied before paint by layout.tsx. */
 export default function ThemeToggle() {
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    const root = document.documentElement;
+    setDark(
+      root.dataset.theme
+        ? root.dataset.theme === 'dark'
+        : typeof matchMedia === 'function' &&
+            matchMedia('(prefers-color-scheme: dark)').matches,
+    );
+  }, []);
+
   function toggle() {
     const root = document.documentElement;
-    const dark = root.dataset.theme
+    const isDark = root.dataset.theme
       ? root.dataset.theme === 'dark'
-      : matchMedia('(prefers-color-scheme: dark)').matches;
-    const next = dark ? 'light' : 'dark';
-    root.setAttribute('data-theme', next);
+      : typeof matchMedia === 'function' &&
+        matchMedia('(prefers-color-scheme: dark)').matches;
+    const next = !isDark;
+    const theme = next ? 'dark' : 'light';
+    root.setAttribute('data-theme', theme);
+    setDark(next);
     try {
-      localStorage.setItem('theme', next);
+      localStorage.setItem('theme', theme);
     } catch {
       /* private mode: theme lasts for this page only */
     }
@@ -22,8 +36,17 @@ export default function ThemeToggle() {
       className="iconbtn"
       type="button"
       onClick={toggle}
-      aria-label="Đổi giao diện sáng hoặc tối"
-      title="Giao diện sáng hoặc tối"
+      aria-pressed={dark}
+      aria-label={
+        dark
+          ? 'Giao diện tối, chuyển sang giao diện sáng'
+          : 'Giao diện sáng, chuyển sang giao diện tối'
+      }
+      title={
+        dark
+          ? 'Giao diện tối: chuyển sang giao diện sáng'
+          : 'Giao diện sáng: chuyển sang giao diện tối'
+      }
     >
       <span className="if-light">
         <Icon name="moon" />

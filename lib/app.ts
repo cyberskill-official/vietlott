@@ -1246,6 +1246,186 @@ export const STATUS_WORD: Record<string, string> = {
 };
 
 // ---- results (Kết quả) and manual entry
+// ---- Interactive Number Grid selector helpers
+export type MatrixGame = 'power655' | 'mega645' | 'lotto535' | 'bingo18';
+
+export function isMatrixGame(g: GameCode): g is MatrixGame {
+  return (
+    g === 'power655' || g === 'mega645' || g === 'lotto535' || g === 'bingo18'
+  );
+}
+
+export type GridSelection = {
+  nums: number[];
+  special?: number | null;
+};
+
+export type GridGameConfig = {
+  min: number;
+  max: number;
+  limit: number;
+  special?: {
+    min: number;
+    max: number;
+    limit: number;
+  };
+};
+
+export const GRID_CONFIGS: Record<MatrixGame, GridGameConfig> = {
+  power655: { min: 1, max: 55, limit: 6 },
+  mega645: { min: 1, max: 45, limit: 6 },
+  lotto535: {
+    min: 1,
+    max: 35,
+    limit: 5,
+    special: { min: 1, max: 12, limit: 1 },
+  },
+  bingo18: { min: 1, max: 6, limit: 1 },
+};
+
+export function canSelectBall(
+  game: MatrixGame,
+  selection: GridSelection,
+  num: number,
+  isSpecial = false,
+): boolean {
+  const cfg = GRID_CONFIGS[game];
+  if (isSpecial) {
+    if (!cfg.special) return false;
+    if (num < cfg.special.min || num > cfg.special.max) return false;
+    if (selection.special === num) return true;
+    return selection.special == null;
+  }
+  if (num < cfg.min || num > cfg.max) return false;
+  if (selection.nums.includes(num)) return true;
+  return selection.nums.length < cfg.limit;
+}
+
+export function toggleGridBall(
+  game: MatrixGame,
+  current: GridSelection,
+  num: number,
+  isSpecial = false,
+): GridSelection {
+  const cfg = GRID_CONFIGS[game];
+  if (isSpecial) {
+    if (!cfg.special) return current;
+    if (num < cfg.special.min || num > cfg.special.max) return current;
+    return {
+      ...current,
+      special: current.special === num ? null : num,
+    };
+  }
+  if (num < cfg.min || num > cfg.max) return current;
+  const exists = current.nums.includes(num);
+  if (exists) {
+    return {
+      ...current,
+      nums: current.nums.filter((n) => n !== num),
+    };
+  }
+  if (current.nums.length >= cfg.limit) {
+    return current;
+  }
+  return {
+    ...current,
+    nums: [...current.nums, num].sort((a, b) => a - b),
+  };
+}
+
+export function clearGridSelection(): GridSelection {
+  return { nums: [], special: null };
+}
+
+export function formatGridSelection(
+  game: MatrixGame,
+  selection: GridSelection,
+): string {
+  if (game === 'bingo18') {
+    return selection.nums.length > 0 ? String(selection.nums[0]) : '';
+  }
+  const mainPart = selection.nums.map(pad).join(' ');
+  if (game === 'lotto535') {
+    if (selection.special != null) {
+      return mainPart
+        ? `${mainPart} ĐB ${pad(selection.special)}`
+        : `ĐB ${pad(selection.special)}`;
+    }
+    return mainPart;
+  }
+  return mainPart;
+}
+
+export function parseGridSelection(
+  game: MatrixGame,
+  text: string,
+): GridSelection {
+  if (!text || !text.trim()) return { nums: [], special: null };
+  const cfg = GRID_CONFIGS[game];
+
+  if (game === 'bingo18') {
+    const digits = text.match(/\d+/g) ?? [];
+    const valid = digits
+      .map(Number)
+      .filter((n) => n >= cfg.min && n <= cfg.max);
+    return { nums: valid.length > 0 ? [valid[0]] : [], special: null };
+  }
+
+  if (game === 'lotto535') {
+    if (/đb|db/i.test(text)) {
+      const parts = text.split(/(?:đb|db)\s*/i);
+      const rawMain = (parts[0].match(/\d+/g) ?? []).map(Number);
+      const rawSp = (parts[1]?.match(/\d+/g) ?? []).map(Number);
+      const mainValid = [...new Set(rawMain)]
+        .filter((n) => n >= cfg.min && n <= cfg.max)
+        .slice(0, cfg.limit)
+        .sort((a, b) => a - b);
+      const spValid =
+        rawSp.find(
+          (n) => cfg.special && n >= cfg.special.min && n <= cfg.special.max,
+        ) ?? null;
+      return { nums: mainValid, special: spValid };
+    }
+    const nums = (text.match(/\d+/g) ?? []).map(Number);
+    if (nums.length <= cfg.limit) {
+      const valid = [...new Set(nums)]
+        .filter((n) => n >= cfg.min && n <= cfg.max)
+        .sort((a, b) => a - b);
+      return { nums: valid, special: null };
+    }
+    const primary: number[] = [];
+    let special: number | null = null;
+    for (let i = 0; i < nums.length; i++) {
+      const n = nums[i];
+      if (
+        primary.length < cfg.limit &&
+        n >= cfg.min &&
+        n <= cfg.max &&
+        !primary.includes(n)
+      ) {
+        primary.push(n);
+      } else if (
+        primary.length === cfg.limit &&
+        special == null &&
+        cfg.special &&
+        n >= cfg.special.min &&
+        n <= cfg.special.max
+      ) {
+        special = n;
+        break;
+      }
+    }
+    return { nums: primary.sort((a, b) => a - b), special };
+  }
+
+  const nums = (text.match(/\d+/g) ?? []).map(Number);
+  const valid = [...new Set(nums)]
+    .filter((n) => n >= cfg.min && n <= cfg.max)
+    .slice(0, cfg.limit)
+    .sort((a, b) => a - b);
+  return { nums: valid, special: null };
+}
+
 /** Canonical numbers (same format as vietlott_draws.numbers) from typed text, or null if malformed. Port of ui.js parseResult. */
 /** Numbers the player typed in for a ticket (their own instead of the suggestion), or null when they do not fit the game.
  *  Power/Mega: 6 different numbers; Lotto 5/35: 5 different numbers then the special number 1–12; Max 3D: one 3-digit number;
