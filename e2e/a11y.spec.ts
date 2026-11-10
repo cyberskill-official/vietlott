@@ -1,7 +1,10 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 test.describe('Accessibility: ARIA Labels & Live Region', () => {
-  test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({ page }) => {
+  test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
@@ -10,7 +13,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(latestBalls.nth(5)).toBeVisible();
     const winningNums = (await latestBalls.allTextContents()).slice(0, 5);
     // Find a number from 1 to 55 that is not in the winning draw
-    const allDrawn = (await page.locator('.latest .ball').allTextContents()).map(x => x.replace('ĐB', '').trim());
+    const allDrawn = (
+      await page.locator('.latest .ball').allTextContents()
+    ).map((x) => x.replace('ĐB', '').trim());
     let missingNum = '01';
     for (let i = 1; i <= 55; i++) {
       const candidate = String(i).padStart(2, '0');
@@ -25,15 +30,23 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
     // Check 1: The verification verdict is wrapped in role="status" and aria-live="polite"
-    const liveRegion = page.locator('.check__res [role="status"][aria-live="polite"]');
+    const liveRegion = page.locator(
+      '.check__res [role="status"][aria-live="polite"]',
+    );
     await expect(liveRegion).toBeVisible();
     const verdict = liveRegion.locator('.check__verdict');
     await expect(verdict).toBeVisible();
     await expect(verdict).toContainText('Trúng');
 
     // Check 2: Ticket view announces "khớp" for hit numbers and "không khớp" for missed numbers via .visually-hidden
-    const hitBalls = page.locator('.check__row').first().locator('.ball:not(.is-miss)');
-    const missBalls = page.locator('.check__row').first().locator('.ball.is-miss');
+    const hitBalls = page
+      .locator('.check__row')
+      .first()
+      .locator('.ball:not(.is-miss)');
+    const missBalls = page
+      .locator('.check__row')
+      .first()
+      .locator('.ball.is-miss');
     await expect(hitBalls).toHaveCount(5);
     await expect(missBalls).toHaveCount(1);
 
@@ -43,10 +56,17 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(missBalls.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(missBalls.first()).not.toHaveAttribute('aria-label');
 
-    const ticketVhs = page.locator('.check__row').first().locator('.balls .visually-hidden');
+    const ticketVhs = page
+      .locator('.check__row')
+      .first()
+      .locator('.balls .visually-hidden');
     await expect(ticketVhs).toHaveCount(6);
-    const hitTexts = await ticketVhs.filter({ hasText: /: khớp$/ }).allTextContents();
-    const missTexts = await ticketVhs.filter({ hasText: /: không khớp$/ }).allTextContents();
+    const hitTexts = await ticketVhs
+      .filter({ hasText: /: khớp$/ })
+      .allTextContents();
+    const missTexts = await ticketVhs
+      .filter({ hasText: /: không khớp$/ })
+      .allTextContents();
     expect(hitTexts).toHaveLength(5);
     expect(missTexts).toHaveLength(1);
     expect(hitTexts[0]).toMatch(/Số \d+: khớp$/);
@@ -58,7 +78,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(verdict).toBeVisible();
   });
 
-  test('Power 6/55 and Mega 6/45: special ball distinctions', async ({ page }) => {
+  test('Power 6/55 and Mega 6/45: special ball distinctions', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
 
     // Power 6/55: 6 regular balls and 1 special ball
@@ -108,27 +130,43 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(page.locator('.latest .stub[aria-label]')).toHaveCount(0);
 
     const specialTierStubs = tiers.nth(0).locator('.stub');
-    await expect(specialTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(specialTierStubs.first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(specialTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(/^Giải đặc biệt: \d{3}$/);
+    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(
+      /^Giải đặc biệt: \d{3}$/,
+    );
 
     const firstTierStubs = tiers.nth(1).locator('.stub');
     await expect(firstTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(firstTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(/^Giải nhất: \d{3}$/);
+    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(
+      /^Giải nhất: \d{3}$/,
+    );
 
     const secondTierStubs = tiers.nth(2).locator('.stub');
-    await expect(secondTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(secondTierStubs.first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(secondTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(/^Giải nhì: \d{3}$/);
+    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(
+      /^Giải nhì: \d{3}$/,
+    );
 
     const thirdTierStubs = tiers.nth(3).locator('.stub');
     await expect(thirdTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(thirdTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(/^Giải ba: \d{3}$/);
+    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(
+      /^Giải ba: \d{3}$/,
+    );
   });
 
-  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({ page }) => {
+  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
@@ -180,6 +218,194 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(shareBtn).toBeVisible();
 
     // Capture screenshot for PR artifact
-    await page.screenshot({ path: '/tmp/celebration_replay_button.png', fullPage: true });
+    await page.screenshot({
+      path: '/tmp/celebration_replay_button.png',
+      fullPage: true,
+    });
+  });
+});
+
+test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, SC 2.4.6)', () => {
+  const routes = [
+    { path: '/ket-qua', expectedHeading: 'Kết quả xổ số', name: 'Results' },
+    {
+      path: '/phuong-phap',
+      expectedHeading: 'Phương pháp chọn vé',
+      name: 'Methods',
+    },
+    {
+      path: '/thiet-lap',
+      expectedHeading: 'Thiết lập kế hoạch',
+      name: 'Settings',
+    },
+    {
+      path: '/',
+      expectedHeading: 'Chơi Vietlott có kế hoạch',
+      name: 'Guest Home',
+    },
+  ];
+
+  for (const { path, expectedHeading, name } of routes) {
+    test(`${name} (${path}) renders visible level-one heading and has zero axe page-has-heading-one violations`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+
+      const h1 = page.getByRole('heading', { level: 1 });
+      await expect(h1).toHaveCount(1);
+      await expect(h1).toBeVisible();
+      await expect(h1).toHaveText(expectedHeading);
+
+      const accessibilityScanResults = await new AxeBuilder({ page })
+        .withRules(['page-has-heading-one'])
+        .analyze();
+      expect(accessibilityScanResults.violations).toEqual([]);
+    });
+  }
+
+  test('Authenticated home view renders visible level-one heading "Lịch chơi" and has zero axe page-has-heading-one violations', async ({
+    page,
+  }) => {
+    const mockUser = {
+      id: '00000000-0000-0000-0000-000000000001',
+      email: 'player@example.com',
+      app_metadata: {},
+      user_metadata: { app: 'vietlott' },
+      aud: 'authenticated',
+      role: 'authenticated',
+    };
+
+    const anonKey =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2bnpjd2p4cmVhbWVsZXdkd3FsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE2NTYwNjIsImV4cCI6MjEwNzIzMjA2Mn0.dDKcFIJF0QCRUxeU6Tcwy0OhY75kkNBcCRzY5uwgkCI';
+
+    await page.addInitScript((user) => {
+      window.localStorage.setItem(
+        'sb-lvnzcwjxreamelewdwql-auth-token',
+        JSON.stringify({
+          access_token: 'fake.access.token',
+          refresh_token: 'fake.refresh.token',
+          token_type: 'bearer',
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user,
+        }),
+      );
+    }, mockUser);
+
+    await page.route('**/auth/v1/user*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockUser),
+      });
+    });
+    await page.route('**/rest/v1/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('vietlott_settings_history')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([]),
+        });
+      }
+      if (url.includes('vietlott_settings')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            owner: mockUser.id,
+            email: mockUser.email,
+            budget: 1000000,
+            buy_time: '17:30',
+            start_date: '2026-11-01',
+            reminder_min: 15,
+            pause_until: null,
+            plan: { power655: { on: true }, mega645: { on: true } },
+          }),
+        });
+      }
+      if (url.includes('vietlott_profiles')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ nickname: 'PlayerOne', share_wins: false }),
+        });
+      }
+      if (url.includes('vietlott_tickets')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([]),
+        });
+      }
+      const headers = {
+        ...route.request().headers(),
+        authorization: `Bearer ${anonKey}`,
+      };
+      return route.continue({ headers });
+    });
+
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+
+    const h1 = page.getByRole('heading', { level: 1 });
+    await expect(h1).toHaveCount(1);
+    await expect(h1).toBeVisible();
+    await expect(h1).toHaveText('Lịch chơi');
+
+    const accessibilityScanResults = await new AxeBuilder({ page })
+      .withRules(['page-has-heading-one'])
+      .analyze();
+    expect(accessibilityScanResults.violations).toEqual([]);
+
+    await page.screenshot({ path: '/tmp/page_header_home_authenticated.png' });
+  });
+
+  test('Primary views maintain hierarchical heading outline without skipping levels', async ({
+    page,
+  }) => {
+    for (const { path } of routes) {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+
+      const headingLevels = await page.evaluate(() => {
+        const headings = Array.from(
+          document.querySelectorAll(
+            'main h1, main h2, main h3, main h4, main h5, main h6',
+          ),
+        );
+        return headings.map((h) => Number.parseInt(h.tagName.slice(1), 10));
+      });
+
+      expect(headingLevels.length).toBeGreaterThan(0);
+      expect(headingLevels[0]).toBe(1);
+
+      for (let i = 1; i < headingLevels.length; i++) {
+        const prev = headingLevels[i - 1];
+        const curr = headingLevels[i];
+        expect(curr).toBeLessThanOrEqual(prev + 1);
+      }
+    }
+  });
+
+  test('Capture visual screenshots of all primary view page headers', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: '/tmp/page_header_home_guest.png' });
+
+    await page.goto('/ket-qua');
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: '/tmp/page_header_results.png' });
+
+    await page.goto('/phuong-phap');
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: '/tmp/page_header_methods.png' });
+
+    await page.goto('/thiet-lap');
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: '/tmp/page_header_settings.png' });
   });
 });
