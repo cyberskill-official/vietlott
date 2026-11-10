@@ -1,7 +1,7 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { GAMES } from '@/lib/schedule';
-import { DATA_GAMES, spokenResult, fmtId, fmtVN, missingDraws, supabase, type DataGame } from '@/lib/app';
+import { DATA_GAMES, spokenResult, fmtId, fmtVN, missingDraws, supabase, ledger, type DataGame } from '@/lib/app';
 import { MyTickets } from './mine';
 import { Check } from './check';
 import { Wins } from '../community';
@@ -22,6 +22,7 @@ export default function Results() {
   /** before: null for the newest page, else load the page older than this draw id and append it ("Xem thêm"). */
   const [before, setBefore] = useState<number | null>(null);
   const [draws, setDraws] = useState<Draw[] | null>(null); const [end, setEnd] = useState(false); const [busy, setBusy] = useState(false);
+  const led = useMemo(() => (ctx?.user ? ledger(ctx, now) : null), [ctx, now]);
 
   useEffect(() => {
     let live = true; if (before == null) setDraws(null); setBusy(true);
@@ -42,7 +43,7 @@ export default function Results() {
 
   return (
     <div data-game={game}>
-      {ctx?.user && <MyTickets ctx={ctx} reload={reload} now={now} />}
+      {ctx?.user && <MyTickets ctx={ctx} reload={reload} now={now} led={led ?? undefined} />}
       {ctx && <Wins ctx={ctx} reload={reload} />}
       <Check />
       <h2 id="draws-h">Kết quả các kỳ quay</h2>

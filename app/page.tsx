@@ -1,7 +1,7 @@
 'use client';
 // Lịch chơi (was Hôm nay): the next ticket to buy, the split-day card, the month in one line, a two-week strip of days, the
 // chosen day's tickets with one-tap buying. Guests get the public dashboard.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
@@ -87,23 +87,31 @@ export default function Plan() {
   const { ctx, err, reload } = useCtx(); const now = useNow();
   const [busy, setBusy] = useState(''); const [actErr, setActErr] = useState('');
   const [day, setDay] = useState<string | null>(null);
+
+  const today = vnDate(now), p = vnParts(now);
+  const rows = useMemo(() => (ctx ? todayRows(ctx, now) : []), [ctx, now]);
+  const strip = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i)), [today]);
+  const months = useMemo(() => [...new Set(strip.map((d) => d.slice(0, 7)))], [strip]);
+  const first = useMemo(() => ctx?.tickets.map((t) => t.draw_date).sort()[0], [ctx?.tickets]);
+  const start = ctx?.settings.startDate ?? first ?? today;
+
+  const all = useMemo(() => {
+    if (!ctx) return [];
+    return months.flatMap((ymd) => { const [yy, mm] = ymd.split('-').map(Number); return monthRows(ctx, yy, mm); }).filter((r) => r.ticket || r.slot.date >= start);
+  }, [ctx, months, start]);
+  const thisMonth = useMemo(() => all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`)), [all, p.y, p.m]);
+  const offlineRows = useMemo(() => all.filter((r) => r.slot.date === today || r.slot.date === addDays(today, 1)), [all, today]);
+
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
   if (!ctx) return <p className="loading" role="status">Đang tính bộ số…</p>;
   if (!ctx.user) return <Guest ctx={ctx} now={now} />;
 
-  const today = vnDate(now), p = vnParts(now);
-  const rows = todayRows(ctx, now);
   // today's next unbought ticket and split card; a break is shown by its own card instead (paused below)
   const open = rows.filter((r) => r.slot.date === today && slotState(r, now, null) === 'open'); const next = open.find((r) => !r.slot.split);
   const pausedUntil = ctx.settings.pauseUntil, paused = isPaused(pausedUntil, today);
   const split = rows.filter((r) => r.slot.date === today && r.slot.split);
   // Count from the day the ledger starts (Thiết lập "Sổ vé tính từ ngày", else the first purchase): earlier planned draws were never the player's.
-  const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = ctx.settings.startDate ?? first ?? today;
   const sel = day ?? today;
-  const strip = Array.from({ length: 14 }, (_, i) => addDays(today, i)); // two weeks from today
-  const months = [...new Set(strip.map((d) => d.slice(0, 7)))];
-  const all = months.flatMap((ymd) => { const [yy, mm] = ymd.split('-').map(Number); return monthRows(ctx, yy, mm); }).filter((r) => r.ticket || r.slot.date >= start);
-  const thisMonth = all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`));
   const stale = !ctx.lastSync || now - Date.parse(ctx.lastSync) > 36 * 3600_000;
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');
@@ -131,7 +139,7 @@ export default function Plan() {
           </div>
           <div className="next__clock">
             <span className="next__l">Hạn mua {fmtTime(next.slot.closeAt)}, còn</span>
-            <Clock ms={next.slot.closeAt - now} big />
+            <Clock target={next.slot.closeAt} big onExpire={reload} />
           </div>
           <Info row={next} />
         </section>
@@ -142,10 +150,10 @@ export default function Plan() {
         </section>
       )}
       {!paused && <SplitSoon ctx={ctx} now={now} />}
-      {split.length > 0 && !paused && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} />}
+      {split.length > 0 && !paused && <SplitCard ctx={ctx} rows={split} now={now} busy={!!busy} act={act} reload={reload} />}
       {actErr && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{actErr}</span></p>}
 
-      <SaveOffline rows={all.filter((r) => r.slot.date === today || r.slot.date === addDays(today, 1))} now={now} pausedUntil={paused ? pausedUntil : null} />
+      <SaveOffline rows={offlineRows} now={now} pausedUntil={paused ? pausedUntil : null} />
       <Summary ctx={ctx} rows={thisMonth} m={p.m} now={now} />
       <section className="section strip" aria-label="Hai tuần tới">
         <Strip>
@@ -284,19 +292,28 @@ function SplitSoon({ ctx, now }: { ctx: Ctx; now: number }) {
  *  opened with no connection: game, time, numbers and where each stands. Rewritten when the list changes. */
 function SaveOffline({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUntil: string | null }) {
   const WORD: Record<SlotState, string> = { bought: 'đã mua', skip: '', missed: 'bỏ lỡ', paused: 'tạm nghỉ', open: 'cần mua', later: 'cần mua' };
-  const days = [...new Set(rows.map((r) => r.slot.date))].sort().map((date) => ({
-    label: `${dayLabel(date, now)}, ${dayVN.format(Date.parse(date))}`,
-    items: rows.filter((r) => r.slot.date === date && !r.slot.split && slotState(r, now, pausedUntil) !== 'skip').map((r) => {
-      const st = slotState(r, now, pausedUntil);
-      return { game: GAMES[r.game].name, time: fmtTime(r.slot.drawAt), id: r.game === 'bingo18' && r.slot.expectedId != null ? fmtId(r.game, r.slot.expectedId) : '', numbers: pickText(r.ticket?.pick ?? r.pick),
-        status: st === 'open' || st === 'later' ? `cần mua trước ${fmtTime(r.slot.closeAt)}` : WORD[st] };
-    }),
-    split: rows.filter((r) => r.slot.date === date && r.slot.split && !r.slot.released).length,
-  }));
-  const json = JSON.stringify(days);
+  const lastWriteRef = useRef(0);
+  const rowKey = rows.map((r) => `${r.game}:${r.slot.key}:${r.ticket ? `${r.ticket.id}:${r.ticket.actual_won ?? ''}` : 'none'}`).join('|');
+
+  const { days, json } = useMemo(() => {
+    const d = [...new Set(rows.map((r) => r.slot.date))].sort().map((date) => ({
+      label: `${dayLabel(date, now)}, ${dayVN.format(Date.parse(date))}`,
+      items: rows.filter((r) => r.slot.date === date && !r.slot.split && slotState(r, now, pausedUntil) !== 'skip').map((r) => {
+        const st = slotState(r, now, pausedUntil);
+        return { game: GAMES[r.game].name, time: fmtTime(r.slot.drawAt), id: r.game === 'bingo18' && r.slot.expectedId != null ? fmtId(r.game, r.slot.expectedId) : '', numbers: pickText(r.ticket?.pick ?? r.pick),
+          status: st === 'open' || st === 'later' ? `cần mua trước ${fmtTime(r.slot.closeAt)}` : WORD[st] };
+      }),
+      split: rows.filter((r) => r.slot.date === date && r.slot.split && !r.slot.released).length,
+    }));
+    return { days: d, json: JSON.stringify(d) };
+  }, [rowKey, pausedUntil]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!('caches' in window)) return;
-    caches.open('vf-offline').then((c) => c.put('/__vf-today', new Response(JSON.stringify({ savedAt: Date.now(), days }), { headers: { 'content-type': 'application/json' } }))).catch(() => {});
+    const nowTime = Date.now();
+    if (nowTime - lastWriteRef.current < 60_000 && lastWriteRef.current !== 0) return;
+    lastWriteRef.current = nowTime;
+    caches.open('vf-offline').then((c) => c.put('/__vf-today', new Response(JSON.stringify({ savedAt: nowTime, days }), { headers: { 'content-type': 'application/json' } }))).catch(() => {});
   }, [json]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
@@ -305,7 +322,7 @@ function SaveOffline({ rows, now, pausedUntil }: { rows: Row[]; now: number; pau
 function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now: number }) {
   const live = rows.filter((r) => r.ticket || !r.slot.released), bought = live.filter((r) => r.ticket);
   const ym = rows[0]?.slot.date.slice(0, 7) ?? '';
-  const got = ledger(ctx, now).rows.reduce((a, r) => a + (r.kind === 'ticket' && r.t.draw_date.startsWith(ym) ? r.got : 0), 0);
+  const got = useMemo(() => ledger(ctx, now).rows.reduce((a, r) => a + (r.kind === 'ticket' && r.t.draw_date.startsWith(ym) ? r.got : 0), 0), [ctx, now, ym]);
   const spent = bought.reduce((a, r) => a + r.ticket!.stake + (r.ticket!.fee ?? 0), 0);
   return (
     <div className="summary" aria-label={`Tháng ${m}`}>
@@ -380,7 +397,7 @@ function Later({ children }: { children: React.ReactNode }) {
 
 /** Every ticket of a Lotto 5/35 split draw on one card: the lines grouped by 6 as the Vietlott app takes them (A–F per order),
  *  one button for all of them (or the first n, if fewer were bought), one Hoàn tác for all before sale close. */
-function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: number; busy: boolean; act: Act }) {
+function SplitCard({ ctx, rows, now, busy, act, reload }: { ctx: Ctx; rows: Row[]; now: number; busy: boolean; act: Act; reload?: () => void }) {
   const s = rows[0].slot, closed = now >= s.closeAt, todo = rows.filter((r) => !r.ticket), done = rows.length - todo.length;
   const [n, setN] = useState(todo.length); const k = Math.min(Math.max(1, n), todo.length);
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx)); const [fee, setFee] = useState('0');
@@ -410,7 +427,7 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
           {closed && todo.length > 0 && <span className="status off"><Icon name="clock" />Đã hết hạn mua: {todo.length} vé chưa mua</span>}
         </div>
       </div>
-      {!closed && <div className="next__clock"><span className="next__l">Hạn mua {fmtTime(s.closeAt)}, còn</span><Clock ms={s.closeAt - now} big /></div>}
+      {!closed && <div className="next__clock"><span className="next__l">Hạn mua {fmtTime(s.closeAt)}, còn</span><Clock target={s.closeAt} big onExpire={reload} /></div>}
     </section>
   );
 }
@@ -430,7 +447,7 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
           <div className="next__clock">
             <span className="game lg">{GAMES[first.g].name}</span>
             <span className="next__l">Kỳ {fmtId(first.g, first.id)} quay {fmtTime(first.slot.drawAt)}, còn</span>
-            <Clock ms={first.slot.drawAt - now} big />
+            <Clock target={first.slot.drawAt} big />
             {first.jt && <span className="next__s">{first.jt}</span>}
           </div>
         </div>}
