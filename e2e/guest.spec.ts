@@ -94,3 +94,21 @@ test('offline: the saved tickets of today open with no connection', async ({ pag
   await expect(page.getByText('cần mua trước 17:45')).toBeVisible();
   await context.setOffline(false);
 });
+
+test('Dò vé: historical lookup controls for date and draw ID', async ({ page }) => {
+  await page.goto('/ket-qua');
+  const dateInput = page.locator('.check__lookup input[type="date"]');
+  const drawIdInput = page.locator('.check__lookup input[type="number"]');
+  await expect(dateInput).toBeVisible();
+  await expect(drawIdInput).toBeVisible();
+
+  const minDate = await dateInput.getAttribute('min');
+  const maxDate = await dateInput.getAttribute('max');
+  expect(minDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(maxDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+  await drawIdInput.fill('99999999');
+  await page.getByRole('button', { name: 'Tìm kỳ' }).click();
+  await expect(page.locator('.notice.is-error')).toBeVisible();
+  await expect(page.locator('.notice.is-error')).toContainText('Không tìm thấy kỳ quay #99999999');
+});
