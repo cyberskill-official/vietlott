@@ -60,7 +60,7 @@ python3 crawler/seed.py                  # data/*.csv -> vietlott_draws/draw_sou
 python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
 python3 crawler/maintain.py watchdog|backup DIR|restore DIR
 node scripts/methods.ts [--dry-run]      # strategy table + signal -> latest vietlott_sync_runs
-supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 18 RLS checks, rolled back
+supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 19 RLS checks, rolled back
 ```
 If the dev server keeps serving an old version of a file after an edit, stop and start it again.
 
@@ -93,7 +93,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 | Phone notifications on this device | loading, unsupported, ios (add to home screen first), denied, off, on | `State` in `app/thiet-lap/push.tsx` |
 | The plan wizard | saved ↔ changed (the sticky "Áp dụng kế hoạch" bar) | `dirty` in `app/thiet-lap/page.tsx` |
 
-`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (18 checks) covers RLS and `vietlott_delete_me()`.
+`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (19 checks) covers RLS and `vietlott_delete_me()`.
 
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).

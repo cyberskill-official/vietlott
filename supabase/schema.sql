@@ -92,10 +92,9 @@ create table vietlott_sync_runs (
 -- public draws and its own rows here). Entering manual results changes shared data (everyone's consensus), so it is limited
 -- to the allowlist below. Add a member:  insert into vietlott_members values ('x@y');
 create table vietlott_members (email text primary key);
-insert into vietlott_members values ('anh.trinh@phoenix-dx.com'), ('zintaen@gmail.com');
 alter table vietlott_members enable row level security;   -- no policies: read only through vietlott_is_member()
-create function vietlott_is_member() returns boolean language sql stable security definer set search_path = '' as
-$$ select exists (select 1 from public.vietlott_members where email = coalesce(auth.jwt() ->> 'email', '')) $$;
+create or replace function vietlott_is_member() returns boolean language sql stable security definer set search_path = '' as
+$$ select coalesce((auth.jwt() ->> 'email_verified')::boolean, false) = true and exists (select 1 from public.vietlott_members where email = coalesce(auth.jwt() ->> 'email', '')) $$;
 
 -- Row-level security. The crawler uses the service-role key (bypasses RLS) from CI only.
 alter table vietlott_draws enable row level security;
