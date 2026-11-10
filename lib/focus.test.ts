@@ -549,6 +549,24 @@ test('resolveFocusTarget: DayBulkBar batch purchase and undo focus replacement a
   assert.equal(resRevert.element, buyBtn);
 });
 
+test('focusElement: does not set tabindex="-1" on anchor tags', () => {
+  const link = new MockDOMElement('a', { className: 'wordmark' });
+  assert.equal(link.hasAttribute('tabindex'), false);
+  const ok = focusElement(link);
+  assert.equal(ok, true);
+  assert.equal(link.hasAttribute('tabindex'), false);
+  assert.equal(link.focused, true);
+});
+
+test('focusElement: sets tabindex="-1" on container div landmark', () => {
+  const container = new MockDOMElement('div', { className: 'container' });
+  assert.equal(container.hasAttribute('tabindex'), false);
+  const ok = focusElement(container);
+  assert.equal(ok, true);
+  assert.equal(container.getAttribute('tabindex'), '-1');
+  assert.equal(container.focused, true);
+});
+
 test('Optimistic claim settlement: actual_won unmounts claim and error revert restores it', async () => {
   const { claims } = await import('./app.ts');
   const ticketId = 'power655_t1';

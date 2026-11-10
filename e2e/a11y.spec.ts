@@ -487,3 +487,88 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await page.screenshot({ path: '/tmp/text_size_button.png' });
   });
 });
+
+test.describe('Accessibility: Auth Modal Focus Restoration (WCAG 2.4.3)', () => {
+  test('dismissing modal via close button restores focus to invoking button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.click();
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    const closeBtn = dlg.getByRole('button', { name: 'Đóng' });
+    await expect(closeBtn).toBeVisible();
+    await closeBtn.click();
+
+    await expect(dlg).not.toHaveAttribute('open');
+    await expect(signInBtn).toBeFocused();
+  });
+
+  test('dismissing modal via Escape key restores focus to invoking button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.focus();
+    await page.keyboard.press('Enter');
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveAttribute('open');
+    await expect(signInBtn).toBeFocused();
+  });
+
+  test('dismissing modal when trigger unmounts falls back to topbar wordmark', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.click();
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    // Capture screenshot of auth modal dialog for PR artifact
+    await page.screenshot({
+      path: '/tmp/auth_modal_dialog.png',
+      fullPage: true,
+    });
+
+    // Unmount/detach the invoking button while modal is open
+    await page.evaluate(() => {
+      const btn = document.querySelector('.topbar__user button.btn');
+      btn?.remove();
+    });
+
+    // Dismiss via Escape key
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveAttribute('open');
+
+    // Focus falls back to the topbar wordmark link (.wordmark)
+    const wordmark = page.locator('header.topbar .wordmark');
+    await expect(wordmark).toBeFocused();
+
+    // Capture screenshot of wordmark focus fallback
+    await page.screenshot({
+      path: '/tmp/auth_modal_wordmark_fallback.png',
+      fullPage: true,
+    });
+  });
+});
