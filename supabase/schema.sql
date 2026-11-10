@@ -408,13 +408,19 @@ alter table vietlott_settings add column if not exists pause_until date;
 -- One row per device that turned on "Thông báo trên điện thoại"; the crawler (service role) sends to it and deletes
 -- subscriptions the browser dropped.
 create table if not exists vietlott_push (
-  endpoint   text primary key,
+  endpoint   text primary key check (
+    endpoint ~* '^https://([a-zA-Z0-9-]+\.)*(googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)(:[0-9]+)?([/?].*)?$'
+  ),
   owner      uuid not null default auth.uid() references auth.users on delete cascade,
   p256dh     text not null,
   auth       text not null,
   created_at timestamptz not null default now()
 );
 alter table vietlott_push enable row level security;
+alter table vietlott_push drop constraint if exists vietlott_push_endpoint_check;
+alter table vietlott_push add constraint vietlott_push_endpoint_check check (
+  endpoint ~* '^https://([a-zA-Z0-9-]+\.)*(googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)(:[0-9]+)?([/?].*)?$'
+);
 drop policy if exists "vietlott push own" on vietlott_push;
 create policy "vietlott push own" on vietlott_push for all to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 

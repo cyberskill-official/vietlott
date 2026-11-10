@@ -15,7 +15,7 @@ Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
 """
 
-import os, sys, json, datetime, hashlib, collections, argparse, re
+import os, sys, json, datetime, hashlib, collections, argparse, re, urllib.parse
 import requests
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
@@ -1099,16 +1099,52 @@ def worth_alerts(jackpots, worth, settings, now=None):
     return out
 
 
+ALLOWED_PUSH_DOMAINS = (
+    "googleapis.com",
+    "push.apple.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
+)
+
+
+def is_valid_push_endpoint(endpoint):
+    """Check that a web push subscription endpoint uses HTTPS and targets an allowed
+    browser push service domain (Google, Apple, Mozilla, Microsoft)."""
+    if not isinstance(endpoint, str) or not endpoint.strip():
+        return False
+    try:
+        p = urllib.parse.urlparse(endpoint)
+        if (p.scheme or "").lower() != "https":
+            return False
+        host = (p.hostname or "").lower()
+        if not host:
+            return False
+        return any(host == d or host.endswith("." + d) for d in ALLOWED_PUSH_DOMAINS)
+    except Exception:
+        return False
+
+
+valid_push_endpoint = is_valid_push_endpoint
+is_valid_endpoint = is_valid_push_endpoint
+valid_endpoint = is_valid_push_endpoint
+
+
 def push(db, new):
     """Web push of each owner's new alerts ({owner: [text]}) to every phone they turned notifications on for
     (vietlott_push). Needs VAPID_PRIVATE_KEY (the public half is NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app); a subscription
-    the browser dropped (404/410) is deleted."""
+    the browser dropped (404/410) or with an invalid endpoint is deleted."""
     key = os.environ.get("VAPID_PRIVATE_KEY")
     if not key or not any(new.values()):
         return print("push skipped" + ("" if key else " (no VAPID_PRIVATE_KEY)"))
     from pywebpush import webpush, WebPushException  # only in CI (crawler/requirements.txt); tests never get this far
 
     for s in db.get("push", {"select": "endpoint,owner,p256dh,auth"}):
+        endpoint = s.get("endpoint")
+        if not is_valid_push_endpoint(endpoint):
+            print(f"invalid push endpoint pruned: {endpoint}")
+            if endpoint:
+                db.delete("push", {"endpoint": f"eq.{endpoint}"})
+            continue
         texts = new.get(s["owner"]) or []
         if not texts:
             continue
@@ -1125,7 +1161,7 @@ def push(db, new):
         )
         try:
             webpush(
-                {"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
+                {"endpoint": endpoint, "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},
                 data,
                 vapid_private_key=key,
                 vapid_claims={"sub": "mailto:info@cyberskill.world"},
@@ -1136,7 +1172,7 @@ def push(db, new):
             code = e.response.status_code if e.response is not None else None
             print(f"push failed {code}")
             if code in (404, 410):
-                db.delete("push", {"endpoint": f"eq.{s['endpoint']}"})
+                db.delete("push", {"endpoint": f"eq.{endpoint}"})
 
 
 def split_soon_alerts(jp, split, settings):
@@ -1271,7 +1307,7 @@ class FakeDB(Supa):
     batch with mixed keys as PostgREST does (PGRST102, the 09/11/2026 crawl failure) and records what was written."""
 
     def __init__(self, tables):
-        self.t, self.posted = tables, collections.defaultdict(list)
+        self.t, self.posted, self.deleted = tables, collections.defaultdict(list), collections.defaultdict(list)
 
     def get(self, table, params):
         rows = list(self.t.get(table, []))
@@ -1282,6 +1318,15 @@ class FakeDB(Supa):
         if str(params.get("order", "")).endswith(".desc"):
             rows.sort(key=lambda r: r[params["order"][:-5]], reverse=True)
         return rows[: params["limit"]] if "limit" in params else rows
+
+    def delete(self, table, params):
+        rows = list(self.t.get(table, []))
+        for k, v in params.items():
+            if isinstance(v, str) and v.startswith("eq."):
+                val = v.split(".", 1)[1]
+                rows = [r for r in rows if str(r.get(k)) != val]
+        self.t[table] = rows
+        self.deleted[table].append(params)
 
     def _post(self, table, batch, on_conflict):
         if len({tuple(r) for r in batch}) > 1:
@@ -1913,6 +1958,79 @@ def selftest():
         )
         == {}
     )
+
+    # push endpoint allowlist validation tests
+    assert is_valid_push_endpoint("https://fcm.googleapis.com/fcm/send/token123")
+    assert is_valid_push_endpoint("https://android.googleapis.com/gcm/send/token123")
+    assert is_valid_push_endpoint("https://web.push.apple.com/send/token123")
+    assert is_valid_push_endpoint("https://push.apple.com/send/token123")
+    assert is_valid_push_endpoint("https://updates.push.services.mozilla.com/wpush/v2/token123")
+    assert is_valid_push_endpoint("https://push.services.mozilla.com/wpush/v2/token123")
+    assert is_valid_push_endpoint("https://wns2-sn1p.notify.windows.com/w/?token=abc")
+    assert is_valid_push_endpoint("https://bn2.notify.windows.com/w/?token=abc")
+    assert is_valid_push_endpoint("https://fcm.googleapis.com:443/fcm/send/token123")
+
+    # invalid push endpoints: wrong scheme, untrusted host, SSRF, injection attacks, malformed
+    assert not is_valid_push_endpoint("http://fcm.googleapis.com/fcm/send/token123")
+    assert not is_valid_push_endpoint("ftp://fcm.googleapis.com/test")
+    assert not is_valid_push_endpoint("javascript:alert(1)")
+    assert not is_valid_push_endpoint("https://evil.com/fcm.googleapis.com")
+    assert not is_valid_push_endpoint("https://evil-googleapis.com/test")
+    assert not is_valid_push_endpoint("https://fcm.googleapis.com.evil.com/test")
+    assert not is_valid_push_endpoint("https://attacker.com")
+    assert not is_valid_push_endpoint("https://localhost:8080/push")
+    assert not is_valid_push_endpoint("https://127.0.0.1/push")
+    assert not is_valid_push_endpoint("https://169.254.169.254/latest/meta-data")
+    assert not is_valid_push_endpoint("")
+    assert not is_valid_push_endpoint("   ")
+    assert not is_valid_push_endpoint(None)
+    assert not is_valid_push_endpoint(123)
+    assert not is_valid_push_endpoint("not-a-url")
+
+    # push dispatch skips and prunes invalid endpoints in database
+    push_test_db = FakeDB(
+        {
+            "push": [
+                {"endpoint": "https://fcm.googleapis.com/fcm/send/ok1", "owner": "u1", "p256dh": "k", "auth": "a"},
+                {"endpoint": "https://evil.com/fcm.googleapis.com", "owner": "u1", "p256dh": "k", "auth": "a"},
+                {"endpoint": "http://fcm.googleapis.com/bad_scheme", "owner": "u1", "p256dh": "k", "auth": "a"},
+            ]
+        }
+    )
+    dispatched = []
+    orig_webpush = sys.modules.get("pywebpush")
+
+    class MockWebPushMod:
+        class WebPushException(Exception):
+            pass
+
+        @staticmethod
+        def webpush(sub, data, **kwargs):
+            dispatched.append(sub["endpoint"])
+
+    sys.modules["pywebpush"] = MockWebPushMod
+    old_vapid = os.environ.get("VAPID_PRIVATE_KEY")
+    os.environ["VAPID_PRIVATE_KEY"] = "mock_vapid_key"
+    try:
+        push(push_test_db, {"u1": ["Alert!"]})
+    finally:
+        if old_vapid is not None:
+            os.environ["VAPID_PRIVATE_KEY"] = old_vapid
+        else:
+            os.environ.pop("VAPID_PRIVATE_KEY", None)
+        if orig_webpush:
+            sys.modules["pywebpush"] = orig_webpush
+        else:
+            sys.modules.pop("pywebpush", None)
+
+    assert dispatched == ["https://fcm.googleapis.com/fcm/send/ok1"], dispatched
+    assert [r["endpoint"] for r in push_test_db.get("push", {})] == ["https://fcm.googleapis.com/fcm/send/ok1"]
+    assert len(push_test_db.deleted["push"]) == 2
+    assert push_test_db.deleted["push"] == [
+        {"endpoint": "eq.https://evil.com/fcm.googleapis.com"},
+        {"endpoint": "eq.http://fcm.googleapis.com/bad_scheme"},
+    ]
+
     print("selftest OK")
 
 
