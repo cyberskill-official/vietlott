@@ -14,7 +14,10 @@ import {
   fmtMoney,
   fmtTime,
   fmtTy,
+  getAppHandoff,
+  type HowToStep,
   hasResult,
+  howToSteps,
   isMatrixGame,
   isPaused,
   jackpotsAt,
@@ -166,6 +169,52 @@ function PickTools({ row }: { row: Row }) {
   );
 }
 
+/** Launches an application via custom URL scheme on mobile with graceful web fallback in a new tab. */
+function handleAppLaunch(
+  e: React.MouseEvent<HTMLAnchorElement>,
+  deepLink: string,
+  fallbackUrl: string,
+) {
+  e.preventDefault();
+  if (typeof window === 'undefined') return;
+
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (!isMobile) {
+    window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  const start = Date.now();
+  let hasNavigated = false;
+
+  const onVisibilityChange = () => {
+    if (document.hidden) hasNavigated = true;
+  };
+  const onBlur = () => {
+    hasNavigated = true;
+  };
+
+  document.addEventListener('visibilitychange', onVisibilityChange, {
+    once: true,
+  });
+  window.addEventListener('blur', onBlur, { once: true });
+
+  try {
+    window.location.href = deepLink;
+  } catch {
+    window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('blur', onBlur);
+    if (!hasNavigated && !document.hidden && Date.now() - start < 2000) {
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+    }
+  }, 1000);
+}
+
 /** One tap records the ticket with the defaults (suggested numbers, 10.000 đ, the latest purchase's way of paying); the
  *  sliders button opens the price (Max 3D family, Bingo18), the payment, the player's own numbers and a note. */
 function BuyForm({
@@ -205,6 +254,7 @@ function BuyForm({
   const budgetMsg = budgetExceeded
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
+  const handoff = getAppHandoff(game, momo);
   function submit() {
     if (budgetExceeded) return setBad(budgetMsg);
     let p: Pick = pick,
@@ -265,6 +315,22 @@ function BuyForm({
         >
           Tôi đã mua
         </button>
+        <a
+          className="btn ghost sm app-handoff"
+          href={handoff.deepLink}
+          data-fallback={handoff.fallbackUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) =>
+            handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl)
+          }
+          aria-label={`Mở ứng dụng ${handoff.appName}`}
+        >
+          <Icon name="external" />
+          <span>
+            {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
+          </span>
+        </a>
         <span className="buy__sum">
           <span className="num">{fmtMoney(stake + paidFee)}</span>
           <span className="meta">
@@ -696,40 +762,49 @@ export default function Plan() {
 }
 
 /** Where to tap in the Vietlott app (or MoMo) to buy this exact ticket, for someone who has never done it. */
-function howTo({ game, slot, pick }: Row): string[] {
-  const nums = 'nums' in pick ? pick.nums.map(pad).join(' ') : '';
-  const mid =
-    'bet' in pick
-      ? [
-          `Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`,
-          `Chỉ mua khi ứng dụng đang bán kỳ ${fmtId(game, slot.expectedId)} (mỗi kỳ 6 phút).`,
-        ]
-      : 'num' in pick
-        ? [`Chọn Max 3D → nhập bộ số ${pick.num}.`]
-        : 'a' in pick
-          ? [
-              `Chọn ${GAMES[game].name} → nhập hai bộ số ${pick.a} và ${pick.b}.`,
-            ]
-          : pick.special != null
-            ? [
-                `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
-                `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`,
-              ]
-            : [`Chọn ${GAMES[game].name} → chọn 6 số ${nums}.`];
-  return [
-    'Mở ứng dụng Vietlott SMS (hoặc MoMo → Vietlott).',
-    ...mid,
-    'Mệnh giá 10.000 đ → Xác nhận và trả tiền.',
-    'Quay lại đây bấm “Tôi đã mua”.',
-  ];
+function howTo(row: Row): HowToStep[] {
+  return howToSteps(row);
 }
+
+function renderHowToStep(step: HowToStep) {
+  if (!step.links || step.links.length === 0) {
+    return step.text;
+  }
+  const [sms, momo] = step.links;
+  return (
+    <span>
+      Mở ứng dụng{' '}
+      <a
+        href={sms.deepLink}
+        data-fallback={sms.fallbackUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => handleAppLaunch(e, sms.deepLink, sms.fallbackUrl)}
+      >
+        {sms.label}
+      </a>{' '}
+      (hoặc{' '}
+      <a
+        href={momo.deepLink}
+        data-fallback={momo.fallbackUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => handleAppLaunch(e, momo.deepLink, momo.fallbackUrl)}
+      >
+        {momo.label}
+      </a>{' '}
+      → Vietlott).
+    </span>
+  );
+}
+
 function HowTo({ row }: { row: Row }) {
   return (
     <details className="more howto">
       <summary>Cách mua vé này</summary>
       <ol className="howto__steps">
         {howTo(row).map((x, i) => (
-          <li key={i}>{x}</li>
+          <li key={i}>{renderHowToStep(x)}</li>
         ))}
       </ol>
     </details>
@@ -785,7 +860,7 @@ function Info({ row }: { row: Row }) {
       {open === 'how' && (
         <ol className="howto__steps">
           {howTo(row).map((x, i) => (
-            <li key={i}>{x}</li>
+            <li key={i}>{renderHowToStep(x)}</li>
           ))}
         </ol>
       )}

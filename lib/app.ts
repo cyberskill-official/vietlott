@@ -1,5 +1,6 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
+import type { BtDraw } from './backtest.ts';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import {
   expectedReturn,
@@ -10,6 +11,7 @@ import {
   type Lotto535Jackpot,
   type Market,
   type Mega645Jackpot,
+  monthPlan,
   type PlanSettings,
   type Power655Jackpot,
   plannedSlots,
@@ -401,6 +403,15 @@ export function pickFor(
   };
 }
 
+/** Map tickets keyed by `${game}|${draw_key}` for O(1) constant-time lookup. */
+export function ticketIndex(tickets: Ticket[]): Map<string, Ticket> {
+  const map = new Map<string, Ticket>();
+  for (const t of tickets) {
+    const k = `${t.game}|${t.draw_key}`;
+    if (!map.has(k)) map.set(k, t);
+  }
+  return map;
+}
 export type Row = {
   game: GameCode;
   slot: Slot;
@@ -416,6 +427,7 @@ function rowOf(
   g: GameCode,
   slot: Slot,
   jk: (ms: number) => Jackpots | null,
+  ticketsByKey?: Map<string, Ticket>,
 ): Row {
   if (g !== 'bingo18')
     slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
@@ -429,13 +441,16 @@ function rowOf(
           ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular
             ? ', tránh các bộ số nhiều người hay chọn'
             : '');
+  const ticket = ticketsByKey
+    ? (ticketsByKey.get(`${g}|${slot.key}`) ?? null)
+    : ticketFor(ctx, g, slot.key);
   return {
     game: g,
     slot,
     pick,
     method,
     rtp: expectedReturn(g, jk(slot.closeAt), slot.split),
-    ticket: ticketFor(ctx, g, slot.key),
+    ticket,
     jackpots: jk(slot.closeAt),
   };
 }
@@ -469,13 +484,16 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
   const jk = jackpotsAt(ctx);
   const from = `${y}-${pad(m)}-01`,
     to = `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+  const ps = planFor(ctx)(y, m);
+  const plan = monthPlan(y, m, ps, jk, ps.feePct);
+  const ticketsByKey = ticketIndex(ctx.tickets ?? []);
   const rows = GAME_ORDER.flatMap((g) =>
-    plannedSlots(g, from, to, planFor(ctx), jk).map((slot) =>
-      rowOf(ctx, g, slot, jk),
+    (plan.games[g]?.slots ?? []).map((slot) =>
+      rowOf(ctx, g, slot, jk, ticketsByKey),
     ),
   );
   const seen = new Set(rows.map((r) => `${r.game}|${r.slot.key}`));
-  for (const t of ctx.tickets)
+  for (const t of ctx.tickets ?? [])
     if (
       t.draw_date >= from &&
       t.draw_date <= to &&
@@ -748,6 +766,7 @@ export function ledger(ctx: Ctx, now: number) {
     conflict: 0,
     skipped: 0,
   };
+  const ticketsByKey = ticketIndex(ctx.tickets ?? []);
   for (const t of ctx.tickets) {
     const s = ctx.settlements[t.id];
     const at = Date.parse(t.draw_at);
@@ -781,7 +800,11 @@ export function ledger(ctx: Ctx, now: number) {
       planFor(ctx),
       jackpotsAt(ctx),
     )) {
-      if (slot.closeAt > now || slot.released || ticketFor(ctx, g, slot.key))
+      if (
+        slot.closeAt > now ||
+        slot.released ||
+        ticketsByKey.has(`${g}|${slot.key}`)
+      )
         continue;
       if (g !== 'bingo18')
         slot.expectedId = expectedIdForSlot(
@@ -1579,15 +1602,6 @@ export const PICK_HINT: Record<GameCode, string> = {
   max3dpro: 'hai số 3 chữ số, ví dụ 156 036',
   bingo18: 'một số từ 1 đến 6 (cược “1 số”)',
 };
-export function resText(g: DataGame, r: any[]) {
-  if (g === 'power655')
-    return r.slice(0, 6).map(pad).join(' ') + ' và ' + pad(r[6]);
-  if (g === 'mega645') return r.map(pad).join(' ');
-  if (g === 'lotto535')
-    return r.slice(0, 5).map(pad).join(' ') + ' và ĐB ' + pad(r[5]);
-  if (g === 'bingo18') return `${r.join(' ')} (tổng ${r[0] + r[1] + r[2]})`;
-  return `ĐB ${r.slice(0, 2).join(' ')}; Nhất ${r.slice(2, 6).join(' ')}; Nhì ${r.slice(6, 12).join(' ')}; Ba ${r.slice(12).join(' ')}`;
-}
 export const MANUAL_SOURCES = [
   'official:vietlott.vn',
   'official:vietlott-sms',
@@ -1612,6 +1626,61 @@ export function missingDraws(
     .filter((s) => s.drawAt > lastAt && s.drawAt <= now)
     .map((s) => ({ ...s, expectedId: ++id }))
     .reverse();
+}
+
+/** All historical draws of a game in descending draw_id order, fetched via bounded parallel pagination. Bingo18 is capped at 5,000 draws. */
+export async function fetchHistoricalDraws(
+  g: DataGame,
+  client: any = supabase,
+): Promise<BtDraw[]> {
+  const { data, count, error } = await client
+    .from('vietlott_draws')
+    .select('draw_id,draw_date,draw_at,numbers,prizes', { count: 'exact' })
+    .eq('game', g)
+    .neq('status', 'conflict')
+    .order('draw_id', { ascending: false })
+    .range(0, 999);
+  if (error) throw new Error(error.message);
+
+  const all: BtDraw[] = (data ?? []).map((d: any) => ({
+    ...d,
+    draw_at: typeof d.draw_at === 'number' ? d.draw_at : Date.parse(d.draw_at),
+  }));
+
+  if (count == null || count <= 1000 || (data?.length ?? 0) < 1000) {
+    return g === 'bingo18' && all.length > 5000 ? all.slice(0, 5000) : all;
+  }
+
+  const targetLimit = g === 'bingo18' ? Math.min(count, 5000) : count;
+  const promises = [];
+  for (let from = 1000; from < targetLimit; from += 1000) {
+    const to = Math.min(from + 999, targetLimit - 1);
+    promises.push(
+      client
+        .from('vietlott_draws')
+        .select('draw_id,draw_date,draw_at,numbers,prizes')
+        .eq('game', g)
+        .neq('status', 'conflict')
+        .order('draw_id', { ascending: false })
+        .range(from, to),
+    );
+  }
+
+  const responses = await Promise.all(promises);
+  for (const res of responses) {
+    if (res.error) throw new Error(res.error.message);
+    if (res.data) {
+      all.push(
+        ...res.data.map((d: any) => ({
+          ...d,
+          draw_at:
+            typeof d.draw_at === 'number' ? d.draw_at : Date.parse(d.draw_at),
+        })),
+      );
+    }
+  }
+
+  return g === 'bingo18' && all.length > 5000 ? all.slice(0, 5000) : all;
 }
 
 // ---- settings / backup / calendar
@@ -1730,4 +1799,120 @@ export function download(name: string, text: string, type: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export type AppTarget = 'vietlottsms' | 'momo';
+
+export interface AppHandoff {
+  target: AppTarget;
+  appName: string;
+  scheme: string;
+  deepLink: string;
+  fallbackUrl: string;
+}
+
+export const APP_HANDOFFS: Record<AppTarget, AppHandoff> = {
+  vietlottsms: {
+    target: 'vietlottsms',
+    appName: 'Vietlott SMS',
+    scheme: 'vietlottsms://',
+    deepLink: 'vietlottsms://',
+    fallbackUrl: 'https://vietlottsms.vn',
+  },
+  momo: {
+    target: 'momo',
+    appName: 'MoMo',
+    scheme: 'momo://',
+    deepLink: 'momo://',
+    fallbackUrl: 'https://momo.vn',
+  },
+};
+
+export function getAppHandoff(
+  gameOrMomoOrOptions?:
+    | GameCode
+    | boolean
+    | { game?: GameCode; momo?: boolean },
+  momoOpt?: boolean,
+): AppHandoff {
+  let isMomo = false;
+  if (typeof gameOrMomoOrOptions === 'boolean') {
+    isMomo = gameOrMomoOrOptions;
+  } else if (typeof gameOrMomoOrOptions === 'string') {
+    isMomo = !!momoOpt;
+  } else if (
+    typeof gameOrMomoOrOptions === 'object' &&
+    gameOrMomoOrOptions !== null
+  ) {
+    isMomo = !!gameOrMomoOrOptions.momo;
+  }
+  return isMomo ? APP_HANDOFFS.momo : APP_HANDOFFS.vietlottsms;
+}
+
+export interface HowToStepLink {
+  target: AppTarget;
+  label: string;
+  scheme: string;
+  deepLink: string;
+  fallbackUrl: string;
+}
+
+export interface HowToStep {
+  text: string;
+  links?: HowToStepLink[];
+}
+
+export function howToSteps({
+  game,
+  slot,
+  pick,
+}: {
+  game: GameCode;
+  slot: Slot;
+  pick: Pick;
+}): HowToStep[] {
+  const nums = 'nums' in pick ? pick.nums.map(pad).join(' ') : '';
+  const mid: string[] =
+    'bet' in pick
+      ? [
+          `Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`,
+          `Chỉ mua khi ứng dụng đang bán kỳ ${fmtId(game, slot.expectedId)} (mỗi kỳ 6 phút).`,
+        ]
+      : 'num' in pick
+        ? [`Chọn Max 3D → nhập bộ số ${pick.num}.`]
+        : 'a' in pick
+          ? [
+              `Chọn ${GAMES[game].name} → nhập hai bộ số ${pick.a} và ${pick.b}.`,
+            ]
+          : pick.special != null
+            ? [
+                `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
+                `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`,
+              ]
+            : [`Chọn ${GAMES[game].name} → chọn 6 số ${nums}.`];
+
+  return [
+    {
+      text: 'Mở ứng dụng Vietlott SMS (hoặc MoMo → Vietlott).',
+      links: [
+        {
+          target: 'vietlottsms',
+          label: 'Vietlott SMS',
+          scheme: APP_HANDOFFS.vietlottsms.scheme,
+          deepLink: APP_HANDOFFS.vietlottsms.deepLink,
+          fallbackUrl: APP_HANDOFFS.vietlottsms.fallbackUrl,
+        },
+        {
+          target: 'momo',
+          label: 'MoMo',
+          scheme: APP_HANDOFFS.momo.scheme,
+          deepLink: APP_HANDOFFS.momo.deepLink,
+          fallbackUrl: APP_HANDOFFS.momo.fallbackUrl,
+        },
+      ],
+    },
+    ...mid.map((text) => ({ text })),
+    { text: 'Mệnh giá 10.000 đ → Xác nhận và trả tiền.' },
+    { text: 'Quay lại đây bấm “Tôi đã mua”.' },
+  ];
 }

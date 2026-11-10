@@ -1,7 +1,6 @@
 // Recompute the strategy audit table and signal after each crawl; merge them into the latest vietlott_sync_runs row
 // (summary.methods, summary.signal, summary.market). Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  Run: node scripts/methods.ts [--dry-run]
 import {
-  type Draw,
   evalBingo,
   evalLotto,
   evalMarket,

@@ -368,14 +368,14 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .fold td:has(> .stack-sm) { display: block; } /* multi-line cells (Hội table): label on its own line, values below */
   .fold td:has(> .stack-sm)::before { display: block; margin-bottom: var(--space-3xs); }
   /* wide tables → one card per row, each cell labelled by its data-l */
-  .fold table, .fold thead, .fold tbody, .fold tr, .fold td { display: block; }
+  .fold table, .fold thead, .fold tbody, .fold tr, .fold td, .fold th { display: block; }
   .fold thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fold tr { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); }
   .fold td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); padding: var(--space-3xs) 0; border: 0; text-align: left; }
   .fold td.num { text-align: right; }
   .fold td::before { content: attr(data-l); color: var(--color-muted); flex: none; font-weight: 500; }
   .fold td:not([data-l])::before { content: none; }
-  .fold td.full { display: block; } .fold td.full::before { content: none; }
+  .fold td.full, .fold th.full { display: block; font-weight: normal; } .fold td.full::before, .fold th.full::before { content: none; }
   .fold td[colspan] { display: block; }
   /* Kết quả: game chips wrap (a hidden sideways scroll could not be dragged with a mouse and hid games); compact on phones */
   .chips { gap: 6px; }
@@ -517,6 +517,8 @@ details.method > summary .game { flex: none; }
 .steps3 span { color: var(--color-ink-2); font-size: var(--text-sm); }
 .howto summary { font-size: var(--text-sm); }
 .howto__steps { margin: var(--space-xs) 0 0; padding-left: 1.4em; display: grid; gap: 4px; font-size: var(--text-sm); color: var(--color-ink-2); }
+.howto__steps a { color: var(--color-accent); font-weight: 500; text-decoration: underline; }
+.howto__steps a:hover { color: var(--color-accent-hi); }
 .next__why { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding-top: var(--space-xs); border-top: 1px dashed var(--color-rule); }
 /* ---- Kết quả: my tickets as compact cards */
 .tks { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
@@ -617,6 +619,7 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 .next .buy { justify-self: stretch; justify-items: stretch; }
 .next .buy__row { display: flex; }
 .next .buy__row .btn { width: auto; flex: none; padding-inline: var(--space-xl); }
+.next .buy__row .btn.app-handoff { padding-inline: var(--space-md); }
 @media (max-width: 30rem) { .next .buy__row .btn { flex: 1 0 100%; } }
 /* phone day rows: a bought or missed ticket is two lines (game, time and status; then the numbers) instead of three;
    a row with a button (buy, Hoàn tác) or a note keeps its action on its own line. Numbers a size smaller. */
@@ -659,6 +662,12 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .support__ways { max-width: 28rem; }
 .support__ways .section { display: grid; gap: var(--space-sm); justify-items: start; }
 .support__qr { width: min(100%, 260px); height: auto; border-radius: 22px; }
+.support__momo { display: grid; gap: var(--space-sm); width: 100%; }
+.support__creds { display: grid; gap: var(--space-xs); width: 100%; }
+.support__cred { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); }
+.support__cred-info { display: flex; flex-direction: column; gap: 2px; }
+.support__cred-info .meta { margin: 0; font-size: var(--text-xs); }
+.support__cred-info strong { font-size: var(--text-sm); }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
 .links a { display: inline-flex; align-items: center; gap: 6px; }
 .links svg { width: 16px; height: 16px; }

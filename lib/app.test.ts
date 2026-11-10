@@ -1202,6 +1202,398 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   );
 });
 
+test('Purchase handoff: link generation and fallback URLs across all games and payment options', async () => {
+  const { getAppHandoff, APP_HANDOFFS, howToSteps } = await import('./app.ts');
+  const games: import('./picks.ts').GameCode[] = [
+    'power655',
+    'mega645',
+    'lotto535',
+    'max3d',
+    'max3dplus',
+    'max3dpro',
+    'bingo18',
+  ];
+
+  // 1. Verify constant deep link schemes and web fallbacks
+  assert.equal(APP_HANDOFFS.vietlottsms.scheme, 'vietlottsms://');
+  assert.equal(APP_HANDOFFS.vietlottsms.deepLink, 'vietlottsms://');
+  assert.equal(APP_HANDOFFS.vietlottsms.fallbackUrl, 'https://vietlottsms.vn');
+
+  assert.equal(APP_HANDOFFS.momo.scheme, 'momo://');
+  assert.equal(APP_HANDOFFS.momo.deepLink, 'momo://');
+  assert.equal(APP_HANDOFFS.momo.fallbackUrl, 'https://momo.vn');
+
+  // 2. Verify link generation logic across all games and payment options
+  for (const game of games) {
+    // Option: other / default (Vietlott SMS)
+    const sms = getAppHandoff(game, false);
+    assert.equal(sms.target, 'vietlottsms');
+    assert.equal(sms.appName, 'Vietlott SMS');
+    assert.equal(sms.scheme, 'vietlottsms://');
+    assert.equal(sms.deepLink, 'vietlottsms://');
+    assert.equal(sms.fallbackUrl, 'https://vietlottsms.vn');
+
+    // Option: MoMo
+    const momo = getAppHandoff(game, true);
+    assert.equal(momo.target, 'momo');
+    assert.equal(momo.appName, 'MoMo');
+    assert.equal(momo.scheme, 'momo://');
+    assert.equal(momo.deepLink, 'momo://');
+    assert.equal(momo.fallbackUrl, 'https://momo.vn');
+
+    // Verify object parameter signature
+    assert.equal(getAppHandoff({ game, momo: false }).target, 'vietlottsms');
+    assert.equal(getAppHandoff({ game, momo: true }).target, 'momo');
+  }
+
+  // Verify boolean-only parameter signature
+  assert.equal(getAppHandoff(false).target, 'vietlottsms');
+  assert.equal(getAppHandoff(true).target, 'momo');
+
+  // 3. Verify structured howToSteps generation with deep links and fallback targets
+  const dummySlot = {
+    game: 'power655' as const,
+    date: '2026-11-10',
+    ti: 0,
+    drawAt: msFromVN('2026-11-10', 18),
+    closeAt: msFromVN('2026-11-10', 17, 45),
+    key: '2026-11-10',
+    expectedId: 1422,
+  };
+
+  const stepsPower = howToSteps({
+    game: 'power655',
+    slot: dummySlot,
+    pick: { nums: [5, 14, 27, 28, 33, 36] },
+  });
+  assert.equal(stepsPower.length, 4);
+  assert.ok(stepsPower[0].links && stepsPower[0].links.length === 2);
+  assert.deepEqual(stepsPower[0].links[0], {
+    target: 'vietlottsms',
+    label: 'Vietlott SMS',
+    scheme: 'vietlottsms://',
+    deepLink: 'vietlottsms://',
+    fallbackUrl: 'https://vietlottsms.vn',
+  });
+  assert.deepEqual(stepsPower[0].links[1], {
+    target: 'momo',
+    label: 'MoMo',
+    scheme: 'momo://',
+    deepLink: 'momo://',
+    fallbackUrl: 'https://momo.vn',
+  });
+  assert.ok(stepsPower[1].text.includes('Power 6/55'));
+  assert.ok(stepsPower[1].text.includes('05 14 27 28 33 36'));
+
+  // Test Bingo18 structured steps
+  const stepsBingo = howToSteps({
+    game: 'bingo18',
+    slot: { ...dummySlot, game: 'bingo18', expectedId: 195112 },
+    pick: { bet: { type: 'one', num: 6 } },
+  });
+  assert.ok(stepsBingo[0].links && stepsBingo[0].links.length === 2);
+  assert.ok(stepsBingo[1].text.includes('Bingo18'));
+  assert.ok(stepsBingo[1].text.includes('1 số trùng'));
+  assert.ok(stepsBingo[2].text.includes('#195112'));
+
+  // Test Lotto 5/35 structured steps
+  const stepsLotto = howToSteps({
+    game: 'lotto535',
+    slot: { ...dummySlot, game: 'lotto535' },
+    pick: { nums: [3, 21, 27, 29, 30], special: 8 },
+  });
+  assert.ok(stepsLotto[1].text.includes('Lotto 5/35'));
+  assert.ok(stepsLotto[1].text.includes('08'));
+
+  // Test Max 3D Pro structured steps
+  const stepsMaxPro = howToSteps({
+    game: 'max3dpro',
+    slot: { ...dummySlot, game: 'max3dpro' },
+    pick: { a: '150', b: '317' },
+  });
+  assert.ok(stepsMaxPro[1].text.includes('Max 3D Pro'));
+  assert.ok(
+    stepsMaxPro[1].text.includes('150') && stepsMaxPro[1].text.includes('317'),
+  );
+
+  // 4. Verify app/page.tsx integration of BuyForm handoff button and HowTo interactive links
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const pageSource = fs.readFileSync(path.resolve('app/page.tsx'), 'utf-8');
+
+  assert.ok(
+    pageSource.includes('app-handoff'),
+    'BuyForm contains app-handoff class',
+  );
+  assert.ok(
+    pageSource.includes('getAppHandoff(game, momo)'),
+    'BuyForm queries getAppHandoff with game and momo',
+  );
+  assert.ok(
+    pageSource.includes('handleAppLaunch'),
+    'app/page.tsx implements handleAppLaunch',
+  );
+  assert.ok(
+    pageSource.includes('renderHowToStep'),
+    'app/page.tsx implements renderHowToStep for interactive links',
+  );
+});
+
+test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and error propagation', async () => {
+  const { fetchHistoricalDraws } = await import('./app.ts');
+
+  type MockQueryCall = {
+    table: string;
+    fields: string;
+    options?: { count?: string };
+    filters: Array<{ col: string; op: string; val: any }>;
+    order?: { col: string; ascending: boolean };
+    range: [number, number];
+  };
+
+  function createMockSupabase(
+    handler: (call: MockQueryCall) => {
+      data: any[] | null;
+      count?: number | null;
+      error?: { message: string } | null;
+    },
+  ) {
+    const calls: MockQueryCall[] = [];
+    return {
+      calls,
+      client: {
+        from(table: string) {
+          return {
+            select(fields: string, options?: { count?: string }) {
+              const filters: Array<{ col: string; op: string; val: any }> = [];
+              let orderSpec: { col: string; ascending: boolean } | undefined;
+              const builder = {
+                eq(col: string, val: any) {
+                  filters.push({ col, op: 'eq', val });
+                  return builder;
+                },
+                neq(col: string, val: any) {
+                  filters.push({ col, op: 'neq', val });
+                  return builder;
+                },
+                order(col: string, opts: { ascending: boolean }) {
+                  orderSpec = { col, ascending: opts.ascending };
+                  return builder;
+                },
+                async range(from: number, to: number) {
+                  const call: MockQueryCall = {
+                    table,
+                    fields,
+                    options,
+                    filters,
+                    order: orderSpec,
+                    range: [from, to],
+                  };
+                  calls.push(call);
+                  return handler(call);
+                },
+              };
+              return builder;
+            },
+          };
+        },
+      },
+    };
+  }
+
+  const makeDrawRow = (id: number) => ({
+    draw_id: id,
+    draw_date: '2026-11-10',
+    draw_at: '2026-11-10T11:00:00Z',
+    numbers: [1, 2, 3, 4, 5, 6],
+    prizes: [],
+  });
+
+  // 1. Single page: count <= 1,000 returns first page immediately
+  {
+    const mock = createMockSupabase((call) => {
+      assert.equal(call.table, 'vietlott_draws');
+      assert.deepEqual(call.options, { count: 'exact' });
+      assert.deepEqual(call.range, [0, 999]);
+      return {
+        data: Array.from({ length: 500 }, (_, i) => makeDrawRow(500 - i)),
+        count: 500,
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    assert.equal(draws.length, 500);
+    assert.equal(mock.calls.length, 1, 'Only 1 query issued for <= 1,000 rows');
+    assert.equal(draws[0].draw_id, 500);
+    assert.equal(draws[499].draw_id, 1);
+    assert.equal(typeof draws[0].draw_at, 'number');
+  }
+
+  // 2. Single page edge case: fewer than 1,000 rows returned or count is null
+  {
+    const mock = createMockSupabase(() => ({
+      data: Array.from({ length: 150 }, (_, i) => makeDrawRow(150 - i)),
+      count: null,
+      error: null,
+    }));
+
+    const draws = await fetchHistoricalDraws('mega645', mock.client as any);
+    assert.equal(draws.length, 150);
+    assert.equal(
+      mock.calls.length,
+      1,
+      'Returns immediately when count is null',
+    );
+  }
+
+  // 3. Multi-page parallel retrieval (e.g. 2,500 draws)
+  {
+    const mock = createMockSupabase((call) => {
+      const [from, to] = call.range;
+      if (from === 0) {
+        assert.deepEqual(call.options, { count: 'exact' });
+        return {
+          data: Array.from({ length: 1000 }, (_, i) =>
+            makeDrawRow(2500 - (from + i)),
+          ),
+          count: 2500,
+          error: null,
+        };
+      }
+      const count = to - from + 1;
+      return {
+        data: Array.from({ length: count }, (_, i) =>
+          makeDrawRow(2500 - (from + i)),
+        ),
+        count: 2500,
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    assert.equal(draws.length, 2500);
+    assert.equal(
+      mock.calls.length,
+      3,
+      'Total 3 queries: 0-999, 1000-1999, 2000-2499',
+    );
+    assert.deepEqual(mock.calls[0].range, [0, 999]);
+    assert.deepEqual(mock.calls[1].range, [1000, 1999]);
+    assert.deepEqual(mock.calls[2].range, [2000, 2499]);
+    // Sorting order preserved descending
+    assert.equal(draws[0].draw_id, 2500);
+    assert.equal(draws[999].draw_id, 1501);
+    assert.equal(draws[1000].draw_id, 1500);
+    assert.equal(draws[2499].draw_id, 1);
+    assert.ok(
+      draws.every((d, i) => i === 0 || draws[i - 1].draw_id > d.draw_id),
+    );
+  }
+
+  // 4. Bingo18 capping at 5,000 draws and index 4,999
+  {
+    const mock = createMockSupabase((call) => {
+      const [from, to] = call.range;
+      const count = to - from + 1;
+      return {
+        data: Array.from({ length: count }, (_, i) =>
+          makeDrawRow(12000 - (from + i)),
+        ),
+        count: 12000, // Total rows in database
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('bingo18', mock.client as any);
+    assert.equal(draws.length, 5000, 'Bingo18 capped at 5,000 draws');
+    // Total 5 calls: 0-999, 1000-1999, 2000-2999, 3000-3999, 4000-4999
+    assert.equal(mock.calls.length, 5);
+    const ranges = mock.calls.map((c) => c.range);
+    assert.deepEqual(ranges, [
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+      [3000, 3999],
+      [4000, 4999],
+    ]);
+    assert.ok(
+      ranges.every(([, to]) => to <= 4999),
+      'Requests capped at index 4,999',
+    );
+    assert.equal(draws[0].draw_id, 12000);
+    assert.equal(draws[4999].draw_id, 7001);
+  }
+
+  // 5. Error propagation: initial query failure
+  {
+    const mock = createMockSupabase(() => ({
+      data: null,
+      count: null,
+      error: { message: 'Database connection failed' },
+    }));
+
+    await assert.rejects(
+      async () => {
+        await fetchHistoricalDraws('power655', mock.client as any);
+      },
+      { message: 'Database connection failed' },
+    );
+  }
+
+  // 6. Error propagation: concurrent slice query failure rejects entire batch
+  {
+    const mock = createMockSupabase((call) => {
+      const [from] = call.range;
+      if (from === 0) {
+        return {
+          data: Array.from({ length: 1000 }, (_, i) => makeDrawRow(3000 - i)),
+          count: 3000,
+          error: null,
+        };
+      }
+      if (from === 2000) {
+        return {
+          data: null,
+          error: { message: 'Slice timeout at offset 2000' },
+        };
+      }
+      return {
+        data: Array.from({ length: 1000 }, (_, i) =>
+          makeDrawRow(2000 - (from - 1000 + i)),
+        ),
+        count: 3000,
+        error: null,
+      };
+    });
+
+    await assert.rejects(
+      async () => {
+        await fetchHistoricalDraws('power655', mock.client as any);
+      },
+      { message: 'Slice timeout at offset 2000' },
+    );
+  }
+
+  // 7. Verify check.tsx wiring
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const checkSource = fs.readFileSync(
+      path.resolve('app/ket-qua/check.tsx'),
+      'utf-8',
+    );
+    assert.ok(
+      checkSource.includes('fetchHistoricalDraws'),
+      'check.tsx imports and calls fetchHistoricalDraws',
+    );
+    assert.ok(
+      !checkSource.includes('for (let from = 0; ; from += 1000)'),
+      'check.tsx no longer has sequential pagination loop',
+    );
+  }
+});
+
 function setupMockSupabase(options: {
   user?: any;
   settingsRow?: any;
