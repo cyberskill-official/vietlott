@@ -17,6 +17,14 @@ export const GAMES: Record<Exclude<GameCode, 'bingo18'>, DrawGame> & {
   bingo18: { name: 'Bingo18', perDay: 159, firstMin: 6 * 60 + 6, stepMin: 6, cutoffMin: 1, stake: 10000, rtp: 0.5694, refDate: '2026-11-07', refFirstId: 194944 },
 };
 export const GAME_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
+export const GAME_START_DATES: Record<Exclude<GameCode, 'max3dplus'>, string> = {
+  power655: '2017-08-01',
+  mega645: '2016-07-20',
+  lotto535: '2025-06-29',
+  max3d: '2019-04-22',
+  max3dpro: '2021-09-14',
+  bingo18: '2022-06-24',
+};
 export const dataGameOf = (g: GameCode) => (g === 'max3dplus' ? 'max3d' : g);
 
 const VN_OFF = 7 * 3600_000;

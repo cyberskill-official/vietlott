@@ -650,6 +650,10 @@ a.btn { text-decoration: none; }
 .check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
 .check__verdict { margin: 0; font-weight: 600; }
 .check__verdict.is-win { color: var(--color-success); }
+/* Kết quả: inline search control bar for draw ID and date picker */
+.draws__search { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
+.draws__search .field { flex: 0 1 12rem; }
+.draws__search .btn { align-self: end; }
 @media (max-width: 48rem) {
   .check__lookup { display: grid; grid-template-columns: 1fr; gap: var(--space-xs); }
   .check__lookup .field { flex: 1 1 100%; }
@@ -657,6 +661,9 @@ a.btn { text-decoration: none; }
   .check__nums, .check__btns { grid-column: 1 / -1; }
   .check__btns .btn { flex: 1; }
   .check__row { grid-template-columns: 1fr; gap: 4px; }
+  .draws__search { display: grid; grid-template-columns: 1fr; gap: var(--space-xs); }
+  .draws__search .field { flex: 1 1 100%; }
+  .draws__search .btn { width: 100%; }
 }
 /* Nếu chơi 1 năm: the usual money back, a bar of where 9 in 10 years land against break-even */
 .sim__body { display: grid; gap: var(--space-xs); padding-top: var(--space-2xs); max-width: 40rem; }

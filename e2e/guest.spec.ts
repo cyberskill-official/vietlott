@@ -112,3 +112,70 @@ test('Dò vé: historical lookup controls for date and draw ID', async ({ page }
   await expect(page.locator('.notice.is-error')).toBeVisible();
   await expect(page.locator('.notice.is-error')).toContainText('Không tìm thấy kỳ quay #99999999');
 });
+
+test('Kết quả: search controls filter by draw ID, date, clear filters, and handle empty state', async ({ page }) => {
+  await page.goto('/ket-qua');
+  const searchBar = page.locator('.draws__search');
+  await expect(searchBar).toBeVisible();
+
+  const drawIdInput = searchBar.locator('input[type="number"]');
+  const dateInput = searchBar.locator('input[type="date"]');
+  const clearBtn = searchBar.getByRole('button', { name: 'Xóa bộ lọc' });
+
+  await expect(drawIdInput).toBeVisible();
+  await expect(dateInput).toBeVisible();
+  await expect(clearBtn).toBeVisible();
+
+  // Date picker bounds: min is game operational history, max is today
+  const minDate = await dateInput.getAttribute('min');
+  const maxDate = await dateInput.getAttribute('max');
+  expect(minDate).toBe('2017-08-01'); // Power 6/55 start date
+  expect(maxDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+  // 1. Direct draw ID verification
+  await drawIdInput.fill('1420');
+  const rows = page.locator('.draws > li');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('#01420');
+
+  // 2. Non-existent draw ID displays empty state message with instructions
+  await drawIdInput.fill('99999999');
+  await expect(page.locator('.notice.is-error')).toBeVisible();
+  await expect(page.locator('.notice.is-error')).toContainText('Không tìm thấy kỳ quay #99999999');
+  await expect(page.locator('.notice.is-error')).toContainText('Vui lòng kiểm tra lại số kỳ trên vé');
+
+  // 3. Clear button resets active filters and restores latest 30 draws
+  await clearBtn.click();
+  await expect(drawIdInput).toHaveValue('');
+  await expect(dateInput).toHaveValue('');
+  await expect(page.locator('.draws > li').nth(20)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Xem thêm 30 kỳ/ })).toBeVisible();
+
+  // 4. Switching game chip clears filters and updates operational minDate
+  await drawIdInput.fill('1420');
+  await expect(drawIdInput).toHaveValue('1420');
+  await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
+  await expect(drawIdInput).toHaveValue('');
+  const megaMinDate = await dateInput.getAttribute('min');
+  expect(megaMinDate).toBe('2016-07-20'); // Mega 6/45 start date
+});
+
+test('capture search controls screenshots', async ({ page }) => {
+  await page.goto('/ket-qua');
+  const searchBar = page.locator('.draws__search');
+  await expect(searchBar).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: '/tmp/draw_search_controls.png' });
+
+  // Filter by Draw ID 1420
+  await searchBar.locator('input[type="number"]').fill('1420');
+  await expect(page.locator('.draws > li').first()).toContainText('#01420');
+  await page.screenshot({ path: '/tmp/draw_search_filtered.png' });
+
+  // Filter by non-existent draw ID 99999999
+  await searchBar.locator('input[type="number"]').fill('99999999');
+  await expect(page.locator('.notice.is-error')).toBeVisible();
+  await page.screenshot({ path: '/tmp/draw_search_empty_state.png' });
+});
+
+

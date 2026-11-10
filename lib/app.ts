@@ -1,10 +1,10 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
-import { GAMES, GAME_ORDER, addDays, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
+import { GAMES, GAME_ORDER, GAME_START_DATES, addDays, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 import { expectedReturn, suggestPlan, plannedSlots, settingsFor, gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type Jackpots, type Market, type PlanSettings, type SettingsHistory, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot } from './planner.ts';
 
-export { gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot };
+export { GAME_START_DATES, gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot };
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
