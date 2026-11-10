@@ -47,6 +47,9 @@ Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, 
 ```bash
 set -a; . ./.env.local; set +a
 npm run dev                              # web app on http://localhost:3000
+npm run lint                             # static analysis: Biome (TS/JS) and Ruff (Python)
+npm run format                           # format files: Biome and Ruff
+npm run check                            # check format and lint: Biome and Ruff
 npm test                                 # picks, schedule, planner, ledger, prizes, state machines
 npm run e2e                              # browser tests (Playwright): a signed-out visitor on phone and desktop, prod build
 python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
@@ -223,7 +226,7 @@ Each has one function or type that answers "what state is this in now?". Change 
     anon key and reads through `vietlott_calendar(token)` (security definer: plan settings and the newest jackpots,
     nothing else). Calendar apps re-read it every few hours.
 - **Branch and pull request checks** (`checks.yml`): runs on pushes to `main`, pull requests, and manual dispatch.
-  Verifies unit tests, types, standalone production build (`npm run build`), crawler and reminder selftests, then `npm run e2e`
+  Verifies Biome lint (`npm run lint:ts`), unit tests, types, standalone production build (`npm run build`), Ruff lint (`npm run lint:py`), crawler and reminder selftests, then `npm run e2e`
   against a production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). Top-level concurrency cancels superseded
   pull request runs while ensuring `main` runs never cancel in progress (`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`).
   No signed-in flows: a test account in the live project would show up in shared numbers.

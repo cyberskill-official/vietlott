@@ -6,7 +6,21 @@
     "build": "next build",
     "start": "next start",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/*.test.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "lint": "npm run lint:ts && npm run lint:py",
+    "lint:ts": "biome lint app lib scripts e2e",
+    "lint:py": "ruff check crawler",
+    "format": "npm run format:ts && npm run format:py",
+    "format:ts": "biome format --write app lib scripts e2e",
+    "format:py": "ruff format crawler",
+    "check": "npm run check:ts && npm run check:py",
+    "check:ts": "biome check app lib scripts e2e",
+    "check:py": "ruff check crawler",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,json}": "biome check --no-errors-on-unmatched",
+    "crawler/**/*.py": "ruff check"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
@@ -15,9 +29,12 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.6",
     "@playwright/test": "^1.65.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
     "typescript": "^7.0.2"
   }
 }
