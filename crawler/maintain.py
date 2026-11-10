@@ -24,7 +24,7 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
 
 
 # Columns dropped since older backups were taken (Hội, the fee and cap settings): left out on restore, or the upsert fails.
-GONE = {'tickets': ('pool_id',), 'settings': ('fee_pct', 'jackpot_cap')}
+GONE = {'tickets': ('pool_id',), 'settings': ('jackpot_cap',)}
 
 
 def email(subject, body):

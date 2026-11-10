@@ -13,10 +13,10 @@ import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, filterTi
 
 const PAGE_SIZE = 20;
 const TICKET_GAMES: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplus', 'max3dpro', 'bingo18'];
-const STATUS_FILTERS: { id: TicketStatusFilter; label: string; ariaLabel: string }[] = [
+export const STATUS_FILTERS: { id: TicketStatusFilter; label: string; ariaLabel: string }[] = [
   { id: 'all', label: 'Tất cả', ariaLabel: 'Tất cả trạng thái' },
   { id: 'won', label: 'Trúng thưởng', ariaLabel: 'Vé trúng thưởng' },
-  { id: 'open', label: 'Chờ quay', ariaLabel: 'Vé chờ quay' },
+  { id: 'open', label: 'Chờ quay', ariaLabel: 'Vé chờ quay hoặc chờ kết quả' },
   { id: 'settled', label: 'Đã có kết quả', ariaLabel: 'Vé đã có kết quả' },
 ];
 

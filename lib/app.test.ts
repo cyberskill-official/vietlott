@@ -199,6 +199,29 @@ test('icsFeed: one event per day with tickets, none on a break', async () => {
   assert.ok(!paused.includes('T20261113') && !paused.includes(':20261113T') && paused.includes(':20261114T'));
 });
 
+test('icsFeed: non-zero fee parameter reserves fee margin and matches planned ticket count', async () => {
+  const { icsFeed } = await import('./app.ts');
+  const { suggestPlan } = await import('./planner.ts');
+  const startOfMonth = Date.UTC(2026, 10, 1, 0); // 2026-11-01
+  const rowWithFee = {
+    buy_time: '17:30:00',
+    reminder_min: 15,
+    pause_until: null,
+    budget: 1_000_000,
+    fee_pct: 3,
+    plan: suggestPlan('return', 1_000_000),
+    run: null,
+    salt: 'VF-2026',
+    avoid_popular: true,
+    signal: null,
+  };
+  const ics = icsFeed(rowWithFee, startOfMonth, 30);
+  const totalTickets = [...ics.matchAll(/SUMMARY:Mua (\d+) vé Vietlott/g)].reduce((acc, m) => acc + Number(m[1]), 0);
+  assert.equal(totalTickets, 97);
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /END:VCALENDAR/);
+});
+
 test('claims: won tickets still to be claimed, with the days left of the 60', async () => {
   const { claims } = await import('./app.ts');
   const t = (id: string, fee: number, actual: number | null = null) => ({ id, game: 'max3d', draw_key: '2026-10-01', draw_date: '2026-10-01', draw_ti: 0, draw_id: 1, draw_at: '2026-10-01T11:00:00Z', pick: { num: '123' }, method: '', stake: 10000, fee, confirmed_at: '', actual_won: actual }) as any;
@@ -302,4 +325,98 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
   const batch3 = allMatching.slice(0, 60);
   assert.equal(batch3.length, 45);
   assert.ok(batch3.length >= allMatching.length); // load more button hidden
+});
+
+test('filterTickets: inclusive open status predicate covers all 5 lifecycle states across 4 filter tabs', async () => {
+  const { filterTickets } = await import('./app.ts');
+  const makeTk = (id: string, game: any, status: any, label: string | null = null): LedgerRow => ({
+    kind: 'ticket',
+    at: Date.now(),
+    status,
+    label,
+    got: label && label !== 'Không trúng' ? 50_000 : 0,
+    t: { id, game, draw_key: id, draw_date: '2026-11-10', draw_ti: 0, draw_id: 1, draw_at: '', pick: {} as any, method: '', stake: 10000, fee: 0, confirmed_at: '', actual_won: null },
+  });
+  const skippedRow: LedgerRow = { kind: 'skipped', at: Date.now(), game: 'mega645', slot: {} as any };
+
+  const rows: LedgerRow[] = [
+    makeTk('tk_open', 'mega645', 'open', null),
+    makeTk('tk_unverified', 'mega645', 'unverified', null),
+    makeTk('tk_conflict', 'power655', 'conflict', null),
+    makeTk('tk_provisional_won', 'mega645', 'provisional', 'Giải Nhất'),
+    makeTk('tk_provisional_lost', 'power655', 'provisional', 'Không trúng'),
+    makeTk('tk_settled_won', 'mega645', 'settled', 'Giải Ba'),
+    makeTk('tk_settled_lost', 'power655', 'settled', 'Không trúng'),
+    makeTk('tk_settled_unlabeled', 'max3d', 'settled', null),
+    skippedRow,
+  ];
+
+  // 1. "Tất cả" ('all') displays all 8 tickets across all 5 lifecycle states; excludes skipped
+  const allTab = filterTickets(rows, 'all', 'all');
+  assert.equal(allTab.length, 8);
+  assert.deepEqual(allTab.map((r) => r.t.id).sort(), [
+    'tk_conflict',
+    'tk_open',
+    'tk_provisional_lost',
+    'tk_provisional_won',
+    'tk_settled_lost',
+    'tk_settled_unlabeled',
+    'tk_settled_won',
+    'tk_unverified',
+  ]);
+
+  // 2. "Chờ quay" ('open') displays non-settled tickets: open, unverified, conflict
+  const openTab = filterTickets(rows, 'all', 'open');
+  assert.equal(openTab.length, 3);
+  assert.deepEqual(openTab.map((r) => r.t.id).sort(), ['tk_conflict', 'tk_open', 'tk_unverified']);
+  assert.ok(openTab.every((r) => r.status === 'open' || r.status === 'unverified' || r.status === 'conflict'));
+
+  // 3. "Đã có kết quả" ('settled') displays only settled and provisional tickets
+  const settledTab = filterTickets(rows, 'all', 'settled');
+  assert.equal(settledTab.length, 5);
+  assert.deepEqual(settledTab.map((r) => r.t.id).sort(), [
+    'tk_provisional_lost',
+    'tk_provisional_won',
+    'tk_settled_lost',
+    'tk_settled_unlabeled',
+    'tk_settled_won',
+  ]);
+  assert.ok(settledTab.every((r) => r.status === 'settled' || r.status === 'provisional'));
+
+  // 4. "Trúng thưởng" ('won') displays only confirmed or provisional winning tickets
+  const wonTab = filterTickets(rows, 'all', 'won');
+  assert.equal(wonTab.length, 2);
+  assert.deepEqual(wonTab.map((r) => r.t.id).sort(), ['tk_provisional_won', 'tk_settled_won']);
+
+  // 5. In-flight draw transition: when draw passes, ticket transitions from 'open' to 'unverified'
+  // and stays visible in the 'open' ("Chờ quay") filter tab
+  const ticketBeforeDraw = makeTk('in_flight', 'mega645', 'open', null);
+  const ticketAfterDraw = makeTk('in_flight', 'mega645', 'unverified', null);
+  const beforeOpen = filterTickets([ticketBeforeDraw], 'all', 'open');
+  const afterOpen = filterTickets([ticketAfterDraw], 'all', 'open');
+  assert.equal(beforeOpen.length, 1);
+  assert.equal(afterOpen.length, 1);
+  assert.equal(beforeOpen[0].t.id, afterOpen[0].t.id);
+
+  // 6. Faceted filtering by game with inclusive open predicate
+  const megaOpen = filterTickets(rows, 'mega645', 'open');
+  assert.equal(megaOpen.length, 2);
+  assert.deepEqual(megaOpen.map((r) => r.t.id).sort(), ['tk_open', 'tk_unverified']);
+
+  const powerOpen = filterTickets(rows, 'power655', 'open');
+  assert.equal(powerOpen.length, 1);
+  assert.equal(powerOpen[0].t.id, 'tk_conflict');
+
+  // 7. Verify STATUS_FILTERS configuration in app/ket-qua/mine.tsx
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const mineSource = fs.readFileSync(path.resolve('app/ket-qua/mine.tsx'), 'utf-8');
+  assert.ok(mineSource.includes("{ id: 'all', label: 'Tất cả'"), 'All filter chip is present');
+  assert.ok(mineSource.includes("{ id: 'won', label: 'Trúng thưởng'"), 'Won filter chip is present');
+  assert.ok(mineSource.includes("{ id: 'open', label: 'Chờ quay'"), 'Open filter chip is present');
+  assert.ok(mineSource.includes("{ id: 'settled', label: 'Đã có kết quả'"), 'Settled filter chip is present');
+  assert.ok(
+    mineSource.includes("ariaLabel: 'Vé chờ quay hoặc chờ kết quả'"),
+    'Open filter chip ariaLabel indicates tickets awaiting draw or results'
+  );
 });
