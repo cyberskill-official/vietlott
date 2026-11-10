@@ -295,7 +295,7 @@ test('expected return: after tax, jackpot sharing, split days', async () => {
     0.1345 + (0.9 * 45e9 * 0.95 + 0.9 * 3e9 * 6 * 0.9) / 28_989_675 / 10000,
     0.02,
   );
-  near(expectedReturn('max3dpro', { boost: { max3dpro: 1.109 } }), 0.551, 1e-9);
+  near(expectedReturn('max3dpro', null), 0.551, 1e-9);
   near(expectedReturn('lotto535', null, true), 1.0, 1e-9);
   near(
     expectedReturn(
@@ -312,10 +312,7 @@ test('expected return: after tax, jackpot sharing, split days', async () => {
     1e-9,
   ); // Bingo18 "1 số"
   near(
-    returnFloor(
-      { budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN },
-      { boost: { max3dpro: 1.109 } },
-    ),
+    returnFloor({ budget: 1, buyTime: '17:30', plan: DEFAULT_PLAN }, null),
     0.5694,
     1e-9,
   );
