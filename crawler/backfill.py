@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""One-off backfill of the web sources (a draw is 'verified' only when a web source agrees).
+"""One-off backfill of the web sources (a draw is 'verified' only when >= 2 sources agree, including a web source).
 For each non-Bingo game, walks every scheduled draw date from the game's first draw to today (newest first), fetches the
-per-date page of xskt.com.vn (html:xskt) and ketquadientoan.com (html:kqdt, 5 draws per page), stores them in
-vietlott_draw_sources, then re-runs consensus() over ALL stored sources of the game and rewrites vietlott_draws
-(status/note, plus prizes/jackpot where a page gives them). Resumable: a date already stored for a source is skipped.
+per-date page of xosominhngoc.net.vn (html:minhngoc), ketquadientoan.com (html:kqdt, 5 draws per page) and xskt.com.vn
+(html:xskt), stores them in vietlott_draw_sources, then re-runs consensus() over ALL stored sources of the game and rewrites
+vietlott_draws (status/note, plus prizes/jackpot where a page gives them). Resumable: a date already stored for a source is skipped.
   set -a; . ./.env.local; set +a
   python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
 ~1 request/s with a descriptive User-Agent, one retry on 5xx / network errors. Pages with no draw for the asked date
 (holidays, the 2021 suspension) are listed in the report, never invented."""
 import argparse, collections, datetime, hashlib, json, os, sys, time
 import requests
-from crawl import FIRST_DRAW, VN, WEB_UA, WEEKDAYS, Supa, consensus, draw_time, kqdt_url, parse_kqdt, parse_xskt, xskt_url
+from crawl import FIRST_DRAW, VN, WEB_UA, WEEKDAYS, Supa, consensus, draw_time, kqdt_url, minhngoc_url, parse_kqdt, parse_minhngoc, parse_xskt, xskt_url
 
 GAMES = ['lotto535', 'max3dpro', 'max3d', 'power655', 'mega645']
 _last = 0.0
@@ -36,10 +36,10 @@ def backfill_source(db, game, src, dates, rep):
     today = datetime.datetime.now(VN).date(); stat = rep[src] = {'requests': 0, 'rows': 0, 'no_draw': [], 'failed': []}; extras = {}
     for d in dates:  # newest first: a kqdt page also covers the 4 draws before it, so those dates get skipped
         if seen[d.isoformat()] >= per_day and d < today: continue
-        r = get(xskt_url(game, d) if src == 'html:xskt' else kqdt_url(game, d)); stat['requests'] += 1
+        r = get(xskt_url(game, d) if src == 'html:xskt' else minhngoc_url(game, d) if src == 'html:minhngoc' else kqdt_url(game, d)); stat['requests'] += 1
         if r is None or r.status_code != 200:
             stat['failed'].append(f'{d} http {r.status_code if r else "error"}'); continue
-        got = parse_xskt(game, r.text)[0] if src == 'html:xskt' else parse_kqdt(game, r.text)
+        got = parse_xskt(game, r.text)[0] if src == 'html:xskt' else parse_minhngoc(game, r.text) if src == 'html:minhngoc' else parse_kqdt(game, r.text)
         rows = []
         for did, o in got.items():
             if o['date'].weekday() not in WEEKDAYS[game] or o['date'] < FIRST_DRAW[game]: continue
@@ -82,7 +82,7 @@ def main():
         dates = [d for d in (start + datetime.timedelta(days=i) for i in range((today - start).days + 1)) if d.weekday() in WEEKDAYS[game]][::-1]
         print(f'{game}: {len(dates)} draw dates {start}..{today}', flush=True)
         if not a.no_fetch:
-            for src in ('html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins (same as crawl.run)
+            for src in ('html:minhngoc', 'html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins (same as crawl.run)
                 for did, ex in backfill_source(db, game, src, dates, rep).items(): extras[did] = {**extras.get(did, {}), **ex}
         reconcile(db, game, extras, rep)
         if a.report: json.dump(report, open(a.report, 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)

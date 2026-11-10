@@ -123,9 +123,10 @@ Each has one function or type that answers "what state is this in now?". Change 
   run the same deletes for that owner.
 
 ## Results and sources
-- **Sources**: three GitHub mirrors of vietlott.vn, plus four web sources independent of them: `html:xskt`
-  (xskt.com.vn) and `html:kqdt` (ketquadientoan.com) for Power, Mega, Lotto 5/35, Max 3D and Max 3D Pro; and
-  `html:minhngoc` (xosominhngoc.net.vn, all 159 draws/day) and `html:minhchinh` (minhchinh.com, 15 latest and per-draw
+- **Online web sources**: four independent web sources (GitHub mirrors were retired in 11/2026 after cross-checking the
+  entire history against the web sources): `html:xskt` (xskt.com.vn), `html:kqdt` (ketquadientoan.com) and
+  `html:minhngoc` (xosominhngoc.net.vn) for Power, Mega, Lotto 5/35, Max 3D and Max 3D Pro; and `html:minhngoc` (all 159
+  draws/day) plus `html:minhchinh` (minhchinh.com: 15 latest, `/ajax/?view=ketqua&id=bingo18&page=P` and per-draw
   `/kqxs-bingo18-ky-<id>`) for live Bingo18 results. The parsers drop malformed blocks (and verify Bingo18's printed sum
   against the 3 dice) rather than fix them (fixtures in `crawler/fixtures/`).
 - **Consensus** (`consensus()`):
@@ -135,8 +136,8 @@ Each has one function or type that answers "what state is this in now?". Change 
   - Stored sources vote together with fresh ones, so re-reading never downgrades a verified draw.
 - **Players never see sources or verification status**: Kết quả shows the numbers, or "đang kiểm tra" for a conflict.
   Typing results by hand was removed from the app in 11/2026. Manual rows already stored still vote, and backups carry them.
-- **Backfill**: the whole history was backfilled from both web sites once, on 2026-11-08 (`crawler/backfill.py`,
-  resumable; `--no-fetch` only re-reconciles).
+- **Backfill**: the whole history was backfilled and cross-checked against the web sources (`crawler/backfill.py` and
+  `reconcile_online` in `crawler/crawl.py`, resumable; `--no-fetch` only re-reconciles).
 
 ## Planner rules
 - **Settings history** (`vietlott_settings_history`): each save records `{budget, buyTime, plan}` from that day. Each
