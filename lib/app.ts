@@ -375,15 +375,38 @@ export function missingDraws(g: Exclude<DataGame, 'bingo18'>, last: LastDraw | u
 }
 
 // ---- settings / backup / calendar
-export function icsText(s: { buyTime: string; email: string | null }, reminderMin: number) {
-  const [bh, bm] = s.buyTime.split(':').map(Number); const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+/** Copy to the clipboard; older or embedded browsers: select a hidden field and copy. False when neither worked. */
+export async function copyText(text: string) {
+  if (await navigator.clipboard?.writeText(text).then(() => true, () => false)) return true;
+  const f = Object.assign(document.createElement('textarea'), { value: text }); f.style.cssText = 'position:fixed;opacity:0'; document.body.append(f); f.select();
+  const ok = document.execCommand('copy'); f.remove(); return ok;
+}
+/** What vietlott_calendar(token) returns: one player's plan settings and the newest crawl's jackpots. */
+export type CalendarRow = { buy_time: string; reminder_min: number; pause_until: string | null; budget: number; plan: PlanSettings['plan'];
+  run: { at: string; jackpots: Jackpots; market: Market | null; signal: Signal | null } | null };
+const icsEsc = (v: string) => v.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
+/** The subscribed calendar (Thiết lập → "Lịch tự cập nhật"): one event per day of the next `days` with tickets in the
+ *  plan, at the buying time with the player's alarm, listing how many tickets of each game. Days on a break are left
+ *  out. Future draws are judged with the newest jackpots, like Lịch chơi; calendar apps re-read it every few hours. */
+export function icsFeed(c: CalendarRow, now: number, days = 14): string {
+  const from = vnDate(now), to = addDays(from, days - 1), buyTime = String(c.buy_time).slice(0, 5), [bh, bm] = buyTime.split(':').map(Number);
+  const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market, boost: boostOf(c.run.signal) } : null;
+  const byDay = new Map<string, { n: Partial<Record<GameCode, number>>; split: boolean }>();
+  for (const g of GAME_ORDER) for (const sl of plannedSlots(g, from, to, { budget: c.budget, buyTime, plan: c.plan }, jk)) {
+    if (sl.released || (c.pause_until && sl.date < c.pause_until)) continue;
+    const d = byDay.get(sl.date) ?? { n: {}, split: false }; d.n[g] = (d.n[g] ?? 0) + 1; d.split ||= !!sl.split; byDay.set(sl.date, d);
+  }
+  const stamp = new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Vietlott Fortune//VI', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Vietlott Fortune', 'X-WR-TIMEZONE:Asia/Ho_Chi_Minh',
-    'BEGIN:VEVENT', 'UID:vietlott-fortune-daily@vietlott-fortune', `DTSTAMP:${stamp}`, `DTSTART;TZID=Asia/Ho_Chi_Minh:20261108T${pad(bh)}${pad(bm)}00`, 'DURATION:PT15M', 'RRULE:FREQ=DAILY',
-    'SUMMARY:Mua vé Vietlott (xem Vietlott Fortune)', 'DESCRIPTION:Mở Vietlott Fortune\\, mua đúng các vé trong kế hoạch hôm nay rồi bấm “Tôi đã mua”. Các trò quay 18:00 hạn mua 17:45\; Lotto 5/35 quay 21:00 hạn mua 20:30.',
-    'URL:https://vietlott.cyberskill.world',
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Mua vé Vietlott', `TRIGGER:-PT${reminderMin}M`, 'END:VALARM'];
-  if (s.email) lines.push('BEGIN:VALARM', 'ACTION:EMAIL', 'SUMMARY:Mua vé Vietlott', 'DESCRIPTION:Mở Vietlott Fortune và mua các vé trong kế hoạch hôm nay.', `ATTENDEE:mailto:${s.email}`, `TRIGGER:-PT${reminderMin}M`, 'END:VALARM');
-  lines.push('END:VEVENT', 'END:VCALENDAR'); return lines.join('\r\n');
+    'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
+  for (const [date, d] of [...byDay].sort()) {
+    const total = Object.values(d.n).reduce((a, b) => a + b, 0), list = GAME_ORDER.filter((g) => d.n[g]).map((g) => `${GAMES[g].name}: ${d.n[g]} vé`).join('\n');
+    lines.push('BEGIN:VEVENT', `UID:vf-${date}@vietlott-fortune`, `DTSTAMP:${stamp}`, `DTSTART;TZID=Asia/Ho_Chi_Minh:${date.replace(/-/g, '')}T${pad(bh)}${pad(bm)}00`, 'DURATION:PT15M',
+      `SUMMARY:${icsEsc(`Mua ${total} vé Vietlott${d.split ? ' (Lotto chia giải)' : ''}`)}`,
+      `DESCRIPTION:${icsEsc(`${list}\nMở Vietlott Fortune để xem bộ số rồi bấm “Tôi đã mua”. Số vé có thể đổi theo jackpot mới.`)}`,
+      'URL:https://vietlott.cyberskill.world', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Mua vé Vietlott', `TRIGGER:-PT${c.reminder_min || 0}M`, 'END:VALARM', 'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR'); return lines.join('\r\n');
 }
 export function download(name: string, text: string, type: string) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);

@@ -218,3 +218,22 @@ test('simulateYear: the average money back matches Max 3D and Bingo18\'s known r
   const L = simulateYear({ lotto535: { n: 100, split: 100 } }, null, 400, 5);
   assert.ok(Math.abs(L.mean / L.spent - 1) < 0.15, `split-day lotto ≈ 100%: ${(L.mean / L.spent).toFixed(3)}`);
 });
+
+test('backtest: split days as the crawler finds them; tickets settle on the real draw at their time', async () => {
+  const { backtest, splitDays } = await import('./backtest.ts');
+  const { monthPlan, suggestPlan } = await import('./planner.ts');
+  const { derivePick } = await import('./picks.ts');
+  const { msFromVN } = await import('./schedule.ts');
+  const lot = (date: string, h: number, value: number, winners = 0) => ({ draw_id: 0, draw_date: date, draw_at: msFromVN(date, h, 0), numbers: [], prizes: [{ tier: 'J.pot', winners, value }] });
+  // 12.5 tỷ unwon at 21:00 on the 3rd → the 4th 21:00 shares out; 13:00 on the 4th is ordinary; a later crossing counts again
+  assert.deepEqual([...splitDays([lot('2026-10-03', 21, 12.5e9), lot('2026-10-04', 13, 12.6e9), lot('2026-10-04', 21, 12.7e9), lot('2026-10-05', 21, 6e9), lot('2026-10-09', 13, 12.1e9), lot('2026-10-10', 13, 12.2e9, 1)])], ['2026-10-04', '2026-10-10']);
+  // November 2025, Trúng nhỏ đều: only Max 3D draws exist; each draw's special prize is the Max 3D ticket of that day
+  const plan = monthPlan(2025, 11, { budget: 1_000_000, buyTime: '17:30', plan: suggestPlan('steady', 1_000_000) });
+  const m3 = plan.games.max3d!.slots.filter((s) => !s.released);
+  const draws = { max3d: m3.map((s, i) => ({ draw_id: i, draw_date: s.date, draw_at: s.drawAt, numbers: [derivePick('max3d', s.key, { salt: 'VF-BACKTEST', avoidPopular: true, hotUnit: null }) as any].map((p) => p.num).concat(Array(19).fill('999')) })) };
+  const r = backtest(draws, [[2025, 11]], ['steady'], 1_000_000, '17:30', null, null).results.steady;
+  const plus = plan.games.max3dplus!.slots.filter((s) => !s.released && m3.some((x) => x.drawAt === s.drawAt)).length;
+  assert.equal(r.tickets, m3.length + plus); assert.equal(r.spent, r.tickets * 10000);   // games with no draw data are left out
+  assert.ok(r.got >= m3.length * 1_000_000, `every Max 3D ticket wins the special prize: ${r.got}`);
+  assert.equal(r.best?.game === 'max3d' || r.best?.game === 'max3dplus', true);
+});

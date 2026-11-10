@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { GAMES, vnDate, vnParts } from '@/lib/schedule';
 import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, icsText, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
+import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';
 import { GoogleG } from '../icons';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
 import { InstallApp, PushToggle } from './push';
+import { CalendarLink } from './calendar';
 import { Icon } from '../icons';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
@@ -84,8 +85,7 @@ export default function SettingsPage() {
     const url = `${location.origin}/thiet-lap?ke-hoach=${planLink({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan }, st)}`;
     const text = `Kế hoạch chơi Vietlott của mình: tối đa ${fmtMoney(d!.budget)} mỗi tháng${st ? `, kiểu “${STRATEGIES.find((x) => x.st === st)!.name}”` : ''}. Mở link để dùng thử trên Vietlott Fortune:`;
     if (navigator.share) { try { await navigator.share({ title: 'Vietlott Fortune', text, url }); } catch { /* closed the sheet */ } return; }
-    let ok = await navigator.clipboard?.writeText(`${text} ${url}`).then(() => true, () => false);
-    if (!ok) { const f = Object.assign(document.createElement('textarea'), { value: `${text} ${url}` }); f.style.cssText = 'position:fixed;opacity:0'; document.body.append(f); f.select(); ok = document.execCommand('copy'); f.remove(); }
+    const ok = await copyText(`${text} ${url}`);
     say('plan', ok ? 'Đã chép link kế hoạch: dán vào Zalo hoặc tin nhắn để gửi.' : url, !ok);
   }
   async function apply() {
@@ -216,9 +216,8 @@ export default function SettingsPage() {
         </div>
         <div className="done" style={{ marginTop: 'var(--space-md)' }}>
           <button className="btn ghost" type="button" onClick={saveNotify}>Lưu</button>
-          <button className="btn ghost" type="button" onClick={() => download('vietlott-fortune-nhac-lich.ics', icsText(d, d.reminderMin), 'text/calendar')}><Icon name="download" />Thêm nhắc giờ mua vào lịch điện thoại</button>
         </div>
-        <p className="meta" style={{ marginTop: 'var(--space-xs)' }}>Tải tệp về rồi mở: lịch trên điện thoại (Google, Apple, Outlook) sẽ nhắc bạn mỗi ngày lúc {d.buyTime}, trước {d.reminderMin} phút.</p>
+        <CalendarLink owner={ctx.user!.id} />
         <InstallApp />
         <PushToggle />
         {note('notify')}
