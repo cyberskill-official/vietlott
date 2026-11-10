@@ -225,9 +225,11 @@ Each has one function or type that answers "what state is this in now?". Change 
     `vietlott_settings.calendar_token` (random uuid; "Đổi link" replaces it, "Tắt" clears it). The route has only the
     anon key and reads through `vietlott_calendar(token)` (security definer: plan settings and the newest jackpots,
     nothing else). Calendar apps re-read it every few hours.
-- **Pull request checks** (`checks.yml`): Biome lint (`npm run lint:ts`), unit tests, types, Ruff lint (`npm run lint:py`), crawler and reminder selftests, then `npm run e2e` against a
-  production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). No signed-in flows: a test account in the
-  live project would show up in shared numbers.
+- **Branch and pull request checks** (`checks.yml`): runs on pushes to `main`, pull requests, and manual dispatch.
+  Verifies Biome lint (`npm run lint:ts`), unit tests, types, standalone production build (`npm run build`), Ruff lint (`npm run lint:py`), crawler and reminder selftests, then `npm run e2e`
+  against a production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). Top-level concurrency cancels superseded
+  pull request runs while ensuring `main` runs never cancel in progress (`cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}`).
+  No signed-in flows: a test account in the live project would show up in shared numbers.
 - **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
   back; fails on any FAIL line. Needs the secret `SUPABASE_ACCESS_TOKEN` (a Supabase personal access token).
 - **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT: the buying reminder,
