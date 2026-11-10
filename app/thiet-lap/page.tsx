@@ -93,7 +93,7 @@ export default function SettingsPage() {
     say('plan', ok ? 'Đã chép link kế hoạch: dán vào Zalo hoặc tin nhắn để gửi.' : url, !ok);
   }
   async function apply() {
-    const { error } = await saveSettings({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan });
+    const { error } = await saveSettings({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan, feePct: d!.feePct });
     if (error) return say('plan', error.message, true);
     shared.current = null;
     try { await saveHistory(d!, vnDate(Date.now())); } catch (e) { return say('plan', (e as Error).message, true); }
@@ -168,7 +168,7 @@ export default function SettingsPage() {
               <li><span>Còn dư, không phải tiêu (mỗi kỳ chỉ mua 1 vé; jackpot nhỏ thì bỏ qua)</span><span className="num">{fmtMoney(spare)}</span></li>
               <li className="budget__sum"><span>Tổng số tiền tối đa</span><span className="num">{fmtMoney(d.budget)}</span></li>
             </ul>
-            <p className="meta">Kỳ vọng toán học mỗi 10.000 đ tiền vé nhận lại {fmtMoney(Math.round(schedBack * 1000) * 10)} (chưa tính phí MoMo). Về lâu dài vẫn lỗ.</p>
+            <p className="meta">Kỳ vọng toán học mỗi 10.000 đ tiền vé nhận lại {fmtMoney(Math.round(schedBack * 1000) * 10)}{d.feePct ? ' (chưa tính phí MoMo)' : ''}. Về lâu dài vẫn lỗ.</p>
             <div className="done" style={{ margin: 'var(--space-xs) 0' }}>
               {st ? <span className="tag ok">Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”</span>
                 : <><span className="tag wait">Bạn đã chỉnh khác gợi ý</span><button className="btn ghost sm" type="button" onClick={() => choose(base)}>Dùng lại gợi ý “{STRATEGIES.find((x) => x.st === base)!.name}”</button></>}
@@ -462,15 +462,29 @@ function ChangeLoginEmail() {
 async function saveSettings(s: Partial<Settings>) {
   const { data: { user } } = await supabase.auth.getUser();
   const row: Record<string, unknown> = {};
-  if (s.budget != null) row.budget = s.budget; if (s.buyTime) row.buy_time = s.buyTime; if (s.avoidPopular != null) row.avoid_popular = s.avoidPopular;
-  if (s.startDate !== undefined) row.start_date = s.startDate; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null) row.reminder_min = s.reminderMin; if (s.pauseUntil !== undefined) row.pause_until = s.pauseUntil; if (s.plan) row.plan = s.plan;
+  if (s.budget != null) row.budget = s.budget; if (s.buyTime || (s as any).buy_time) row.buy_time = s.buyTime ?? (s as any).buy_time; if (s.avoidPopular != null || (s as any).avoid_popular != null) row.avoid_popular = s.avoidPopular ?? (s as any).avoid_popular;
+  if (s.startDate !== undefined || (s as any).start_date !== undefined) row.start_date = s.startDate ?? (s as any).start_date; if (s.email !== undefined) row.email = s.email; if (s.reminderMin != null || (s as any).reminder_min != null) row.reminder_min = s.reminderMin ?? (s as any).reminder_min; if (s.pauseUntil !== undefined || (s as any).pause_until !== undefined) row.pause_until = s.pauseUntil ?? (s as any).pause_until; if (s.plan) row.plan = s.plan;
+  const fee = s.feePct ?? (s as any).fee_pct; if (fee != null) row.fee_pct = fee;
   return supabase.from('vietlott_settings').update(row).eq('owner', user!.id);
 }
 
 /** Accepts this app's export (snake_case rows) and the artifact's export (camelCase, ms timestamps, Max 3D results as a 60-char string). */
 async function importBackup(j: any): Promise<string> {
   const out: string[] = [];
-  if (j.settings) { const { error } = await saveSettings(j.settings); out.push(error ? `thiết lập lỗi (${error.message})` : 'đã nhập thiết lập'); }
+  if (j.settings) {
+    const { error } = await saveSettings(j.settings);
+    if (error) {
+      out.push(`thiết lập lỗi (${error.message})`);
+    } else {
+      try {
+        const from = j.settings.startDate ?? j.settings.start_date ?? vnDate(Date.now());
+        await saveHistory(j.settings, from);
+        out.push('đã nhập thiết lập');
+      } catch (e) {
+        out.push(`thiết lập lỗi (${(e as Error).message})`);
+      }
+    }
+  }
   let ok = 0, closed = 0;
   for (const t of j.tickets ?? []) {
     const iso = (v: any) => (typeof v === 'number' ? new Date(v).toISOString() : v);

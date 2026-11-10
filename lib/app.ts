@@ -71,7 +71,8 @@ export async function loadCtx(): Promise<Ctx> {
   const s = srow as Record<string, any> | null;
   let hist = history as SettingsHistory;
   const lastFeePct = hist[hist.length - 1]?.settings.feePct;
-  const settings: Settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, pauseUntil: s.pause_until ?? null, plan: s.plan, ...(lastFeePct != null ? { feePct: lastFeePct } : {}) } : DEFAULT_SETTINGS;
+  const fee = s?.fee_pct ?? lastFeePct;
+  const settings: Settings = s ? { salt: s.salt, budget: s.budget, buyTime: String(s.buy_time).slice(0, 5), avoidPopular: s.avoid_popular, startDate: s.start_date, email: s.email, reminderMin: s.reminder_min, pauseUntil: s.pause_until ?? null, plan: s.plan, ...(fee != null ? { feePct: fee } : {}) } : DEFAULT_SETTINGS;
   if (me && !hist.length) { await saveHistory(settings, settings.startDate ?? today); hist = [{ effective_from: settings.startDate ?? today, settings: planPart(settings) }]; }
   return {
     user: me ? { id: me.id, email: me.email ?? '' } : null,
@@ -87,7 +88,7 @@ export async function loadCtx(): Promise<Ctx> {
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan, ...(s.feePct != null ? { feePct: s.feePct } : {}) });
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime ?? (s as any).buy_time, plan: s.plan, ...(s.feePct != null ? { feePct: s.feePct } : (s as any).fee_pct != null ? { feePct: (s as any).fee_pct } : {}) });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
@@ -535,7 +536,7 @@ export async function copyText(text: string) {
   const ok = document.execCommand('copy'); f.remove(); return ok;
 }
 /** What vietlott_calendar(token) returns: one player's plan settings and the newest crawl's jackpots. */
-export type CalendarRow = { buy_time: string; reminder_min: number; pause_until: string | null; budget: number; plan: PlanSettings['plan'];
+export type CalendarRow = { buy_time: string; reminder_min: number; pause_until: string | null; budget: number; plan: PlanSettings['plan']; fee_pct?: number;
   salt: string; avoid_popular: boolean; signal: Signal | null; run: { at: string; jackpots: Jackpots; market: Market | null; signal: Signal | null } | null };
 const icsEsc = (v: string) => v.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
 /** The subscribed calendar (Thiết lập → "Lịch tự cập nhật"): one event per day of the next `days` with tickets in the
@@ -545,7 +546,7 @@ export function icsFeed(c: CalendarRow, now: number, days = 14): string {
   const from = vnDate(now), to = addDays(from, days - 1), buyTime = String(c.buy_time).slice(0, 5), [bh, bm] = buyTime.split(':').map(Number);
   const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market } : null;
   const byDay = new Map<string, { g: GameCode; sl: Slot }[]>();
-  for (const g of GAME_ORDER) for (const sl of plannedSlots(g, from, to, { budget: c.budget, buyTime, plan: c.plan }, jk)) {
+  for (const g of GAME_ORDER) for (const sl of plannedSlots(g, from, to, { budget: c.budget, buyTime, plan: c.plan, feePct: c.fee_pct ?? 0 }, jk, c.fee_pct ?? 0)) {
     if (sl.released || (c.pause_until && sl.date < c.pause_until)) continue;
     byDay.set(sl.date, [...(byDay.get(sl.date) ?? []), { g, sl }]);
   }
