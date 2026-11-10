@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import {
   climbs,
   fmtMoney,
-  fmtPct,
   fmtTy,
   fmtVN,
   jackpotsAt,

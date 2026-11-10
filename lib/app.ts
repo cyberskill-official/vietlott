@@ -1602,15 +1602,6 @@ export const PICK_HINT: Record<GameCode, string> = {
   max3dpro: 'hai số 3 chữ số, ví dụ 156 036',
   bingo18: 'một số từ 1 đến 6 (cược “1 số”)',
 };
-export function resText(g: DataGame, r: any[]) {
-  if (g === 'power655')
-    return r.slice(0, 6).map(pad).join(' ') + ' và ' + pad(r[6]);
-  if (g === 'mega645') return r.map(pad).join(' ');
-  if (g === 'lotto535')
-    return r.slice(0, 5).map(pad).join(' ') + ' và ĐB ' + pad(r[5]);
-  if (g === 'bingo18') return `${r.join(' ')} (tổng ${r[0] + r[1] + r[2]})`;
-  return `ĐB ${r.slice(0, 2).join(' ')}; Nhất ${r.slice(2, 6).join(' ')}; Nhì ${r.slice(6, 12).join(' ')}; Ba ${r.slice(12).join(' ')}`;
-}
 export const MANUAL_SOURCES = [
   'official:vietlott.vn',
   'official:vietlott-sms',
