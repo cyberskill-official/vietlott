@@ -119,6 +119,52 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     }
   });
 
+  test('Dò với mọi kỳ (backtest): retains keyboard focus on trigger button and announces results in polite live region', async ({
+    page,
+  }) => {
+    await page.goto('/ket-qua');
+    await expect(page.locator('.check select').first()).toBeVisible();
+
+    const backtestBtn = page.getByRole('button', { name: /Dò với mọi kỳ/ });
+    // Empty input: button is natively disabled
+    await expect(backtestBtn).toBeDisabled();
+
+    // Fill valid ticket numbers
+    const ticketNums = '05 14 27 28 33 36';
+    await page.locator('.check input').fill(ticketNums);
+    await expect(backtestBtn).toBeEnabled();
+
+    // Focus and click the backtest trigger button
+    await backtestBtn.focus();
+    await expect(backtestBtn).toBeFocused();
+    await backtestBtn.click();
+
+    // Focus must remain on the trigger button (WCAG 2.4.3 focus retention)
+    await expect(backtestBtn).toBeFocused();
+
+    // Results container resolves with polite live region semantics (WCAG 4.1.3)
+    const hist = page.locator('.check__hist');
+    await expect(hist).toBeVisible({ timeout: 15_000 });
+
+    // Focus is still retained on the trigger button after completion
+    await expect(backtestBtn).toBeFocused();
+
+    await expect(hist).toHaveAttribute('role', 'status');
+    await expect(hist).toHaveAttribute('aria-live', 'polite');
+
+    // Complete backtest statistics are present
+    await expect(hist).toContainText('Nếu mua bộ số này');
+    await expect(hist).toContainText('chi');
+    await expect(hist).toContainText('nhận');
+    await expect(hist).toContainText('20 bộ số ngẫu nhiên');
+
+    // Capture screenshot for PR artifact
+    await page.screenshot({
+      path: '/tmp/backtest_live_region.png',
+      fullPage: true,
+    });
+  });
+
   test('Max 3D: stubs announce prize tier status', async ({ page }) => {
     await page.goto('/ket-qua');
     await page.locator('button[data-game="max3d"]').click();
@@ -222,6 +268,45 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
       path: '/tmp/celebration_replay_button.png',
       fullPage: true,
     });
+  });
+
+  test('TextSize: accessible name contains visible label AA (WCAG 2.2 SC 2.5.3 Label in Name)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    const textSizeBtn = page.locator('button.textsize');
+    await expect(textSizeBtn).toBeVisible();
+
+    // Visual label contains "AA"
+    const visibleText =
+      (await textSizeBtn.textContent())?.replace(/\s+/g, '') ?? '';
+    expect(visibleText).toBe('AA');
+
+    // Accessible name contains the visible label string "AA" (Technique G208, Failure F96)
+    await expect(textSizeBtn).toHaveAttribute('aria-label', 'AA: Chữ to');
+    await expect(textSizeBtn).toHaveAccessibleName(/AA/);
+    await expect(textSizeBtn).toHaveAccessibleName('AA: Chữ to');
+
+    const accessibleName = await textSizeBtn.getAttribute('aria-label');
+    expect(accessibleName).toContain(visibleText);
+
+    // Initial title and state
+    await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to');
+
+    // Toggling updates state and title
+    await textSizeBtn.click();
+    await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to: đang bật');
+
+    // Reverting toggle
+    await textSizeBtn.click();
+    await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to');
+
+    // Capture screenshot for PR artifact
+    await page.screenshot({ path: '/tmp/text_size_button.png' });
   });
 });
 
@@ -367,7 +452,9 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
   }) => {
     for (const { path } of routes) {
       await page.goto(path);
-      await page.waitForLoadState('networkidle');
+      await page
+        .getByRole('heading', { level: 1 })
+        .waitFor({ state: 'visible' });
 
       const headingLevels = await page.evaluate(() => {
         const headings = Array.from(
@@ -393,19 +480,19 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     page,
   }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
     await page.screenshot({ path: '/tmp/page_header_home_guest.png' });
 
     await page.goto('/ket-qua');
-    await page.waitForLoadState('networkidle');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
     await page.screenshot({ path: '/tmp/page_header_results.png' });
 
     await page.goto('/phuong-phap');
-    await page.waitForLoadState('networkidle');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
     await page.screenshot({ path: '/tmp/page_header_methods.png' });
 
     await page.goto('/thiet-lap');
-    await page.waitForLoadState('networkidle');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
     await page.screenshot({ path: '/tmp/page_header_settings.png' });
   });
 });
