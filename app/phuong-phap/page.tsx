@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import {
   climbs,
   fmtMoney,
-  fmtPct,
   fmtTy,
   fmtVN,
   jackpotsAt,
@@ -467,24 +466,34 @@ export default function MethodsPage() {
                         <table>
                           <thead>
                             <tr>
-                              <th>Cách chọn</th>
-                              <th className="num">Số lần thử</th>
-                              <th className="num">Kết quả</th>
-                              <th className="num">Chọn bừa</th>
-                              <th className="num">Độ lệch (z)</th>
-                              <th className="num">Nửa đầu, nửa sau</th>
+                              <th scope="col">Cách chọn</th>
+                              <th scope="col" className="num">
+                                Số lần thử
+                              </th>
+                              <th scope="col" className="num">
+                                Kết quả
+                              </th>
+                              <th scope="col" className="num">
+                                Chọn bừa
+                              </th>
+                              <th scope="col" className="num">
+                                Độ lệch (z)
+                              </th>
+                              <th scope="col" className="num">
+                                Nửa đầu, nửa sau
+                              </th>
                               {e.kind === 'bingo' && (
-                                <th className="num">
+                                <th scope="col" className="num">
                                   Nhận lại thực tế, lý thuyết
                                 </th>
                               )}
-                              <th>Kết luận</th>
+                              <th scope="col">Kết luận</th>
                             </tr>
                           </thead>
                           <tbody>
                             {e.table.map((r) => (
                               <tr key={r.key}>
-                                <td className="full">
+                                <th scope="row" className="full">
                                   <strong>{r.name}</strong>
                                   {r.pooledZ != null && (
                                     <>
@@ -495,7 +504,7 @@ export default function MethodsPage() {
                                       </span>
                                     </>
                                   )}
-                                </td>
+                                </th>
                                 <td className="num" data-l="Số lần thử">
                                   {r.n.toLocaleString('vi-VN')}
                                 </td>

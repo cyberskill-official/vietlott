@@ -21,6 +21,16 @@ const noSideScroll = async (page: Page) =>
     ),
   ).toBeLessThanOrEqual(0);
 
+test.beforeEach(async ({ page }) => {
+  await page.route('http://localhost:54321/rest/v1/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '[]',
+    });
+  });
+});
+
 for (const [path, text] of [
   ['/', 'Chơi Vietlott có kế hoạch'],
   ['/ket-qua', 'Kết quả các kỳ quay'],
@@ -33,11 +43,66 @@ for (const [path, text] of [
     const e = errors(page);
     await page.goto(path);
     await expect(page.getByText(text).first()).toBeVisible();
+    if (path === '/ung-ho') {
+      await expect(page.locator('a[href="momo://"]')).toBeVisible();
+      await expect(
+        page.locator('a[href="/momo-qr.jpg"][download]'),
+      ).toBeVisible();
+      const copyBtn = page.getByRole('button', { name: /số tài khoản/i });
+      await expect(copyBtn).toBeVisible();
+      await copyBtn.click();
+      await expect(
+        page.getByRole('button', { name: /đã chép số tài khoản/i }),
+      ).toBeVisible();
+    }
     await page.waitForLoadState('networkidle');
     await noSideScroll(page);
     expect(e).toEqual([]);
   });
 }
+
+test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/ung-ho');
+
+  // 1. Direct MoMo deep link
+  const deepLink = page.locator('a[href="momo://"]');
+  await expect(deepLink).toBeVisible();
+  await expect(deepLink).toContainText('Mở ứng dụng MoMo');
+
+  // 2. Credential copy triggers and temporary check feedback
+  const accountBtn = page.getByRole('button', { name: /số tài khoản/i });
+  await expect(accountBtn).toBeVisible();
+  await accountBtn.click();
+  await expect(accountBtn).toHaveAttribute(
+    'aria-label',
+    'Đã chép số tài khoản',
+  );
+  await expect(accountBtn).toContainText('Đã chép');
+
+  const nameBtn = page.getByRole('button', { name: /người nhận/i });
+  await expect(nameBtn).toBeVisible();
+  await nameBtn.click();
+  await expect(nameBtn).toHaveAttribute('aria-label', 'Đã chép tên người nhận');
+  await expect(nameBtn).toContainText('Đã chép');
+
+  // 3. QR download link
+  const downloadLink = page.getByRole('link', { name: 'Lưu ảnh mã' });
+  await expect(downloadLink).toBeVisible();
+  await expect(downloadLink).toHaveAttribute('href', '/momo-qr.jpg');
+  await expect(downloadLink).toHaveAttribute(
+    'download',
+    'ung-ho-vietlott-fortune-momo.jpg',
+  );
+
+  // 4. Screenshot artifact capture
+  if (testInfo.project.name === 'phone') {
+    await page.screenshot({ path: '/tmp/ung_ho_mobile.png' });
+  } else {
+    await page.screenshot({ path: '/tmp/ung_ho_desktop.png' });
+  }
+});
 
 test('phuong-phap: renders distinct labels for expected returns and neutral audit copy', async ({
   page,
@@ -178,6 +243,141 @@ test('sign-in dialog offers Google and email', async ({ page }) => {
     dlg.getByRole('button', { name: 'Đăng nhập bằng Google' }),
   ).toBeVisible();
   await expect(dlg.getByLabel('Email')).toBeVisible();
+  await expect(
+    dlg.getByRole('button', { name: 'Quên mật khẩu?' }),
+  ).toBeVisible();
+});
+
+test('sign-in dialog handles password reset flow with status feedback', async ({
+  page,
+}) => {
+  await page.goto('/thiet-lap');
+  await page
+    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
+    .click();
+  const dlg = page.locator('dialog[open]');
+  const resetBtn = dlg.getByRole('button', { name: 'Quên mật khẩu?' });
+  await expect(resetBtn).toBeVisible();
+
+  // 1. Trigger reset without email to verify validation feedback
+  await resetBtn.click();
+  const notice = dlg.locator('[role="status"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-error/);
+  await expect(notice).toContainText(
+    'Vui lòng nhập email để đặt lại mật khẩu.',
+  );
+
+  // 2. Intercept Supabase recover endpoint and submit reset request
+  await page.route(/\/auth\/v1\/recover/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({}),
+    });
+  });
+
+  await dlg.getByLabel('Email').fill('guest@example.com');
+  await resetBtn.click();
+
+  // 3. Verify success confirmation feedback
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-ok/);
+  await expect(notice).toContainText(
+    'Đã gửi email khôi phục mật khẩu. Vui lòng kiểm tra hộp thư của bạn.',
+  );
+
+  // 4. Capture screenshot of password reset feedback in auth dialog
+  await page.screenshot({ path: '/tmp/auth_password_reset.png' });
+});
+
+test('sign-in dialog displays localized rate limit feedback for password reset', async ({
+  page,
+}) => {
+  await page.goto('/thiet-lap');
+  await page
+    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
+    .click();
+  const dlg = page.locator('dialog[open]');
+  const resetBtn = dlg.getByRole('button', { name: 'Quên mật khẩu?' });
+
+  await page.route(/\/auth\/v1\/recover/, async (route) => {
+    await route.fulfill({
+      status: 429,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        message:
+          'For security purposes, you can only request this once every 60 seconds',
+      }),
+    });
+  });
+
+  await dlg.getByLabel('Email').fill('guest@example.com');
+  await resetBtn.click();
+
+  const notice = dlg.locator('[role="status"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-error/);
+  await expect(notice).toContainText(
+    'Vì lý do bảo mật, bạn chỉ có thể yêu cầu lại sau 60 giây.',
+  );
+});
+
+test('password recovery flow: displays UpdatePassword dialog and saves password', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Đăng nhập' })).toBeVisible();
+
+  // Mock user endpoint for updateUser
+  await page.route(/\/auth\/v1\/user/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'u1', email: 'recovered@example.com' }),
+    });
+  });
+
+  await page.evaluate(() => {
+    const dummy = {
+      access_token: 'fake-jwt',
+      refresh_token: 'fake-refresh',
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: 'bearer',
+      user: { id: 'u1', email: 'recovered@example.com' },
+    };
+    // Support either localhost or remote hostname for auth token storage
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        localStorage.setItem(key, JSON.stringify(dummy));
+      }
+    }
+    localStorage.setItem('sb-localhost-auth-token', JSON.stringify(dummy));
+    localStorage.setItem(
+      'sb-lvnzcwjxreamelewdwql-auth-token',
+      JSON.stringify(dummy),
+    );
+    window.dispatchEvent(new Event('vf-recovery'));
+  });
+
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toBeVisible();
+  await expect(
+    dlg.getByRole('heading', { name: 'Đặt lại mật khẩu' }),
+  ).toBeVisible();
+  await expect(dlg.getByLabel('Mật khẩu mới')).toBeVisible();
+
+  // Enter new password and save
+  await dlg.getByLabel('Mật khẩu mới').fill('newpassword123');
+  await dlg.getByRole('button', { name: 'Lưu mật khẩu' }).click();
+
+  const notice = dlg.locator('[role="status"]');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveClass(/is-ok/);
+  await expect(notice).toContainText('Đã cập nhật mật khẩu mới.');
+
+  await page.screenshot({ path: '/tmp/auth_password_update.png' });
 });
 
 test('Chữ to is kept after a reload', async ({ page }) => {
