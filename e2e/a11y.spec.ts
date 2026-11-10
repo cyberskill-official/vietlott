@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Accessibility: ARIA Labels & Live Region', () => {
-  test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({ page }) => {
+  test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
@@ -10,7 +12,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(latestBalls.nth(5)).toBeVisible();
     const winningNums = (await latestBalls.allTextContents()).slice(0, 5);
     // Find a number from 1 to 55 that is not in the winning draw
-    const allDrawn = (await page.locator('.latest .ball').allTextContents()).map(x => x.replace('ĐB', '').trim());
+    const allDrawn = (
+      await page.locator('.latest .ball').allTextContents()
+    ).map((x) => x.replace('ĐB', '').trim());
     let missingNum = '01';
     for (let i = 1; i <= 55; i++) {
       const candidate = String(i).padStart(2, '0');
@@ -25,15 +29,23 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
     // Check 1: The verification verdict is wrapped in role="status" and aria-live="polite"
-    const liveRegion = page.locator('.check__res [role="status"][aria-live="polite"]');
+    const liveRegion = page.locator(
+      '.check__res [role="status"][aria-live="polite"]',
+    );
     await expect(liveRegion).toBeVisible();
     const verdict = liveRegion.locator('.check__verdict');
     await expect(verdict).toBeVisible();
     await expect(verdict).toContainText('Trúng');
 
     // Check 2: Ticket view announces "khớp" for hit numbers and "không khớp" for missed numbers via .visually-hidden
-    const hitBalls = page.locator('.check__row').first().locator('.ball:not(.is-miss)');
-    const missBalls = page.locator('.check__row').first().locator('.ball.is-miss');
+    const hitBalls = page
+      .locator('.check__row')
+      .first()
+      .locator('.ball:not(.is-miss)');
+    const missBalls = page
+      .locator('.check__row')
+      .first()
+      .locator('.ball.is-miss');
     await expect(hitBalls).toHaveCount(5);
     await expect(missBalls).toHaveCount(1);
 
@@ -43,10 +55,17 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(missBalls.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(missBalls.first()).not.toHaveAttribute('aria-label');
 
-    const ticketVhs = page.locator('.check__row').first().locator('.balls .visually-hidden');
+    const ticketVhs = page
+      .locator('.check__row')
+      .first()
+      .locator('.balls .visually-hidden');
     await expect(ticketVhs).toHaveCount(6);
-    const hitTexts = await ticketVhs.filter({ hasText: /: khớp$/ }).allTextContents();
-    const missTexts = await ticketVhs.filter({ hasText: /: không khớp$/ }).allTextContents();
+    const hitTexts = await ticketVhs
+      .filter({ hasText: /: khớp$/ })
+      .allTextContents();
+    const missTexts = await ticketVhs
+      .filter({ hasText: /: không khớp$/ })
+      .allTextContents();
     expect(hitTexts).toHaveLength(5);
     expect(missTexts).toHaveLength(1);
     expect(hitTexts[0]).toMatch(/Số \d+: khớp$/);
@@ -58,7 +77,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(verdict).toBeVisible();
   });
 
-  test('Power 6/55 and Mega 6/45: special ball distinctions', async ({ page }) => {
+  test('Power 6/55 and Mega 6/45: special ball distinctions', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
 
     // Power 6/55: 6 regular balls and 1 special ball
@@ -108,27 +129,43 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(page.locator('.latest .stub[aria-label]')).toHaveCount(0);
 
     const specialTierStubs = tiers.nth(0).locator('.stub');
-    await expect(specialTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(specialTierStubs.first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(specialTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(/^Giải đặc biệt: \d{3}$/);
+    await expect(tiers.nth(0).locator('.visually-hidden').first()).toHaveText(
+      /^Giải đặc biệt: \d{3}$/,
+    );
 
     const firstTierStubs = tiers.nth(1).locator('.stub');
     await expect(firstTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(firstTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(/^Giải nhất: \d{3}$/);
+    await expect(tiers.nth(1).locator('.visually-hidden').first()).toHaveText(
+      /^Giải nhất: \d{3}$/,
+    );
 
     const secondTierStubs = tiers.nth(2).locator('.stub');
-    await expect(secondTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(secondTierStubs.first()).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
     await expect(secondTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(/^Giải nhì: \d{3}$/);
+    await expect(tiers.nth(2).locator('.visually-hidden').first()).toHaveText(
+      /^Giải nhì: \d{3}$/,
+    );
 
     const thirdTierStubs = tiers.nth(3).locator('.stub');
     await expect(thirdTierStubs.first()).toHaveAttribute('aria-hidden', 'true');
     await expect(thirdTierStubs.first()).not.toHaveAttribute('aria-label');
-    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(/^Giải ba: \d{3}$/);
+    await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(
+      /^Giải ba: \d{3}$/,
+    );
   });
 
-  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({ page }) => {
+  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({
+    page,
+  }) => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
@@ -180,6 +217,94 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(shareBtn).toBeVisible();
 
     // Capture screenshot for PR artifact
-    await page.screenshot({ path: '/tmp/celebration_replay_button.png', fullPage: true });
+    await page.screenshot({
+      path: '/tmp/celebration_replay_button.png',
+      fullPage: true,
+    });
+  });
+});
+
+test.describe('Accessibility: Auth Modal Focus Restoration (WCAG 2.4.3)', () => {
+  test('dismissing modal via close button restores focus to invoking button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.click();
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    const closeBtn = dlg.getByRole('button', { name: 'Đóng' });
+    await expect(closeBtn).toBeVisible();
+    await closeBtn.click();
+
+    await expect(dlg).not.toHaveAttribute('open');
+    await expect(signInBtn).toBeFocused();
+  });
+
+  test('dismissing modal via Escape key restores focus to invoking button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.focus();
+    await page.keyboard.press('Enter');
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveAttribute('open');
+    await expect(signInBtn).toBeFocused();
+  });
+
+  test('dismissing modal when trigger unmounts falls back to topbar wordmark', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.click();
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    // Capture screenshot of auth modal dialog for PR artifact
+    await page.screenshot({
+      path: '/tmp/auth_modal_dialog.png',
+      fullPage: true,
+    });
+
+    // Unmount/detach the invoking button while modal is open
+    await page.evaluate(() => {
+      const btn = document.querySelector('.topbar__user button.btn');
+      btn?.remove();
+    });
+
+    // Dismiss via Escape key
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveAttribute('open');
+
+    // Focus falls back to the topbar wordmark link (.wordmark)
+    const wordmark = page.locator('header.topbar .wordmark');
+    await expect(wordmark).toBeFocused();
+
+    // Capture screenshot of wordmark focus fallback
+    await page.screenshot({
+      path: '/tmp/auth_modal_wordmark_fallback.png',
+      fullPage: true,
+    });
   });
 });
