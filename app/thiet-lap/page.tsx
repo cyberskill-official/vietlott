@@ -860,20 +860,8 @@ export default function SettingsPage() {
             <Icon name="download" />
             Tải bản sao lưu
           </button>
-          <label className="btn ghost">
-            <Icon name="upload" />
-            Khôi phục từ tệp
-            <input
-              type="file"
-              accept=".json,application/json"
-              className="visually-hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) importJson(f);
-                e.target.value = '';
-              }}
-            />
-          </label>
+          {/* biome-ignore format: preserve contract line structure */}
+          <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
         </div>
       </details>
       <details className="more fold-sec">

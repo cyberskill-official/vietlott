@@ -424,10 +424,10 @@ export default function MethodsPage() {
           </summary>
           <p className="meta">
             Cập nhật sau mỗi lần có kết quả mới (lần gần nhất{' '}
-            {fmtVN(Date.parse(m.computedAt))}). Một cách chọn số chỉ được dùng
-            khi nó trúng nhiều hơn chọn bừa một cách rất rõ (độ lệch z từ 3,3
-            trở lên), đã thử đủ nhiều kỳ, và đúng ở cả nửa đầu lẫn nửa sau lịch
-            sử. Nếu không còn đúng, ứng dụng tự quay về chọn ngẫu nhiên.
+            {fmtVN(Date.parse(m.computedAt))}). Bảng dưới đây chỉ phục vụ kiểm
+            chứng thống kê lịch sử. Mỗi kỳ quay xổ số hoàn toàn độc lập và ngẫu
+            nhiên; ứng dụng luôn chọn số ngẫu nhiên và không áp dụng bất kỳ
+            chiến thuật chọn số nào.
           </p>
           <ul className="methods">
             {ORDER.map((g) => {
@@ -525,20 +525,16 @@ export default function MethodsPage() {
                                     'để so sánh'
                                   ) : r.pass ? (
                                     <span>
-                                      <span className="tag ok">
-                                        có tác dụng
-                                      </span>
+                                      <span className="tag">lệch quá khứ</span>
                                       {r.weak && (
                                         <>
                                           {' '}
-                                          <span className="tag wait">
-                                            còn yếu
-                                          </span>
+                                          <span className="tag">còn yếu</span>
                                         </>
                                       )}
                                     </span>
                                   ) : r.z >= 2 ? (
-                                    <span className="tag wait">chưa chắc</span>
+                                    <span className="tag">biến thiên mẫu</span>
                                   ) : (
                                     'như chọn bừa'
                                   )}

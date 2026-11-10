@@ -1,62 +1,222 @@
 // A signed-out visitor: every page renders without errors or sideways scrolling; Kết quả lists and pages draws and Dò vé
 // settles a ticket; the sign-in dialog offers Google and email; Chữ to survives a reload.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
-const errors = (page: Page) => { const e: string[] = []; page.on('pageerror', (x) => e.push(x.message)); page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && e.push(m.text())); return e; };
-const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+const errors = (page: Page) => {
+  const e: string[] = [];
+  page.on('pageerror', (x) => e.push(x.message));
+  page.on(
+    'console',
+    (m) =>
+      m.type() === 'error' &&
+      !/favicon|Failed to load resource/.test(m.text()) &&
+      e.push(m.text()),
+  );
+  return e;
+};
+const noSideScroll = async (page: Page) =>
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
 
-for (const [path, text] of [['/', 'Chơi Vietlott có kế hoạch'], ['/ket-qua', 'Kết quả các kỳ quay'], ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'], ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
-  ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'], ['/ung-ho', 'Ủng hộ tác giả']] as const) {
+for (const [path, text] of [
+  ['/', 'Chơi Vietlott có kế hoạch'],
+  ['/ket-qua', 'Kết quả các kỳ quay'],
+  ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
+  ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
+  ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
+  ['/ung-ho', 'Ủng hộ tác giả'],
+] as const) {
   test(`${path} renders`, async ({ page }) => {
-    const e = errors(page); await page.goto(path);
+    const e = errors(page);
+    await page.goto(path);
     await expect(page.getByText(text).first()).toBeVisible();
-    await page.waitForLoadState('networkidle'); await noSideScroll(page); expect(e).toEqual([]);
+    if (path === '/ung-ho') {
+      await expect(page.locator('a[href="momo://"]')).toBeVisible();
+      await expect(
+        page.locator('a[href="/momo-qr.jpg"][download]'),
+      ).toBeVisible();
+      const copyBtn = page.getByRole('button', { name: /số tài khoản/i });
+      await expect(copyBtn).toBeVisible();
+      await copyBtn.click();
+      await expect(
+        page.getByRole('button', { name: /đã chép số tài khoản/i }),
+      ).toBeVisible();
+    }
+    await page.waitForLoadState('networkidle');
+    await noSideScroll(page);
+    expect(e).toEqual([]);
   });
 }
 
-test('phuong-phap: renders distinct labels for expected returns', async ({ page }) => {
+test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', async ({
+  page,
+}, testInfo) => {
+  await page.goto('/ung-ho');
+
+  // 1. Direct MoMo deep link
+  const deepLink = page.locator('a[href="momo://"]');
+  await expect(deepLink).toBeVisible();
+  await expect(deepLink).toContainText('Mở ứng dụng MoMo');
+
+  // 2. Credential copy triggers and temporary check feedback
+  const accountBtn = page.getByRole('button', { name: /số tài khoản/i });
+  await expect(accountBtn).toBeVisible();
+  await accountBtn.click();
+  await expect(accountBtn).toHaveAttribute(
+    'aria-label',
+    'Đã chép số tài khoản',
+  );
+  await expect(accountBtn).toContainText('Đã chép');
+
+  const nameBtn = page.getByRole('button', { name: /người nhận/i });
+  await expect(nameBtn).toBeVisible();
+  await nameBtn.click();
+  await expect(nameBtn).toHaveAttribute('aria-label', 'Đã chép tên người nhận');
+  await expect(nameBtn).toContainText('Đã chép');
+
+  // 3. QR download link
+  const downloadLink = page.getByRole('link', { name: 'Lưu ảnh mã' });
+  await expect(downloadLink).toBeVisible();
+  await expect(downloadLink).toHaveAttribute('href', '/momo-qr.jpg');
+  await expect(downloadLink).toHaveAttribute(
+    'download',
+    'ung-ho-vietlott-fortune-momo.jpg',
+  );
+
+  // 4. Screenshot artifact capture
+  if (testInfo.project.name === 'phone') {
+    await page.screenshot({ path: '/tmp/ung_ho_mobile.png' });
+  } else {
+    await page.screenshot({ path: '/tmp/ung_ho_desktop.png' });
+  }
+});
+
+test('phuong-phap: renders distinct labels for expected returns and neutral audit copy', async ({
+  page,
+}) => {
   await page.goto('/phuong-phap');
-  await expect(page.getByRole('heading', { name: 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé' })).toBeVisible();
-  await expect(page.getByText(/Kỳ vọng toán học lý thuyết tính từ xác suất và cơ cấu giải thưởng/)).toBeVisible();
-  await expect(page.locator('ul.bars')).toHaveAttribute('aria-label', 'Kỳ vọng toán học lý thuyết trên mỗi 10.000 đ tiền vé');
+  await expect(
+    page.getByRole('heading', {
+      name: 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé',
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      /Kỳ vọng toán học lý thuyết tính từ xác suất và cơ cấu giải thưởng/,
+    ),
+  ).toBeVisible();
+  await expect(page.locator('ul.bars')).toHaveAttribute(
+    'aria-label',
+    'Kỳ vọng toán học lý thuyết trên mỗi 10.000 đ tiền vé',
+  );
+
+  // Verify that effective badges and strategy adoption claims are not rendered
+  await expect(page.getByText('có tác dụng', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.tag.ok:has-text("có tác dụng")')).toHaveCount(0);
+  await expect(page.locator('.tag:has-text("có tác dụng")')).toHaveCount(0);
+  await expect(page.getByText('chưa chắc', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.tag:has-text("chưa chắc")')).toHaveCount(0);
+  await expect(
+    page.getByText(/Một cách chọn số chỉ được dùng khi/),
+  ).toHaveCount(0);
+
+  // When details section is loaded, verify historical audit copy and neutral observation badges
+  const detailsSec = page.locator('details.fold-sec');
+  if ((await detailsSec.count()) > 0) {
+    await detailsSec.locator('> summary').click();
+    await expect(
+      page.getByText(/Bảng dưới đây chỉ phục vụ kiểm chứng thống kê lịch sử/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Mỗi kỳ quay xổ số hoàn toàn độc lập và ngẫu nhiên/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        /ứng dụng luôn chọn số ngẫu nhiên và không áp dụng bất kỳ chiến thuật chọn số nào/,
+      ),
+    ).toBeVisible();
+
+    // Open first game method details if available and verify table badges
+    const firstMethod = page.locator('ul.methods details.method').first();
+    if ((await firstMethod.count()) > 0) {
+      await firstMethod.locator('> summary').click();
+      const tableFold = firstMethod.locator('details.more');
+      if ((await tableFold.count()) > 0) {
+        await tableFold.locator('> summary').click();
+        await expect(
+          firstMethod.getByText('có tác dụng', { exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          firstMethod.getByText('chưa chắc', { exact: true }),
+        ).toHaveCount(0);
+      }
+    }
+  }
+
+  await page.screenshot({
+    path: '/tmp/phuong_phap_neutralized.png',
+    fullPage: true,
+  });
 });
 
 test('home: next draws and money back per game', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.up li').first()).toBeVisible();
-  await expect(page.getByText('Mỗi 10.000 đ tiền vé trả lại bao nhiêu')).toBeVisible();
+  await expect(
+    page.getByText('Mỗi 10.000 đ tiền vé trả lại bao nhiêu'),
+  ).toBeVisible();
 });
 
 test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => {
   await page.goto('/ket-qua');
-  const rows = page.locator('.draws > li'); await expect(rows.nth(20)).toBeVisible();
+  const rows = page.locator('.draws > li');
+  await expect(rows.nth(20)).toBeVisible();
   const n = await rows.count();
-  await page.getByRole('button', { name: /Xem thêm 30 kỳ/ }).click(); await expect(rows).toHaveCount(n + 30);
-  await page.getByRole('button', { name: /^Mega 6\/45/ }).click(); await expect(page.getByText(/Mới nhất: kỳ #/)).toBeVisible();
+  await page.getByRole('button', { name: /Xem thêm 30 kỳ/ }).click();
+  await expect(rows).toHaveCount(n + 30);
+  await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
+  await expect(page.getByText(/Mới nhất: kỳ #/)).toBeVisible();
 });
 
-test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1, and multi-line SMS settles Dãy A & B', async ({ page }) => {
+test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line SMS settles Dãy A & B", async ({
+  page,
+}) => {
   await page.goto('/ket-qua');
-  await expect(page.getByText(/Tự động cập nhật mỗi 30 phút sau giờ quay/)).toBeVisible();
-  const latest = page.locator('.latest .ball:not(.special)'); await expect(latest.nth(5)).toBeVisible();
+  await expect(
+    page.getByText(/Tự động cập nhật mỗi 30 phút sau giờ quay/),
+  ).toBeVisible();
+  const latest = page.locator('.latest .ball:not(.special)');
+  await expect(latest.nth(5)).toBeVisible();
   const balls = (await latest.allTextContents()).slice(0, 6);
   const nums = balls.join(' ');
-  await expect(page.locator('.check select').nth(1).locator('option')).not.toHaveCount(0);
-  await page.locator('.check input').fill(nums); await page.getByRole('button', { name: 'Dò', exact: true }).click();
+  await expect(
+    page.locator('.check select').nth(1).locator('option'),
+  ).not.toHaveCount(0);
+  await page.locator('.check input').fill(nums);
+  await page.getByRole('button', { name: 'Dò', exact: true }).click();
   await expect(page.locator('.check__verdict')).toContainText('Jackpot 1');
   await expect(page.locator('.check__res.is-win .fw')).toBeAttached();
   await page.getByRole('button', { name: 'Khoe vé trúng' }).click();
   await expect(page.getByText(/Đã tải ảnh vé trúng về máy/)).toBeVisible();
 
   // Multi-line SMS format: Dãy A matches first 3 numbers (50.000 đ), Dãy B matches all 6
-  const allDrawn = new Set((await page.locator('.latest .ball').allTextContents()).map((x) => x.replace('ĐB', '').trim()));
+  const allDrawn = new Set(
+    (await page.locator('.latest .ball').allTextContents()).map((x) =>
+      x.replace('ĐB', '').trim(),
+    ),
+  );
   const misses: string[] = [];
   for (let i = 1; i <= 55 && misses.length < 3; i++) {
     const s = String(i).padStart(2, '0');
     if (!allDrawn.has(s)) misses.push(s);
   }
   const lineA = [...balls.slice(0, 3), ...misses].join(' ');
-  await page.locator('.check input').fill(`Power 6/55 A: ${lineA} 10.000đ B: ${nums} 10.000đ`);
+  await page
+    .locator('.check input')
+    .fill(`Power 6/55 A: ${lineA} 10.000đ B: ${nums} 10.000đ`);
   await page.getByRole('button', { name: 'Dò', exact: true }).click();
   await expect(page.getByText('Dãy A', { exact: true })).toBeVisible();
   await expect(page.getByText('Dãy B', { exact: true })).toBeVisible();
@@ -65,37 +225,74 @@ test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1, and multi-lin
 
 test('sign-in dialog offers Google and email', async ({ page }) => {
   await page.goto('/thiet-lap');
-  await page.getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' }).click();
+  await page
+    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
+    .click();
   const dlg = page.locator('dialog[open]');
-  await expect(dlg.getByRole('button', { name: 'Đăng nhập bằng Google' })).toBeVisible();
+  await expect(
+    dlg.getByRole('button', { name: 'Đăng nhập bằng Google' }),
+  ).toBeVisible();
   await expect(dlg.getByLabel('Email')).toBeVisible();
 });
 
 test('Chữ to is kept after a reload', async ({ page }) => {
   await page.goto('/');
-  const h1 = page.getByRole('heading', { level: 1 }), before = await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize));
-  await page.getByRole('button', { name: 'Chữ to' }).click(); await page.reload();
-  await expect(page.getByRole('button', { name: 'Chữ to' })).toHaveAttribute('aria-pressed', 'true');
-  expect(await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize))).toBeGreaterThan(before * 1.1);
+  const h1 = page.getByRole('heading', { level: 1 }),
+    before = await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize));
+  await page.getByRole('button', { name: 'Chữ to' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Chữ to' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(
+    await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize)),
+  ).toBeGreaterThan(before * 1.1);
 });
 
-test('offline: the saved tickets of today open with no connection', async ({ page, context }) => {
+test('offline: the saved tickets of today open with no connection', async ({
+  page,
+  context,
+}) => {
   await page.goto('/');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
-    const days = [{ label: 'Hôm nay, thứ ba 10/11', split: 0, items: [{ game: 'Max 3D', time: '18:00', id: '', numbers: '516', status: 'cần mua trước 17:45' }] }];
-    await (await caches.open('vf-offline')).put('/__vf-today', new Response(JSON.stringify({ savedAt: Date.now(), days })));
+    const days = [
+      {
+        label: 'Hôm nay, thứ ba 10/11',
+        split: 0,
+        items: [
+          {
+            game: 'Max 3D',
+            time: '18:00',
+            id: '',
+            numbers: '516',
+            status: 'cần mua trước 17:45',
+          },
+        ],
+      },
+    ];
+    await (await caches.open('vf-offline')).put(
+      '/__vf-today',
+      new Response(JSON.stringify({ savedAt: Date.now(), days })),
+    );
   });
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
+    .toBe(true);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Bạn đang không có mạng' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Bạn đang không có mạng' }),
+  ).toBeVisible();
   await expect(page.getByText('516')).toBeVisible();
   await expect(page.getByText('cần mua trước 17:45')).toBeVisible();
   await context.setOffline(false);
 });
 
-test('Dò vé: historical lookup controls for date and draw ID', async ({ page }) => {
+test('Dò vé: historical lookup controls for date and draw ID', async ({
+  page,
+}) => {
   await page.goto('/ket-qua');
   const dateInput = page.locator('.check__lookup input[type="date"]');
   const drawIdInput = page.locator('.check__lookup input[type="number"]');
@@ -110,10 +307,14 @@ test('Dò vé: historical lookup controls for date and draw ID', async ({ page }
   await drawIdInput.fill('99999999');
   await page.getByRole('button', { name: 'Tìm kỳ' }).click();
   await expect(page.locator('.notice.is-error')).toBeVisible();
-  await expect(page.locator('.notice.is-error')).toContainText('Không tìm thấy kỳ quay #99999999');
+  await expect(page.locator('.notice.is-error')).toContainText(
+    'Không tìm thấy kỳ quay #99999999',
+  );
 });
 
-test('Kết quả: search controls filter by draw ID, date, clear filters, and handle empty state', async ({ page }) => {
+test('Kết quả: search controls filter by draw ID, date, clear filters, and handle empty state', async ({
+  page,
+}) => {
   await page.goto('/ket-qua');
   const searchBar = page.locator('.draws__search');
   await expect(searchBar).toBeVisible();
@@ -141,15 +342,21 @@ test('Kết quả: search controls filter by draw ID, date, clear filters, and h
   // 2. Non-existent draw ID displays empty state message with instructions
   await drawIdInput.fill('99999999');
   await expect(page.locator('.notice.is-error')).toBeVisible();
-  await expect(page.locator('.notice.is-error')).toContainText('Không tìm thấy kỳ quay #99999999');
-  await expect(page.locator('.notice.is-error')).toContainText('Vui lòng kiểm tra lại số kỳ trên vé');
+  await expect(page.locator('.notice.is-error')).toContainText(
+    'Không tìm thấy kỳ quay #99999999',
+  );
+  await expect(page.locator('.notice.is-error')).toContainText(
+    'Vui lòng kiểm tra lại số kỳ trên vé',
+  );
 
   // 3. Clear button resets active filters and restores latest 30 draws
   await clearBtn.click();
   await expect(drawIdInput).toHaveValue('');
   await expect(dateInput).toHaveValue('');
   await expect(page.locator('.draws > li').nth(20)).toBeVisible();
-  await expect(page.getByRole('button', { name: /Xem thêm 30 kỳ/ })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Xem thêm 30 kỳ/ }),
+  ).toBeVisible();
 
   // 4. Switching game chip clears filters and updates operational minDate
   await drawIdInput.fill('1420');
@@ -177,5 +384,3 @@ test('capture search controls screenshots', async ({ page }) => {
   await expect(page.locator('.notice.is-error')).toBeVisible();
   await page.screenshot({ path: '/tmp/draw_search_empty_state.png' });
 });
-
-

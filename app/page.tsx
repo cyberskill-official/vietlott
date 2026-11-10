@@ -15,6 +15,7 @@ import {
   fmtTime,
   fmtTy,
   hasResult,
+  isMatrixGame,
   isPaused,
   jackpotsAt,
   jackpotText,
@@ -54,7 +55,7 @@ import {
 } from '@/lib/planner';
 import { afterTax } from '@/lib/prizes';
 import { addDays, GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
-import { Balls } from './balls';
+import { Balls, NumberGrid } from './balls';
 import { Clock } from './clock';
 import { Upcoming, upcoming } from './community';
 import { Fireworks, shareWinCard } from './fireworks';
@@ -298,24 +299,38 @@ function BuyForm({
             </div>
           )}
           <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} />
-          <label className="field">
-            <span>
-              Nếu bạn đánh số khác, nhập vào đây (để trống nếu mua đúng số gợi
-              ý)
-            </span>
-            <input
-              className="input num"
+          {isMatrixGame(game) ? (
+            <NumberGrid
+              game={game}
               value={own}
+              onChange={setOwn}
               placeholder={
                 'bet' in pick ? String(pick.bet.num) : pickText(pick)
               }
-              onChange={(e) => setOwn(e.target.value)}
-              aria-describedby={`h_${game}_${slot.key}`}
+              hintId={`h_${game}_${slot.key}`}
             />
-          </label>
-          <span className="meta" id={`h_${game}_${slot.key}`}>
-            {PICK_HINT[game]}
-          </span>
+          ) : (
+            <>
+              <label className="field">
+                <span>
+                  Nếu bạn đánh số khác, nhập vào đây (để trống nếu mua đúng số
+                  gợi ý)
+                </span>
+                <input
+                  className="input num"
+                  value={own}
+                  placeholder={
+                    'bet' in pick ? String(pick.bet.num) : pickText(pick)
+                  }
+                  onChange={(e) => setOwn(e.target.value)}
+                  aria-describedby={`h_${game}_${slot.key}`}
+                />
+              </label>
+              <span className="meta" id={`h_${game}_${slot.key}`}>
+                {PICK_HINT[game]}
+              </span>
+            </>
+          )}
           <label className="field">
             <span>Ghi chú (không bắt buộc)</span>
             <input

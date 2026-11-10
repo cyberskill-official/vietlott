@@ -1,4 +1,4 @@
-// Recompute the strategy table and the active signal after each crawl; merge them into the latest vietlott_sync_runs row
+// Recompute the strategy audit table and signal after each crawl; merge them into the latest vietlott_sync_runs row
 // (summary.methods, summary.signal, summary.market). Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  Run: node scripts/methods.ts [--dry-run]
 import {
   evalBingo,
@@ -66,7 +66,7 @@ for (const [g, r] of Object.entries(methods))
     console.log(
       g,
       `T=${r.T}`,
-      'active:',
+      'audit deviation:',
       r.active ? `${r.active.name} z=${r.active.z.toFixed(2)}` : '—',
       r.pooled ? `pooled z=${r.pooled.z.toFixed(2)}` : '',
     );
