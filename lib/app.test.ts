@@ -1202,6 +1202,261 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   );
 });
 
+test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and error propagation', async () => {
+  const { fetchHistoricalDraws } = await import('./app.ts');
+
+  type MockQueryCall = {
+    table: string;
+    fields: string;
+    options?: { count?: string };
+    filters: Array<{ col: string; op: string; val: any }>;
+    order?: { col: string; ascending: boolean };
+    range: [number, number];
+  };
+
+  function createMockSupabase(
+    handler: (call: MockQueryCall) => {
+      data: any[] | null;
+      count?: number | null;
+      error?: { message: string } | null;
+    },
+  ) {
+    const calls: MockQueryCall[] = [];
+    return {
+      calls,
+      client: {
+        from(table: string) {
+          return {
+            select(fields: string, options?: { count?: string }) {
+              const filters: Array<{ col: string; op: string; val: any }> = [];
+              let orderSpec: { col: string; ascending: boolean } | undefined;
+              const builder = {
+                eq(col: string, val: any) {
+                  filters.push({ col, op: 'eq', val });
+                  return builder;
+                },
+                neq(col: string, val: any) {
+                  filters.push({ col, op: 'neq', val });
+                  return builder;
+                },
+                order(col: string, opts: { ascending: boolean }) {
+                  orderSpec = { col, ascending: opts.ascending };
+                  return builder;
+                },
+                async range(from: number, to: number) {
+                  const call: MockQueryCall = {
+                    table,
+                    fields,
+                    options,
+                    filters,
+                    order: orderSpec,
+                    range: [from, to],
+                  };
+                  calls.push(call);
+                  return handler(call);
+                },
+              };
+              return builder;
+            },
+          };
+        },
+      },
+    };
+  }
+
+  const makeDrawRow = (id: number) => ({
+    draw_id: id,
+    draw_date: '2026-11-10',
+    draw_at: '2026-11-10T11:00:00Z',
+    numbers: [1, 2, 3, 4, 5, 6],
+    prizes: [],
+  });
+
+  // 1. Single page: count <= 1,000 returns first page immediately
+  {
+    const mock = createMockSupabase((call) => {
+      assert.equal(call.table, 'vietlott_draws');
+      assert.deepEqual(call.options, { count: 'exact' });
+      assert.deepEqual(call.range, [0, 999]);
+      return {
+        data: Array.from({ length: 500 }, (_, i) => makeDrawRow(500 - i)),
+        count: 500,
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    assert.equal(draws.length, 500);
+    assert.equal(mock.calls.length, 1, 'Only 1 query issued for <= 1,000 rows');
+    assert.equal(draws[0].draw_id, 500);
+    assert.equal(draws[499].draw_id, 1);
+    assert.equal(typeof draws[0].draw_at, 'number');
+  }
+
+  // 2. Single page edge case: fewer than 1,000 rows returned or count is null
+  {
+    const mock = createMockSupabase(() => ({
+      data: Array.from({ length: 150 }, (_, i) => makeDrawRow(150 - i)),
+      count: null,
+      error: null,
+    }));
+
+    const draws = await fetchHistoricalDraws('mega645', mock.client as any);
+    assert.equal(draws.length, 150);
+    assert.equal(
+      mock.calls.length,
+      1,
+      'Returns immediately when count is null',
+    );
+  }
+
+  // 3. Multi-page parallel retrieval (e.g. 2,500 draws)
+  {
+    const mock = createMockSupabase((call) => {
+      const [from, to] = call.range;
+      if (from === 0) {
+        assert.deepEqual(call.options, { count: 'exact' });
+        return {
+          data: Array.from({ length: 1000 }, (_, i) =>
+            makeDrawRow(2500 - (from + i)),
+          ),
+          count: 2500,
+          error: null,
+        };
+      }
+      const count = to - from + 1;
+      return {
+        data: Array.from({ length: count }, (_, i) =>
+          makeDrawRow(2500 - (from + i)),
+        ),
+        count: 2500,
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    assert.equal(draws.length, 2500);
+    assert.equal(
+      mock.calls.length,
+      3,
+      'Total 3 queries: 0-999, 1000-1999, 2000-2499',
+    );
+    assert.deepEqual(mock.calls[0].range, [0, 999]);
+    assert.deepEqual(mock.calls[1].range, [1000, 1999]);
+    assert.deepEqual(mock.calls[2].range, [2000, 2499]);
+    // Sorting order preserved descending
+    assert.equal(draws[0].draw_id, 2500);
+    assert.equal(draws[999].draw_id, 1501);
+    assert.equal(draws[1000].draw_id, 1500);
+    assert.equal(draws[2499].draw_id, 1);
+    assert.ok(
+      draws.every((d, i) => i === 0 || draws[i - 1].draw_id > d.draw_id),
+    );
+  }
+
+  // 4. Bingo18 capping at 5,000 draws and index 4,999
+  {
+    const mock = createMockSupabase((call) => {
+      const [from, to] = call.range;
+      const count = to - from + 1;
+      return {
+        data: Array.from({ length: count }, (_, i) =>
+          makeDrawRow(12000 - (from + i)),
+        ),
+        count: 12000, // Total rows in database
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('bingo18', mock.client as any);
+    assert.equal(draws.length, 5000, 'Bingo18 capped at 5,000 draws');
+    // Total 5 calls: 0-999, 1000-1999, 2000-2999, 3000-3999, 4000-4999
+    assert.equal(mock.calls.length, 5);
+    const ranges = mock.calls.map((c) => c.range);
+    assert.deepEqual(ranges, [
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+      [3000, 3999],
+      [4000, 4999],
+    ]);
+    assert.ok(
+      ranges.every(([, to]) => to <= 4999),
+      'Requests capped at index 4,999',
+    );
+    assert.equal(draws[0].draw_id, 12000);
+    assert.equal(draws[4999].draw_id, 7001);
+  }
+
+  // 5. Error propagation: initial query failure
+  {
+    const mock = createMockSupabase(() => ({
+      data: null,
+      count: null,
+      error: { message: 'Database connection failed' },
+    }));
+
+    await assert.rejects(
+      async () => {
+        await fetchHistoricalDraws('power655', mock.client as any);
+      },
+      { message: 'Database connection failed' },
+    );
+  }
+
+  // 6. Error propagation: concurrent slice query failure rejects entire batch
+  {
+    const mock = createMockSupabase((call) => {
+      const [from] = call.range;
+      if (from === 0) {
+        return {
+          data: Array.from({ length: 1000 }, (_, i) => makeDrawRow(3000 - i)),
+          count: 3000,
+          error: null,
+        };
+      }
+      if (from === 2000) {
+        return {
+          data: null,
+          error: { message: 'Slice timeout at offset 2000' },
+        };
+      }
+      return {
+        data: Array.from({ length: 1000 }, (_, i) =>
+          makeDrawRow(2000 - (from - 1000 + i)),
+        ),
+        count: 3000,
+        error: null,
+      };
+    });
+
+    await assert.rejects(
+      async () => {
+        await fetchHistoricalDraws('power655', mock.client as any);
+      },
+      { message: 'Slice timeout at offset 2000' },
+    );
+  }
+
+  // 7. Verify check.tsx wiring
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const checkSource = fs.readFileSync(
+      path.resolve('app/ket-qua/check.tsx'),
+      'utf-8',
+    );
+    assert.ok(
+      checkSource.includes('fetchHistoricalDraws'),
+      'check.tsx imports and calls fetchHistoricalDraws',
+    );
+    assert.ok(
+      !checkSource.includes('for (let from = 0; ; from += 1000)'),
+      'check.tsx no longer has sequential pagination loop',
+    );
+  }
+});
+
 function setupMockSupabase(options: {
   user?: any;
   settingsRow?: any;

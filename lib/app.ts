@@ -1,5 +1,6 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
+import type { BtDraw } from './backtest.ts';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
 import {
   expectedReturn,
@@ -1612,6 +1613,61 @@ export function missingDraws(
     .filter((s) => s.drawAt > lastAt && s.drawAt <= now)
     .map((s) => ({ ...s, expectedId: ++id }))
     .reverse();
+}
+
+/** All historical draws of a game in descending draw_id order, fetched via bounded parallel pagination. Bingo18 is capped at 5,000 draws. */
+export async function fetchHistoricalDraws(
+  g: DataGame,
+  client: any = supabase,
+): Promise<BtDraw[]> {
+  const { data, count, error } = await client
+    .from('vietlott_draws')
+    .select('draw_id,draw_date,draw_at,numbers,prizes', { count: 'exact' })
+    .eq('game', g)
+    .neq('status', 'conflict')
+    .order('draw_id', { ascending: false })
+    .range(0, 999);
+  if (error) throw new Error(error.message);
+
+  const all: BtDraw[] = (data ?? []).map((d: any) => ({
+    ...d,
+    draw_at: typeof d.draw_at === 'number' ? d.draw_at : Date.parse(d.draw_at),
+  }));
+
+  if (count == null || count <= 1000 || (data?.length ?? 0) < 1000) {
+    return g === 'bingo18' && all.length > 5000 ? all.slice(0, 5000) : all;
+  }
+
+  const targetLimit = g === 'bingo18' ? Math.min(count, 5000) : count;
+  const promises = [];
+  for (let from = 1000; from < targetLimit; from += 1000) {
+    const to = Math.min(from + 999, targetLimit - 1);
+    promises.push(
+      client
+        .from('vietlott_draws')
+        .select('draw_id,draw_date,draw_at,numbers,prizes')
+        .eq('game', g)
+        .neq('status', 'conflict')
+        .order('draw_id', { ascending: false })
+        .range(from, to),
+    );
+  }
+
+  const responses = await Promise.all(promises);
+  for (const res of responses) {
+    if (res.error) throw new Error(res.error.message);
+    if (res.data) {
+      all.push(
+        ...res.data.map((d: any) => ({
+          ...d,
+          draw_at:
+            typeof d.draw_at === 'number' ? d.draw_at : Date.parse(d.draw_at),
+        })),
+      );
+    }
+  }
+
+  return g === 'bingo18' && all.length > 5000 ? all.slice(0, 5000) : all;
 }
 
 // ---- settings / backup / calendar
