@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Maintenance. Env: SUPABASE_URL, SUPABASE_SERVICE_KEY; optional RESEND_API_KEY, RESEND_FROM, NOTIFY_EMAIL.
+"""Maintenance. Env: SUPABASE_URL, SUPABASE_SERVICE_KEY; optional RESEND_API_KEY, RESEND_FROM, NOTIFY_EMAIL, BACKUP_ENCRYPTION_KEY.
   python crawler/maintain.py watchdog        exit 1 (and email) when the last successful crawl is older than 36 h
-  python crawler/maintain.py backup DIR      dump the data that cannot be re-crawled (settings and their history, tickets, settlements, profiles, reactions, manual results) to DIR/*.json
-  python crawler/maintain.py restore DIR     upsert those files back (service key: bypasses RLS, so past tickets restore too)
+  python crawler/maintain.py backup TARGET   dump data that cannot be re-crawled, compress and encrypt with AES-256-GCM to TARGET/*.tar.gz.enc
+  python crawler/maintain.py restore SRC     decrypt and upsert those files back (service key: bypasses RLS, so past tickets restore too)
   python crawler/maintain.py crawl-failed RUN_URL LOG...   email the end of each log (crawl.yml runs it when a step fails)
   python crawler/maintain.py deploy-check SITE SHA COMMITTED_AT   email when SITE/version is not main's head an hour after its commit
+  python crawler/maintain.py --selftest      run offline unit tests for backup encryption, decryption, and integrity checks
 Draws are not backed up: crawler/backfill.py + crawl.py rebuild them from the online web sources."""
-import datetime, json, os, sys
+import base64, collections, datetime, glob, hashlib, io, json, os, sys, tarfile, tempfile
 import requests
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from crawl import Supa, VN
 
 STALE_HOURS = 36  # crawls run 3x/day; 36 h = ~4 missed runs in a row, caught by the daily watchdog within ~2 days
@@ -22,9 +25,99 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
     'manual_sources': ('draw_sources', {'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual,press)'}, 'game,draw_id,source', 'game,draw_id,source'),  # html:* rows are re-crawlable (backfill.py)
 }
 
+ENC_MAGIC = b'VTLOTT_ENC_GCM_1'
+DEFAULT_ARCHIVE_NAME = 'backup.tar.gz.enc'
 
 # Columns dropped since older backups were taken (Hội, the fee and cap settings): left out on restore, or the upsert fails.
 GONE = {'tickets': ('pool_id',), 'settings': ('jackpot_cap',)}
+
+
+def get_backup_key(key=None) -> bytes:
+    """Load and parse the 256-bit encryption key from parameter or BACKUP_ENCRYPTION_KEY env var.
+    Accepts 64-char hex, base64-encoded 32-byte key, raw 32-byte string, or derives via SHA-256."""
+    key_val = key if key is not None else os.environ.get('BACKUP_ENCRYPTION_KEY')
+    if not key_val:
+        raise ValueError('BACKUP_ENCRYPTION_KEY is required but unset')
+    if isinstance(key_val, bytes):
+        if len(key_val) == 32:
+            return key_val
+        key_val = key_val.decode('utf-8', errors='replace')
+    key_val = key_val.strip()
+    if not key_val:
+        raise ValueError('BACKUP_ENCRYPTION_KEY cannot be empty')
+    if len(key_val) == 64:
+        try:
+            return bytes.fromhex(key_val)
+        except ValueError:
+            pass
+    try:
+        decoded = base64.b64decode(key_val)
+        if len(decoded) == 32:
+            return decoded
+    except Exception:
+        pass
+    raw = key_val.encode('utf-8')
+    if len(raw) == 32:
+        return raw
+    return hashlib.sha256(raw).digest()
+
+
+def create_archive(tables_data: dict) -> bytes:
+    """Pack table records into a compressed tar.gz archive in memory."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+        for name, rows in tables_data.items():
+            payload = json.dumps(rows, ensure_ascii=False, indent=1, sort_keys=True).encode('utf-8')
+            ti = tarfile.TarInfo(name=f'{name}.json')
+            ti.size = len(payload)
+            ti.mtime = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+            tar.addfile(ti, io.BytesIO(payload))
+    return buf.getvalue()
+
+
+def extract_archive(tar_gz_bytes: bytes) -> dict:
+    """Unpack a compressed tar.gz archive in memory into table JSON records."""
+    buf = io.BytesIO(tar_gz_bytes)
+    out = {}
+    with tarfile.open(fileobj=buf, mode='r:gz') as tar:
+        for member in tar.getmembers():
+            if member.name.endswith('.json'):
+                name = os.path.basename(member.name)[:-5]
+                f = tar.extractfile(member)
+                if f:
+                    out[name] = json.load(f)
+    return out
+
+
+def encrypt_archive(plain_data: bytes, key: bytes) -> bytes:
+    """Encrypt compressed archive with authenticated AES-256-GCM.
+    Prepends magic header and 12-byte random nonce to ciphertext (with 16-byte tag)."""
+    nonce = os.urandom(12)
+    aesgcm = AESGCM(key)
+    ciphertext = aesgcm.encrypt(nonce, plain_data, None)
+    return ENC_MAGIC + nonce + ciphertext
+
+
+def decrypt_archive(encrypted_blob: bytes, key: bytes) -> bytes:
+    """Decrypt and verify authenticated AES-256-GCM archive blob.
+    Raises ValueError on invalid key or corrupted ciphertext."""
+    if encrypted_blob.startswith(ENC_MAGIC):
+        header_len = len(ENC_MAGIC)
+        if len(encrypted_blob) < header_len + 12 + 16:
+            raise ValueError('Corrupted backup archive: payload too short')
+        nonce = encrypted_blob[header_len:header_len + 12]
+        ciphertext = encrypted_blob[header_len + 12:]
+    elif len(encrypted_blob) >= 28:
+        nonce = encrypted_blob[:12]
+        ciphertext = encrypted_blob[12:]
+    else:
+        raise ValueError('Corrupted backup archive: payload too short')
+
+    aesgcm = AESGCM(key)
+    try:
+        return aesgcm.decrypt(nonce, ciphertext, None)
+    except InvalidTag as e:
+        raise ValueError('Decryption failed: invalid key or corrupted ciphertext') from e
 
 
 def email(subject, body):
@@ -78,28 +171,197 @@ def deploy_check(site, sha, committed_at, now=None, fetch=None):
     return False
 
 
-def backup(db, out):
-    os.makedirs(out, exist_ok=True)
+def backup(db, out, key=None):
+    key_bytes = get_backup_key(key)
+    tables_data = {}
     for name, (table, flt, order, _) in TABLES.items():
         rows = db.get_all(table, {'select': '*', **flt}, order)
-        with open(os.path.join(out, f'{name}.json'), 'w') as f: json.dump(rows, f, ensure_ascii=False, indent=1, sort_keys=True)
+        tables_data[name] = rows
         print(f'{name}: {len(rows)} rows')
 
+    tar_gz = create_archive(tables_data)
+    encrypted_blob = encrypt_archive(tar_gz, key_bytes)
 
-def restore(db, src):
-    for name, (table, _, _, conflict) in TABLES.items():
-        path = os.path.join(src, f'{name}.json')
-        if not os.path.exists(path): print(f'{name}: no file (older backup), skipped'); continue
-        with open(path) as f: rows = [{k: v for k, v in r.items() if k not in GONE.get(name, ())} for r in json.load(f)]
-        db.upsert(table, rows, conflict); print(f'{name}: {len(rows)} rows upserted')
+    if out.endswith('.tar.gz.enc'):
+        dest_dir = os.path.dirname(out)
+        if dest_dir:
+            os.makedirs(dest_dir, exist_ok=True)
+        dest_file = out
+    else:
+        os.makedirs(out, exist_ok=True)
+        dest_file = os.path.join(out, DEFAULT_ARCHIVE_NAME)
+
+    with open(dest_file, 'wb') as f:
+        f.write(encrypted_blob)
+    print(f'Encrypted backup written to {dest_file} ({len(encrypted_blob)} bytes)')
+    return dest_file
+
+
+def restore(db, src, key=None):
+    archive_path = None
+    if os.path.isfile(src):
+        archive_path = src
+    elif os.path.isdir(src):
+        default_path = os.path.join(src, DEFAULT_ARCHIVE_NAME)
+        if os.path.exists(default_path):
+            archive_path = default_path
+        else:
+            enc_files = sorted(glob.glob(os.path.join(src, '*.tar.gz.enc')))
+            if enc_files:
+                archive_path = enc_files[0]
+
+    if archive_path:
+        key_bytes = get_backup_key(key)
+        with open(archive_path, 'rb') as f:
+            blob = f.read()
+        tar_gz = decrypt_archive(blob, key_bytes)
+        tables_data = extract_archive(tar_gz)
+        for name, (table, _, _, conflict) in TABLES.items():
+            if name not in tables_data:
+                print(f'{name}: no file (older backup), skipped')
+                continue
+            rows = [{k: v for k, v in r.items() if k not in GONE.get(name, ())} for r in tables_data[name]]
+            db.upsert(table, rows, conflict)
+            print(f'{name}: {len(rows)} rows upserted')
+        return
+
+    # Fallback to legacy unencrypted directory
+    if os.path.isdir(src):
+        for name, (table, _, _, conflict) in TABLES.items():
+            path = os.path.join(src, f'{name}.json')
+            if not os.path.exists(path):
+                print(f'{name}: no file (older backup), skipped')
+                continue
+            with open(path) as f:
+                rows = [{k: v for k, v in r.items() if k not in GONE.get(name, ())} for r in json.load(f)]
+            db.upsert(table, rows, conflict)
+            print(f'{name}: {len(rows)} rows upserted')
+        return
+
+    raise FileNotFoundError(f'Backup archive or directory not found: {src}')
+
+
+def selftest():
+    class FakeDB:
+        def __init__(self, data):
+            self.data = data
+            self.upserted = collections.defaultdict(list)
+
+        def get_all(self, table, params, order=None):
+            return list(self.data.get(table, []))
+
+        def upsert(self, table, rows, conflict):
+            self.upserted[table].extend(rows)
+
+    sample_data = {
+        'settings': [
+            {'owner': '11111111-1111-1111-1111-111111111111', 'email': 'alice@example.com', 'salt': 'VF-12345678',
+             'calendar_token': '22222222-2222-2222-2222-222222222222', 'budget': 1000000, 'buy_time': '17:30',
+             'avoid_popular': True, 'reminder_min': 15, 'fee_pct': 0.05, 'jackpot_cap': 50000000000}
+        ],
+        'settings_history': [],
+        'tickets': [
+            {'id': 'lotto535_2026-11-10T21', 'owner': '11111111-1111-1111-1111-111111111111', 'game': 'lotto535',
+             'draw_date': '2026-11-10', 'draw_ti': 1, 'draw_id': 1234, 'draw_at': '2026-11-10T21:00:00+07:00',
+             'pick': {'nums': [1, 2, 3, 4, 5]}, 'method': 'random', 'stake': 10000, 'pool_id': 'legacy_pool'}
+        ],
+        'settlements': [{'ticket_id': 'lotto535_2026-11-10T21', 'status': 'open'}],
+        'profiles': [{'owner': '11111111-1111-1111-1111-111111111111', 'nickname': 'Alice'}],
+        'reactions': [],
+        'manual_sources': [],
+    }
+
+    test_key = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_source = FakeDB(sample_data)
+        out_file = backup(db_source, tmpdir, key=test_key)
+        assert out_file.endswith('.tar.gz.enc'), f'Expected .tar.gz.enc extension, got {out_file}'
+        assert os.path.exists(out_file), 'Backup archive file does not exist'
+
+        with open(out_file, 'rb') as f:
+            blob = f.read()
+
+        # Check that no plaintext sensitive strings exist in the ciphertext blob
+        assert b'alice@example.com' not in blob, 'Plaintext email leaked in archive'
+        assert b'VF-12345678' not in blob, 'Plaintext salt leaked in archive'
+        assert b'22222222-2222-2222-2222-222222222222' not in blob, 'Plaintext calendar token leaked in archive'
+        assert b'11111111-1111-1111-1111-111111111111' not in blob, 'Plaintext owner UUID leaked in archive'
+        assert b'lotto535_2026-11-10T21' not in blob, 'Plaintext ticket id leaked in archive'
+
+        # Test valid restore into target DB
+        db_target = FakeDB({})
+        restore(db_target, tmpdir, key=test_key)
+        assert len(db_target.upserted['settings']) == 1, 'Settings not restored'
+        assert db_target.upserted['settings'][0]['email'] == 'alice@example.com', 'Restored email mismatch'
+        assert db_target.upserted['settings'][0]['calendar_token'] == '22222222-2222-2222-2222-222222222222'
+        assert db_target.upserted['settings'][0]['fee_pct'] == 0.05, 'Restored fee_pct mismatch'
+        assert 'jackpot_cap' not in db_target.upserted['settings'][0], 'Deprecated jackpot_cap column was not stripped'
+        assert len(db_target.upserted['tickets']) == 1, 'Tickets not restored'
+        assert 'pool_id' not in db_target.upserted['tickets'][0], 'Deprecated pool_id column was not stripped'
+
+        # Test invalid key rejects and aborts
+        wrong_key = 'badbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadb'
+        db_corrupt = FakeDB({})
+        failed_key = False
+        try:
+            restore(db_corrupt, tmpdir, key=wrong_key)
+        except ValueError:
+            failed_key = True
+        assert failed_key, 'Restore with wrong key did not raise ValueError'
+        assert len(db_corrupt.upserted) == 0, 'Rows upserted despite wrong key'
+
+        # Test altered ciphertext rejects and aborts
+        tampered_blob = bytearray(blob)
+        tampered_blob[-1] ^= 0x01  # Flip one bit in GCM tag / ciphertext
+        tampered_file = os.path.join(tmpdir, 'tampered.tar.gz.enc')
+        with open(tampered_file, 'wb') as f:
+            f.write(tampered_blob)
+        db_tampered = FakeDB({})
+        failed_tamper = False
+        try:
+            restore(db_tampered, tampered_file, key=test_key)
+        except ValueError:
+            failed_tamper = True
+        assert failed_tamper, 'Restore with altered ciphertext did not raise ValueError'
+        assert len(db_tampered.upserted) == 0, 'Rows upserted despite corrupted ciphertext'
+
+        # Test missing key fails immediately
+        old_env = os.environ.pop('BACKUP_ENCRYPTION_KEY', None)
+        try:
+            failed_missing_backup = False
+            try:
+                backup(db_source, tmpdir, key=None)
+            except ValueError:
+                failed_missing_backup = True
+            assert failed_missing_backup, 'Backup without key did not raise ValueError'
+
+            failed_missing_restore = False
+            try:
+                restore(db_target, tmpdir, key=None)
+            except ValueError:
+                failed_missing_restore = True
+            assert failed_missing_restore, 'Restore without key did not raise ValueError'
+        finally:
+            if old_env is not None:
+                os.environ['BACKUP_ENCRYPTION_KEY'] = old_env
+
+    print('maintain selftest OK')
 
 
 if __name__ == '__main__':
+    if '--selftest' in sys.argv or (len(sys.argv) > 1 and sys.argv[1] == '--selftest'):
+        selftest()
+        sys.exit(0)
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     if cmd == 'crawl-failed': crawl_failed(sys.argv[2], sys.argv[3:]); sys.exit(0)
     if cmd == 'deploy-check': deploy_check(sys.argv[2], sys.argv[3], int(sys.argv[4])); sys.exit(0)  # it emails; the crawl run stays green
+    if cmd not in ('watchdog', 'backup', 'restore'): sys.exit(__doc__)
     db = Supa(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_KEY'])
     if cmd == 'watchdog': sys.exit(0 if watchdog(db) else 1)
-    elif cmd == 'backup': backup(db, sys.argv[2])
-    elif cmd == 'restore': restore(db, sys.argv[2])
-    else: sys.exit(__doc__)
+    elif cmd == 'backup':
+        if len(sys.argv) < 3: sys.exit('Usage: python crawler/maintain.py backup TARGET')
+        backup(db, sys.argv[2])
+    elif cmd == 'restore':
+        if len(sys.argv) < 3: sys.exit('Usage: python crawler/maintain.py restore SRC')
+        restore(db, sys.argv[2])
