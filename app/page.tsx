@@ -14,7 +14,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, copyText, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
+import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -116,6 +116,7 @@ export default function Plan() {
     <>
       <div className="page-head"><h1>Lịch chơi</h1><span className="date">{dateVN.format(now)}</span></div>
       {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa được cập nhật hơn 36 giờ, vé đã quay sẽ được dò sau.</span></p>}
+      <Claims ctx={ctx} now={now} reload={reload} />
       {ctx.tickets.length === 0 && <section className="section" aria-labelledby="start-h"><h2 id="start-h">Bắt đầu trong 3 bước</h2><Steps /></section>}
 
       {paused ? (
@@ -240,6 +241,38 @@ function Dots({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUnti
 
 /** "Sắp có ngày chia giải": the Lotto 5/35 jackpot is 11 tỷ or more and no split day is set yet; at 12 tỷ unwon the next
  *  day's 21:00 draw shares it out. Only when the plan has Lotto 5/35; says what to set aside. The crawler emails the same. */
+/** "Lĩnh thưởng": a won ticket the player must still claim (claims() in lib/app.ts), with the days left of the 60, where to
+ *  go and what to bring, and "Đã nhận tiền" to record the amount and close it. The crawler reminds at 15 and 3 days left. */
+function Claims({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void }) {
+  const list = claims(ctx, now); const [v, setV] = useState<Record<string, string>>({}); const [err, setErr] = useState('');
+  async function done(c: Claim) {
+    const raw = v[c.t.id] ?? (c.amount == null ? '' : String(c.amount > 20_000_000 ? Math.round(c.amount - 0.1 * (c.amount - 20_000_000)) : c.amount));
+    const n = Math.round(Number(raw.replace(/[.\s]/g, '')));
+    if (!raw.trim() || Number.isNaN(n) || n < 0) return setErr('Nhập số tiền bạn đã nhận.');
+    const { error } = await supabase.from('vietlott_tickets').update({ actual_won: n }).eq('id', c.t.id);
+    if (error) setErr(error.message); else { setErr(''); reload(); }
+  }
+  if (!list.length) return null;
+  return (
+    <section className="section claim" aria-labelledby="claim-h">
+      <h2 id="claim-h"><Icon name="star" />Bạn có vé trúng cần lĩnh thưởng</h2>
+      {list.map((c) => (
+        <div key={c.t.id} className="claim__item" data-game={c.t.game}>
+          <p><b>{GAMES[c.t.game].name}</b>, kỳ {fmtId(c.t.game, c.t.draw_id)} ngày {c.t.draw_date.split('-').reverse().join('/')}: {c.label}{c.amount != null ? `, ${fmtMoney(c.amount)}` : ''}.</p>
+          <p className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}>Còn <b className="num">{c.daysLeft}</b> ngày (hạn {c.deadline.split('-').reverse().join('/')}). Quá hạn thì vé không còn giá trị.</p>
+          <ol className="claim__steps">{c.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+          <div className="claim__done">
+            <input className="input num w-s" inputMode="numeric" aria-label="Số tiền đã nhận (đ)" placeholder={c.amount == null ? 'số tiền đã nhận' : fmtMoney(c.amount > 20_000_000 ? Math.round(c.amount - 0.1 * (c.amount - 20_000_000)) : c.amount)} value={v[c.t.id] ?? ''} onChange={(e) => setV({ ...v, [c.t.id]: e.target.value })} />
+            <button className="btn ghost sm" type="button" onClick={() => done(c)}><Icon name="check" />Đã nhận tiền</button>
+          </div>
+        </div>
+      ))}
+      {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+      <p className="meta">Theo quy định lĩnh thưởng của Vietlott. Ghi số tiền đã nhận để ứng dụng tính đúng và thôi nhắc.</p>
+    </section>
+  );
+}
+
 function SplitSoon({ ctx, now }: { ctx: Ctx; now: number }) {
   const L = jackpotsAt(ctx)(now)?.lotto535, lp = ctx.settings.plan.lotto535;
   if (!lp?.on || !L?.jackpot || L.jackpot < 11_000_000_000 || L.split_date) return null;

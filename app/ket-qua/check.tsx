@@ -1,11 +1,14 @@
 'use client';
 // "Dò vé": any ticket (paper, bought for someone, not in the plan) against one of the last 30 draws of its game.
 // For everyone, guests too; nothing is saved. Prize rules: lib/prizes.ts (same as the crawler's settlement).
+// "Dò với mọi kỳ" (bộ số ruột): the same numbers on every draw ever stored (Bingo18: the newest 5.000), against 20
+// random picks on the same draws (historyCheck in lib/backtest.ts).
 import { useEffect, useState } from 'react';
 import { GAMES, GAME_ORDER, dataGameOf } from '@/lib/schedule';
 import type { GameCode, Pick } from '@/lib/picks';
 import { settle, type Prize } from '@/lib/prizes';
 import { PICK_HINT, fmtId, fmtMoney, fmtVN, parsePick, supabase } from '@/lib/app';
+import { historyCheck, type BtDraw } from '@/lib/backtest';
 import { Balls, ResultBalls, hitsOf } from '../balls';
 import { Icon } from '../icons';
 
@@ -15,8 +18,23 @@ const afterTax = (v: number) => (v <= 20_000_000 ? v : Math.round(v - 0.1 * (v -
 export function Check() {
   const [game, setGame] = useState<GameCode>('power655'); const [draws, setDraws] = useState<Draw[]>([]); const [id, setId] = useState<number | null>(null);
   const [text, setText] = useState(''); const [err, setErr] = useState(''); const [res, setRes] = useState<{ pick: Pick; d: Draw; prize: Prize } | null>(null);
+  const [hist, setHist] = useState<(ReturnType<typeof historyCheck> & { first: string; last: string }) | null>(null); const [busy, setBusy] = useState(false);
+  async function checkAll() {
+    const pick = parsePick(game, text); if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
+    setErr(''); setRes(null); setHist(null); setBusy(true);
+    try {
+      const g = dataGameOf(game), all: BtDraw[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,prizes').eq('game', g).neq('status', 'conflict').order('draw_id', { ascending: false }).range(from, from + 999);
+        if (error) throw new Error(error.message);
+        all.push(...(data ?? []).map((d) => ({ ...d, draw_at: Date.parse(d.draw_at) })));
+        if ((data?.length ?? 0) < 1000 || (g === 'bingo18' && all.length >= 5000)) break;
+      }
+      setHist({ ...historyCheck(game, pick, all), first: all[all.length - 1]?.draw_date ?? '', last: all[0]?.draw_date ?? '' });
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
   useEffect(() => {
-    let live = true; setRes(null); setErr('');
+    let live = true; setRes(null); setErr(''); setHist(null);
     supabase.from('vietlott_draws').select('draw_id,draw_at,numbers').eq('game', dataGameOf(game)).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(30)
       .then(({ data }) => { if (live) { setDraws(data ?? []); setId(data?.[0]?.draw_id ?? null); } });
     return () => { live = false; };
@@ -42,10 +60,14 @@ export function Check() {
             {draws.map((d, i) => <option key={d.draw_id} value={d.draw_id}>{fmtId(g, d.draw_id)}, {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}{i === 0 ? ' (mới nhất)' : ''}</option>)}
           </select></label>
         <label className="field check__nums"><span>Số trên vé</span>
-          <input className="input num" inputMode="numeric" value={text} placeholder={PICK_HINT[game]} onChange={(e) => { setText(e.target.value); setRes(null); }} /></label>
-        <button className="btn" type="submit" disabled={!draws.length || !text.trim()}>Dò</button>
+          <input className="input num" inputMode="numeric" value={text} placeholder={PICK_HINT[game]} onChange={(e) => { setText(e.target.value); setRes(null); setHist(null); }} /></label>
+        <div className="check__btns">
+          <button className="btn" type="submit" disabled={!draws.length || !text.trim()}>Dò</button>
+          <button className="btn ghost" type="button" disabled={busy || !text.trim()} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
+        </div>
       </form>
       {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
+      {hist && <History h={hist} game={game} />}
       {res && (
         <div className="check__res" data-game={game}>
           <div className="check__row"><span className="meta">Vé của bạn</span><Balls pick={res.pick} mini hit={hitsOf(g, res.d.numbers)} /></div>
@@ -58,5 +80,21 @@ export function Check() {
         </div>
       )}
     </section>
+  );
+}
+
+/** The result of "Dò với mọi kỳ": what the numbers would have won on every draw, set against random numbers. */
+function History({ h, game }: { h: ReturnType<typeof historyCheck> & { first: string; last: string }; game: GameCode }) {
+  const d = (x: string) => x.split('-').reverse().join('/'), per = (v: number) => fmtMoney(Math.round((v / h.spent) * 1000) * 10);
+  const where = h.got > h.others.max ? 'cao hơn cả 20 bộ số ngẫu nhiên. Đó là may mắn trong quá khứ: kỳ sau mọi bộ số vẫn có cơ hội như nhau.'
+    : h.got < h.others.min ? 'thấp hơn cả 20 bộ số ngẫu nhiên, nhưng kỳ sau nó vẫn có cơ hội như mọi bộ số khác.'
+    : 'nằm trong khoảng của các bộ số ngẫu nhiên: bộ số ruột không trúng nhiều hơn số bất kỳ.';
+  const won = Object.entries(h.won).sort((a, b) => a[1] - b[1]);
+  return (
+    <div className="check__res check__hist" data-game={game}>
+      <p>Nếu mua bộ số này ở cả <b className="num">{h.n.toLocaleString('vi-VN')}</b> kỳ {GAMES[game].name} (từ {d(h.first)} đến {d(h.last)}): chi <b className="num">{fmtMoney(h.spent)}</b>, nhận <b className="num">{fmtMoney(h.got)}</b> ({per(h.got)} mỗi 10.000 đ).</p>
+      <p className="meta">{won.length ? `Trúng: ${won.map(([l, n]) => `${l.replace(/^Trúng /, '')} ${n} lần`).join(', ')}.` : 'Chưa trúng lần nào.'}{h.best ? ` Lớn nhất: ${h.best.label.replace(/^Trúng /, '')} ${fmtMoney(h.best.amount)}, ngày ${d(h.best.draw.draw_date)}.` : ''}</p>
+      <p className="meta">20 bộ số ngẫu nhiên trên cùng các kỳ nhận từ {fmtMoney(h.others.min)} đến {fmtMoney(h.others.max)} (trung bình {per(h.others.mean)} mỗi 10.000 đ). Bộ số của bạn {where}</p>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 // "Nếu 2 năm qua chơi theo từng kiểu": each strategy's plan replayed month by month on the real draws, with the numbers
 // the app would have picked, settled with the real prize rules (lib/prizes.ts) and, for jackpots and Lotto 5/35 split
 // days, what Vietlott actually paid (the draw's prize table), after tax. No payment fee. Run weekly by scripts/backtest.ts.
-import { derivePick, type GameCode } from './picks.ts';
+import { derivePick, mulberry32, type GameCode, type Pick } from './picks.ts';
 import { addDays, dataGameOf, vnDate } from './schedule.ts';
 import { expectedReturn, monthPlan, suggestPlan, type Jackpots, type Market, type Strategy } from './planner.ts';
 import { settle } from './prizes.ts';
@@ -66,4 +66,23 @@ export function backtest(draws: Draws, months: [number, number][], strategies: S
     out[st] = r;
   }
   return { splitDays: splits.size, results: out };
+}
+
+/** "Bộ số ruột" (Dò vé → "Dò với mọi kỳ"): one ticket bought on every draw given, against `others` random picks bought on
+ *  the same draws, so the player sees their favourite numbers did no better than any numbers. Jackpots pay what the
+ *  draw's prize table says, after tax. */
+export function historyCheck(g: GameCode, pick: Pick, draws: BtDraw[], others = 20, seed = 1) {
+  const one = (p: Pick) => {
+    let got = 0; const won: Record<string, number> = {}; let best: { amount: number; label: string; draw: BtDraw } | null = null;
+    for (const d of draws) {
+      const pz = settle(g, p, d.numbers); if (pz.amount === 0) continue;
+      const tier = PAID[g]?.[pz.label], amount = afterTax(pz.amount ?? (tier ? d.prizes?.find((x) => x.tier === tier)?.value ?? 0 : 0));
+      got += amount; won[pz.label] = (won[pz.label] ?? 0) + 1;
+      if (amount > (best?.amount ?? 0)) best = { amount, label: pz.label, draw: d };
+    }
+    return { got, won, best };
+  };
+  const rnd = mulberry32(seed);
+  const rand = Array.from({ length: others }, () => one(derivePick(g, String(rnd()), { salt: 'VF-RUOT', avoidPopular: false, hotUnit: null })).got).sort((a, b) => a - b);
+  return { n: draws.length, spent: draws.length * 10000, ...one(pick), others: { min: rand[0] ?? 0, max: rand[rand.length - 1] ?? 0, mean: rand.reduce((a, b) => a + b, 0) / (rand.length || 1) } };
 }
