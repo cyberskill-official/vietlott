@@ -7,13 +7,15 @@ on:
     - cron: '47 14 * * *'   # 21:47 ICT — Lotto 5/35 21:00 and evening Bingo18 draws
     - cron: '23 0 * * *'    # 07:23 ICT — morning catch-up
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   crawl:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
         with: { python-version: '3.12' }
       - run: pip install -r crawler/requirements.txt
       - run: python crawler/crawl.py --selftest 2>&1 | tee "$RUNNER_TEMP/crawl.log"   # parsers, settlement and alerts on fixtures: no data is written if this fails
@@ -24,7 +26,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}     # optional: emails new alerts (win, result still missing, source conflict)
           RESEND_FROM: ${{ secrets.RESEND_FROM }}           # optional: verified sender; default onboarding@resend.dev
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }} # optional: web push to phones that turned notifications on
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
         with: { node-version: '24' }
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/methods.ts 2>&1 | tee "$RUNNER_TEMP/methods.log"   # strategy table, signal, market -> latest sync_runs
         env:

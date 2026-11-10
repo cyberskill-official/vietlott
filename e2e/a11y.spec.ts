@@ -259,4 +259,43 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
       fullPage: true,
     });
   });
+
+  test('TextSize: accessible name contains visible label AA (WCAG 2.2 SC 2.5.3 Label in Name)', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    const textSizeBtn = page.locator('button.textsize');
+    await expect(textSizeBtn).toBeVisible();
+
+    // Visual label contains "AA"
+    const visibleText =
+      (await textSizeBtn.textContent())?.replace(/\s+/g, '') ?? '';
+    expect(visibleText).toBe('AA');
+
+    // Accessible name contains the visible label string "AA" (Technique G208, Failure F96)
+    await expect(textSizeBtn).toHaveAttribute('aria-label', 'AA: Chữ to');
+    await expect(textSizeBtn).toHaveAccessibleName(/AA/);
+    await expect(textSizeBtn).toHaveAccessibleName('AA: Chữ to');
+
+    const accessibleName = await textSizeBtn.getAttribute('aria-label');
+    expect(accessibleName).toContain(visibleText);
+
+    // Initial title and state
+    await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to');
+
+    // Toggling updates state and title
+    await textSizeBtn.click();
+    await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to: đang bật');
+
+    // Reverting toggle
+    await textSizeBtn.click();
+    await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to');
+
+    // Capture screenshot for PR artifact
+    await page.screenshot({ path: '/tmp/text_size_button.png' });
+  });
 });

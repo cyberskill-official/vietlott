@@ -93,7 +93,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 | Phone notifications on this device | loading, unsupported, ios (add to home screen first), denied, off, on | `State` in `app/thiet-lap/push.tsx` |
 | The plan wizard | saved ↔ changed (the sticky "Áp dụng kế hoạch" bar) | `dirty` in `app/thiet-lap/page.tsx` |
 
-`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (18 checks) covers RLS and `vietlott_delete_me()`.
+`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (19 checks) covers RLS and `vietlott_delete_me()`.
 
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).
@@ -209,7 +209,7 @@ Each has one function or type that answers "what state is this in now?". Change 
   - One message per user per crawl, to that user's `vietlott_settings.email`, with only the alerts new since the last
     run (`summary.alerts`): their wins, the Lotto split-draw warning, and "sắp có ngày chia giải" once the Lotto jackpot reaches 11 tỷ (with how
     much to set aside for the plan's split-day tickets; Lịch chơi shows the same notice).
-  - Operator alerts go only to emails in `vietlott_members`: results missing after 3 h, source conflicts, and
+  - Operator alerts go only to verified accounts in `vietlott_admin_owners` (joining `auth.users` with `vietlott_members`): results missing after 3 h, source conflicts, and
     prize-table mismatches (a fixed tier of Power, Mega or Lotto paid ≠ `PRIZES`, last 3 draws, Lotto split days
     excluded; `prize_mismatches`).
   - Add a member: `supabase db query --linked --project-ref lvnzcwjxreamelewdwql "insert into vietlott_members values ('x@y');"`.
