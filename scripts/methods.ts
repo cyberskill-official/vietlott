@@ -30,8 +30,7 @@ console.log('signal', JSON.stringify(signal));
 const [last] = await get('vietlott_sync_runs?select=id,summary&order=id.desc&limit=1');
 // worth: the smallest Power / Mega jackpot worth buying now (default plan's floor); the next crawl emails players whose
 // plan has that game once its jackpot passes it.
-const b = (x?: { mean?: number } | null) => (x?.mean ? x.mean / 0.1 : 1); // the Max 3D units-digit boost, as the app's jackpotsAt
-const J = { ...(last.summary.jackpots ?? {}), market, boost: { max3d: b(signal.max3d), max3dplus: b(signal.max3d), max3dpro: b(signal.max3dpro) } }, floor = returnFloor({ budget: 0, buyTime: '', plan: DEFAULT_PLAN }, J);
+const J = { ...(last.summary.jackpots ?? {}), market }, floor = returnFloor({ budget: 0, buyTime: '', plan: DEFAULT_PLAN }, J);
 const worth = { power655: breakEven('power655', J, floor), mega645: breakEven('mega645', J, floor) };
 console.log('worth', JSON.stringify(worth));
 
