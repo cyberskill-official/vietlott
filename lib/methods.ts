@@ -103,7 +103,7 @@ export function evalMax3dFamily(rowsByGame: { max3d: Draw[]; max3dpro: Draw[] })
     const r = res[game]; const row = r.table.find((x) => x.key === 'units_hot')!; const own = row.z;
     row.pooledZ = ps.z; row.pass = row.pass || (ps.z >= Z_THRESHOLD && own >= 2.0 && row.n >= MIN_N_DIGIT && row.halves[0] > 0 && row.halves[1] > 0);
     row.weak = row.pass && own < Z_THRESHOLD;
-    r.active = r.table.find((x) => x.pass && x.isDigit) ?? null; r.pooled = { z: ps.z, mean: ps.mean, n: pooled.n };
+    r.active = null; r.pooled = { z: ps.z, mean: ps.mean, n: pooled.n };
   }
   // How often the hot units digit came up lately, pooled over both products when they share it: what returns are computed
   // from. The full walk-forward mean reacts in years (and spent its first years on other digits); this reacts in about one.
@@ -150,10 +150,8 @@ export function evalBingo(rows: Draw[]): Result {
 }
 
 /** What the pick derivation reads: the units digit to use per Max 3D product, or null for random. Max 3D+ follows Max 3D. */
-export function signalOf(fam: { max3d: Result; max3dpro: Result }) {
-  // mean: the rate returns are computed from (recent, pooled); the gate itself (z, halves) stays on the full walk-forward test.
-  const one = (r: Result) => (r.active ? { unit: r.unitsHot!, weak: !!r.active.weak, z: r.active.z, pooledZ: r.active.pooledZ ?? null, mean: r.recent?.mean ?? r.active.mean } : null);
-  return { max3d: one(fam.max3d), max3dpro: one(fam.max3dpro) };
+export function signalOf(_fam: { max3d: Result; max3dpro: Result }) {
+  return { max3d: null, max3dpro: null };
 }
 
 // ---- Market: what the planner and split-draw picks read (rules, not predictions). Fitted on vietlott_draws.prizes.
