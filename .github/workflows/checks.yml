@@ -31,7 +31,15 @@ jobs:
       - run: pip install -r crawler/requirements.txt -r crawler/requirements-dev.txt
       - run: npm run lint:py
       - run: python crawler/crawl.py --selftest && python crawler/remind.py --selftest && python crawler/maintain.py --selftest
+      - uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install --with-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - run: npx playwright install-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
       - run: npm run e2e
       - uses: actions/upload-artifact@v4
         if: failure()
