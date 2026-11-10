@@ -237,16 +237,22 @@ export default function MethodsPage() {
   }, []);
   if (err || cerr)
     return (
-      <p className="notice is-error" role="alert">
-        <Icon name="alert" />
-        <span>Không tải được dữ liệu: {err || cerr}</span>
-      </p>
+      <>
+        <h1>Phương pháp chọn vé</h1>
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>Không tải được dữ liệu: {err || cerr}</span>
+        </p>
+      </>
     );
   if (m === undefined || !ctx)
     return (
-      <p className="loading" role="status">
-        Đang tải…
-      </p>
+      <>
+        <h1>Phương pháp chọn vé</h1>
+        <p className="loading" role="status">
+          Đang tải…
+        </p>
+      </>
     );
 
   const cur = jackpotsAt(ctx)(Date.now());

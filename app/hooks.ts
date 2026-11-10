@@ -99,7 +99,12 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
 }
 
 /** Opens the sign-in modal (app/shell.tsx) from anywhere. */
-export const openAuth = () => window.dispatchEvent(new Event('vf-auth'));
+export const openAuth = (trigger?: unknown) =>
+  window.dispatchEvent(
+    trigger instanceof HTMLElement
+      ? new CustomEvent('vf-auth', { detail: { trigger } })
+      : new Event('vf-auth'),
+  );
 
 export function useNow(interval = 60_000) {
   const [now, setNow] = useState(() => Date.now());

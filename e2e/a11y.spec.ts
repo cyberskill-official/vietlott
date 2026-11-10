@@ -38,7 +38,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(mainContent).toBeFocused();
     await expect(mainContent).toHaveAttribute('tabindex', '-1');
   });
-
   test('Dò vé: verdict is in polite live region, ticket balls announce khớp / không khớp', async ({
     page,
   }) => {
@@ -305,6 +304,262 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
       path: '/tmp/celebration_replay_button.png',
       fullPage: true,
     });
+  });
+
+  test('MyStats: spending scale decoupled from large returns, budget threshold marker on over-budget months, and visible legend on mobile', async ({
+    page,
+  }) => {
+    const mockJwt =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtb2NrLXVzZXItMTIzIiwiZW1haWwiOiJwbGF5ZXJAZXhhbXBsZS5jb20iLCJyb2xlIjoiYXV0aGVudGljYXRlZCIsImV4cCI6MjUwMDAwMDAwMH0.mock';
+
+    await page.addInitScript(
+      ({ token }) => {
+        localStorage.setItem(
+          'sb-lvnzcwjxreamelewdwql-auth-token',
+          JSON.stringify({
+            access_token: token,
+            refresh_token: 'mock-refresh-token',
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            expires_in: 3600,
+            token_type: 'bearer',
+            user: {
+              id: 'mock-user-123',
+              email: 'player@example.com',
+              aud: 'authenticated',
+              role: 'authenticated',
+              user_metadata: { app: 'vietlott' },
+            },
+          }),
+        );
+      },
+      { token: mockJwt },
+    );
+
+    await page.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (route.request().method() === 'OPTIONS') {
+        return route.fulfill({
+          status: 204,
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+            'access-control-allow-headers': '*',
+          },
+        });
+      }
+      if (url.includes('/auth/v1/user')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify({
+            id: 'mock-user-123',
+            email: 'player@example.com',
+            aud: 'authenticated',
+            role: 'authenticated',
+            user_metadata: { app: 'vietlott' },
+          }),
+        });
+      }
+      if (
+        url.includes('/rest/v1/vietlott_settings?') ||
+        url.endsWith('/rest/v1/vietlott_settings')
+      ) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+            'content-range': '0-0/1',
+          },
+          body: JSON.stringify({
+            owner: 'mock-user-123',
+            salt: 'VF-123456',
+            budget: 1000000,
+            buy_time: '17:30',
+            avoid_popular: true,
+            start_date: '2026-09-01',
+            email: 'player@example.com',
+            reminder_min: 30,
+            pause_until: null,
+            plan: { power655: true },
+          }),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_tickets')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify([
+            {
+              id: 'ticket-oct-1',
+              game: 'power655',
+              draw_key: '2026-10-15',
+              draw_date: '2026-10-15',
+              draw_ti: 1,
+              draw_id: 1410,
+              draw_at: '2026-10-15T18:00:00.000Z',
+              pick: { nums: [5, 14, 27, 28, 33, 36] },
+              method: 'Tự chọn',
+              stake: 500000,
+              fee: 0,
+              confirmed_at: '2026-10-15T10:00:00.000Z',
+              actual_won: null,
+            },
+            {
+              id: 'ticket-nov-1',
+              game: 'power655',
+              draw_key: '2026-11-05',
+              draw_date: '2026-11-05',
+              draw_ti: 1,
+              draw_id: 1420,
+              draw_at: '2026-11-05T18:00:00.000Z',
+              pick: { nums: [1, 2, 3, 4, 5, 6] },
+              method: 'Tự chọn',
+              stake: 1200000,
+              fee: 0,
+              confirmed_at: '2026-11-05T10:00:00.000Z',
+              actual_won: null,
+            },
+          ]),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_settlements')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify([
+            {
+              ticket_id: 'ticket-oct-1',
+              status: 'settled',
+              prize_label: 'Jackpot 1',
+              prize_rule: 45000000000,
+              prize_after_tax: 40500000000,
+            },
+            {
+              ticket_id: 'ticket-nov-1',
+              status: 'settled',
+              prize_label: 'Không trúng',
+              prize_rule: 0,
+              prize_after_tax: 0,
+            },
+          ]),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_settings_history')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify([
+            {
+              effective_from: '2026-09-01',
+              settings: {
+                budget: 1000000,
+                buyTime: '17:30',
+                plan: { power655: true },
+              },
+            },
+          ]),
+        });
+      }
+      if (url.includes('/rest/v1/vietlott_profiles')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+          },
+          body: JSON.stringify({ nickname: 'Nguyen Van A', share_wins: false }),
+        });
+      }
+      const anonKey =
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2bnpjd2p4cmVhbWVsZXdkd3FsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE2NTYwNjIsImV4cCI6MjEwNzIzMjA2Mn0.dDKcFIJF0QCRUxeU6Tcwy0OhY75kkNBcCRzY5uwgkCI';
+      const headers = {
+        ...route.request().headers(),
+        authorization: `Bearer ${anonKey}`,
+      };
+      return route.continue({ headers });
+    });
+
+    try {
+      await page.goto('/ket-qua');
+
+      // Open "Thống kê của tôi" section
+      const statsDetails = page.locator('details.stats');
+      await expect(statsDetails).toBeVisible();
+      await statsDetails.locator('summary').click();
+
+      // 1. Visible bar legend displayed before the monthly list
+      const legend = page.locator('.stats__months .months__legend');
+      await expect(legend).toBeVisible();
+      await expect(legend.getByText('Đã chi')).toBeVisible();
+      await expect(legend.getByText('Nhận lại')).toBeVisible();
+      await expect(legend.getByText(/Hạn mức|Ngân sách/)).toBeVisible();
+
+      // 2. Large returns do not compress spend bars
+      // In Oct 2026: spent = 500k, budget = 1M, got = 40.5B.
+      // spendScale is Math.max(budget, spent) = 1M (not 40.5B).
+      // The bar width ratio is 500k / 1M = 0.5.
+      const octRow = page
+        .locator('.months__row')
+        .filter({ hasText: 'Tháng 10/2026' });
+      await expect(octRow).toBeVisible();
+      const octBars = octRow.locator('.months__bars');
+      await expect(octBars).toHaveAttribute('aria-label', /trong ngân sách/);
+      const octSpendBar = octRow.locator('.months__bar').first();
+      await expect(octSpendBar).not.toHaveClass(/is-over/);
+      await expect(octSpendBar.locator('.months__marker')).toHaveCount(0);
+      const octSpendBarFill = octSpendBar.locator('i');
+      const octStyle = await octSpendBarFill.getAttribute('style');
+      expect(octStyle).toContain('--w: 0.5');
+
+      // Confirm that the spend bar width is proportional (~50% width), not a 4px sliver
+      const octBarBox = await octSpendBar.boundingBox();
+      const octFillBox = await octSpendBarFill.boundingBox();
+      expect(octBarBox).not.toBeNull();
+      expect(octFillBox).not.toBeNull();
+      if (octBarBox && octFillBox) {
+        expect(octFillBox.width).toBeGreaterThan(20);
+        expect(Math.abs(octFillBox.width / octBarBox.width - 0.5)).toBeLessThan(
+          0.08,
+        );
+      }
+
+      // 3. Over-budget month renders warning state and threshold marker
+      // In Nov 2026: spent = 1.2M, budget = 1M -> is-over
+      const novRow = page
+        .locator('.months__row')
+        .filter({ hasText: 'Tháng 11/2026' });
+      await expect(novRow).toBeVisible();
+      const novBars = novRow.locator('.months__bars');
+      await expect(novBars).toHaveAttribute('aria-label', /vượt ngân sách/);
+      const novSpendBar = novRow.locator('.months__bar').first();
+      await expect(novSpendBar).toHaveClass(/is-over/);
+      const novMarker = novSpendBar.locator('.months__marker');
+      await expect(novMarker).toBeVisible();
+      const novMarkerStyle = await novMarker.getAttribute('style');
+      expect(novMarkerStyle).toMatch(/83\.33/); // 1,000,000 / 1,200,000 * 100%
+
+      // 4. Capture screenshot
+      await page.screenshot({
+        path: '/tmp/budget_threshold_marker_legend.png',
+        fullPage: true,
+      });
+    } finally {
+      await page.evaluate(() => localStorage.clear());
+      await page.unrouteAll();
+    }
   });
 
   test('Phương pháp: statistical trial results table has scope="col" on column headers and scope="row" on row headers', async ({
@@ -614,9 +869,8 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     await page.waitForLoadState('networkidle');
 
     const h1 = page.getByRole('heading', { level: 1 });
-    await expect(h1).toHaveCount(1);
+    await expect(h1).toHaveText('Lịch chơi', { timeout: 15_000 });
     await expect(h1).toBeVisible();
-    await expect(h1).toHaveText('Lịch chơi');
 
     const accessibilityScanResults = await new AxeBuilder({ page })
       .withRules(['page-has-heading-one'])
@@ -673,5 +927,90 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     await page.goto('/thiet-lap');
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
     await page.screenshot({ path: '/tmp/page_header_settings.png' });
+  });
+});
+
+test.describe('Accessibility: Auth Modal Focus Restoration (WCAG 2.4.3)', () => {
+  test('dismissing modal via close button restores focus to invoking button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.click();
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    const closeBtn = dlg.getByRole('button', { name: 'Đóng' });
+    await expect(closeBtn).toBeVisible();
+    await closeBtn.click();
+
+    await expect(dlg).not.toHaveAttribute('open');
+    await expect(signInBtn).toBeFocused();
+  });
+
+  test('dismissing modal via Escape key restores focus to invoking button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.focus();
+    await page.keyboard.press('Enter');
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveAttribute('open');
+    await expect(signInBtn).toBeFocused();
+  });
+
+  test('dismissing modal when trigger unmounts falls back to topbar wordmark', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', {
+      name: 'Đăng nhập',
+      exact: true,
+    });
+    await expect(signInBtn).toBeVisible();
+
+    await signInBtn.click();
+    const dlg = page.locator('dialog.modal');
+    await expect(dlg).toHaveAttribute('open', '');
+
+    // Capture screenshot of auth modal dialog for PR artifact
+    await page.screenshot({
+      path: '/tmp/auth_modal_dialog.png',
+      fullPage: true,
+    });
+
+    // Unmount/detach the invoking button while modal is open
+    await page.evaluate(() => {
+      const btn = document.querySelector('.topbar__user button.btn');
+      btn?.remove();
+    });
+
+    // Dismiss via Escape key
+    await page.keyboard.press('Escape');
+    await expect(dlg).not.toHaveAttribute('open');
+
+    // Focus falls back to the topbar wordmark link (.wordmark)
+    const wordmark = page.locator('header.topbar .wordmark');
+    await expect(wordmark).toBeFocused();
+
+    // Capture screenshot of wordmark focus fallback
+    await page.screenshot({
+      path: '/tmp/auth_modal_wordmark_fallback.png',
+      fullPage: true,
+    });
   });
 });

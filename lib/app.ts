@@ -792,14 +792,10 @@ export function ledger(ctx: Ctx, now: number) {
   const first = ctx.tickets.map((t) => t.confirmed_at).sort()[0];
   const from =
     ctx.settings.startDate ?? (first ? vnDate(Date.parse(first)) : vnDate(now));
+  const planFn = planFor(ctx);
+  const jackpotsFn = jackpotsAt(ctx);
   for (const g of GAME_ORDER)
-    for (const slot of plannedSlots(
-      g,
-      from,
-      vnDate(now),
-      planFor(ctx),
-      jackpotsAt(ctx),
-    )) {
+    for (const slot of plannedSlots(g, from, vnDate(now), planFn, jackpotsFn)) {
       if (
         slot.closeAt > now ||
         slot.released ||
@@ -1799,4 +1795,120 @@ export function download(name: string, text: string, type: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export type AppTarget = 'vietlottsms' | 'momo';
+
+export interface AppHandoff {
+  target: AppTarget;
+  appName: string;
+  scheme: string;
+  deepLink: string;
+  fallbackUrl: string;
+}
+
+export const APP_HANDOFFS: Record<AppTarget, AppHandoff> = {
+  vietlottsms: {
+    target: 'vietlottsms',
+    appName: 'Vietlott SMS',
+    scheme: 'vietlottsms://',
+    deepLink: 'vietlottsms://',
+    fallbackUrl: 'https://vietlottsms.vn',
+  },
+  momo: {
+    target: 'momo',
+    appName: 'MoMo',
+    scheme: 'momo://',
+    deepLink: 'momo://',
+    fallbackUrl: 'https://momo.vn',
+  },
+};
+
+export function getAppHandoff(
+  gameOrMomoOrOptions?:
+    | GameCode
+    | boolean
+    | { game?: GameCode; momo?: boolean },
+  momoOpt?: boolean,
+): AppHandoff {
+  let isMomo = false;
+  if (typeof gameOrMomoOrOptions === 'boolean') {
+    isMomo = gameOrMomoOrOptions;
+  } else if (typeof gameOrMomoOrOptions === 'string') {
+    isMomo = !!momoOpt;
+  } else if (
+    typeof gameOrMomoOrOptions === 'object' &&
+    gameOrMomoOrOptions !== null
+  ) {
+    isMomo = !!gameOrMomoOrOptions.momo;
+  }
+  return isMomo ? APP_HANDOFFS.momo : APP_HANDOFFS.vietlottsms;
+}
+
+export interface HowToStepLink {
+  target: AppTarget;
+  label: string;
+  scheme: string;
+  deepLink: string;
+  fallbackUrl: string;
+}
+
+export interface HowToStep {
+  text: string;
+  links?: HowToStepLink[];
+}
+
+export function howToSteps({
+  game,
+  slot,
+  pick,
+}: {
+  game: GameCode;
+  slot: Slot;
+  pick: Pick;
+}): HowToStep[] {
+  const nums = 'nums' in pick ? pick.nums.map(pad).join(' ') : '';
+  const mid: string[] =
+    'bet' in pick
+      ? [
+          `Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`,
+          `Chỉ mua khi ứng dụng đang bán kỳ ${fmtId(game, slot.expectedId)} (mỗi kỳ 6 phút).`,
+        ]
+      : 'num' in pick
+        ? [`Chọn Max 3D → nhập bộ số ${pick.num}.`]
+        : 'a' in pick
+          ? [
+              `Chọn ${GAMES[game].name} → nhập hai bộ số ${pick.a} và ${pick.b}.`,
+            ]
+          : pick.special != null
+            ? [
+                `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
+                `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`,
+              ]
+            : [`Chọn ${GAMES[game].name} → chọn 6 số ${nums}.`];
+
+  return [
+    {
+      text: 'Mở ứng dụng Vietlott SMS (hoặc MoMo → Vietlott).',
+      links: [
+        {
+          target: 'vietlottsms',
+          label: 'Vietlott SMS',
+          scheme: APP_HANDOFFS.vietlottsms.scheme,
+          deepLink: APP_HANDOFFS.vietlottsms.deepLink,
+          fallbackUrl: APP_HANDOFFS.vietlottsms.fallbackUrl,
+        },
+        {
+          target: 'momo',
+          label: 'MoMo',
+          scheme: APP_HANDOFFS.momo.scheme,
+          deepLink: APP_HANDOFFS.momo.deepLink,
+          fallbackUrl: APP_HANDOFFS.momo.fallbackUrl,
+        },
+      ],
+    },
+    ...mid.map((text) => ({ text })),
+    { text: 'Mệnh giá 10.000 đ → Xác nhận và trả tiền.' },
+    { text: 'Quay lại đây bấm “Tôi đã mua”.' },
+  ];
 }

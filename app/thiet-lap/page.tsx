@@ -124,10 +124,13 @@ export default function SettingsPage() {
   }, [ctx]);
   if (err)
     return (
-      <p className="notice is-error" role="alert">
-        <Icon name="alert" />
-        <span>Không tải được dữ liệu: {err}</span>
-      </p>
+      <>
+        <h1>Thiết lập kế hoạch</h1>
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>Không tải được dữ liệu: {err}</span>
+        </p>
+      </>
     );
   if (ctx && !ctx.user && sharedAsk) {
     return (
@@ -147,9 +150,12 @@ export default function SettingsPage() {
   }
   if (!ctx || !d)
     return (
-      <p className="loading" role="status">
-        Đang tải thiết lập…
-      </p>
+      <>
+        <h1>Thiết lập kế hoạch</h1>
+        <p className="loading" role="status">
+          Đang tải thiết lập…
+        </p>
+      </>
     );
 
   const now = Date.now(),

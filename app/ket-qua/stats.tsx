@@ -1,6 +1,4 @@
 'use client';
-// "Thống kê của tôi" (Vé của tôi): praise for keeping to the budget, the biggest prize, and each game's real money back
-// against its long-run average. Numbers from myStats() in lib/app.ts.
 import { memo, useMemo } from 'react';
 import {
   type Ctx,
@@ -12,6 +10,8 @@ import {
   myStats,
 } from '@/lib/app';
 import { expectedReturn } from '@/lib/planner';
+// "Thống kê của tôi" (Vé của tôi): praise for keeping to the budget, the biggest prize, and each game's real money back
+// against its long-run average. Numbers from myStats() in lib/app.ts.
 import { GAMES } from '@/lib/schedule';
 import { per10k } from '../returns';
 
@@ -84,9 +84,23 @@ export const MyStats = memo(function MyStats({
       {s.months.length > 0 && (
         <div className="stats__months">
           <h3>Chi & nhận lại theo tháng</h3>
+          <div className="months__legend" aria-hidden="true">
+            <span>
+              <i className="months__swatch" /> Đã chi
+            </span>
+            <span>
+              <i className="months__swatch is-got" /> Nhận lại
+            </span>
+            <span>
+              <i className="months__swatch is-marker months__marker" /> Hạn mức
+              ngân sách
+            </span>
+          </div>
           <ul className="months__list">
             {s.months.map((x) => {
-              const scale = Math.max(x.budget, x.spent, x.got, 1);
+              const spendScale = Math.max(x.budget, x.spent, 1);
+              const returnScale = Math.max(x.budget, x.got, 1);
+              const isOver = x.spent > x.budget;
               return (
                 <li key={x.ym} className="months__row">
                   <div className="months__head">
@@ -105,23 +119,38 @@ export const MyStats = memo(function MyStats({
                   <div
                     className="months__bars"
                     role="img"
-                    aria-label={`Tháng ${x.m}/${x.y}: chi ${fmtMoney(x.spent)} trên ngân sách ${fmtMoney(x.budget)}, nhận lại ${fmtMoney(x.got)}`}
+                    aria-label={`Tháng ${x.m}/${x.y}: chi ${fmtMoney(x.spent)} trên ngân sách ${fmtMoney(x.budget)} (${isOver ? 'vượt ngân sách' : 'trong ngân sách'}), nhận lại ${fmtMoney(x.got)}`}
                   >
-                    <span className="months__bar" title="Đã chi">
+                    <span
+                      className={`months__bar${isOver ? ' is-over' : ''}`}
+                      title="Đã chi"
+                    >
                       <i
                         style={
                           {
-                            '--w': Math.min(1, x.spent / scale),
+                            '--w': Math.min(1, x.spent / spendScale),
                           } as React.CSSProperties
                         }
                       />
+                      {isOver && (
+                        <span
+                          className="months__marker"
+                          style={
+                            {
+                              left: `${(x.budget / spendScale) * 100}%`,
+                              '--pos': `${(x.budget / spendScale) * 100}%`,
+                            } as React.CSSProperties
+                          }
+                          title="Hạn mức ngân sách"
+                        />
+                      )}
                     </span>
                     {x.got > 0 && (
                       <span className="months__bar is-got" title="Nhận lại">
                         <i
                           style={
                             {
-                              '--w': Math.min(1, x.got / scale),
+                              '--w': Math.min(1, x.got / returnScale),
                             } as React.CSSProperties
                           }
                         />

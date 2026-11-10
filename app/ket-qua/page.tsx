@@ -182,10 +182,13 @@ export default function Results() {
 
   if (err)
     return (
-      <p className="notice is-error" role="alert">
-        <Icon name="alert" />
-        <span>Không tải được dữ liệu: {err}</span>
-      </p>
+      <div data-game={game}>
+        <h1>Kết quả xổ số</h1>
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>Không tải được dữ liệu: {err}</span>
+        </p>
+      </div>
     );
   const missing =
     ctx && game !== 'bingo18' ? missingDraws(game, ctx.last[game], now) : [];
