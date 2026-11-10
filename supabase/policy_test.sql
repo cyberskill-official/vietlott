@@ -1,5 +1,5 @@
 -- RLS policy test: runs as the owner and as a stranger inside one DO block and ends with RAISE, so everything rolls back.
--- Run:  supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   -> the "error" text is the report (19 checks).
+-- Run:  supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   -> the "error" text is the report (20 checks).
 do $t$
 declare
   owner_id uuid := 'e02c11f2-0c87-44ff-a15a-f17e8c94e0f8';  -- anh.trinh@phoenix-dx.com (member)
@@ -10,7 +10,7 @@ begin
   -- profiles reference auth.users: give the two test ids an Auth row (rolled back with everything else)
   insert into auth.users (id, email) values (owner_id, 'policy-owner@example.com'), (other_id, 'policy-stranger@example.com') on conflict do nothing;
   -- act as the owner
-  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', true, 'role', 'authenticated')::text, true);
   set local role authenticated;
   insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_future', 'mega645', 'x', current_date, 0, now() + interval '2 hours', '{"nums":[1,2,3,4,5,6]}', 'test');
   rep := rep || E'\n1 owner buy before close: OK';
@@ -26,35 +26,42 @@ begin
   rep := rep || E'\n4 owner edits actual_won: ' || case when n = 1 then 'OK' else 'FAIL' end;
   insert into vietlott_draw_sources (game, draw_id, source, numbers, draw_date) values ('mega645', 999999, 'manual', '[1,2,3,4,5,6]', current_date);
   rep := rep || E'\n5 owner (member) inserts manual source: OK';
+  -- act as an unverified member
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', false, 'role', 'authenticated')::text, true);
+  begin
+    insert into vietlott_draw_sources (game, draw_id, source, numbers, draw_date) values ('mega645', 999997, 'manual', '[1,2,3,4,5,6]', current_date);
+    rep := rep || E'\n6 unverified member inserts manual source: FAIL (accepted)';
+  exception when others then rep := rep || E'\n6 unverified member inserts manual source: refused (' || sqlerrm || ')'; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', true, 'role', 'authenticated')::text, true);
   -- a past ticket planted by the service role, then the owner tries to undo it
   reset role;
   insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method, owner) values ('t_old', 'mega645', 'x', current_date, 0, now() - interval '1 hour', '{"nums":[1,2,3,4,5,6]}', 'test', owner_id);
   set local role authenticated;
   delete from vietlott_tickets where id = 't_old'; get diagnostics n = row_count;
-  rep := rep || E'\n6 owner undo after close: ' || case when n = 0 then 'refused (0 rows)' else 'FAIL' end;
+  rep := rep || E'\n7 owner undo after close: ' || case when n = 0 then 'refused (0 rows)' else 'FAIL' end;
   delete from vietlott_tickets where id = 't_future'; get diagnostics n = row_count;
-  rep := rep || E'\n7 owner undo before close: ' || case when n = 1 then 'OK' else 'FAIL' end;
+  rep := rep || E'\n8 owner undo before close: ' || case when n = 1 then 'OK' else 'FAIL' end;
   -- act as a stranger (signed in, not a member)
   perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
-  select count(*) > 0 into ok from vietlott_draws; rep := rep || E'\n8 stranger sees draws: ' || case when ok then 'OK' else 'FAIL' end;
-  select count(*) > 0 into ok from vietlott_sync_runs; rep := rep || E'\n9 stranger sees sync_runs: ' || case when ok then 'OK' else 'FAIL' end;
-  select count(*) into n from vietlott_tickets; rep := rep || E'\n10 stranger sees owner tickets: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;
-  select count(*) into n from vietlott_settings; rep := rep || E'\n11 stranger sees owner settings: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;
+  select count(*) > 0 into ok from vietlott_draws; rep := rep || E'\n9 stranger sees draws: ' || case when ok then 'OK' else 'FAIL' end;
+  select count(*) > 0 into ok from vietlott_sync_runs; rep := rep || E'\n10 stranger sees sync_runs: ' || case when ok then 'OK' else 'FAIL' end;
+  select count(*) into n from vietlott_tickets; rep := rep || E'\n11 stranger sees owner tickets: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;
+  select count(*) into n from vietlott_settings; rep := rep || E'\n12 stranger sees owner settings: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;
   begin
     insert into vietlott_draw_sources (game, draw_id, source, numbers, draw_date) values ('mega645', 999998, 'manual', '[1,2,3,4,5,6]', current_date);
-    rep := rep || E'\n12 stranger inserts manual source: FAIL (accepted)';
-  exception when others then rep := rep || E'\n12 stranger inserts manual source: refused (' || sqlerrm || ')'; end;
-  insert into vietlott_settings (email) values ('zintaen@gmail.com'); rep := rep || E'\n13 stranger creates own settings: OK';
-  select count(*) into n from vietlott_admin_owners where owner = other_id; rep := rep || E'\n14 stranger with admin email not in admin_owners: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;
+    rep := rep || E'\n13 stranger inserts manual source: FAIL (accepted)';
+  exception when others then rep := rep || E'\n13 stranger inserts manual source: refused (' || sqlerrm || ')'; end;
+  insert into vietlott_settings (email) values ('zintaen@gmail.com'); rep := rep || E'\n14 stranger creates own settings: OK';
+  select count(*) into n from vietlott_admin_owners where owner = other_id; rep := rep || E'\n15 stranger with admin email not in admin_owners: ' || case when n = 0 then 'none (OK)' else 'FAIL ' || n end;
   insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_other', 'mega645', 'x', current_date, 0, now() + interval '2 hours', '{"nums":[1,2,3,4,5,6]}', 'test');
-  select count(*) into n from vietlott_tickets; rep := rep || E'\n15 stranger sees own tickets: ' || case when n = 1 then 'OK' else 'FAIL ' || n end;
+  select count(*) into n from vietlott_tickets; rep := rep || E'\n16 stranger sees own tickets: ' || case when n = 1 then 'OK' else 'FAIL ' || n end;
   -- back to the owner: the stranger's ticket must be invisible
-  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'role', 'authenticated')::text, true);
-  select count(*) into n from vietlott_tickets where id = 't_other'; rep := rep || E'\n16 owner sees stranger ticket: ' || case when n = 0 then 'none (OK)' else 'FAIL' end;
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', true, 'role', 'authenticated')::text, true);
+  select count(*) into n from vietlott_tickets where id = 't_other'; rep := rep || E'\n17 owner sees stranger ticket: ' || case when n = 0 then 'none (OK)' else 'FAIL' end;
   -- community aggregates, as the stranger
   perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
   ok := (select ((c ->> 'players')::int >= 3) = (c ->> 'spent_total' is not null) from (select vietlott_community(current_date) c) x);
-  rep := rep || E'\n17 money totals hidden below 3 players, shown from 3: ' || case when ok then 'OK' else 'FAIL' end;
+  rep := rep || E'\n18 money totals hidden below 3 players, shown from 3: ' || case when ok then 'OK' else 'FAIL' end;
   -- Xóa tài khoản: the stranger deletes their own account; their rows and Auth user go, the owner's stay
   perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
   perform vietlott_delete_me();
@@ -62,12 +69,12 @@ begin
   ok := not exists (select 1 from auth.users where id = other_id) and not exists (select 1 from vietlott_tickets where owner = other_id)
         and not exists (select 1 from vietlott_favorite_picks where owner = other_id)
         and not exists (select 1 from vietlott_settings where owner = other_id) and exists (select 1 from vietlott_tickets where owner = owner_id);
-  rep := rep || E'\n18 stranger deletes own account (rows and Auth user), owner untouched: ' || case when ok then 'OK' else 'FAIL' end;
+  rep := rep || E'\n19 stranger deletes own account (rows and Auth user), owner untouched: ' || case when ok then 'OK' else 'FAIL' end;
   set local role anon;
   begin
     perform vietlott_delete_me();
-    rep := rep || E'\n19 anon calls delete_me: FAIL (accepted)';
-  exception when others then rep := rep || E'\n19 anon calls delete_me: refused (' || sqlerrm || ')'; end;
+    rep := rep || E'\n20 anon calls delete_me: FAIL (accepted)';
+  exception when others then rep := rep || E'\n20 anon calls delete_me: refused (' || sqlerrm || ')'; end;
   reset role;
   raise exception 'ROLLED BACK. Results:%', rep;
 end $t$;

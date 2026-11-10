@@ -297,6 +297,149 @@ test('favorite picks: pickToInputText round-trip, MAX_FAVORITES_PER_GAME guardra
   assert.equal(pickToInputText(gameFavs[0].pick), '03 11 19 27 38 44');
 });
 
+test('NumberGrid logic: matrix game identification, ball selection toggles, count constraints, clear actions, and pick formatting', async () => {
+  const {
+    isMatrixGame,
+    toggleGridBall,
+    clearGridSelection,
+    canSelectBall,
+    formatGridSelection,
+    parseGridSelection,
+    parsePick,
+  } = await import('./app.ts');
+
+  // Matrix game identification
+  assert.equal(isMatrixGame('power655'), true);
+  assert.equal(isMatrixGame('mega645'), true);
+  assert.equal(isMatrixGame('lotto535'), true);
+  assert.equal(isMatrixGame('bingo18'), true);
+  assert.equal(isMatrixGame('max3d'), false);
+  assert.equal(isMatrixGame('max3dplus'), false);
+  assert.equal(isMatrixGame('max3dpro'), false);
+
+  // Ball selection toggles (Power 6/55)
+  let s655 = clearGridSelection();
+  assert.deepEqual(s655, { nums: [], special: null });
+  assert.equal(formatGridSelection('power655', s655), '');
+
+  s655 = toggleGridBall('power655', s655, 36);
+  assert.deepEqual(s655.nums, [36]);
+  assert.equal(formatGridSelection('power655', s655), '36');
+
+  s655 = toggleGridBall('power655', s655, 5);
+  assert.deepEqual(s655.nums, [5, 36]); // preserves ascending sort order
+  assert.equal(formatGridSelection('power655', s655), '05 36');
+
+  // Deselecting a ball
+  s655 = toggleGridBall('power655', s655, 36);
+  assert.deepEqual(s655.nums, [5]);
+  assert.equal(formatGridSelection('power655', s655), '05');
+
+  // Count constraints for Power 6/55 (limit: 6 numbers)
+  const nums655 = [5, 14, 27, 28, 33, 36];
+  for (const n of [14, 27, 28, 33, 36]) {
+    s655 = toggleGridBall('power655', s655, n);
+  }
+  assert.deepEqual(s655.nums, nums655);
+  assert.equal(formatGridSelection('power655', s655), '05 14 27 28 33 36');
+  // Matching parsePick test scenario from line 44
+  assert.deepEqual(
+    parsePick('power655', formatGridSelection('power655', s655)),
+    { nums: nums655 },
+  );
+
+  // Unselected balls are disabled when limit is reached
+  assert.equal(canSelectBall('power655', s655, 55), false);
+  assert.equal(canSelectBall('power655', s655, 5), true); // already selected ball can still be toggled
+  // Attempting to toggle an unselected 7th ball when full does nothing
+  const unchanged = toggleGridBall('power655', s655, 55);
+  assert.deepEqual(unchanged.nums, nums655);
+
+  // Clear action
+  s655 = clearGridSelection();
+  assert.deepEqual(s655, { nums: [], special: null });
+  assert.equal(formatGridSelection('power655', s655), '');
+
+  // Raw text synchronization (pasting/typing text updates grid active states)
+  const parsedFromText = parseGridSelection('power655', '36 5 14 27 28 33');
+  assert.deepEqual(parsedFromText.nums, [5, 14, 27, 28, 33, 36]);
+  assert.equal(
+    formatGridSelection('power655', parsedFromText),
+    '05 14 27 28 33 36',
+  );
+
+  // Mega 6/45 count constraints and formatting
+  const s645 = parseGridSelection('mega645', '03 11 19 27 38 44');
+  assert.deepEqual(s645.nums, [3, 11, 19, 27, 38, 44]);
+  assert.equal(canSelectBall('mega645', s645, 45), false);
+  assert.equal(canSelectBall('mega645', s645, 11), true);
+  assert.deepEqual(parsePick('mega645', formatGridSelection('mega645', s645)), {
+    nums: [3, 11, 19, 27, 38, 44],
+  });
+
+  // Lotto 5/35: separate limits for primary numbers (limit 5) and special ball (limit 1)
+  let s535 = clearGridSelection();
+  for (const n of [3, 21, 27, 29, 30]) {
+    s535 = toggleGridBall('lotto535', s535, n, false);
+  }
+  assert.deepEqual(s535.nums, [3, 21, 27, 29, 30]);
+  assert.equal(s535.special, null);
+  // Primary limit reached (5 numbers): unselected primary balls disabled, but special ball still selectable!
+  assert.equal(canSelectBall('lotto535', s535, 15, false), false);
+  assert.equal(canSelectBall('lotto535', s535, 8, true), true);
+
+  // Select special ball 8
+  s535 = toggleGridBall('lotto535', s535, 8, true);
+  assert.equal(s535.special, 8);
+  // Special limit reached (1 ball): unselected special balls disabled, but selected special ball still toggleable
+  assert.equal(canSelectBall('lotto535', s535, 12, true), false);
+  assert.equal(canSelectBall('lotto535', s535, 8, true), true);
+
+  // Formatting and compatibility with parsePick test scenario from line 46-47
+  const lottoFormatted = formatGridSelection('lotto535', s535);
+  assert.equal(lottoFormatted, '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(parsePick('lotto535', lottoFormatted), {
+    nums: [3, 21, 27, 29, 30],
+    special: 8,
+  });
+
+  // Deselect special ball
+  s535 = toggleGridBall('lotto535', s535, 8, true);
+  assert.equal(s535.special, null);
+  assert.equal(formatGridSelection('lotto535', s535), '03 21 27 29 30');
+
+  // Lotto 5/35 raw text synchronization (parsing both with and without "ĐB" keyword)
+  const lottoWithDb = parseGridSelection('lotto535', '03 21 27 29 30 ĐB 08');
+  assert.deepEqual(lottoWithDb, { nums: [3, 21, 27, 29, 30], special: 8 });
+
+  const lottoHyphen = parseGridSelection('lotto535', '03, 21, 27, 29, 30 - 08');
+  assert.deepEqual(lottoHyphen, { nums: [3, 21, 27, 29, 30], special: 8 });
+
+  // Bingo 18: limit 1, numbers 1–6
+  let s18 = clearGridSelection();
+  assert.equal(canSelectBall('bingo18', s18, 6), true);
+  s18 = toggleGridBall('bingo18', s18, 6);
+  assert.deepEqual(s18.nums, [6]);
+  assert.equal(formatGridSelection('bingo18', s18), '6');
+  assert.deepEqual(parsePick('bingo18', formatGridSelection('bingo18', s18)), {
+    bet: { type: 'one', num: 6 },
+  });
+  // Unselected numbers disabled when 1 is chosen
+  assert.equal(canSelectBall('bingo18', s18, 3), false);
+  assert.equal(canSelectBall('bingo18', s18, 6), true);
+
+  // Toggle off bingo18
+  s18 = toggleGridBall('bingo18', s18, 6);
+  assert.deepEqual(s18.nums, []);
+  assert.equal(formatGridSelection('bingo18', s18), '');
+
+  // Bingo 18 raw text parsing
+  assert.deepEqual(parseGridSelection('bingo18', '6'), {
+    nums: [6],
+    special: null,
+  });
+});
+
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
   const run = (date: string, h: number, jackpots: any) => ({
     at: msFromVN(date, h),
@@ -1126,6 +1269,261 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
     mineSource.includes("ariaLabel: 'Vé chờ quay hoặc chờ kết quả'"),
     'Open filter chip ariaLabel indicates tickets awaiting draw or results',
   );
+});
+
+test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and error propagation', async () => {
+  const { fetchHistoricalDraws } = await import('./app.ts');
+
+  type MockQueryCall = {
+    table: string;
+    fields: string;
+    options?: { count?: string };
+    filters: Array<{ col: string; op: string; val: any }>;
+    order?: { col: string; ascending: boolean };
+    range: [number, number];
+  };
+
+  function createMockSupabase(
+    handler: (call: MockQueryCall) => {
+      data: any[] | null;
+      count?: number | null;
+      error?: { message: string } | null;
+    },
+  ) {
+    const calls: MockQueryCall[] = [];
+    return {
+      calls,
+      client: {
+        from(table: string) {
+          return {
+            select(fields: string, options?: { count?: string }) {
+              const filters: Array<{ col: string; op: string; val: any }> = [];
+              let orderSpec: { col: string; ascending: boolean } | undefined;
+              const builder = {
+                eq(col: string, val: any) {
+                  filters.push({ col, op: 'eq', val });
+                  return builder;
+                },
+                neq(col: string, val: any) {
+                  filters.push({ col, op: 'neq', val });
+                  return builder;
+                },
+                order(col: string, opts: { ascending: boolean }) {
+                  orderSpec = { col, ascending: opts.ascending };
+                  return builder;
+                },
+                async range(from: number, to: number) {
+                  const call: MockQueryCall = {
+                    table,
+                    fields,
+                    options,
+                    filters,
+                    order: orderSpec,
+                    range: [from, to],
+                  };
+                  calls.push(call);
+                  return handler(call);
+                },
+              };
+              return builder;
+            },
+          };
+        },
+      },
+    };
+  }
+
+  const makeDrawRow = (id: number) => ({
+    draw_id: id,
+    draw_date: '2026-11-10',
+    draw_at: '2026-11-10T11:00:00Z',
+    numbers: [1, 2, 3, 4, 5, 6],
+    prizes: [],
+  });
+
+  // 1. Single page: count <= 1,000 returns first page immediately
+  {
+    const mock = createMockSupabase((call) => {
+      assert.equal(call.table, 'vietlott_draws');
+      assert.deepEqual(call.options, { count: 'exact' });
+      assert.deepEqual(call.range, [0, 999]);
+      return {
+        data: Array.from({ length: 500 }, (_, i) => makeDrawRow(500 - i)),
+        count: 500,
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    assert.equal(draws.length, 500);
+    assert.equal(mock.calls.length, 1, 'Only 1 query issued for <= 1,000 rows');
+    assert.equal(draws[0].draw_id, 500);
+    assert.equal(draws[499].draw_id, 1);
+    assert.equal(typeof draws[0].draw_at, 'number');
+  }
+
+  // 2. Single page edge case: fewer than 1,000 rows returned or count is null
+  {
+    const mock = createMockSupabase(() => ({
+      data: Array.from({ length: 150 }, (_, i) => makeDrawRow(150 - i)),
+      count: null,
+      error: null,
+    }));
+
+    const draws = await fetchHistoricalDraws('mega645', mock.client as any);
+    assert.equal(draws.length, 150);
+    assert.equal(
+      mock.calls.length,
+      1,
+      'Returns immediately when count is null',
+    );
+  }
+
+  // 3. Multi-page parallel retrieval (e.g. 2,500 draws)
+  {
+    const mock = createMockSupabase((call) => {
+      const [from, to] = call.range;
+      if (from === 0) {
+        assert.deepEqual(call.options, { count: 'exact' });
+        return {
+          data: Array.from({ length: 1000 }, (_, i) =>
+            makeDrawRow(2500 - (from + i)),
+          ),
+          count: 2500,
+          error: null,
+        };
+      }
+      const count = to - from + 1;
+      return {
+        data: Array.from({ length: count }, (_, i) =>
+          makeDrawRow(2500 - (from + i)),
+        ),
+        count: 2500,
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    assert.equal(draws.length, 2500);
+    assert.equal(
+      mock.calls.length,
+      3,
+      'Total 3 queries: 0-999, 1000-1999, 2000-2499',
+    );
+    assert.deepEqual(mock.calls[0].range, [0, 999]);
+    assert.deepEqual(mock.calls[1].range, [1000, 1999]);
+    assert.deepEqual(mock.calls[2].range, [2000, 2499]);
+    // Sorting order preserved descending
+    assert.equal(draws[0].draw_id, 2500);
+    assert.equal(draws[999].draw_id, 1501);
+    assert.equal(draws[1000].draw_id, 1500);
+    assert.equal(draws[2499].draw_id, 1);
+    assert.ok(
+      draws.every((d, i) => i === 0 || draws[i - 1].draw_id > d.draw_id),
+    );
+  }
+
+  // 4. Bingo18 capping at 5,000 draws and index 4,999
+  {
+    const mock = createMockSupabase((call) => {
+      const [from, to] = call.range;
+      const count = to - from + 1;
+      return {
+        data: Array.from({ length: count }, (_, i) =>
+          makeDrawRow(12000 - (from + i)),
+        ),
+        count: 12000, // Total rows in database
+        error: null,
+      };
+    });
+
+    const draws = await fetchHistoricalDraws('bingo18', mock.client as any);
+    assert.equal(draws.length, 5000, 'Bingo18 capped at 5,000 draws');
+    // Total 5 calls: 0-999, 1000-1999, 2000-2999, 3000-3999, 4000-4999
+    assert.equal(mock.calls.length, 5);
+    const ranges = mock.calls.map((c) => c.range);
+    assert.deepEqual(ranges, [
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+      [3000, 3999],
+      [4000, 4999],
+    ]);
+    assert.ok(
+      ranges.every(([, to]) => to <= 4999),
+      'Requests capped at index 4,999',
+    );
+    assert.equal(draws[0].draw_id, 12000);
+    assert.equal(draws[4999].draw_id, 7001);
+  }
+
+  // 5. Error propagation: initial query failure
+  {
+    const mock = createMockSupabase(() => ({
+      data: null,
+      count: null,
+      error: { message: 'Database connection failed' },
+    }));
+
+    await assert.rejects(
+      async () => {
+        await fetchHistoricalDraws('power655', mock.client as any);
+      },
+      { message: 'Database connection failed' },
+    );
+  }
+
+  // 6. Error propagation: concurrent slice query failure rejects entire batch
+  {
+    const mock = createMockSupabase((call) => {
+      const [from] = call.range;
+      if (from === 0) {
+        return {
+          data: Array.from({ length: 1000 }, (_, i) => makeDrawRow(3000 - i)),
+          count: 3000,
+          error: null,
+        };
+      }
+      if (from === 2000) {
+        return {
+          data: null,
+          error: { message: 'Slice timeout at offset 2000' },
+        };
+      }
+      return {
+        data: Array.from({ length: 1000 }, (_, i) =>
+          makeDrawRow(2000 - (from - 1000 + i)),
+        ),
+        count: 3000,
+        error: null,
+      };
+    });
+
+    await assert.rejects(
+      async () => {
+        await fetchHistoricalDraws('power655', mock.client as any);
+      },
+      { message: 'Slice timeout at offset 2000' },
+    );
+  }
+
+  // 7. Verify check.tsx wiring
+  {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const checkSource = fs.readFileSync(
+      path.resolve('app/ket-qua/check.tsx'),
+      'utf-8',
+    );
+    assert.ok(
+      checkSource.includes('fetchHistoricalDraws'),
+      'check.tsx imports and calls fetchHistoricalDraws',
+    );
+    assert.ok(
+      !checkSource.includes('for (let from = 0; ; from += 1000)'),
+      'check.tsx no longer has sequential pagination loop',
+    );
+  }
 });
 
 function setupMockSupabase(options: {

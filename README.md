@@ -60,7 +60,7 @@ python3 crawler/seed.py                  # data/*.csv -> vietlott_draws/draw_sou
 python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
 python3 crawler/maintain.py watchdog|backup DIR|restore DIR
 node scripts/methods.ts [--dry-run]      # strategy table + signal -> latest vietlott_sync_runs
-supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 18 RLS checks, rolled back
+supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 20 RLS checks, rolled back
 ```
 If the dev server keeps serving an old version of a file after an edit, stop and start it again.
 

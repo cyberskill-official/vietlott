@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
 import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, gameJackpotEntry, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
-import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings, pickText, renameFavorite, deleteFavorite, MAX_FAVORITES_PER_GAME, type FavoritePick } from '@/lib/app';
+import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtTy, jackpotsAt, saveHistory, supabase, type Settings, pickText, renameFavorite, deleteFavorite, MAX_FAVORITES_PER_GAME, type FavoritePick } from '@/lib/app';
 import { useCtx } from '../hooks';
 import { per10k } from '../returns';
 import { NeedsLogin } from '../shell';

@@ -1,5 +1,4 @@
 'use client';
-import { useState } from 'react';
 import { fmtId, fmtMoney, fmtVN, pickText } from '@/lib/app';
 import type { GameCode, Pick } from '@/lib/picks';
 import { GAMES } from '@/lib/schedule';
@@ -41,12 +40,6 @@ export function Fireworks({ replayKey = 0 }: { replayKey?: number }) {
       ))}
     </span>
   );
-}
-
-/** Hook for re-triggering fireworks when the user clicks/taps a winning card or badge. */
-export function useFireworks() {
-  const [key, setKey] = useState(0);
-  return { key, replay: () => setKey((k) => k + 1) };
 }
 
 export type WinCard = {
