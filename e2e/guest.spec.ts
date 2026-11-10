@@ -58,8 +58,8 @@ test('Dò vé: the latest Power draw\'s own numbers win Jackpot 1, and multi-lin
   const lineA = [...balls.slice(0, 3), ...misses].join(' ');
   await page.locator('.check input').fill(`Power 6/55 A: ${lineA} 10.000đ B: ${nums} 10.000đ`);
   await page.getByRole('button', { name: 'Dò', exact: true }).click();
-  await expect(page.getByText('Dãy A')).toBeVisible();
-  await expect(page.getByText('Dãy B')).toBeVisible();
+  await expect(page.getByText('Dãy A', { exact: true })).toBeVisible();
+  await expect(page.getByText('Dãy B', { exact: true })).toBeVisible();
   await expect(page.locator('.check__verdict')).toContainText('Trúng 2/2 dãy');
 });
 

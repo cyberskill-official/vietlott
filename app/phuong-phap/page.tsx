@@ -130,7 +130,7 @@ export default function MethodsPage() {
           <li><h3>Ngày Lotto chia giải: mua nhiều</h3>
             <span className="cards__big num">{per10k(split)}</span>
             {cur?.lotto535?.jackpot != null && (
-              <p className="meta" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', margin: 'var(--space-2xs) 0' }}>
+              <p className="meta" style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 6px', margin: 'var(--space-2xs) 0' }}>
                 Jackpot Lotto 5/35: {fmtTy(cur.lotto535.jackpot)} <FreshnessBadge telemetry={cur.lotto535} />
               </p>
             )}

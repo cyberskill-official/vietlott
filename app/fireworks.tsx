@@ -71,7 +71,10 @@ export async function winPicture(w: WinCard): Promise<Blob | null> {
 export async function shareWinCard(w: WinCard): Promise<string> {
   const blob = await winPicture(w); if (!blob) return 'Máy này không tạo được ảnh.';
   const file = new File([blob], `vietlott-fortune-ve-trung-${w.id}.png`, { type: 'image/png' });
-  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `Vé trúng ${GAMES[w.game].name}` }); } catch { /* closed */ } return ''; }
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: `Vé trúng ${GAMES[w.game].name}` }); return ''; }
+    catch (e) { if ((e as Error)?.name === 'AbortError') return ''; }
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return 'Đã tải ảnh vé trúng về máy để gửi qua Zalo hoặc Facebook.';
 }

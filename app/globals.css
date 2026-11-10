@@ -449,7 +449,7 @@ details.method > summary .game { flex: none; }
 .cards__big { display: block; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; color: var(--color-accent); line-height: 1.1; }
 .cards li > .meta { margin: var(--space-2xs) 0 0; }
 .meter { display: grid; gap: 4px; margin: var(--space-xs) 0; }
-.meter__l { display: flex; justify-content: space-between; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
+.meter__l { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px var(--space-xs); font-size: var(--text-sm); }
 .meter__b { height: 10px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
 .meter__b i { display: block; height: 100%; width: calc(var(--w) * 100%); background: var(--game-fill); border-radius: inherit; }
 .nope { list-style: none; margin: 0 0 var(--space-xs); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs); }
