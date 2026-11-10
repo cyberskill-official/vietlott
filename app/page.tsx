@@ -14,7 +14,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
+import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, remainingBudget, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -57,7 +57,13 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
   const [own, setOwn] = useState(''); const [note, setNote] = useState(''); const [bad, setBad] = useState('');
   const multi = game === 'max3d' || game === 'max3dplus' || game === 'max3dpro' || game === 'bingo18';
   const stake = GAMES[game].stake * k, paidFee = momo ? momoFee(stake) : Number(fee) || 0;
+  const ym = slot.date.slice(0, 7);
+  const totalCost = stake + paidFee;
+  const remaining = remainingBudget(ctx, ym);
+  const budgetExceeded = totalCost > remaining;
+  const budgetMsg = budgetExceeded ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.` : '';
   function submit() {
+    if (budgetExceeded) return setBad(budgetMsg);
     let p: Pick = pick, m = method;
     if (own.trim()) { const x = parsePick(game, own); if (!x) { setOpen(true); return setBad(`Số chưa đúng: cần ${PICK_HINT[game]}.`); } p = x; m = 'Tự chọn'; }
     setBad(''); act(`${game}_${slot.key}`, () => buy(ctx.user!.id, { game, slot, pick: p, method: m, stake, note }, () => paidFee));
@@ -65,7 +71,7 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
   return (
     <div className="buy">
       <div className="buy__row">
-        <button className={primary ? 'btn' : 'btn ghost'} type="button" disabled={busy} onClick={submit}>Tôi đã mua</button>
+        <button className={primary ? 'btn' : 'btn ghost'} type="button" disabled={busy || budgetExceeded} onClick={submit}>Tôi đã mua</button>
         <span className="buy__sum"><span className="num">{fmtMoney(stake + paidFee)}</span><span className="meta">{momo ? 'qua MoMo' : paidFee ? 'gồm phí' : ''}{own.trim() ? ', số tự chọn' : ''}</span></span>
         <button className="iconbtn" type="button" aria-expanded={open} aria-label="Thêm lựa chọn: mệnh giá, cách trả tiền, số bạn tự chọn, ghi chú" onClick={() => setOpen(!open)}><Icon name="sliders" /></button>
       </div>
@@ -78,7 +84,7 @@ function BuyForm({ ctx, row, act, busy, primary }: { ctx: Ctx; row: Row; act: Ac
           <label className="field"><span>Ghi chú (không bắt buộc)</span><input className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         </div>
       )}
-      {bad && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{bad}</span></p>}
+      {(bad || budgetMsg) && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{bad || budgetMsg}</span></p>}
     </div>
   );
 }
@@ -384,8 +390,19 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
   const s = rows[0].slot, closed = now >= s.closeAt, todo = rows.filter((r) => !r.ticket), done = rows.length - todo.length;
   const [n, setN] = useState(todo.length); const k = Math.min(Math.max(1, n), todo.length);
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx)); const [fee, setFee] = useState('0');
+  const [bad, setBad] = useState('');
   const each = momo ? momoFee(GAMES.lotto535.stake) : Number(fee) || 0;
   const groups = Array.from({ length: Math.ceil(rows.length / 6) }, (_, i) => rows.slice(i * 6, i * 6 + 6));
+  const ym = s.date.slice(0, 7);
+  const totalCost = k * (GAMES.lotto535.stake + each);
+  const remaining = remainingBudget(ctx, ym);
+  const budgetExceeded = totalCost > remaining;
+  const budgetMsg = budgetExceeded ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.` : '';
+  function submitSplit() {
+    if (budgetExceeded) return setBad(budgetMsg);
+    setBad('');
+    act('split', () => buyMany(ctx.user!.id, todo.slice(0, k).map((r) => ({ game: r.game, slot: r.slot, pick: r.pick, method: r.method })), () => each));
+  }
   return (
     <section className="next split" data-game="lotto535" aria-label="Kỳ chia giải Lotto 5/35">
       <div className="next__info">
@@ -402,8 +419,9 @@ function SplitCard({ ctx, rows, now, busy, act }: { ctx: Ctx; rows: Row[]; now: 
           {todo.length > 0 && !closed && <>
             <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} each />
             <label className="buy__k"><span className="meta">Số vé đã mua</span><input className="input num w-s" type="number" min={1} max={todo.length} value={k} onChange={(e) => setN(Number(e.target.value) || 1)} aria-label="Số vé đã mua" /><span className="meta">/ {todo.length}</span></label>
-            <button className="btn" type="button" disabled={busy} onClick={() => act('split', () => buyMany(ctx.user!.id, todo.slice(0, k).map((r) => ({ game: r.game, slot: r.slot, pick: r.pick, method: r.method })), () => each))}>{k === todo.length ? `Tôi đã mua cả ${k} vé` : `Tôi đã mua ${k} vé đầu`}</button>
-            <span className="buy__sum num">{fmtMoney(k * (GAMES.lotto535.stake + each))}</span>
+            <button className="btn" type="button" disabled={busy || budgetExceeded} onClick={submitSplit}>{k === todo.length ? `Tôi đã mua cả ${k} vé` : `Tôi đã mua ${k} vé đầu`}</button>
+            <span className="buy__sum num">{fmtMoney(totalCost)}</span>
+            {(bad || budgetMsg) && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{bad || budgetMsg}</span></p>}
           </>}
           {done > 0 && <span className="status ok"><Icon name="check" />Đã mua {done}/{rows.length}</span>}
           {done > 0 && !closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act('split', () => undoMany(rows.flatMap((r) => (r.ticket ? [r.ticket.id] : []))))}>Hoàn tác</button>}

@@ -40,7 +40,7 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
 });
 
 test('parsePick: a ticket typed in by the player, or null', async () => {
-  const { parsePick, momoFee } = await import('./app.ts');
+  const { parsePick, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
   assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
   assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
   assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
@@ -50,6 +50,27 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
   assert.equal(parsePick('max3dplus', '156 36'), null); assert.equal(parsePick('max3d', '5160'), null);
   assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } }); assert.equal(parsePick('bingo18', '7'), null);
   assert.equal(momoFee(10000), 300); assert.equal(momoFee(20000), 600);
+
+  // Pre-purchase budget guardrails
+  const t1 = { id: 't1', game: 'power655', draw_date: '2026-11-05', stake: 10000, fee: 300 } as any;
+  const t2 = { id: 't2', game: 'mega645', draw_date: '2026-11-06', stake: 980000, fee: 0 } as any;
+  const ctx = { ...base, settings: { ...base.settings, budget: 1_000_000 }, tickets: [t1, t2] } as any;
+  assert.equal(spentInMonth(ctx.tickets, '2026-11'), 990300);
+  assert.equal(remainingBudget(ctx, '2026-11'), 9700);
+
+  // Exceeds remaining budget (10,000 > 9,700) -> blocks with error message
+  const err1 = validatePurchase(ctx, '2026-11', 10000);
+  assert.ok(err1 && err1.includes('Vượt ngân sách tháng'));
+
+  // Exceeds remaining budget with MoMo fee (10,300 > 9,700) -> blocks with error message
+  const err2 = validatePurchase(ctx, '2026-11', 10300);
+  assert.ok(err2 && err2.includes('Vượt ngân sách tháng'));
+
+  // Edge case: when remaining budget covers 10,000 but not 10,300 (spent = 990,000 of 1,000,000)
+  const ctxEdge = { ...base, settings: { ...base.settings, budget: 1_000_000 }, tickets: [{ id: 't0', game: 'power655', draw_date: '2026-11-01', stake: 990000, fee: 0 }] } as any;
+  assert.equal(remainingBudget(ctxEdge, '2026-11'), 10000);
+  assert.ok(validatePurchase(ctxEdge, '2026-11', 10300)?.includes('Vượt ngân sách tháng'));
+  assert.equal(validatePurchase(ctxEdge, '2026-11', 10000), null);
 });
 
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {

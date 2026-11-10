@@ -51,7 +51,7 @@ export default function SettingsPage() {
   if (!ctx || !d) return <p className="loading" role="status">Đang tải thiết lập…</p>;
 
   const now = Date.now(), p = vnParts(now), jk = jackpotsAt(ctx), cur = jk(now);
-  const planOf = (plan: Settings['plan']) => monthPlan(p.y, p.m, { budget: d.budget, buyTime: d.buyTime, plan }, jk);
+  const planOf = (plan: Settings['plan']) => monthPlan(p.y, p.m, { budget: d.budget, buyTime: d.buyTime, plan, feePct: d.feePct }, jk, d.feePct);
   /** Tickets from today to the month's end and their average money back per 10.000 đ: what choosing a strategy now changes. */
   const ahead = (m: MonthPlan) => {
     let n = 0, r = 0;
@@ -65,10 +65,12 @@ export default function SettingsPage() {
   // This month from the day the ledger starts (as Lịch chơi counts): draws before it were never the player's.
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0]; const start = d.startDate ?? first ?? vnDate(now);
   const sched = Object.entries(mp.games).flatMap(([g, G]) => G!.slots.filter((x) => !x.released && x.date >= start).map((x) => ({ g: g as GameCode, x })));
-  const before = Object.values(mp.games).reduce((a, G) => a + G!.slots.filter((x) => !x.released && x.date < start && x.date.startsWith(`${mp.y}-${pad(mp.m)}`)).length, 0) * 10000;
-  const schedCost = sched.length * 10000, schedBack = sched.length ? sched.reduce((a, { g, x }) => a + expectedReturn(g, jk(x.closeAt), x.split), 0) / sched.length : 0;
+  const feePerTicket = Math.round((10000 * (d.feePct ?? 0)) / 100);
+  const ticketCost = 10000 + feePerTicket;
+  const before = Object.values(mp.games).reduce((a, G) => a + G!.slots.filter((x) => !x.released && x.date < start && x.date.startsWith(`${mp.y}-${pad(mp.m)}`)).length, 0) * ticketCost;
+  const schedCost = sched.length * ticketCost, schedBack = sched.length ? sched.reduce((a, { g, x }) => a + expectedReturn(g, jk(x.closeAt), x.split), 0) / sched.length : 0;
   // Budget left after the scheduled tickets: one split day's tickets kept back (if Lotto is on), the rest unused.
-  const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - before - schedCost), (d.plan.lotto535.splitTickets ?? 10) * 10000) : 0;
+  const reserve = d.plan.lotto535?.on ? Math.min(Math.max(0, d.budget - before - schedCost), (d.plan.lotto535.splitTickets ?? 10) * ticketCost) : 0;
   const spare = Math.max(0, d.budget - before - schedCost - reserve);
   const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
