@@ -1,5 +1,5 @@
 // Focus restoration target calculation and focus management for ticket mutations (WCAG 2.4.3).
-export type FocusSource = 'next' | 'row' | 'split';
+export type FocusSource = 'next' | 'row' | 'split' | 'day-bulk';
 export type FocusActionType = 'buy' | 'undo';
 
 export interface FocusTarget {
@@ -59,6 +59,16 @@ export function resolveFocusTarget(
     } else {
       const buyBtn = splitSec.querySelector('.act button:not(.ghost)') ?? splitSec.querySelector('.act button');
       return { element: buyBtn, description: (action === 'undo' && !revert) ? 'replacement buy button in split card' : 'original buy button in split card' };
+    }
+  }
+
+  if (source === 'day-bulk') {
+    if ((action === 'buy' && !revert) || (action === 'undo' && revert)) {
+      const undoBtn = doc.querySelector('.day__head button') ?? doc.getElementById('day-h');
+      return { element: undoBtn, description: (action === 'buy' && !revert) ? 'batch undo button or day heading after bulk buy' : 'day heading after failed batch undo' };
+    } else {
+      const buyBtn = doc.querySelector('.day__bulk button') ?? doc.getElementById('day-h');
+      return { element: buyBtn, description: (action === 'undo' && !revert) ? 'bulk buy button or day heading after batch undo' : 'day heading after failed bulk buy' };
     }
   }
 

@@ -303,3 +303,121 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
   assert.equal(batch3.length, 45);
   assert.ok(batch3.length >= allMatching.length); // load more button hidden
 });
+
+test('Day-level bulk confirmation bar and batch undo: qualification, pricing, budget, and optimistic mutation', async () => {
+  const { monthRows, slotState, lastPaidByMomo, momoFee, remainingBudget, validatePurchase } = await import('./app.ts');
+  const now = msFromVN('2026-11-10', 10, 0); // Tuesday morning: Power 6/55 and Max 3D Pro
+  const testCtx = {
+    ...base,
+    settings: { ...base.settings, budget: 1_000_000, plan: DEFAULT_PLAN },
+    tickets: [] as any[],
+  };
+
+  const rows = monthRows(testCtx as any, 2026, 11);
+  const dayRows = rows.filter((r) => r.slot.date === '2026-11-10');
+  const list = dayRows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+
+  // 1. Qualification: 2 or more unbought tickets open on the day
+  const pending = list.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt);
+  assert.ok(pending.length >= 2, `Expected at least 2 pending tickets on 2026-11-10, got ${pending.length}`);
+
+  // When only 1 ticket remains unbought:
+  const oneBoughtTicket = {
+    id: `${pending[0].game}_${pending[0].slot.key}_user1`,
+    game: pending[0].game,
+    draw_key: pending[0].slot.key,
+    draw_date: pending[0].slot.date,
+    draw_ti: pending[0].slot.ti,
+    draw_id: pending[0].slot.expectedId ?? null,
+    draw_at: new Date(pending[0].slot.drawAt).toISOString(),
+    pick: pending[0].pick,
+    method: pending[0].method,
+    stake: 10000,
+    fee: 0,
+    confirmed_at: new Date(now).toISOString(),
+    actual_won: null,
+  };
+  const ctxWithOneBought = { ...testCtx, tickets: [oneBoughtTicket] };
+  const rowsWithOne = monthRows(ctxWithOneBought as any, 2026, 11).filter((r) => r.slot.date === '2026-11-10');
+  const listWithOne = rowsWithOne.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  const pendingWithOne = listWithOne.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt);
+  assert.equal(pendingWithOne.length, pending.length - 1);
+  // If original had 2, now 1 -> bulk bar does NOT qualify (< 2)
+  assert.ok(pendingWithOne.length < 2 || pending.length > 2);
+
+  // Closed ticket exclusion (now >= closeAt)
+  const afterClose = msFromVN('2026-11-10', 21, 0);
+  const pendingAfterClose = list.filter((r) => !r.ticket && !r.slot.released && afterClose < r.slot.closeAt);
+  assert.equal(pendingAfterClose.length, 0, 'No pending tickets after draws close');
+
+  // 2. Pricing & MoMo fee calculation
+  const totalStake = pending.reduce((sum, r) => sum + 10000, 0);
+  const feePerTicket = momoFee(10000); // 300 đ
+  assert.equal(feePerTicket, 300);
+  const totalFeeMomo = pending.length * feePerTicket;
+  const totalCostMomo = totalStake + totalFeeMomo;
+  assert.equal(totalCostMomo, totalStake + pending.length * 300);
+
+  // 3. Payment preset from previous purchase
+  const lastTicketMomo = { ...oneBoughtTicket, fee: 300 };
+  const ctxMomoPreset = { ...testCtx, tickets: [lastTicketMomo] };
+  assert.equal(lastPaidByMomo(ctxMomoPreset as any), true);
+
+  const lastTicketOther = { ...oneBoughtTicket, fee: 0 };
+  const ctxOtherPreset = { ...testCtx, tickets: [lastTicketOther] };
+  assert.equal(lastPaidByMomo(ctxOtherPreset as any), false);
+
+  // 4. Budget guardrail validation
+  // Tight budget scenario:
+  const tightBudget = totalCostMomo - 100;
+  const ctxTight = { ...testCtx, settings: { ...testCtx.settings, budget: tightBudget } };
+  const remaining = remainingBudget(ctxTight as any, '2026-11');
+  assert.ok(totalCostMomo > remaining);
+  const budgetErr = validatePurchase(ctxTight as any, '2026-11', totalCostMomo);
+  assert.ok(budgetErr && budgetErr.includes('Vượt ngân sách tháng'));
+
+  // Sufficient budget scenario:
+  const ctxSufficient = { ...testCtx, settings: { ...testCtx.settings, budget: 1_000_000 } };
+  assert.equal(validatePurchase(ctxSufficient as any, '2026-11', totalCostMomo), null);
+
+  // 5. Batch purchase optimistic update
+  const newBatchTickets = pending.map((r) => ({
+    id: `${r.game}_${r.slot.key}_user1`,
+    game: r.game,
+    draw_key: r.slot.key,
+    draw_date: r.slot.date,
+    draw_ti: r.slot.ti,
+    draw_id: r.slot.expectedId ?? null,
+    draw_at: new Date(r.slot.drawAt).toISOString(),
+    pick: r.pick,
+    method: r.method,
+    stake: 10000,
+    fee: 300,
+    confirmed_at: new Date(now).toISOString(),
+    actual_won: null,
+  }));
+  const ctxAfterBatchBuy = { ...testCtx, tickets: newBatchTickets };
+  const rowsAfterBuy = monthRows(ctxAfterBatchBuy as any, 2026, 11).filter((r) => r.slot.date === '2026-11-10');
+  const listAfterBuy = rowsAfterBuy.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  // All tickets are now bought
+  assert.ok(listAfterBuy.every((r) => r.ticket !== null));
+  assert.ok(listAfterBuy.every((r) => slotState(r, now, null) === 'bought'));
+
+  // 6. Batch undo eligibility and optimistic update
+  const eligibleUndo = listAfterBuy.filter((r) => r.ticket && now < r.slot.closeAt);
+  assert.equal(eligibleUndo.length, listAfterBuy.length);
+  const canBatchUndo = listAfterBuy.length >= 2 && listAfterBuy.every((r) => r.ticket) && eligibleUndo.length > 0;
+  assert.ok(canBatchUndo, 'Batch undo is enabled when all daily tickets are bought');
+
+  // Perform optimistic batch undo:
+  const undoIds = eligibleUndo.map((r) => r.ticket!.id);
+  const undoKeys = new Set(eligibleUndo.map((r) => r.slot.key));
+  const ctxAfterUndo = {
+    ...ctxAfterBatchBuy,
+    tickets: ctxAfterBatchBuy.tickets.filter((t) => !undoIds.includes(t.id) && !undoKeys.has(t.draw_key)),
+  };
+  const rowsAfterUndo = monthRows(ctxAfterUndo as any, 2026, 11).filter((r) => r.slot.date === '2026-11-10');
+  const listAfterUndo = rowsAfterUndo.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  assert.ok(listAfterUndo.every((r) => r.ticket === null));
+  assert.ok(listAfterUndo.every((r) => slotState(r, now, null) === 'open'));
+});
