@@ -152,7 +152,7 @@ export default function SettingsPage() {
                     <span className="choice__t">{x.name}{x.st === 'return' && <span className="tag ok">Gợi ý</span>}</span>
                     <span className="meta">{x.st === 'return' ? returnText : x.text}</span>
                     <span className="choice__games">{PLAN_ORDER.filter((g) => suggestPlan(x.st, d.budget)[g]?.on).map((g) => <i key={g} className="dot is-bought" data-game={g} title={GAMES[g].name} />)}</span>
-                    <span className="choice__n">Bỏ 10.000 đ, nhận lại trung bình <b className="num">{fmtMoney(m.per10k)}</b></span>
+                    <span className="choice__n">Bỏ 10.000 đ, kỳ vọng nhận lại <b className="num">{fmtMoney(m.per10k)}</b></span>
                     <span className="meta">{m.n} vé từ nay đến cuối tháng</span>
                   </label>
                 );
@@ -168,7 +168,7 @@ export default function SettingsPage() {
               <li><span>Còn dư, không phải tiêu (mỗi kỳ chỉ mua 1 vé; jackpot nhỏ thì bỏ qua)</span><span className="num">{fmtMoney(spare)}</span></li>
               <li className="budget__sum"><span>Tổng số tiền tối đa</span><span className="num">{fmtMoney(d.budget)}</span></li>
             </ul>
-            <p className="meta">Trung bình mỗi 10.000 đ tiền vé nhận lại {fmtMoney(Math.round(schedBack * 1000) * 10)} (chưa tính phí MoMo). Về lâu dài vẫn lỗ.</p>
+            <p className="meta">Kỳ vọng toán học mỗi 10.000 đ tiền vé nhận lại {fmtMoney(Math.round(schedBack * 1000) * 10)} (chưa tính phí MoMo). Về lâu dài vẫn lỗ.</p>
             <div className="done" style={{ margin: 'var(--space-xs) 0' }}>
               {st ? <span className="tag ok">Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”</span>
                 : <><span className="tag wait">Bạn đã chỉnh khác gợi ý</span><button className="btn ghost sm" type="button" onClick={() => choose(base)}>Dùng lại gợi ý “{STRATEGIES.find((x) => x.st === base)!.name}”</button></>}
@@ -181,12 +181,12 @@ export default function SettingsPage() {
                     <label className="switch"><input type="checkbox" role="switch" checked={ps.on} onChange={(e) => setPlan(g, { on: e.target.checked })} aria-label={`Chơi ${GAMES[g].name}`} /><span aria-hidden="true" /></label>
                     <span className="game">{GAMES[g].name}</span>
                     <span className="gamerow__n num">{ps.on ? `${n} vé` : 'không chơi'}</span>
-                    <span className="gamerow__r" title="Bỏ 10.000 đ, trung bình nhận lại"><span className="gamerow__bar" aria-hidden="true"><i style={{ '--w': Math.min(1, r) } as React.CSSProperties} /></span><span className="num">nhận lại {per10k(r)}</span></span>
+                    <span className="gamerow__r" title="Bỏ 10.000 đ, kỳ vọng nhận lại"><span className="gamerow__bar" aria-hidden="true"><i style={{ '--w': Math.min(1, r) } as React.CSSProperties} /></span><span className="num">kỳ vọng {per10k(r)}</span></span>
                   </li>
                 );
               })}
             </ul>
-            <p className="meta games__note">Bật hoặc tắt từng trò. Số vé tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì nhận lại trung bình bao nhiêu: thanh càng dài càng ít lỗ, đầy thanh là hòa vốn.</p>
+            <p className="meta games__note">Bật hoặc tắt từng trò. Số vé tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì kỳ vọng toán học nhận lại bao nhiêu: thanh càng dài càng ít lỗ, đầy thanh là hòa vốn.</p>
             <YearSim mp={mp} cur={cur} />
             <details className="more"><summary>Chỉnh chi tiết (không bắt buộc)</summary>
               <div className="form">
@@ -208,9 +208,9 @@ export default function SettingsPage() {
         </div>
         {note('plan')}
         <details className="more hint" style={{ marginTop: 'var(--space-md)' }}><summary>Vì sao ứng dụng chọn như vậy?</summary><ul className="plain meta">
-          <li>Ứng dụng so từng kỳ: bỏ 10.000 đ thì trung bình nhận lại bao nhiêu (đã trừ thuế, và tính cả khả năng phải chia jackpot với người cùng trúng). Max 3D và Bingo18 có giải cố định nên được mua trước.</li>
-          <li>Power, Mega, Lotto chỉ được mua khi nhận lại nhiều hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ). Điều đó chỉ xảy ra khi jackpot rất lớn.</li>
-          <li>Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải nhỏ. Những lần gần đây, mỗi 10.000 đ nhận lại khoảng {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó ứng dụng mua nhiều vé và chọn số đặc biệt ít người đánh.</li>
+          <li>Ứng dụng so từng kỳ: bỏ 10.000 đ thì kỳ vọng toán học nhận lại bao nhiêu (đã trừ thuế, và tính cả khả năng phải chia jackpot với người cùng trúng). Max 3D và Bingo18 có giải cố định nên được mua trước.</li>
+          <li>Power, Mega, Lotto chỉ được mua khi kỳ vọng nhận lại cao hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ). Điều đó chỉ xảy ra khi jackpot rất lớn.</li>
+          <li>Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải nhỏ. Những lần gần đây, kỳ vọng mỗi 10.000 đ nhận lại khoảng {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó ứng dụng mua nhiều vé và chọn số đặc biệt ít người đánh.</li>
           <li>Power, Mega tránh các bộ số nhiều người hay chọn (ví dụ toàn số dưới 32, dãy số liên tiếp): nếu trúng jackpot thì ít phải chia với người khác.</li>
           <li>
             {cur ? (
@@ -406,21 +406,21 @@ function YearSim({ mp, cur }: { mp: MonthPlan; cur: ReturnType<ReturnType<typeof
       <summary>Nếu chơi như vậy 1 năm thì sao?</summary>
       {!r ? <p className="meta">{open ? 'Đang tính…' : ''}</p> : r.tickets === 0 ? <p className="meta">Kế hoạch chưa có vé nào.</p> : (
         <div className="sim__body">
-          <p className="meta">Kế hoạch tháng này lặp lại 12 tháng: {r.tickets} vé, tiền vé {fmtMoney(r.spent)}.</p>
-          <p className="sim__big">Thường nhận lại khoảng <b className="num">{fmtMoney(q(0.5))}</b>, tức lỗ khoảng <b className="num">{fmtMoney(r.spent - q(0.5))}</b>.</p>
-          <div className="sim__bar" role="img" aria-label={`9 trên 10 lần nhận lại từ ${fmtMoney(q(0.1))} đến ${fmtMoney(q(0.9))}; tiền vé ${fmtMoney(r.spent)}`}>
+          <p className="meta">Kế hoạch tháng này lặp lại 12 tháng: {r.tickets} vé, tiền vé {fmtMoney(r.spent)} (kết quả mô phỏng Monte Carlo 400 lần thử).</p>
+          <p className="sim__big">Trung vị mô phỏng (50% trường hợp): nhận lại khoảng <b className="num">{fmtMoney(q(0.5))}</b>, tức lỗ khoảng <b className="num">{fmtMoney(r.spent - q(0.5))}</b>.</p>
+          <div className="sim__bar" role="img" aria-label={`Mô phỏng 400 lần: 80% trường hợp (phân vị 10%–90%) nhận lại từ ${fmtMoney(q(0.1))} đến ${fmtMoney(q(0.9))}; tiền vé ${fmtMoney(r.spent)}`}>
             <span className="sim__range" style={{ left: at(q(0.1)), width: `calc(${at(q(0.9))} - ${at(q(0.1))})` }} />
             <span className="sim__mid" style={{ left: at(q(0.5)) }} />
             <span className="sim__even" style={{ left: at(r.spent) }}><small>hòa vốn</small></span>
           </div>
           <ul className="plain meta">
-            <li>9 trên 10 lần: nhận lại từ {fmtMoney(q(0.1))} đến {fmtMoney(q(0.9))}.</li>
-            <li>Trung bình, tính cả những năm trúng lớn: nhận lại {fmtMoney(r.mean)}. Con số “thường” thấp hơn vì giải lớn hiếm khi đến.</li>
-            <li>Có lời sau 1 năm: {times(r.pProfit)}.</li>
-            <li>Trúng ít nhất một giải từ 1 triệu trở lên: {times(r.pBig)}.</li>
-            {r.pJackpot > 0 && <li>Trúng jackpot: khoảng 1 trên {Math.round(1 / r.pJackpot).toLocaleString('vi-VN')}.</li>}
+            <li>Khoảng phân vị 10%–90% trong mô phỏng (80% số năm): nhận lại từ {fmtMoney(q(0.1))} đến {fmtMoney(q(0.9))}.</li>
+            <li>Trung bình mô phỏng (tính cả các năm hiếm hoi trúng lớn): nhận lại {fmtMoney(r.mean)}. Mức trung vị thực nghiệm thấp hơn nhiều do phân phối giải thưởng lệch về giải độc đắc cực hiếm, khác với kỳ vọng lý thuyết giải tích.</li>
+            <li>Tỷ lệ có lời sau 1 năm mô phỏng: {times(r.pProfit)}.</li>
+            <li>Trúng ít nhất một giải từ 1 triệu trở lên trong năm: {times(r.pBig)}.</li>
+            {r.pJackpot > 0 && <li>Kỳ vọng xác suất trúng jackpot: khoảng 1 trên {Math.round(1 / r.pJackpot).toLocaleString('vi-VN')}.</li>}
           </ul>
-          <p className="meta">Ứng dụng chơi thử 400 năm với kết quả quay ngẫu nhiên và đúng luật trả thưởng; jackpot tính theo mức hiện tại.</p>
+          <p className="meta">Ứng dụng chạy mô phỏng ngẫu nhiên Monte Carlo 400 năm theo đúng luật trả thưởng và jackpot hiện tại để ước lượng phân vị thực nghiệm, phân biệt với kỳ vọng toán học lý thuyết dài hạn.</p>
         </div>
       )}
     </details>

@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 const errors = (page: Page) => { const e: string[] = []; page.on('pageerror', (x) => e.push(x.message)); page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && e.push(m.text())); return e; };
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
-for (const [path, text] of [['/', 'Chơi Vietlott có kế hoạch'], ['/ket-qua', 'Kết quả các kỳ quay'], ['/phuong-phap', 'Mỗi 10.000 đ tiền vé nhận lại bao nhiêu'], ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
+for (const [path, text] of [['/', 'Chơi Vietlott có kế hoạch'], ['/ket-qua', 'Kết quả các kỳ quay'], ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'], ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
   ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'], ['/ung-ho', 'Ủng hộ tác giả']] as const) {
   test(`${path} renders`, async ({ page }) => {
     const e = errors(page); await page.goto(path);
@@ -13,6 +13,13 @@ for (const [path, text] of [['/', 'Chơi Vietlott có kế hoạch'], ['/ket-qua
     await page.waitForLoadState('networkidle'); await noSideScroll(page); expect(e).toEqual([]);
   });
 }
+
+test('phuong-phap: renders distinct labels for expected returns', async ({ page }) => {
+  await page.goto('/phuong-phap');
+  await expect(page.getByRole('heading', { name: 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé' })).toBeVisible();
+  await expect(page.getByText(/Kỳ vọng toán học lý thuyết tính từ xác suất và cơ cấu giải thưởng/)).toBeVisible();
+  await expect(page.locator('ul.bars')).toHaveAttribute('aria-label', 'Kỳ vọng toán học lý thuyết trên mỗi 10.000 đ tiền vé');
+});
 
 test('home: next draws and money back per game', async ({ page }) => {
   await page.goto('/');
