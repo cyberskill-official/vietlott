@@ -246,7 +246,8 @@ Each has one function or type that answers "what state is this in now?". Change 
   `--dry-run` prints without writing.
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch):
   - They cover settings and their history, tickets, settlements, profiles, reactions and manual results.
-  - `maintain.py restore DIR` upserts them back; older backups without the newer files are skipped per file.
+  - Exported JSON tables are compressed (`.tar.gz`) and encrypted with AES-256-GCM (`.tar.gz.enc`) using `BACKUP_ENCRYPTION_KEY` before being committed.
+  - `maintain.py restore SRC` decrypts the archive and upserts rows back; older backups without the newer files are skipped per file.
   - Draws are not backed up: `crawler/backfill.py` and `crawler/crawl.py` rebuild them from the online web sources.
 
 ## History

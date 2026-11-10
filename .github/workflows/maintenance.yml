@@ -16,6 +16,7 @@ jobs:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       RESEND_FROM: ${{ secrets.RESEND_FROM }}
       NOTIFY_EMAIL: anh.trinh@phoenix-dx.com
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -36,9 +37,11 @@ jobs:
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         # ponytail: backups live on an orphan branch of this private repo, not a separate repo; git history keeps every week.
         run: |
+          test -n "${BACKUP_ENCRYPTION_KEY}" || { echo "BACKUP_ENCRYPTION_KEY is required" >&2; exit 1; }
           python crawler/maintain.py backup "$RUNNER_TEMP/backup"
           git config user.name "vietlott-backup"; git config user.email "zintaen@gmail.com"
           if git ls-remote --exit-code origin backups >/dev/null; then git switch backups; else git switch --orphan backups; git rm -rfq . || true; fi
-          mkdir -p backup && cp "$RUNNER_TEMP"/backup/*.json backup/
+          git rm -rfq --ignore-unmatch backup/*.json 2>/dev/null || true
+          mkdir -p backup && cp "$RUNNER_TEMP"/backup/*.tar.gz.enc backup/
           git add backup
           git diff --cached --quiet && echo "no changes" || { git commit -qm "backup $(date -u +%F)"; git push origin backups; }
