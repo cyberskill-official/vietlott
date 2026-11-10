@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, vnDate } from './schedule.ts';
+import { settle } from './prizes.ts';
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
+const { resolveDrawResult, resolveTargetDraw, parseSmsDrawId, parsePicks } = await import('./app.ts');
 
 // Tests for Historical Draw Lookup (date picker and draw ID direct lookup)
 test('draw lookup: date picker boundaries are bounded between today and 60 days in the past', () => {
@@ -101,3 +105,103 @@ test('draw lookup: status conflict and not found message resolution', () => {
   assert.equal(valid.ok, true);
   assert.equal(valid.draw?.draw_id, 195000);
 });
+
+test('resolveDrawResult: matches resolution contracts for not found, conflict, and success', () => {
+  const notFound = resolveDrawResult('Power 6/55', 999999, null);
+  assert.equal(notFound.ok, false);
+  assert.equal(notFound.err, 'Không tìm thấy kỳ quay #999999 của Power 6/55.');
+
+  const conflict = resolveDrawResult('Mega 6/45', 1234, { draw_id: 1234, draw_at: '2026-10-01T18:00:00Z', numbers: [1, 2, 3, 4, 5, 6], status: 'conflict' });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.err, 'Kỳ quay #1234 đang có mâu thuẫn kết quả giữa các nguồn.');
+
+  const success = resolveDrawResult('Power 6/55', 1421, { draw_id: 1421, draw_at: '2026-11-07T18:00:00Z', numbers: [5, 14, 27, 28, 33, 36, 1], status: 'official' });
+  assert.equal(success.ok, true);
+  if (success.ok) {
+    assert.equal(success.draw.draw_id, 1421);
+    assert.deepEqual(success.draw.numbers, [5, 14, 27, 28, 33, 36, 1]);
+  }
+});
+
+test('resolveTargetDraw: searches local cache first', () => {
+  const cachedDraws = [
+    { draw_id: 1430, draw_at: '2026-11-10T18:00:00Z', numbers: [1, 2, 3, 4, 5, 6] },
+    { draw_id: 1429, draw_at: '2026-11-08T18:00:00Z', numbers: [7, 8, 9, 10, 11, 12] },
+  ];
+
+  const res = resolveTargetDraw(1429, 1430, cachedDraws);
+  assert.equal(res.source, 'cache');
+  if (res.source === 'cache') {
+    assert.equal(res.draw.draw_id, 1429);
+  }
+});
+
+test('resolveTargetDraw: missing from local cache requests on-demand fetch and NEVER falls back to selected/latest draw', () => {
+  const cachedDraws = [
+    { draw_id: 1430, draw_at: '2026-11-10T18:00:00Z', numbers: [1, 2, 3, 4, 5, 6] },
+    { draw_id: 1429, draw_at: '2026-11-08T18:00:00Z', numbers: [7, 8, 9, 10, 11, 12] },
+  ];
+
+  // Draw 1400 is not in cache, selected draw is 1430 (the latest)
+  const res = resolveTargetDraw(1400, 1430, cachedDraws);
+  assert.equal(res.source, 'fetch');
+  if (res.source === 'fetch') {
+    assert.equal(res.drawId, 1400);
+  }
+
+  // Verify it did not fall back to 1430
+  assert.notEqual((res as any).draw?.draw_id, 1430);
+});
+
+test('resolveTargetDraw: ticket without draw ID uses selected draw', () => {
+  const cachedDraws = [
+    { draw_id: 1430, draw_at: '2026-11-10T18:00:00Z', numbers: [1, 2, 3, 4, 5, 6] },
+    { draw_id: 1429, draw_at: '2026-11-08T18:00:00Z', numbers: [7, 8, 9, 10, 11, 12] },
+  ];
+
+  const res = resolveTargetDraw(null, 1429, cachedDraws);
+  assert.equal(res.source, 'cache');
+  if (res.source === 'cache') {
+    assert.equal(res.draw.draw_id, 1429);
+  }
+});
+
+test('resolveTargetDraw: silent exit path prevented when draw is missing and no parsed draw ID', () => {
+  const cachedDraws: { draw_id: number; draw_at: string; numbers: number[] }[] = [];
+
+  const res = resolveTargetDraw(null, null, cachedDraws);
+  assert.equal(res.source, 'none');
+  if (res.source === 'none') {
+    assert.equal(res.err, 'Không tìm thấy kỳ quay để dò số.');
+  }
+});
+
+test('historical draw settlement simulation: on-demand fetch vs missing draw blocking', () => {
+  const smsOldTicket = 'Vietlott SMS: Power 6/55 Ky #01400 A: 05 14 27 28 33 36 10.000d';
+  const parsedId = parseSmsDrawId(smsOldTicket);
+  assert.equal(parsedId, 1400);
+
+  const localDraws = [
+    { draw_id: 1430, draw_at: '2026-11-10T18:00:00Z', numbers: [1, 2, 3, 4, 5, 6, 7] },
+  ];
+
+  // Resolution signals fetch
+  const res = resolveTargetDraw(parsedId, 1430, localDraws);
+  assert.equal(res.source, 'fetch');
+
+  // Case A: Query succeeds and settles against fetched draw
+  const mockDbDraw = { draw_id: 1400, draw_at: '2026-09-01T18:00:00Z', numbers: [5, 14, 27, 28, 33, 36, 10], status: 'official' };
+  const queryResult = resolveDrawResult('Power 6/55', 1400, mockDbDraw);
+  assert.equal(queryResult.ok, true);
+  if (queryResult.ok) {
+    const picks = parsePicks('power655', smsOldTicket)!;
+    const settled = picks.map((p) => settle('power655', p, queryResult.draw.numbers));
+    assert.equal(settled[0].amount, null); // Jackpot 1 match
+  }
+
+  // Case B: Non-existent draw in database blocks settlement immediately
+  const mockNotFound = resolveDrawResult('Power 6/55', 999999, null);
+  assert.equal(mockNotFound.ok, false);
+  assert.equal(mockNotFound.err, 'Không tìm thấy kỳ quay #999999 của Power 6/55.');
+});
+

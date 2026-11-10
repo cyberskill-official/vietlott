@@ -482,6 +482,37 @@ export function parseSmsDrawId(text: string): number | null {
   const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
   return m ? Number(m[1]) : null;
 }
+export type DrawQueryResult = { draw_id: number; draw_at: string; numbers: any[]; status?: string } | null;
+
+export function resolveDrawResult(gameName: string, targetId: number, data: DrawQueryResult): { ok: true; draw: { draw_id: number; draw_at: string; numbers: any[] } } | { ok: false; err: string } {
+  if (!data) {
+    return { ok: false, err: `Không tìm thấy kỳ quay #${targetId} của ${gameName}.` };
+  }
+  if (data.status === 'conflict') {
+    return { ok: false, err: `Kỳ quay #${targetId} đang có mâu thuẫn kết quả giữa các nguồn.` };
+  }
+  return { ok: true, draw: { draw_id: data.draw_id, draw_at: data.draw_at, numbers: data.numbers } };
+}
+
+export type TargetDrawResolution<T> =
+  | { source: 'cache'; draw: T }
+  | { source: 'fetch'; drawId: number }
+  | { source: 'none'; err: string };
+
+export function resolveTargetDraw<T extends { draw_id: number }>(
+  parsedDrawId: number | null,
+  selectedDrawId: number | null,
+  cachedDraws: T[]
+): TargetDrawResolution<T> {
+  if (parsedDrawId != null) {
+    const cached = cachedDraws.find((d) => d.draw_id === parsedDrawId);
+    if (cached) return { source: 'cache', draw: cached };
+    return { source: 'fetch', drawId: parsedDrawId };
+  }
+  const selected = cachedDraws.find((d) => d.draw_id === selectedDrawId);
+  if (selected) return { source: 'cache', draw: selected };
+  return { source: 'none', err: 'Không tìm thấy kỳ quay để dò số.' };
+}
 /** One or more ticket lines (A–F from a pasted Vietlott SMS, or separated by ; / | / newline), or null when malformed. */
 export function parsePicks(g: GameCode, text: string): Pick[] | null {
   const single = parsePick(g, text);
