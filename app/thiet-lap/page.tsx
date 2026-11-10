@@ -46,8 +46,8 @@ export default function SettingsPage() {
     const found = strategyOf(s.plan, s.budget); setD(s); setSt(found); setBase(found ?? 'return');
   }, [ctx]);
   if (err) return <p className="notice is-error" role="alert"><Icon name="alert" /><span>Không tải được dữ liệu: {err}</span></p>;
-  if (ctx && !ctx.user && sharedAsk) return <NeedsLogin title="Thiết lập" text="Bạn được chia sẻ một kế hoạch chơi. Đăng nhập (hoặc tạo tài khoản) để xem và áp dụng nó." />;
-  if (ctx && !ctx.user) return <NeedsLogin title="Thiết lập" text="Chọn ngân sách, giờ mua và kiểu chơi; ứng dụng gợi ý kế hoạch từng tháng. Đăng nhập để lập kế hoạch." />;
+  if (ctx && !ctx.user && sharedAsk) return <NeedsLogin text="Bạn được chia sẻ một kế hoạch chơi. Đăng nhập (hoặc tạo tài khoản) để xem và áp dụng nó." />;
+  if (ctx && !ctx.user) return <NeedsLogin text="Chọn ngân sách, giờ mua và kiểu chơi; ứng dụng gợi ý kế hoạch từng tháng. Đăng nhập để lập kế hoạch." />;
   if (!ctx || !d) return <p className="loading" role="status">Đang tải thiết lập…</p>;
 
   const now = Date.now(), p = vnParts(now), jk = jackpotsAt(ctx), cur = jk(now);
@@ -110,7 +110,6 @@ export default function SettingsPage() {
 
   return (
     <>
-      <h1>Thiết lập</h1>
       <section className="section wizard" aria-labelledby="plan-h">
         <h2 id="plan-h">Kế hoạch chơi</h2>
         <p className="meta lede">Trả lời 3 câu hỏi, ứng dụng sẽ gợi ý kế hoạch. Bạn có thể chỉnh rồi bấm “Áp dụng kế hoạch”. Kế hoạch dùng luôn cho các tháng sau, tới khi bạn đổi.</p>

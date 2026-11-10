@@ -27,7 +27,7 @@ export function Wins({ ctx, reload }: { ctx: Ctx; reload: () => void }) {
           <li key={f.key} data-game={f.game}>
             <div className="feed__body">
               <span className="game">{GAMES[f.game].name}</span>
-              <span><strong>{f.nickname}</strong> trúng {f.prize_label ?? 'giải'} kỳ {fmtId(f.game, f.draw_id)}: <span className="num">{fmtMoney(f.amount)}</span></span>
+              <span><strong>{f.nickname}</strong> trúng {(f.prize_label ?? 'giải').replace(/^Trúng\s+/i, '')} kỳ {fmtId(f.game, f.draw_id)}: <span className="num">{fmtMoney(f.amount)}</span></span>
             </div>
             <button className="btn ghost sm cheer" type="button" aria-pressed={f.mine} disabled={busy === f.key} aria-label={`Chúc mừng, ${f.cheers} lượt`} onClick={() => toggle(f.key, !f.mine)}>
               <span aria-hidden="true">🎉</span><span className="num">{f.cheers}</span>

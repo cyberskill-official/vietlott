@@ -42,7 +42,6 @@ export default function Results() {
 
   return (
     <div data-game={game}>
-      <h1>Kết quả</h1>
       {ctx?.user && <MyTickets ctx={ctx} reload={reload} now={now} />}
       {ctx && <Wins ctx={ctx} reload={reload} />}
       <Check />

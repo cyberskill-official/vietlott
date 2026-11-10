@@ -62,12 +62,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 }
 
 /** A guest's empty state on pages that need an account: says what is there and opens the modal. */
-export function NeedsLogin({ title, text }: { title: string; text: string }) {
+export function NeedsLogin({ text }: { text: string }) {
   return (
-    <>
-      <h1>{title}</h1>
-      <div className="section empty"><p className="meta">{text}</p><div className="done"><button className="btn" type="button" onClick={openAuth}>Đăng nhập hoặc tạo tài khoản</button></div></div>
-    </>
+    <div className="section empty"><p className="meta">{text}</p><div className="done"><button className="btn" type="button" onClick={openAuth}>Đăng nhập hoặc tạo tài khoản</button></div></div>
   );
 }
 

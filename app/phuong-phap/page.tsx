@@ -92,7 +92,6 @@ export default function MethodsPage() {
 
   return (
     <>
-      <h1>Phương pháp</h1>
       <p className="lede">Xổ số là may rủi: không có cách chọn số nào giúp trúng thường hơn. Ứng dụng không đoán số. Nó làm 4 việc dưới đây để bạn mất ít tiền nhất.</p>
 
       <section className="section" aria-labelledby="back-h">
