@@ -28,7 +28,7 @@ decisions that changed it along the way.
 - **Thiết lập**: the plan wizard (budget, buying time, strategy, per-game switches; the "Áp dụng kế hoạch" bar follows
   the screen while there are unapplied changes; "Nếu chơi như vậy 1 năm thì sao?" plays the plan's year 400 times),
   "Tạm nghỉ chơi" (no tickets or buying alerts until a date), alert email, reminders and phone notifications, nickname and "Chia sẻ khi trúng", password,
-  login email, Google link, backup and restore, sign-out.
+  login email, Google link, "Lịch tự cập nhật", backup and restore, sign-out.
 - **Guests** get a public home page (how it works, next draws, money back per game), Kết quả and Phương pháp.
 - `/chinh-sach-rieng-tu` is the privacy policy (Google sign-in needs it) and `/ung-ho` is "Ủng hộ tác giả" (the author's
   MoMo fund QR, `public/momo-qr.jpg`). Both are linked at the bottom of the guest home page and of Thiết lập.
@@ -210,7 +210,12 @@ Each has one function or type that answers "what state is this in now?". Change 
   - **Phone notifications** (web push): the same new alerts go to every device a player turned on in Thiết lập
     (`vietlott_push`, `public/sw.js`). Needs the GitHub secret `VAPID_PRIVATE_KEY` and the Vercel env var
     `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (one pair, made 11/2026). On iPhone it works only once the app is added to the home screen (from Safari or Chrome, iOS 16.4+).
-  - Reminders: the .ics from Thiết lập, one event a day at the buying time.
+  - **Lịch tự cập nhật** (Thiết lập): a calendar link per player, `/lich/<token>.ics` (`app/lich/[token]/route.ts`),
+    that Google Lịch, Apple or Outlook subscribe to: one event per day with tickets in the next 14 days, at the buying
+    time with the player's alarm, listing tickets per game; days on a break are left out. The token is
+    `vietlott_settings.calendar_token` (random uuid; "Đổi link" replaces it, "Tắt" clears it). The route has only the
+    anon key and reads through `vietlott_calendar(token)` (security definer: plan settings and the newest jackpots,
+    nothing else). Calendar apps re-read it every few hours.
 - **Pull request checks** (`checks.yml`): unit tests, types, crawler and reminder selftests, then `npm run e2e` against a
   production build (secrets `SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`). No signed-in flows: a test account in the
   live project would show up in shared numbers.

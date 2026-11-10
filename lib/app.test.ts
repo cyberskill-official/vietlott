@@ -39,8 +39,8 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
   assert.equal(rows.find((r) => r.game === 'power655')?.ticket?.id, t.id);
 });
 
-test('parsePick: a ticket typed in by the player, or null; icsText', async () => {
-  const { parsePick, icsText, momoFee } = await import('./app.ts');
+test('parsePick: a ticket typed in by the player, or null', async () => {
+  const { parsePick, momoFee } = await import('./app.ts');
   assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
   assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
   assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
@@ -50,8 +50,6 @@ test('parsePick: a ticket typed in by the player, or null; icsText', async () =>
   assert.equal(parsePick('max3dplus', '156 36'), null); assert.equal(parsePick('max3d', '5160'), null);
   assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } }); assert.equal(parsePick('bingo18', '7'), null);
   assert.equal(momoFee(10000), 300); assert.equal(momoFee(20000), 600);
-  const ics = icsText({ buyTime: '17:30', email: 'a@b.c' }, 15);
-  assert.ok(ics.includes('DTSTART;TZID=Asia/Ho_Chi_Minh:20261108T173000') && ics.includes('TRIGGER:-PT15M') && ics.includes('ATTENDEE:mailto:a@b.c'));
 });
 
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
@@ -136,4 +134,17 @@ test('planLink / readPlanLink: a shared plan round-trips, junk is refused', asyn
   assert.deepEqual(readPlanLink(planLink(custom as any, null)), custom);
   for (const bad of [null, '', 'xyz', planLink({ budget: -1, buyTime: '12:00', plan: {} } as any, 'return'), planLink({ budget: 1, buyTime: '9h', plan: {} } as any, 'return')])
     assert.equal(readPlanLink(bad), null);
+});
+
+test('icsFeed: one event per day with tickets, none on a break', async () => {
+  const { icsFeed } = await import('./app.ts');
+  const { suggestPlan } = await import('./planner.ts');
+  const now = Date.UTC(2026, 10, 10, 1); // 10/11/2026 08:00 ICT
+  const row = { buy_time: '17:30:00', reminder_min: 20, pause_until: null, budget: 1_000_000, plan: suggestPlan('steady', 1_000_000), run: null };
+  const ics = icsFeed(row, now, 7), events = ics.split('BEGIN:VEVENT').length - 1;
+  assert.ok(events >= 1 && events <= 7, String(events));
+  assert.match(ics, /DTSTART;TZID=Asia\/Ho_Chi_Minh:20261110T173000/); assert.match(ics, /SUMMARY:Mua \d+ vé Vietlott/); assert.match(ics, /TRIGGER:-PT20M/);
+  assert.match(ics, /DESCRIPTION:Bingo18: \d+ vé\\n/); // escaped newline, no raw line breaks inside a field
+  const paused = icsFeed({ ...row, pause_until: '2026-11-14' }, now, 7);
+  assert.ok(!paused.includes('T20261113') && !paused.includes(':20261113T') && paused.includes(':20261114T'));
 });

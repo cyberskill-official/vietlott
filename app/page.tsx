@@ -14,7 +14,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
+import { PICK_HINT, copyText, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState } from '@/lib/app';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -40,13 +40,7 @@ function Pay({ momo, setMomo, fee, setFee, each }: { momo: boolean; setMomo: (v:
 function PickTools({ row }: { row: Row }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
-    const text = pickText(row.pick);
-    let ok = await navigator.clipboard?.writeText(text).then(() => true, () => false);
-    if (!ok) { // older or embedded browsers: select a hidden field and copy
-      const f = Object.assign(document.createElement('textarea'), { value: text }); f.style.cssText = 'position:fixed;opacity:0'; document.body.append(f); f.select();
-      ok = document.execCommand('copy'); f.remove();
-    }
-    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
+    if (await copyText(pickText(row.pick))) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
   }
   return (
     <span className="picktools">

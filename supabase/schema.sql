@@ -433,3 +433,18 @@ begin
 end $$;
 revoke execute on function vietlott_delete_me() from public, anon;
 grant execute on function vietlott_delete_me() to authenticated;
+
+-- ==== Lịch tự cập nhật (applied 2026-11-10) ====
+-- Thiết lập → "Lịch tự cập nhật": a calendar app subscribes to /lich/<token>.ics (app/lich/[token]/route.ts). The token
+-- is a random uuid the player sets (or changes, to cut off an old link) on their own settings row; null = off. The route
+-- has only the anon key, so it reads through this function, which returns that one player's plan settings and the
+-- newest crawl's jackpots (no owner id, email or tickets).
+alter table vietlott_settings add column if not exists calendar_token uuid unique;
+create or replace function vietlott_calendar(p_token uuid) returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('buy_time', s.buy_time, 'reminder_min', s.reminder_min, 'pause_until', s.pause_until, 'budget', s.budget, 'plan', s.plan,
+    'run', (select jsonb_build_object('at', r.ran_at, 'jackpots', r.summary->'jackpots', 'market', r.summary->'market', 'signal', r.summary->'signal')
+            from public.vietlott_sync_runs r where r.summary ? 'jackpots' order by r.id desc limit 1))
+  from public.vietlott_settings s where p_token is not null and s.calendar_token = p_token
+$$;
+revoke execute on function vietlott_calendar(uuid) from public;
+grant execute on function vietlott_calendar(uuid) to anon, authenticated;
