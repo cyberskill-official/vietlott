@@ -22,6 +22,7 @@ export const PATHS = {
   left: 'M15 18l-6-6 6-6',
   right: 'M9 18l6-6-6-6',
   star: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
+  sparkles: 'm12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z M5 3v4 M3 5h4 M19 17v4 M17 19h4',
 } as const;
 
 /** Google's four-colour "G", only on the "Đăng nhập bằng Google" / "Liên kết Google" buttons. */
