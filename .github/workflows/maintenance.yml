@@ -5,11 +5,15 @@ on:
     - cron: '53 1 * * 1'   # 08:53 ICT Monday: backup of settings, tickets, settlements, profiles and manual results to the "backups" branch
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   maintain:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 10
+    permissions:
+      contents: write
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -18,15 +22,15 @@ jobs:
       NOTIFY_EMAIL: anh.trinh@phoenix-dx.com
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { fetch-depth: 0 }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
         with: { python-version: '3.12', cache: pip, cache-dependency-path: crawler/requirements.txt }
       - run: pip install -r crawler/requirements.txt
       - name: Watchdog
         if: github.event.schedule != '53 1 * * 1'
         run: python crawler/maintain.py watchdog
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         with:
           node-version: '24'
