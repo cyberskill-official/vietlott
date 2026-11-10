@@ -485,8 +485,27 @@ def month_report(tickets, now):
         o[0] += 1; o[1] += t.get('stake', 10000) + (t.get('fee') or 0)
         if s.get('status') in ('settled', 'provisional'): o[2] += t['actual_won'] if t.get('actual_won') is not None else (s.get('prize_after_tax') or 0)
     def vnd(v): return f'{v:,} đ'.replace(',', '.')
-    return {o: {f'month:{ym}': f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, " + (f'lỗ {vnd(sp - g)}.' if g < sp else f'lãi {vnd(g - sp)}.' if g > sp else 'hòa vốn.')}
+    return {o: {f'month:{ym}': f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, " + (f'lỗ {vnd(sp - g)}.' if g < sp else f'lãi {vnd(g - sp)}.' if g > sp else 'hòa vốn.')
+                                    + (f' Xem cả năm ở “Năm {last.year} của bạn” trong Kết quả.' if last.month == 12 else '')}
             for o, (n, sp, g) in out.items()}
+
+
+def claim_alerts(tickets, today):
+    """Pure: {owner: {'claim:<id>:<15|3>': text}} once a won ticket the player must still claim (as claims() in lib/app.ts:
+    a shop ticket, fee 0, with any prize, or over 10 triệu via Vietlott SMS/MoMo; amount received not recorded yet) has 15,
+    then 3, of its 60 days left (vietlott.vn quy định lĩnh thưởng: void after 60 days from the draw)."""
+    out = collections.defaultdict(dict)
+    for t in tickets:
+        s = t.get('settlements') or {}; label = s.get('prize_label') or ''
+        if s.get('status') not in ('settled', 'provisional') or not label or 'không trúng' in label.lower() or s.get('prize_rule') == 0 or t.get('actual_won') is not None: continue
+        amount = s.get('prize_rule') if s.get('prize_rule') is not None else s.get('prize_after_tax')
+        if (t.get('fee') or 0) > 0 and amount is not None and amount <= 10_000_000: continue
+        deadline = datetime.date.fromisoformat(t['draw_date']) + datetime.timedelta(days=60); left = (deadline - today).days
+        for n in (15, 3):
+            if 0 <= left <= n:
+                out[t['owner']][f"claim:{t['id']}:{n}"] = (f"Còn {left} ngày để lĩnh thưởng vé {NAMES.get(t['game'], t['game'])} ngày {'/'.join(reversed(t['draw_date'].split('-')))} "
+                                                         f"({label}), hạn {deadline:%d/%m/%Y}. Xem cách lĩnh ở Lịch chơi; đã nhận tiền thì bấm “Đã nhận tiền” để thôi nhắc.")
+    return out
 
 
 def worth_alerts(jackpots, worth, settings):
@@ -546,6 +565,7 @@ def notify(db, jp=None, split=None, jackpots=None):
     now = datetime.datetime.now(VN); wins, shared, ops = collections.defaultdict(dict), {}, {}
     tickets = db.get('tickets', {'select': 'id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)'})
     for o, m in month_report(tickets, now).items(): wins[o].update(m)
+    for o, m in claim_alerts(tickets, now.date()).items(): wins[o].update(m)
     for t in tickets:
         s = t.get('settlements') or {}
         if s.get('status') in ('settled', 'provisional') and s.get('prize_rule') != 0:
@@ -701,6 +721,11 @@ def selftest():
     assert list(ss) == ['a'] and '11,4 tỷ' in ss['a']['lotto_soon:11400000000'] and '20 vé' in ss['a']['lotto_soon:11400000000'] and '200.000 đ' in ss['a']['lotto_soon:11400000000'], ss
     assert split_soon_alerts(11_400_000_000, '2026-11-12', [{'owner': 'a', 'plan': {'lotto535': {'on': True}}}]) == {}   # split day known: the split alert says it
     assert split_soon_alerts(9_000_000_000, None, [{'owner': 'a', 'plan': {'lotto535': {'on': True}}}]) == {}
+    won = lambda i, fee, rule, actual=None, label='Giải Nhì': {'id': i, 'owner': 'a', 'game': 'max3d', 'draw_date': '2026-10-01', 'fee': fee, 'actual_won': actual,
+                                                              'settlements': {'status': 'settled', 'prize_label': label, 'prize_rule': rule, 'prize_after_tax': rule}}
+    T = [won('shop', 0, 350_000), won('momo_small', 300, 350_000), won('momo_big', 300, 50_000_000), won('paid', 0, 350_000, 350_000), won('lost', 0, 0, label='Không trúng')]
+    assert set(claim_alerts(T, datetime.date(2026, 11, 20))['a']) == {'claim:shop:15', 'claim:momo_big:15'}, claim_alerts(T, datetime.date(2026, 11, 20))  # deadline 30/11: 10 days left
+    assert len(claim_alerts(T, datetime.date(2026, 11, 28))['a']) == 4 and claim_alerts(T, datetime.date(2026, 12, 1)) == {}  # 2 days left: both keys; past the deadline: none
     wa = worth_alerts({'power655': {'jackpot1': 30e9}, 'mega645': {'jackpot': 47_000_000_000}}, {'power655': 129e9, 'mega645': 46e9},
                       [{'owner': 'a', 'plan': {'mega645': {'on': True}}}, {'owner': 'b', 'plan': {'mega645': {'on': False}}}])
     assert wa == {'a': {'worth:mega645:47000000000': 'Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới.'}}, wa

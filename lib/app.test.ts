@@ -148,3 +148,31 @@ test('icsFeed: one event per day with tickets, none on a break', async () => {
   const paused = icsFeed({ ...row, pause_until: '2026-11-14' }, now, 7);
   assert.ok(!paused.includes('T20261113') && !paused.includes(':20261113T') && paused.includes(':20261114T'));
 });
+
+test('claims: won tickets still to be claimed, with the days left of the 60', async () => {
+  const { claims } = await import('./app.ts');
+  const t = (id: string, fee: number, actual: number | null = null) => ({ id, game: 'max3d', draw_key: '2026-10-01', draw_date: '2026-10-01', draw_ti: 0, draw_id: 1, draw_at: '2026-10-01T11:00:00Z', pick: { num: '123' }, method: '', stake: 10000, fee, confirmed_at: '', actual_won: actual }) as any;
+  const st = (rule: number | null, label = 'Giải Nhì', after = rule) => ({ ticket_id: '', status: 'settled', prize_label: label, prize_rule: rule, prize_after_tax: after }) as any;
+  const ctx = { tickets: [t('shop', 0), t('momo', 300), t('big', 300), t('jp', 300), t('done', 0, 350_000)],
+    settlements: { shop: st(350_000), momo: st(350_000), big: st(50_000_000), jp: st(null, 'Jackpot', null), done: st(350_000) } };
+  const c = claims(ctx, Date.UTC(2026, 10, 20, 3));
+  assert.deepEqual(c.map((x) => x.t.id).sort(), ['big', 'jp', 'shop']);
+  const big = c.find((x) => x.t.id === 'big')!;
+  assert.equal(big.daysLeft, 10); assert.equal(big.deadline, '2026-11-30'); assert.match(big.steps.join(' '), /xác nhận tài khoản nhận thưởng.*khoảng 47\.000\.000/);
+  assert.match(c.find((x) => x.t.id === 'jp')!.steps.join(' '), /Trụ sở chính/); assert.match(c.find((x) => x.t.id === 'shop')!.steps.join(' '), /đại lý/);
+  assert.equal(claims(ctx, Date.UTC(2026, 11, 1, 3)).length, 0); // past 30/11: void, not shown
+});
+
+test('yearStats: one year of tickets with a result', async () => {
+  const { yearStats } = await import('./app.ts');
+  const { DEFAULT_PLAN } = await import('./planner.ts');
+  const row = (date: string, got: number, fee = 0) => ({ kind: 'ticket', at: Date.parse(`${date}T11:00:00Z`), status: 'settled', label: got ? 'Giải Ba' : 'Không trúng', got,
+    t: { id: date, game: 'max3d', draw_date: date, stake: 10000, fee } }) as any;
+  const rows = [row('2026-03-02', 0), row('2026-03-04', 100_000), row('2026-07-01', 0, 300), row('2025-12-30', 1_000_000)];
+  const ctx = { history: [], settings: { budget: 15_000, buyTime: '17:30', plan: DEFAULT_PLAN } as any, jackpotRuns: [] };
+  const s = yearStats(ctx, rows, 2026);
+  assert.equal(s.tickets, 3); assert.equal(s.spent, 30_300); assert.equal(s.got, 100_000); assert.equal(s.wins, 1);
+  assert.equal(s.best!.t.draw_date, '2026-03-04'); assert.equal(s.bestMonth!.m, 3); assert.equal(s.months, 2);
+  assert.equal(s.budgetMonths, 1); // March spent 20.000 > 15.000; July within
+  assert.ok(s.expected > 0 && s.expected < 30_000); assert.equal(s.topGame, 'max3d');
+});

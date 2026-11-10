@@ -640,7 +640,7 @@ a.btn { text-decoration: none; }
 .check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
 .check__verdict { margin: 0; font-weight: 600; }
 .check__verdict.is-win { color: var(--color-success); }
-@media (max-width: 48rem) { .check__form { grid-template-columns: 1fr 1fr; } .check__nums, .check__form .btn { grid-column: 1 / -1; } .check__row { grid-template-columns: 1fr; gap: 4px; } }
+@media (max-width: 48rem) { .check__form { grid-template-columns: 1fr 1fr; } .check__nums, .check__btns { grid-column: 1 / -1; } .check__btns .btn { flex: 1; } .check__row { grid-template-columns: 1fr; gap: 4px; } }
 /* Nếu chơi 1 năm: the usual money back, a bar of where 9 in 10 years land against break-even */
 .sim__body { display: grid; gap: var(--space-xs); padding-top: var(--space-2xs); max-width: 40rem; }
 .sim__big { margin: 0; }
@@ -707,3 +707,18 @@ html[data-text="lg"] { font-size: 112.5%; }
 .bt__bar i { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); }
 .bt__exp { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--color-ink); }
 .bt p { margin: 0; }
+/* Lịch chơi → "Bạn có vé trúng cần lĩnh thưởng" */
+.claim h2 { display: flex; align-items: center; gap: var(--space-xs); }
+.claim__item { padding: var(--space-sm) 0; border-top: 1px solid var(--color-rule); }
+.claim__item p { margin: 0 0 4px; }
+.claim__left.is-urgent { color: var(--color-error); font-weight: 600; }
+.claim__steps { margin: 4px 0 var(--space-sm); padding-left: 1.3em; display: grid; gap: 4px; }
+.claim__done { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+.check__btns { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.check__hist p { margin: 0 0 4px; }
+/* Kết quả → Vé của tôi → "Năm … của bạn" */
+.year__list { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-xs) var(--space-lg); margin: var(--space-sm) 0; }
+.year__list div { display: flex; justify-content: space-between; gap: var(--space-sm); border-bottom: 1px solid var(--color-rule); padding: 4px 0; }
+.year__list dd { margin: 0; font-weight: 600; text-align: right; }
+.year__share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.year .chips { margin-top: var(--space-xs); }

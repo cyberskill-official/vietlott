@@ -150,6 +150,33 @@ export const ticketFor = (ctx: Ctx, game: GameCode, key: string) => ctx.tickets.
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
 /** Paying through MoMo adds 3% to the ticket price; other ways to pay are taken as free. Chosen per purchase. */
 export const MOMO_FEE_PCT = 3;
+// ---- Lĩnh thưởng (vietlott.vn → Trúng thưởng → Quy định lĩnh thưởng, read 11/2026)
+const VL_HQ = 'Trụ sở chính Vietlott: tầng 15, tòa nhà CornerStone, 16 Phan Chu Trinh, Hà Nội (tổng đài 1900 55 88 89)';
+const tax20 = (v: number) => (v <= 20_000_000 ? v : Math.round(v - 0.1 * (v - 20_000_000)));
+export type Claim = { t: Ticket; label: string; amount: number | null; deadline: string; daysLeft: number; momo: boolean; steps: string[] };
+/** Won tickets the player must still act on to be paid, until 60 days after the draw (then the ticket is void): any prize
+ *  of a ticket bought at a shop (fee 0, a paper ticket), and over 10 triệu on Vietlott SMS (paid via MoMo; up to 10
+ *  triệu goes to the account by itself). Gone once the amount received is recorded (actual_won). amount: before tax,
+ *  from the prize table, else the after-tax amount the crawler computed, else null (unknown). */
+export function claims(ctx: Pick_<Ctx, 'tickets' | 'settlements'>, now: number): Claim[] {
+  const today = vnDate(now), out: Claim[] = [];
+  for (const t of ctx.tickets) {
+    const s = ctx.settlements[t.id];
+    if (!s || !hasResult(s.status) || !s.prize_label || /không trúng/i.test(s.prize_label) || s.prize_rule === 0 || t.actual_won != null) continue;
+    const amount = s.prize_rule ?? s.prize_after_tax ?? null, momo = (t.fee ?? 0) > 0, deadline = addDays(t.draw_date, 60);
+    const daysLeft = Math.round((Date.parse(deadline) - Date.parse(today)) / 86400_000);
+    if (daysLeft < 0 || (momo && amount != null && amount <= 10_000_000)) continue;
+    const big = amount == null ? /jackpot|độc đắc/i.test(s.prize_label) : amount >= 6_000_000_000;
+    const tax = amount != null && amount > 20_000_000 ? `Thuế thu nhập 10% phần trên 20 triệu được trừ trước khi trả: bạn nhận khoảng ${fmtMoney(tax20(amount))}.` : null;
+    const steps = momo ? (big
+      ? ['Vietlott gọi hoặc nhắn cho bạn trong 1 ngày làm việc sau kỳ quay.', `Lĩnh tại ${VL_HQ}. Mang căn cước bản gốc, đúng giấy tờ đã đăng ký tài khoản Vietlott SMS.`, 'Tiền được chuyển khoản chậm nhất 5 ngày làm việc sau khi bạn nộp yêu cầu.']
+      : ['Vietlott SMS sẽ nhắn tin (và báo trong MoMo) để bạn xác nhận tài khoản nhận thưởng. Xác nhận trong 5 ngày thì tiền về chậm nhất 5 ngày làm việc sau đó.', 'Không xác nhận thì tiền tự chuyển vào tài khoản nhận thưởng đã đăng ký, chậm hơn khoảng 1 tuần.'])
+      : [amount != null && amount > 70_000_000_000 ? `Lĩnh tại ${VL_HQ}.` : amount != null && amount > 10_000_000_000 ? 'Lĩnh tại chi nhánh Vietlott quản lý nơi bạn mua vé (gọi tổng đài 1900 55 88 89 để biết địa chỉ).' : 'Mang vé đến đại lý Vietlott, tốt nhất là nơi bạn đã mua.',
+        'Mang vé gốc (không rách, không sửa) và căn cước bản gốc. Ghi họ tên, số căn cước ở mặt sau vé nếu chưa ghi.', 'Tiền được chuyển khoản chậm nhất 5 ngày làm việc.'];
+    out.push({ t, label: s.prize_label, amount, deadline, daysLeft, momo, steps: tax ? [...steps, tax] : steps });
+  }
+  return out.sort((a, b) => a.daysLeft - b.daysLeft);
+}
 export const momoFee = (stake: number) => Math.round((stake * MOMO_FEE_PCT) / 100);
 /** The payment choice to offer first: the one used for the latest purchase (MoMo when its fee was 3% of the stake). */
 export const lastPaidByMomo = (ctx: Ctx) => { const t = ctx.tickets.reduce<Ticket | null>((a, x) => (!a || x.confirmed_at > a.confirmed_at ? x : a), null); return !!t && (t.fee ?? 0) === momoFee(t.stake); };
@@ -292,6 +319,26 @@ export function myStats(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, row
     return { game: g, n: done.length, won: done.filter((r) => r.got > 0).length, back: spent ? Math.round((got / spent) * 1000) * 10 : null };
   }).filter((x) => x.n > 0);
   return { streak, best, games, tickets: mine.length };
+}
+
+/** "Năm … của bạn" (Kết quả → Vé của tôi): one year of tickets with a result. expected: what those tickets were expected to
+ *  bring back (expectedReturn with the jackpots at each draw), to set luck apart. budgetMonths: months with tickets that
+ *  stayed within that month's budget. */
+export function yearStats(ctx: Pick_<Ctx, 'history' | 'settings' | 'jackpotRuns'>, rows: LedgerRow[], y: number) {
+  const mine = rows.flatMap((r) => (r.kind === 'ticket' && r.t.draw_date.startsWith(`${y}-`) && hasResult(r.status) ? [r] : []));
+  const jk = jackpotsAt(ctx as Ctx), spentOf = (r: (typeof mine)[number]) => r.t.stake + (r.t.fee ?? 0);
+  const months = Array.from({ length: 12 }, (_, i) => { const rs = mine.filter((r) => Number(r.t.draw_date.slice(5, 7)) === i + 1);
+    return { m: i + 1, n: rs.length, spent: rs.reduce((a, r) => a + spentOf(r), 0), got: rs.reduce((a, r) => a + r.got, 0) }; }).filter((x) => x.n > 0);
+  const spent = mine.reduce((a, r) => a + spentOf(r), 0), got = mine.reduce((a, r) => a + r.got, 0);
+  return {
+    y, tickets: mine.length, spent, got, wins: mine.filter((r) => r.got > 0).length,
+    stake: mine.reduce((a, r) => a + r.t.stake, 0),
+    expected: Math.round(mine.reduce((a, r) => a + r.t.stake * expectedReturn(r.t.game, jk(r.at)), 0)),
+    best: mine.reduce<(typeof mine)[number] | null>((b, r) => (r.got > (b?.got ?? 0) ? r : b), null),
+    bestMonth: months.reduce<(typeof months)[number] | null>((b, x) => (!b || x.got - x.spent > b.got - b.spent ? x : b), null),
+    months: months.length, budgetMonths: months.filter((x) => x.spent <= settingsFor(ctx.history, y, x.m, ctx.settings).budget).length,
+    topGame: GAME_ORDER.map((g) => ({ g, n: mine.filter((r) => r.t.game === g).length })).sort((a, b) => b.n - a.n)[0]?.g ?? null,
+  };
 }
 
 /** How often a jackpot series (oldest first, one value per draw) rose to `need` or above, each climb counted once, and the

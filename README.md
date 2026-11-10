@@ -16,10 +16,15 @@ decisions that changed it along the way.
 - **Lịch chơi** (`/`): the next ticket to buy (game, draw, numbers, countdown to sale close, "Tôi đã mua" with price,
   payment and own numbers behind the options button), the month in one line, a 14-day strip with one dot per game, and
   the chosen day's tickets (numbers can be copied or read aloud): buy, undo, bought, missed, or a greyed "Không mua" card with the jackpot now against the
-  size that would make it worth buying. A Lotto 5/35 split day gets one card for all its tickets.
+  size that would make it worth buying. A Lotto 5/35 split day gets one card for all its tickets. On top, "Bạn có vé
+  trúng cần lĩnh thưởng" (`claims()`): a won ticket the player must still claim (any prize of a shop ticket, over
+  10 triệu via MoMo), with the days left of Vietlott's 60, where to go and what to bring (vietlott.vn quy định lĩnh
+  thưởng, 11/2026), until "Đã nhận tiền" records the amount. Email/push at 15 and 3 days left (`claim_alerts`).
 - **Kết quả** (`/ket-qua`): Vé của tôi (net first, then spent and received; each ticket with the draw's numbers and its
-  own numbers that did not come out faded; "Tổng kết tháng" month by month; "Thống kê của tôi"), "Dò vé" (any ticket against one of the last
-  30 draws, guests too), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
+  own numbers that did not come out faded; "Tổng kết tháng" month by month; "Thống kê của tôi"; "Năm … của bạn", open in
+  December and January, shareable as a picture with money hidden or not), "Dò vé" (any ticket against one of the last
+  30 draws, guests too; "Dò với mọi kỳ" sets a favourite set of numbers against every stored draw and 20 random picks,
+  `historyCheck` in `lib/backtest.ts`), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
   every game, 30 at a time with "Xem thêm". `/so-ve` redirects here.
 - **Phương pháp**: money back per 10.000 đ for each game, the four things the app does about it (with 3 years of
   Power and Mega jackpots against the size worth buying), "Nếu 22 tháng qua chơi theo từng kiểu" (each strategy
