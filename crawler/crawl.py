@@ -419,8 +419,8 @@ def run(db):
                'jackpots': {'power655': {'jackpot1': None, 'jackpot2': None}, 'mega645': {'jackpot': None}, 'lotto535': {'jackpot': None, 'split_next': False}}}
     for game in FILES:
         since = db.max_id(game) if db else 0
-        # Re-read the last 60 ids too, so second sources arriving later can upgrade 'single' -> 'verified'.
-        window = max(0, since - int(os.environ.get('REREAD', 60)))
+        # Re-read recent ids too (200 for Bingo18 = over a full day of 159 draws), so second sources upgrade 'single' -> 'verified'.
+        window = max(0, since - int(os.environ.get('REREAD', 200 if game == 'bingo18' else 60)))
         obs = collections.defaultdict(dict)
         if db:  # stored observations still vote, so a re-read never downgrades a draw verified by an older source
             stored = db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}', 'draw_id': f'gt.{window}'})
@@ -448,7 +448,18 @@ def run(db):
             j2 = next((p for p in extra[max(extra)].get('prizes') or [] if p['tier'] == 'Jpot2'), None)
             if j2: summary['jackpots'][game]['jackpot2'] = j2['value'] if j2['winners'] == 0 else 3_000_000_000
         bref = None
-        if game == 'bingo18':  # this run's draws plus the stored ones: enough days to see the latest day boundary
+        if game == 'bingo18':  # live web sources (vietvudanh only commits at 00:00 and 12:00 UTC) + day boundary
+            today = datetime.datetime.now(VN).date()
+            for d in (today - datetime.timedelta(days=1), today):
+                for did, o in fetch_web('html:minhngoc', game, d)[0].items():
+                    if did > window: obs[did]['html:minhngoc'] = o
+            for did, o in fetch_web('html:minhchinh', game, today)[0].items():
+                if did > window: obs[did]['html:minhchinh'] = o
+            if db:  # verify any bought Bingo18 ticket whose draw was older than minhchinh's 15-draw date page
+                need = {r['draw_id'] for r in db.get('tickets', {'select': 'draw_id', 'game': 'eq.bingo18', 'draw_id': f'gt.{window}'}) if r.get('draw_id')}
+                for did in sorted(need - {k for k, v in obs.items() if 'html:minhchinh' in v}):
+                    for k, o in fetch_web('html:minhchinh', game, draw_id=did)[0].items():
+                        if k > window: obs[k]['html:minhchinh'] = o
             seen = [{'draw_id': did, 'draw_date': next(iter(o.values()))['date'].isoformat()} for did, o in obs.items() if o]
             bref = bingo_ref((db.get('draws', {'select': 'draw_id,draw_date', 'game': 'eq.bingo18', 'order': 'draw_id.desc', 'limit': 800}) if db else []) + seen)
             if bref: summary['bingo_ref'] = {'date': bref[0], 'first_id': bref[1]}  # read by the app's Bingo18 ids (setBingoRefs)
