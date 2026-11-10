@@ -94,7 +94,7 @@ test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', a
   }
 });
 
-test('phuong-phap: renders distinct labels for expected returns', async ({
+test('phuong-phap: renders distinct labels for expected returns and neutral audit copy', async ({
   page,
 }) => {
   await page.goto('/phuong-phap');
@@ -112,6 +112,54 @@ test('phuong-phap: renders distinct labels for expected returns', async ({
     'aria-label',
     'Kỳ vọng toán học lý thuyết trên mỗi 10.000 đ tiền vé',
   );
+
+  // Verify that effective badges and strategy adoption claims are not rendered
+  await expect(page.getByText('có tác dụng', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.tag.ok:has-text("có tác dụng")')).toHaveCount(0);
+  await expect(page.locator('.tag:has-text("có tác dụng")')).toHaveCount(0);
+  await expect(page.getByText('chưa chắc', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.tag:has-text("chưa chắc")')).toHaveCount(0);
+  await expect(
+    page.getByText(/Một cách chọn số chỉ được dùng khi/),
+  ).toHaveCount(0);
+
+  // When details section is loaded, verify historical audit copy and neutral observation badges
+  const detailsSec = page.locator('details.fold-sec');
+  if ((await detailsSec.count()) > 0) {
+    await detailsSec.locator('> summary').click();
+    await expect(
+      page.getByText(/Bảng dưới đây chỉ phục vụ kiểm chứng thống kê lịch sử/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Mỗi kỳ quay xổ số hoàn toàn độc lập và ngẫu nhiên/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        /ứng dụng luôn chọn số ngẫu nhiên và không áp dụng bất kỳ chiến thuật chọn số nào/,
+      ),
+    ).toBeVisible();
+
+    // Open first game method details if available and verify table badges
+    const firstMethod = page.locator('ul.methods details.method').first();
+    if ((await firstMethod.count()) > 0) {
+      await firstMethod.locator('> summary').click();
+      const tableFold = firstMethod.locator('details.more');
+      if ((await tableFold.count()) > 0) {
+        await tableFold.locator('> summary').click();
+        await expect(
+          firstMethod.getByText('có tác dụng', { exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          firstMethod.getByText('chưa chắc', { exact: true }),
+        ).toHaveCount(0);
+      }
+    }
+  }
+
+  await page.screenshot({
+    path: '/tmp/phuong_phap_neutralized.png',
+    fullPage: true,
+  });
 });
 
 test('home: next draws and money back per game', async ({ page }) => {
