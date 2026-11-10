@@ -72,6 +72,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="container">
+      <a href="#main-content" className="skip-link">
+        Chuyển đến nội dung chính
+      </a>
       <header className="topbar">
         <Link className="wordmark" href="/">
           <Logo size={26} />
@@ -114,7 +117,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </nav>
-      <main className="panel">{children}</main>
+      <main id="main-content" tabIndex={-1} className="panel">
+        {children}
+      </main>
       <dialog
         ref={dlg}
         className="modal"

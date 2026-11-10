@@ -75,6 +75,9 @@ button { cursor: pointer; }
 svg { flex: none; } .btn svg, .linkish svg { width: 18px; height: 18px; }
 .num, td.num, th.num { font-variant-numeric: tabular-nums; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.skip-link:focus, .skip-link:focus-visible { position: fixed; top: max(var(--space-sm), env(safe-area-inset-top, 0px)); left: max(var(--space-sm), env(safe-area-inset-left, 0px)); width: auto; height: auto; padding: var(--space-xs) var(--space-md); margin: 0; clip-path: none; white-space: normal; z-index: 100; background: var(--color-card); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; border: 1px solid var(--color-rule); border-radius: var(--radius-inner); box-shadow: var(--shadow-card); text-decoration: none; outline: 2px solid var(--color-focus); outline-offset: 2px; }
+#main-content:focus { outline: none; }
 [hidden] { display: none !important; }
 
 /* ---- frame */
@@ -178,10 +181,13 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-lg); border: 0; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; font-size: var(--text-sm); white-space: nowrap; transition: background-color var(--dur-micro), transform var(--dur-micro); }
 .btn:hover { background: var(--color-accent-hi); }
 .btn:active { transform: scale(0.97); }
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .btn.ghost { background: var(--color-card); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-rule); }
 .btn.ghost:hover { background: var(--color-paper-2); }
 .btn.sm { min-height: 36px; padding: 0 var(--space-md); }
+label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.btn:has(input.visually-hidden:focus:not(:focus-visible)) { outline: none; }
+.btn:has(input.visually-hidden:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .tag { display: inline-block; padding: 1px var(--space-xs); border-radius: var(--radius-inner); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; }
 .tag.ok { color: var(--color-success); background: var(--color-success-soft); }
 .tag.wait { color: var(--color-warn); background: var(--color-warn-soft); }

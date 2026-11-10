@@ -42,6 +42,7 @@ export function Check() {
   }
 
   async function checkAll() {
+    if (busy) return;
     const gTarget = parseSmsGame(text) ?? game;
     if (gTarget !== game) setGame(gTarget);
     const picks = parsePicks(gTarget, text), pick = picks?.[0] ?? null; if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[gTarget]}.`);
@@ -287,7 +288,7 @@ export function Check() {
             <button className="btn" type="submit" disabled={fetchingDraw || (!draws.length && parseSmsDrawId(text) == null) || !text.trim()} aria-busy={fetchingDraw}>
               {fetchingDraw ? 'Đang tải kỳ quay…' : 'Dò'}
             </button>
-            <button className="btn ghost" type="button" disabled={busy || fetchingDraw || !text.trim()} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
+            <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
           </div>
         </form>
         {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
@@ -349,7 +350,7 @@ function History({ h, game }: { h: ReturnType<typeof historyCheck> & { first: st
     : 'nằm trong khoảng của các bộ số ngẫu nhiên: bộ số ruột không trúng nhiều hơn số bất kỳ.';
   const won = Object.entries(h.won).sort((a, b) => a[1] - b[1]);
   return (
-    <div className="check__res check__hist" data-game={game}>
+    <div className="check__res check__hist" data-game={game} role="status" aria-live="polite">
       <p>Nếu mua bộ số này ở cả <b className="num">{h.n.toLocaleString('vi-VN')}</b> kỳ {GAMES[game].name} (từ {d(h.first)} đến {d(h.last)}): chi <b className="num">{fmtMoney(h.spent)}</b>, nhận <b className="num">{fmtMoney(h.got)}</b> ({per(h.got)} mỗi 10.000 đ).</p>
       <p className="meta">{won.length ? `Trúng: ${won.map(([l, n]) => `${l.replace(/^Trúng /, '')} ${n} lần`).join(', ')}.` : 'Chưa trúng lần nào.'}{h.best ? ` Lớn nhất: ${h.best.label.replace(/^Trúng /, '')} ${fmtMoney(h.best.amount)}, ngày ${d(h.best.draw.draw_date)}.` : ''}</p>
       <p className="meta">20 bộ số ngẫu nhiên trên cùng các kỳ nhận từ {fmtMoney(h.others.min)} đến {fmtMoney(h.others.max)} (trung bình {per(h.others.mean)} mỗi 10.000 đ). Bộ số của bạn {where}</p>
