@@ -118,6 +118,47 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     }
   });
 
+  test('Dò với mọi kỳ (backtest): retains keyboard focus on trigger button and announces results in polite live region', async ({ page }) => {
+    await page.goto('/ket-qua');
+    await expect(page.locator('.check select').first()).toBeVisible();
+
+    const backtestBtn = page.getByRole('button', { name: /Dò với mọi kỳ/ });
+    // Empty input: button is natively disabled
+    await expect(backtestBtn).toBeDisabled();
+
+    // Fill valid ticket numbers
+    const ticketNums = '05 14 27 28 33 36';
+    await page.locator('.check input').fill(ticketNums);
+    await expect(backtestBtn).toBeEnabled();
+
+    // Focus and click the backtest trigger button
+    await backtestBtn.focus();
+    await expect(backtestBtn).toBeFocused();
+    await backtestBtn.click();
+
+    // Focus must remain on the trigger button (WCAG 2.4.3 focus retention)
+    await expect(backtestBtn).toBeFocused();
+
+    // Results container resolves with polite live region semantics (WCAG 4.1.3)
+    const hist = page.locator('.check__hist');
+    await expect(hist).toBeVisible({ timeout: 15_000 });
+
+    // Focus is still retained on the trigger button after completion
+    await expect(backtestBtn).toBeFocused();
+
+    await expect(hist).toHaveAttribute('role', 'status');
+    await expect(hist).toHaveAttribute('aria-live', 'polite');
+
+    // Complete backtest statistics are present
+    await expect(hist).toContainText('Nếu mua bộ số này');
+    await expect(hist).toContainText('chi');
+    await expect(hist).toContainText('nhận');
+    await expect(hist).toContainText('20 bộ số ngẫu nhiên');
+
+    // Capture screenshot for PR artifact
+    await page.screenshot({ path: '/tmp/backtest_live_region.png', fullPage: true });
+  });
+
   test('Max 3D: stubs announce prize tier status', async ({ page }) => {
     await page.goto('/ket-qua');
     await page.locator('button[data-game="max3d"]').click();
