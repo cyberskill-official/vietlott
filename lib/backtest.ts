@@ -37,7 +37,7 @@ function jackpotsAt(draws: Draws, splits: Set<string>, market: Market | null) {
     lotto535: { jackpot: next('lotto535', t), split_date: splits.has(vnDate(t)) ? vnDate(t) : null } });
 }
 
-export function backtest(draws: Draws, months: [number, number][], strategies: Strategy[], budget: number, buyTime: string, market: Market | null, specialOnSplit: number | null) {
+export function backtest(draws: Draws, months: [number, number][], strategies: Strategy[], budget: number, buyTime: string, market: Market | null, specialOnSplit: number | null, feePct?: number) {
   const splits = splitDays(draws.lotto535 ?? []), jk = jackpotsAt(draws, splits, market);
   const byTime = new Map<string, BtDraw>(); for (const [g, list] of Object.entries(draws)) for (const d of list!) byTime.set(`${g}|${d.draw_at}`, d);
   const bingo = draws.bingo18 ?? [];
@@ -48,10 +48,11 @@ export function backtest(draws: Draws, months: [number, number][], strategies: S
     return bingo[lo] && Math.abs(bingo[lo].draw_at - at) <= 180_000 ? bingo[lo] : undefined;
   };
   const out = {} as Record<Strategy, BtResult>;
+  const ticketCost = 10000 + Math.round((10000 * (feePct ?? 0)) / 100);
   for (const st of strategies) {
     const r: BtResult = { tickets: 0, spent: 0, got: 0, expected: 0, best: null };
     for (const [y, m] of months) {
-      const plan = monthPlan(y, m, { budget, buyTime, plan: suggestPlan(st, budget) }, jk);
+      const plan = monthPlan(y, m, { budget, buyTime, plan: suggestPlan(st, budget), feePct }, jk, feePct);
       for (const [g, G] of Object.entries(plan.games) as [GameCode, NonNullable<typeof plan.games[GameCode]>][]) for (const sl of G.slots) {
         if (sl.released) continue;
         const d = drawFor(g, sl.drawAt); if (!d) continue; // a draw missing from the data is left out, not counted as a loss
@@ -59,7 +60,7 @@ export function backtest(draws: Draws, months: [number, number][], strategies: S
         const p = settle(g, pick, d.numbers, 10000);
         const tier = PAID[g]?.[p.label], paidRow = tier && (p.amount == null || (g === 'lotto535' && splits.has(d.draw_date))) ? d.prizes?.find((x) => x.tier === tier && x.winners) : null;
         const won = afterTax(paidRow?.value ?? p.amount ?? 0);
-        r.tickets++; r.spent += 10000; r.got += won; r.expected += Math.round(10000 * expectedReturn(g, jk(sl.closeAt), sl.split));
+        r.tickets++; r.spent += ticketCost; r.got += won; r.expected += Math.round(10000 * expectedReturn(g, jk(sl.closeAt), sl.split));
         if (won > (r.best?.amount ?? 0)) r.best = { amount: won, label: p.label, game: g, date: d.draw_date };
       }
     }

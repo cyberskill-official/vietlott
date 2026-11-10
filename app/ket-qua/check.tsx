@@ -10,6 +10,7 @@ import { settle, type Prize } from '@/lib/prizes';
 import { PICK_HINT, fmtId, fmtMoney, fmtVN, parsePick, supabase } from '@/lib/app';
 import { historyCheck, type BtDraw } from '@/lib/backtest';
 import { Balls, ResultBalls, hitsOf } from '../balls';
+import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
 
 type Draw = { draw_id: number; draw_at: string; numbers: any[] };
@@ -19,9 +20,10 @@ export function Check() {
   const [game, setGame] = useState<GameCode>('power655'); const [draws, setDraws] = useState<Draw[]>([]); const [id, setId] = useState<number | null>(null);
   const [text, setText] = useState(''); const [err, setErr] = useState(''); const [res, setRes] = useState<{ pick: Pick; d: Draw; prize: Prize } | null>(null);
   const [hist, setHist] = useState<(ReturnType<typeof historyCheck> & { first: string; last: string }) | null>(null); const [busy, setBusy] = useState(false);
+  const [fwKey, setFwKey] = useState(0); const [shareMsg, setShareMsg] = useState('');
   async function checkAll() {
     const pick = parsePick(game, text); if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
-    setErr(''); setRes(null); setHist(null); setBusy(true);
+    setErr(''); setRes(null); setHist(null); setShareMsg(''); setBusy(true);
     try {
       const g = dataGameOf(game), all: BtDraw[] = [];
       for (let from = 0; ; from += 1000) {
@@ -34,7 +36,7 @@ export function Check() {
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
   useEffect(() => {
-    let live = true; setRes(null); setErr(''); setHist(null);
+    let live = true; setRes(null); setErr(''); setHist(null); setShareMsg('');
     supabase.from('vietlott_draws').select('draw_id,draw_at,numbers').eq('game', dataGameOf(game)).neq('status', 'conflict').order('draw_id', { ascending: false }).limit(30)
       .then(({ data }) => { if (live) { setDraws(data ?? []); setId(data?.[0]?.draw_id ?? null); } });
     return () => { live = false; };
@@ -43,9 +45,10 @@ export function Check() {
     const pick = parsePick(game, text), d = draws.find((x) => x.draw_id === id);
     if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
     if (!d) return;
-    setErr(''); setRes({ pick, d, prize: settle(game, pick, d.numbers) });
+    setErr(''); setShareMsg(''); setFwKey((k) => k + 1); setRes({ pick, d, prize: settle(game, pick, d.numbers) });
   }
-  const g = dataGameOf(game);
+  const g = dataGameOf(game), won = res != null && res.prize.amount !== 0;
+  const got = res?.prize.amount != null && res.prize.amount > 0 ? afterTax(res.prize.amount) : 0;
   return (
     <section className="section check" aria-labelledby="check-h">
       <h2 id="check-h">Dò vé</h2>
@@ -56,11 +59,11 @@ export function Check() {
             {[...GAME_ORDER].reverse().map((x) => <option key={x} value={x}>{GAMES[x].name}</option>)}
           </select></label>
         <label className="field"><span>Kỳ quay</span>
-          <select className="input" value={id ?? ''} onChange={(e) => { setId(Number(e.target.value)); setRes(null); }}>
+          <select className="input" value={id ?? ''} onChange={(e) => { setId(Number(e.target.value)); setRes(null); setShareMsg(''); }}>
             {draws.map((d, i) => <option key={d.draw_id} value={d.draw_id}>{fmtId(g, d.draw_id)}, {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}{i === 0 ? ' (mới nhất)' : ''}</option>)}
           </select></label>
         <label className="field check__nums"><span>Số trên vé</span>
-          <input className="input num" inputMode="numeric" value={text} placeholder={PICK_HINT[game]} onChange={(e) => { setText(e.target.value); setRes(null); setHist(null); }} /></label>
+          <input className="input num" inputMode="numeric" value={text} placeholder={PICK_HINT[game]} onChange={(e) => { setText(e.target.value); setRes(null); setHist(null); setShareMsg(''); }} /></label>
         <div className="check__btns">
           <button className="btn" type="submit" disabled={!draws.length || !text.trim()}>Dò</button>
           <button className="btn ghost" type="button" disabled={busy || !text.trim()} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
@@ -69,14 +72,26 @@ export function Check() {
       {err && <p className="notice is-error" role="alert"><Icon name="alert" /><span>{err}</span></p>}
       {hist && <History h={hist} game={game} />}
       {res && (
-        <div className="check__res" data-game={game}>
+        <div className={`check__res${won ? ' is-win' : ''}`} data-game={game} onClick={won ? () => setFwKey((k) => k + 1) : undefined}>
+          {won && <Fireworks replayKey={fwKey} />}
           <div className="check__row"><span className="meta">Vé của bạn</span><Balls pick={res.pick} mini hit={hitsOf(g, res.d.numbers)} /></div>
           <div className="check__row"><span className="meta">Kỳ {fmtId(g, res.d.draw_id)} ra</span><ResultBalls game={g} r={res.d.numbers} mini /></div>
-          <p className={`check__verdict ${res.prize.amount === 0 ? '' : 'is-win'}`}>
-            {res.prize.amount === 0 ? 'Không trúng.'
-              : res.prize.amount == null ? `${res.prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
-              : `Trúng ${res.prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.prize.amount)}${res.prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.prize.amount))})` : ''}.`}
-          </p>
+          <div className="check__foot" role="status" aria-live="polite">
+            <p className={`check__verdict ${won ? 'is-win' : ''}`}>
+              {won && <span aria-hidden="true">🎉 </span>}
+              {res.prize.amount === 0 ? 'Không trúng.'
+                : res.prize.amount == null ? `${res.prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
+                : `Trúng ${res.prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.prize.amount)}${res.prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.prize.amount))})` : ''}.`}
+            </p>
+            {won && (
+              <button className="linkish tk__share" type="button" onClick={async (e) => {
+                e.stopPropagation(); setShareMsg('');
+                const msg = await shareWinCard({ id: `${game}-${res.d.draw_id}`, game, drawId: res.d.draw_id, at: Date.parse(res.d.draw_at), pick: res.pick, label: res.prize.label, got });
+                if (msg) setShareMsg(msg);
+              }}><Icon name="upload" />Khoe vé trúng</button>
+            )}
+          </div>
+          {shareMsg && <p className="meta tk__note" role="status">{shareMsg}</p>}
         </div>
       )}
     </section>

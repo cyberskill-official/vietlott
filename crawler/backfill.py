@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """One-off backfill of the web sources (a draw is 'verified' only when >= 2 sources agree, including a web source).
-For each non-Bingo game, walks every scheduled draw date from the game's first draw to today (newest first), fetches the
-per-date page of xosominhngoc.net.vn (html:minhngoc), ketquadientoan.com (html:kqdt, 5 draws per page) and xskt.com.vn
-(html:xskt), stores them in vietlott_draw_sources, then re-runs consensus() over ALL stored sources of the game and rewrites
-vietlott_draws (status/note, plus prizes/jackpot where a page gives them). Resumable: a date already stored for a source is skipped.
+For each game, walks every scheduled draw date from the game's first draw to today (newest first), fetches the per-date
+page of xosominhngoc.net.vn (html:minhngoc; all 6 games, including all 159 Bingo18 draws/day), ketquadientoan.com
+(html:kqdt, 5 draws per page) and xskt.com.vn (html:xskt), stores them in vietlott_draw_sources, then re-runs consensus()
+over ALL stored sources of the game and rewrites vietlott_draws (status/note, plus prizes/jackpot where a page gives them).
+Resumable: a date already stored for a source is skipped.
   set -a; . ./.env.local; set +a
   python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
 ~1 request/s with a descriptive User-Agent, one retry on 5xx / network errors. Pages with no draw for the asked date
@@ -12,7 +13,7 @@ import argparse, collections, datetime, hashlib, json, os, sys, time
 import requests
 from crawl import FIRST_DRAW, VN, WEB_UA, WEEKDAYS, Supa, consensus, draw_time, kqdt_url, minhngoc_url, parse_kqdt, parse_minhngoc, parse_xskt, xskt_url
 
-GAMES = ['lotto535', 'max3dpro', 'max3d', 'power655', 'mega645']
+GAMES = ['lotto535', 'max3dpro', 'max3d', 'power655', 'mega645', 'bingo18']
 _last = 0.0
 
 
@@ -42,7 +43,7 @@ def backfill_source(db, game, src, dates, rep):
         got = parse_xskt(game, r.text)[0] if src == 'html:xskt' else parse_minhngoc(game, r.text) if src == 'html:minhngoc' else parse_kqdt(game, r.text)
         rows = []
         for did, o in got.items():
-            if o['date'].weekday() not in WEEKDAYS[game] or o['date'] < FIRST_DRAW[game]: continue
+            if o['date'] < FIRST_DRAW[game] or (game in WEEKDAYS and o['date'].weekday() not in WEEKDAYS[game]): continue
             rows.append({'game': game, 'draw_id': did, 'source': src, 'numbers': o['numbers'], 'draw_date': o['date'].isoformat(), 'payload_hash': hashlib.sha1(json.dumps(o['numbers']).encode()).hexdigest()})
             seen[o['date'].isoformat()] += 1
             ex = {k: o[k] for k in ('prizes', 'jackpot') if o.get(k)}
@@ -60,10 +61,16 @@ def reconcile(db, game, extras, rep):
     obs = collections.defaultdict(dict)
     for r in db.get_all('draw_sources', {'select': 'draw_id,source,numbers,draw_date', 'game': f'eq.{game}'}):
         obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
+    day_first = {}
+    if game == 'bingo18':
+        for did, o in obs.items():
+            d = next(iter(o.values()))['date']
+            day_first[d] = min(day_first.get(d, did), did)
     draws = collections.defaultdict(list); after = collections.Counter(); rep['conflicts'] = []
     for did in sorted(obs):
         status, best, note = consensus(obs[did], game); after[status] += 1
-        t = draw_time(game, did, best['date']); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
+        ref = (best['date'].isoformat(), day_first[best['date']]) if game == 'bingo18' else None
+        t = draw_time(game, did, best['date'], ref); draw_at = datetime.datetime.combine(best['date'], datetime.time.fromisoformat(t), VN)
         row = {'game': game, 'draw_id': did, 'draw_date': best['date'].isoformat(), 'draw_time': t, 'draw_at': draw_at.isoformat(), 'numbers': best['numbers'], 'status': status, 'note': note, 'updated_at': datetime.datetime.now(VN).isoformat(), **extras.get(did, {})}
         draws[tuple(sorted(row))].append(row)  # PostgREST bulk upsert needs identical keys per batch
         if status == 'conflict': rep['conflicts'].append(f'#{did} {note}')
@@ -79,10 +86,11 @@ def main():
     for game in a.games.split(','):
         rep = report[game] = {}; extras = {}
         start = max(FIRST_DRAW[game], datetime.date.fromisoformat(a.since)) if a.since else FIRST_DRAW[game]
-        dates = [d for d in (start + datetime.timedelta(days=i) for i in range((today - start).days + 1)) if d.weekday() in WEEKDAYS[game]][::-1]
+        dates = [d for d in (start + datetime.timedelta(days=i) for i in range((today - start).days + 1)) if game not in WEEKDAYS or d.weekday() in WEEKDAYS[game]][::-1]
         print(f'{game}: {len(dates)} draw dates {start}..{today}', flush=True)
         if not a.no_fetch:
-            for src in ('html:minhngoc', 'html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins (same as crawl.run)
+            sources = ('html:minhngoc',) if game == 'bingo18' else ('html:minhngoc', 'html:kqdt', 'html:xskt')  # xskt last: its Lotto prize table wins (same as crawl.run)
+            for src in sources:
                 for did, ex in backfill_source(db, game, src, dates, rep).items(): extras[did] = {**extras.get(did, {}), **ex}
         reconcile(db, game, extras, rep)
         if a.report: json.dump(report, open(a.report, 'w', encoding='utf-8'), ensure_ascii=False, indent=1, default=str)
@@ -90,3 +98,4 @@ def main():
 
 
 if __name__ == '__main__': main()
+

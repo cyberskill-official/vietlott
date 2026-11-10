@@ -22,7 +22,7 @@ test('Today: next planned slot per game with the fixed pick', () => {
   assert.ok(!by.max3dplus, 'Max 3D+ is off by default');
   assert.ok(rows.every((r, i) => i === 0 || rows[i - 1].slot.closeAt <= r.slot.closeAt), 'sorted by sale close');
   assert.equal(by.power655.slot.key, '2026-11-10'); assert.equal(by.power655.slot.expectedId, 1422);
-  assert.deepEqual(by.max3dpro.pick, { a: '156', b: '036' }); // test vector: max3dpro 2026-11-10, units 6
+  assert.deepEqual(by.max3dpro.pick, { a: '150', b: '317' }); // random pick: max3dpro 2026-11-10
 });
 
 test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought is "không chơi" at 0', () => {
@@ -40,7 +40,7 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
 });
 
 test('parsePick: a ticket typed in by the player, or null', async () => {
-  const { parsePick, momoFee } = await import('./app.ts');
+  const { parsePick, momoFee, spentInMonth, remainingBudget, validatePurchase } = await import('./app.ts');
   assert.deepEqual(parsePick('power655', '36 5 14 27 28 33'), { nums: [5, 14, 27, 28, 33, 36] });
   assert.equal(parsePick('power655', '5 14 27 28 33 56'), null); assert.equal(parsePick('mega645', '1 1 2 3 4 5'), null);
   assert.deepEqual(parsePick('lotto535', '03, 21, 27, 29, 30 - 08'), { nums: [3, 21, 27, 29, 30], special: 8 });
@@ -50,6 +50,27 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
   assert.equal(parsePick('max3dplus', '156 36'), null); assert.equal(parsePick('max3d', '5160'), null);
   assert.deepEqual(parsePick('bingo18', '6'), { bet: { type: 'one', num: 6 } }); assert.equal(parsePick('bingo18', '7'), null);
   assert.equal(momoFee(10000), 300); assert.equal(momoFee(20000), 600);
+
+  // Pre-purchase budget guardrails
+  const t1 = { id: 't1', game: 'power655', draw_date: '2026-11-05', stake: 10000, fee: 300 } as any;
+  const t2 = { id: 't2', game: 'mega645', draw_date: '2026-11-06', stake: 980000, fee: 0 } as any;
+  const ctx = { ...base, settings: { ...base.settings, budget: 1_000_000 }, tickets: [t1, t2] } as any;
+  assert.equal(spentInMonth(ctx.tickets, '2026-11'), 990300);
+  assert.equal(remainingBudget(ctx, '2026-11'), 9700);
+
+  // Exceeds remaining budget (10,000 > 9,700) -> blocks with error message
+  const err1 = validatePurchase(ctx, '2026-11', 10000);
+  assert.ok(err1 && err1.includes('Vượt ngân sách tháng'));
+
+  // Exceeds remaining budget with MoMo fee (10,300 > 9,700) -> blocks with error message
+  const err2 = validatePurchase(ctx, '2026-11', 10300);
+  assert.ok(err2 && err2.includes('Vượt ngân sách tháng'));
+
+  // Edge case: when remaining budget covers 10,000 but not 10,300 (spent = 990,000 of 1,000,000)
+  const ctxEdge = { ...base, settings: { ...base.settings, budget: 1_000_000 }, tickets: [{ id: 't0', game: 'power655', draw_date: '2026-11-01', stake: 990000, fee: 0 }] } as any;
+  assert.equal(remainingBudget(ctxEdge, '2026-11'), 10000);
+  assert.ok(validatePurchase(ctxEdge, '2026-11', 10300)?.includes('Vượt ngân sách tháng'));
+  assert.equal(validatePurchase(ctxEdge, '2026-11', 10000), null);
 });
 
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
@@ -100,15 +121,16 @@ test('spoken: numbers read one by one, Max 3D digit by digit', async () => {
   assert.equal(spoken('bingo18', { bet: { type: 'one', num: 4 } }), 'Bingo18: cược 1 số, số 4.');
 });
 
-test('myStats: budget streak, biggest prize, per game against the average', async () => {
+test('myStats: budget streak, biggest prize, per game against the average, and lucky numbers', async () => {
   const { myStats } = await import('./app.ts');
-  const tk = (id: string, game: string, date: string, got: number, status = 'settled', stake = 10000) => ({ kind: 'ticket', at: 0, status, label: null, got, t: { id, game, draw_date: date, stake, fee: 300 } }) as any;
-  const rows = [tk('a', 'max3d', '2026-09-05', 0), tk('b', 'max3d', '2026-10-05', 100000), tk('c', 'bingo18', '2026-11-05', 12000), tk('d', 'max3d', '2026-11-09', 0, 'open')];
+  const tk = (id: string, game: string, date: string, got: number, status = 'settled', stake = 10000, pick?: any) => ({ kind: 'ticket', at: 0, status, label: null, got, t: { id, game, draw_date: date, stake, fee: 300, pick } }) as any;
+  const rows = [tk('a', 'max3d', '2026-09-05', 0, 'settled', 10000, { num: '516' }), tk('b', 'max3d', '2026-10-05', 100000, 'settled', 10000, { num: '516' }), tk('c', 'bingo18', '2026-11-05', 12000, 'settled', 10000, { bet: { type: 'one', num: 2 } }), tk('d', 'max3d', '2026-11-09', 0, 'open', 10000, { num: '999' })];
   const ctx = { tickets: [], history: [], settings: { budget: 1_000_000, buyTime: '17:30', plan: {} } } as any;
   const s = myStats(ctx, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(s.streak, 3);                                   // Nov, Oct, Sep all within 1 tr
   assert.equal(s.best?.t.id, 'b'); assert.equal(s.tickets, 4);
   assert.deepEqual(s.games.map((g) => [g.game, g.n, g.won, g.back]), [['bingo18', 1, 1, 12000], ['max3d', 2, 1, 50000]]);  // open ticket left out
+  assert.deepEqual(s.lucky.map((l) => [l.game, l.num, l.played, l.won, l.got]), [['max3d', '516', 2, 1, 100000], ['bingo18', '2', 1, 1, 12000]]);
   const over = myStats({ ...ctx, settings: { ...ctx.settings, budget: 15000 } }, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(over.streak, 0);                                // Nov: 20.600 đ > 15.000 đ
 });
@@ -177,4 +199,81 @@ test('yearStats: one year of tickets with a result', async () => {
   assert.equal(s.best!.t.draw_date, '2026-03-04'); assert.equal(s.bestMonth!.m, 3); assert.equal(s.months, 2);
   assert.equal(s.budgetMonths, 1); // March spent 20.000 > 15.000; July within
   assert.ok(s.expected > 0 && s.expected < 30_000); assert.equal(s.topGame, 'max3d');
+});
+
+test('filterTickets: faceted filtering by game code and ticket status', async () => {
+  const { filterTickets } = await import('./app.ts');
+  const makeTk = (id: string, game: any, status: any, label: string | null = null): LedgerRow => ({
+    kind: 'ticket',
+    at: Date.now(),
+    status,
+    label,
+    got: label ? 50_000 : 0,
+    t: { id, game, draw_key: id, draw_date: '2026-11-10', draw_ti: 0, draw_id: 1, draw_at: '', pick: {} as any, method: '', stake: 10000, fee: 0, confirmed_at: '', actual_won: null },
+  });
+  const skippedRow: LedgerRow = { kind: 'skipped', at: Date.now(), game: 'power655', slot: {} as any };
+
+  const rows: LedgerRow[] = [
+    makeTk('1', 'mega645', 'settled', 'Giải Ba'), // mega645 won
+    makeTk('2', 'mega645', 'settled', 'Không trúng'), // mega645 lost
+    makeTk('3', 'mega645', 'open', null), // mega645 open
+    makeTk('4', 'power655', 'settled', 'Giải Ba'), // power655 won
+    makeTk('5', 'power655', 'settled', 'Không trúng'), // power655 lost
+    makeTk('6', 'power655', 'open', null), // power655 open
+    makeTk('7', 'max3d', 'settled', null), // max3d settled without label (e.g. lost)
+    skippedRow,
+  ];
+
+  // 1. All games, all statuses -> all 7 tickets (skipped excluded)
+  assert.equal(filterTickets(rows, 'all', 'all').length, 7);
+
+  // 2. Filter by game code
+  const mega = filterTickets(rows, 'mega645', 'all');
+  assert.equal(mega.length, 3);
+  assert.ok(mega.every((r) => r.t.game === 'mega645'));
+
+  const power = filterTickets(rows, 'power655', 'all');
+  assert.equal(power.length, 3);
+  assert.ok(power.every((r) => r.t.game === 'power655'));
+
+  // 3. Filter by winning status ('won')
+  const won = filterTickets(rows, 'all', 'won');
+  assert.equal(won.length, 2);
+  assert.deepEqual(won.map((r) => r.t.id).sort(), ['1', '4']);
+
+  // 4. Filter by open status ('open')
+  const open = filterTickets(rows, 'all', 'open');
+  assert.equal(open.length, 2);
+  assert.deepEqual(open.map((r) => r.t.id).sort(), ['3', '6']);
+
+  // 5. Filter by settled status ('settled')
+  const settled = filterTickets(rows, 'all', 'settled');
+  assert.equal(settled.length, 5);
+  assert.deepEqual(settled.map((r) => r.t.id).sort(), ['1', '2', '4', '5', '7']);
+
+  // 6. Faceted combination: Mega 6/45 AND Won
+  const megaWon = filterTickets(rows, 'mega645', 'won');
+  assert.equal(megaWon.length, 1);
+  assert.equal(megaWon[0].t.id, '1');
+
+  // 7. Faceted combination with no matches
+  const maxWon = filterTickets(rows, 'max3d', 'won');
+  assert.equal(maxWon.length, 0);
+
+  // 8. Incremental batch pagination slicing
+  const manyRows: LedgerRow[] = Array.from({ length: 45 }, (_, i) => makeTk(String(i), 'mega645', 'settled', 'Giải Ba'));
+  const allMatching = filterTickets(manyRows, 'mega645', 'won');
+  assert.equal(allMatching.length, 45);
+
+  const batch1 = allMatching.slice(0, 20);
+  assert.equal(batch1.length, 20);
+  assert.ok(batch1.length < allMatching.length); // load more button shown
+
+  const batch2 = allMatching.slice(0, 40);
+  assert.equal(batch2.length, 40);
+  assert.ok(batch2.length < allMatching.length); // load more button shown
+
+  const batch3 = allMatching.slice(0, 60);
+  assert.equal(batch3.length, 45);
+  assert.ok(batch3.length >= allMatching.length); // load more button hidden
 });

@@ -148,8 +148,7 @@ Each has one function or type that answers "what state is this in now?". Change 
   (`scripts/methods.ts`). Each decision uses the latest crawl at or before that draw's sale close (`jackpotsAt`), so past
   draws never change.
 - **`expectedReturn(game, jk, split)`**, before the payment fee (equal for all games):
-  - fixed prizes: RTP × the Max 3D units-digit boost (signal mean / 10%: the hot digit's rate over the last 150 draws of
-    both products; the on/off gate stays on the full walk-forward test);
+  - fixed prizes: theoretical RTP;
   - jackpot tiers: after the 10% tax above 20 tr, times the share kept when other tickets win too ((1 − e^−λ)/λ,
     λ = tickets sold ÷ odds, sales ≈ a·J^b fitted on 3-match winners);
   - a Lotto 5/35 split draw: the realised after-tax return of the last 6 split days (`market.splitReturn`, ≈ 100% in
@@ -248,7 +247,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch):
   - They cover settings and their history, tickets, settlements, profiles, reactions and manual results.
   - `maintain.py restore DIR` upserts them back; older backups without the newer files are skipped per file.
-  - Draws are not backed up: the CSV seed and the crawler rebuild them.
+  - Draws are not backed up: `crawler/backfill.py` and `crawler/crawl.py` rebuild them from the online web sources.
 
 ## History
 - Verification is strict: mirrors share crawl bugs, so `verified` needs a web source (`mirror` status added to the enum).

@@ -30,9 +30,28 @@ console.log('signal', JSON.stringify(signal));
 const [last] = await get('vietlott_sync_runs?select=id,summary&order=id.desc&limit=1');
 // worth: the smallest Power / Mega jackpot worth buying now (default plan's floor); the next crawl emails players whose
 // plan has that game once its jackpot passes it.
-const b = (x?: { mean?: number } | null) => (x?.mean ? x.mean / 0.1 : 1); // the Max 3D units-digit boost, as the app's jackpotsAt
-const J = { ...(last.summary.jackpots ?? {}), market, boost: { max3d: b(signal.max3d), max3dplus: b(signal.max3d), max3dpro: b(signal.max3dpro) } }, floor = returnFloor({ budget: 0, buyTime: '', plan: DEFAULT_PLAN }, J);
-const worth = { power655: breakEven('power655', J, floor), mega645: breakEven('mega645', J, floor) };
+const J = { ...(last.summary.jackpots ?? {}), market }, floor = returnFloor({ budget: 0, buyTime: '', plan: DEFAULT_PLAN }, J);
+
+// Verify telemetry age and status before computing break-even thresholds.
+// Automated recommendation triggers halt when jackpot data exceeds 24 hours of age or has source discrepancies.
+const computeWorth = (g: 'power655' | 'mega645'): number | null => {
+  const entry = J[g];
+  if (!entry) return null;
+  if (entry.status === 'conflict') {
+    console.warn(`[warning] ${g} jackpot has source discrepancy (${entry.status}). Halting recommendation triggers.`);
+    return null;
+  }
+  if (entry.fetched_at) {
+    const ageHours = (Date.now() - Date.parse(entry.fetched_at)) / 3600_000;
+    if (ageHours > 24) {
+      console.warn(`[warning] ${g} jackpot telemetry is stale (${ageHours.toFixed(1)}h > 24h). Halting recommendation triggers.`);
+      return null;
+    }
+  }
+  return breakEven(g, J, floor);
+};
+
+const worth = { power655: computeWorth('power655'), mega645: computeWorth('mega645') };
 console.log('worth', JSON.stringify(worth));
 
 if (!process.argv.includes('--dry-run')) {

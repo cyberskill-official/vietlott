@@ -5,7 +5,7 @@
   python crawler/maintain.py restore DIR     upsert those files back (service key: bypasses RLS, so past tickets restore too)
   python crawler/maintain.py crawl-failed RUN_URL LOG...   email the end of each log (crawl.yml runs it when a step fails)
   python crawler/maintain.py deploy-check SITE SHA COMMITTED_AT   email when SITE/version is not main's head an hour after its commit
-Draws are not backed up: data/*.csv + crawler/seed.py + crawl.py rebuild them from public mirrors."""
+Draws are not backed up: crawler/backfill.py + crawl.py rebuild them from the online web sources."""
 import datetime, json, os, sys
 import requests
 from crawl import Supa, VN
