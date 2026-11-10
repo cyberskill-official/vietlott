@@ -162,14 +162,19 @@ export const MyTickets = memo(function MyTickets({ ctx, reload, now, led }: { ct
         {shown.map((r) => {
           const b = badge(r.status, r.label), g = dataGameOf(r.t.game), out = drawn[`${g}_${r.t.draw_id}`], won = b.stage === 'won';
           return (
-            <li key={r.t.id} className={`tk${won ? ' is-win' : ''}`} data-game={r.t.game} onClick={won ? () => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 })) : undefined}>
+            <li key={r.t.id} className={`tk${won ? ' is-win' : ''}`} data-game={r.t.game}>
               {won && <Fireworks replayKey={fwKey[r.t.id] ?? 0} />}
               <div className="tk__head"><span className="game">{GAMES[r.t.game].name}</span><span className="meta num">{fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}</span><span className={`tag ${b.cls}`}>{won && <span aria-hidden="true">🎉 </span>}{b.text}</span></div>
               <div className="tk__body">
                 <span className="tk__pick"><Balls pick={r.t.pick} mini hit={out && hitsOf(g, out)} />{r.t.method === 'Tự chọn' ? <span className="meta">(tự chọn)</span> : null}</span>
                 <span className="tk__money"><span className="meta">Chi</span> <span className="num">{fmtMoney(r.t.stake + (r.t.fee ?? 0))}</span>
                   {hasResult(r.status) && <><span className="meta">, nhận</span> <Received id={r.t.id} got={r.got} actual={r.t.actual_won} unknown={ctx.settlements[r.t.id]?.prize_rule == null} onSaved={reload} /></>}
-                  {won && <button className="linkish tk__share" type="button" onClick={(e) => { e.stopPropagation(); shareWin(r); }}><Icon name="upload" />Khoe vé trúng</button>}</span>
+                  {won && (
+                    <>
+                      <button className="linkish tk__share" type="button" onClick={(e) => { e.stopPropagation(); shareWin(r); }}><Icon name="upload" />Khoe vé trúng</button>
+                      <button className="linkish tk__replay" type="button" onClick={() => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 }))}><Icon name="sparkles" />Bắn lại pháo hoa</button>
+                    </>
+                  )}</span>
               </div>
               {out && <Drawn g={g} r={out} pick={r.t.pick} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}

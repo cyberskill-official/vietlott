@@ -1,10 +1,10 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import { derivePick, type GameCode, type Pick } from './picks.ts';
-import { GAMES, GAME_ORDER, addDays, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
+import { GAMES, GAME_ORDER, GAME_START_DATES, addDays, dataGameOf, expectedIdForSlot, pad, setBingoRefs, slotIndexOfDraw, slotOf, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 import { expectedReturn, suggestPlan, plannedSlots, settingsFor, gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type Jackpots, type Market, type PlanSettings, type SettingsHistory, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot } from './planner.ts';
 
-export { gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot };
+export { GAME_START_DATES, gameJackpotEntry, telemetryAgeHours, isTelemetryStale, type TelemetryStatus, type JackpotTelemetry, type Power655Jackpot, type Mega645Jackpot, type Lotto535Jackpot };
 
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
 
@@ -542,6 +542,37 @@ export function parseSmsGame(text: string): GameCode | null {
 export function parseSmsDrawId(text: string): number | null {
   const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
   return m ? Number(m[1]) : null;
+}
+export type DrawQueryResult = { draw_id: number; draw_at: string; numbers: any[]; status?: string } | null;
+
+export function resolveDrawResult(gameName: string, targetId: number, data: DrawQueryResult): { ok: true; draw: { draw_id: number; draw_at: string; numbers: any[] } } | { ok: false; err: string } {
+  if (!data) {
+    return { ok: false, err: `Không tìm thấy kỳ quay #${targetId} của ${gameName}.` };
+  }
+  if (data.status === 'conflict') {
+    return { ok: false, err: `Kỳ quay #${targetId} đang có mâu thuẫn kết quả giữa các nguồn.` };
+  }
+  return { ok: true, draw: { draw_id: data.draw_id, draw_at: data.draw_at, numbers: data.numbers } };
+}
+
+export type TargetDrawResolution<T> =
+  | { source: 'cache'; draw: T }
+  | { source: 'fetch'; drawId: number }
+  | { source: 'none'; err: string };
+
+export function resolveTargetDraw<T extends { draw_id: number }>(
+  parsedDrawId: number | null,
+  selectedDrawId: number | null,
+  cachedDraws: T[]
+): TargetDrawResolution<T> {
+  if (parsedDrawId != null) {
+    const cached = cachedDraws.find((d) => d.draw_id === parsedDrawId);
+    if (cached) return { source: 'cache', draw: cached };
+    return { source: 'fetch', drawId: parsedDrawId };
+  }
+  const selected = cachedDraws.find((d) => d.draw_id === selectedDrawId);
+  if (selected) return { source: 'cache', draw: selected };
+  return { source: 'none', err: 'Không tìm thấy kỳ quay để dò số.' };
 }
 /** One or more ticket lines (A–F from a pasted Vietlott SMS, or separated by ; / | / newline), or null when malformed. */
 export function parsePicks(g: GameCode, text: string): Pick[] | null {

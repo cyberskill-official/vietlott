@@ -107,6 +107,12 @@ function matchesSingle(el: MockDOMElement, sel: string): boolean {
   if (sel === '.dayrow__act') {
     return el.className.split(/\s+/).includes('dayrow__act');
   }
+  if (sel === '.day__head') {
+    return el.className.split(/\s+/).includes('day__head');
+  }
+  if (sel === '.day__bulk') {
+    return el.className.split(/\s+/).includes('day__bulk');
+  }
   if (sel === '.act') {
     return el.className.split(/\s+/).includes('act');
   }
@@ -347,4 +353,50 @@ test('Optimistic ticket updates: slotState transitions and final ticket unmount'
   const powerRowUndone = rowsUndone.find((r) => r.game === 'power655');
   assert.equal(powerRowUndone?.ticket, null);
   assert.equal(slotState(powerRowUndone!, now, null), 'open');
+});
+
+test('resolveFocusTarget: DayBulkBar batch purchase and undo focus replacement actions', () => {
+  const doc = new MockDOMElement('body');
+  const dayHead = new MockDOMElement('div', { className: 'day__head' });
+  const dayHeading = new MockDOMElement('h2', { id: 'day-h' });
+  const undoBtn = new MockDOMElement('button', { className: 'btn ghost sm' });
+  dayHead.appendChild(dayHeading);
+  dayHead.appendChild(undoBtn);
+
+  const bulkDiv = new MockDOMElement('div', { className: 'day__bulk' });
+  const buyBtn = new MockDOMElement('button', { className: 'btn' });
+  bulkDiv.appendChild(buyBtn);
+
+  doc.appendChild(dayHead);
+  doc.appendChild(bulkDiv);
+
+  // On bulk buy:
+  const buyTarget: FocusTarget = {
+    slotId: 'day-bulk',
+    source: 'day-bulk',
+    action: 'buy',
+    revert: false,
+  };
+  const resBuy = resolveFocusTarget(buyTarget, doc as any);
+  assert.equal(resBuy.element, undoBtn);
+
+  // On batch undo:
+  const undoTarget: FocusTarget = {
+    slotId: 'day-bulk',
+    source: 'day-bulk',
+    action: 'undo',
+    revert: false,
+  };
+  const resUndo = resolveFocusTarget(undoTarget, doc as any);
+  assert.equal(resUndo.element, buyBtn);
+
+  // On error revert:
+  const revertTarget: FocusTarget = {
+    slotId: 'day-bulk',
+    source: 'day-bulk',
+    action: 'buy',
+    revert: true,
+  };
+  const resRevert = resolveFocusTarget(revertTarget, doc as any);
+  assert.equal(resRevert.element, buyBtn);
 });

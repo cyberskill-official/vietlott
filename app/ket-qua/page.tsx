@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { GAMES } from '@/lib/schedule';
+import { GAMES, GAME_START_DATES, vnDate } from '@/lib/schedule';
 import { DATA_GAMES, spokenResult, fmtId, fmtVN, missingDraws, supabase, ledger, type DataGame } from '@/lib/app';
 import { MyTickets } from './mine';
 import { Check } from './check';
@@ -10,7 +10,7 @@ import { Icon } from '../icons';
 import { ResultBalls } from '../balls';
 import { SpeakButton } from '../speak';
 
-type Draw = { draw_id: number; draw_date: string; draw_at: string; numbers: any[]; status: string };
+type Draw = { draw_id: number; draw_date: string; draw_at: string; draw_time?: string; numbers: any[]; status: string };
 /** Sources and verification status are internal (crawler, members' manual entry); a player sees the numbers, or "đang xác minh"
  *  while sources disagree, since the stored numbers of a conflicting draw may be the wrong version. */
 const PENDING = 'đang kiểm tra';
@@ -22,18 +22,119 @@ export default function Results() {
   /** before: null for the newest page, else load the page older than this draw id and append it ("Xem thêm"). */
   const [before, setBefore] = useState<number | null>(null);
   const [draws, setDraws] = useState<Draw[] | null>(null); const [end, setEnd] = useState(false); const [busy, setBusy] = useState(false);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+
+  // Search filter states
+  const [drawIdInput, setDrawIdInput] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [debouncedDrawId, setDebouncedDrawId] = useState('');
+  const [debouncedDate, setDebouncedDate] = useState('');
+
+  const today = vnDate(now);
+  const minDate = GAME_START_DATES[game];
+  const isFiltered = Boolean(debouncedDrawId || debouncedDate);
   const led = useMemo(() => (ctx?.user ? ledger(ctx, now) : null), [ctx, now]);
 
+  // 300ms debounce on search inputs
   useEffect(() => {
-    let live = true; setBusy(true);
+    const timer = setTimeout(() => {
+      setDebouncedDrawId(drawIdInput.trim());
+      setDebouncedDate(dateFilter);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [drawIdInput, dateFilter]);
+
+  function handleDrawIdChange(val: string) {
+    setDrawIdInput(val);
+    if (val && dateFilter) setDateFilter('');
+  }
+
+  function handleDateChange(val: string) {
+    setDateFilter(val);
+    if (val && drawIdInput) setDrawIdInput('');
+  }
+
+  function clearFilters() {
+    setDrawIdInput('');
+    setDateFilter('');
+    setDebouncedDrawId('');
+    setDebouncedDate('');
+    setSearchErr(null);
+    setBefore(null);
+  }
+
+  function handleSelectGame(g: DataGame) {
+    if (g !== game) {
+      setDraws(null);
+      setGame(g);
+      setBefore(null);
+      setDrawIdInput('');
+      setDateFilter('');
+      setDebouncedDrawId('');
+      setDebouncedDate('');
+      setSearchErr(null);
+    }
+  }
+
+  useEffect(() => {
+    let live = true; setBusy(true); setSearchErr(null);
     (async () => {
-      let q = supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,numbers,status').eq('game', game).order('draw_id', { ascending: false }).limit(PAGE);
-      if (before != null) q = q.lt('draw_id', before);
-      const { data } = await q; if (!live) return;
-      const rows = data ?? []; setDraws((d) => (before == null ? rows : [...(d ?? []), ...rows])); setEnd(rows.length < PAGE); setBusy(false);
+      try {
+        if (debouncedDrawId) {
+          const targetId = parseInt(debouncedDrawId, 10);
+          if (isNaN(targetId) || targetId <= 0) {
+            if (!live) return;
+            setDraws([]); setEnd(true); setBusy(false);
+            setSearchErr('Mã kỳ quay không hợp lệ.');
+            return;
+          }
+          const { data, error } = await supabase
+            .from('vietlott_draws')
+            .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+            .eq('game', game)
+            .eq('draw_id', targetId);
+          if (!live) return;
+          if (error) throw new Error(error.message);
+          const rows = data ?? [];
+          setDraws(rows); setEnd(true);
+          if (rows.length === 0) {
+            setSearchErr(`Không tìm thấy kỳ quay #${targetId} của ${GAMES[game].name}. Vui lòng kiểm tra lại số kỳ trên vé.`);
+          }
+        } else if (debouncedDate) {
+          const { data, error } = await supabase
+            .from('vietlott_draws')
+            .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+            .eq('game', game)
+            .eq('draw_date', debouncedDate)
+            .order('draw_time', { ascending: false })
+            .limit(200);
+          if (!live) return;
+          if (error) throw new Error(error.message);
+          const rows = data ?? [];
+          setDraws(rows); setEnd(true);
+          if (rows.length === 0) {
+            const d = debouncedDate.split('-').reverse().join('/');
+            setSearchErr(`Không tìm thấy kỳ quay ${GAMES[game].name} nào vào ngày ${d}.`);
+          }
+        } else {
+          let q = supabase.from('vietlott_draws').select('draw_id,draw_date,draw_at,draw_time,numbers,status').eq('game', game).order('draw_id', { ascending: false }).limit(PAGE);
+          if (before != null) q = q.lt('draw_id', before);
+          const { data, error } = await q;
+          if (!live) return;
+          if (error) throw new Error(error.message);
+          const rows = data ?? [];
+          setDraws((d) => (before == null ? rows : [...(d ?? []), ...rows]));
+          setEnd(rows.length < PAGE);
+        }
+      } catch (e) {
+        if (!live) return;
+        setSearchErr((e as Error).message);
+      } finally {
+        if (live) setBusy(false);
+      }
     })();
     return () => { live = false; };
-  }, [game, before, ctx?.lastSync]);
+  }, [game, before, debouncedDrawId, debouncedDate, ctx?.lastSync]);
 
   // opened from the "Dò vé" shortcut (manifest): scroll there once Vé của tôi above it has loaded and stopped moving it
   useEffect(() => { if (ctx && location.hash === '#check-h') requestAnimationFrame(() => document.getElementById('check-h')?.scrollIntoView({ block: 'start' })); }, [!!ctx]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,9 +150,54 @@ export default function Results() {
       <h2 id="draws-h">Kết quả các kỳ quay</h2>
       <p className="meta">Tự động cập nhật mỗi 30 phút sau giờ quay{ctx?.lastSync ? `, lần gần nhất: ${fmtVN(Date.parse(ctx.lastSync))}` : ''}.</p>
       <div className="chips" role="group" aria-label="Trò chơi" style={{ marginTop: 'var(--space-sm)' }}>
-        {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => { if (g !== game) setDraws(null); setGame(g); setBefore(null); }}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}
+        {DATA_GAMES.map((g) => <button key={g} type="button" data-game={g} aria-pressed={game === g} onClick={() => handleSelectGame(g)}>{GAMES[g].name}{g === 'max3d' ? ', 3D+' : ''}</button>)}
       </div>
-      {draws?.[0] && (
+
+      <div className="draws__search" role="search" aria-label="Tra cứu kỳ quay">
+        <label className="field">
+          <span>Tìm theo mã kỳ</span>
+          <input
+            className="input num"
+            type="number"
+            inputMode="numeric"
+            min="1"
+            placeholder="VD: 1150"
+            value={drawIdInput}
+            onChange={(e) => handleDrawIdChange(e.target.value)}
+            aria-label="Mã kỳ quay"
+          />
+        </label>
+        <label className="field">
+          <span>Tìm theo ngày</span>
+          <input
+            className="input"
+            type="date"
+            min={minDate}
+            max={today}
+            value={dateFilter}
+            onChange={(e) => handleDateChange(e.target.value)}
+            aria-label="Ngày quay"
+          />
+        </label>
+        <button
+          className="btn ghost sm"
+          type="button"
+          onClick={clearFilters}
+          disabled={!drawIdInput && !dateFilter && !isFiltered}
+          aria-label="Xóa bộ lọc"
+        >
+          Xóa bộ lọc
+        </button>
+      </div>
+
+      {searchErr && (
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>{searchErr}</span>
+        </p>
+      )}
+
+      {!isFiltered && draws?.[0] && (
         <section className="next latest" key={`${game}_${draws[0].draw_id}`} aria-label="Kỳ mới nhất">
           <div className="next__info">
             <span className="next__t latest__head">Mới nhất: kỳ {fmtId(game, draws[0].draw_id)}, quay {fmtVN(Date.parse(draws[0].draw_at))} <SpeakButton text={() => spokenResult(game, draws[0].draw_id, draws[0].numbers)} label="Đọc to kết quả" /></span>
@@ -59,16 +205,22 @@ export default function Results() {
           </div>
         </section>
       )}
-      <ol className="draws" aria-label={`Các kỳ ${GAMES[game].name} trước`}>
-        {missing.map((m) => <li key={m.key} className="dim"><span className="draws__id"><strong className="num">{fmtId(game, m.expectedId)}</strong><span className="meta num">{fmtVN(m.drawAt)}</span></span><span className="tag open">chưa có kết quả</span></li>)}
-        {draws === null ? <li className="meta">Đang tải…</li> : draws.length === 0 ? <li className="meta">Chưa có kết quả {GAMES[game].name}.</li> : draws.slice(1).map((d) => (
+      <ol className="draws" aria-label={isFiltered ? `Kết quả tìm kiếm ${GAMES[game].name}` : `Các kỳ ${GAMES[game].name} trước`}>
+        {!isFiltered && missing.map((m) => <li key={m.key} className="dim"><span className="draws__id"><strong className="num">{fmtId(game, m.expectedId)}</strong><span className="meta num">{fmtVN(m.drawAt)}</span></span><span className="tag open">chưa có kết quả</span></li>)}
+        {draws === null ? <li className="meta">Đang tải…</li> : draws.length === 0 ? <li className="meta">{searchErr ?? `Chưa có kết quả ${GAMES[game].name}.`}</li> : (isFiltered ? draws : draws.slice(1)).map((d) => (
           <li key={d.draw_id}>
-            <span className="draws__id"><strong className="num">{fmtId(game, d.draw_id)}</strong><span className="meta num">{fmtVN(Date.parse(d.draw_at))}</span></span>
-            {d.status === 'conflict' ? <span className="tag wait">{PENDING}</span> : <ResultBalls game={game} r={d.numbers} mini />}
+            <span className="draws__id">
+              <strong className="num">{fmtId(game, d.draw_id)}</strong>
+              <span className="meta num">{fmtVN(Date.parse(d.draw_at))}</span>
+              {isFiltered && draws.length === 1 && (
+                <SpeakButton text={() => spokenResult(game, d.draw_id, d.numbers)} label="Đọc to kết quả" />
+              )}
+            </span>
+            {d.status === 'conflict' ? <span className="tag wait">{PENDING}</span> : <ResultBalls game={game} r={d.numbers} mini={!isFiltered || draws.length > 1} />}
           </li>
         ))}
       </ol>
-      {draws && draws.length > 0 && !end && <button className="btn ghost more-btn" type="button" disabled={busy} onClick={() => setBefore(draws[draws.length - 1].draw_id)}>{busy ? 'Đang tải…' : `Xem thêm ${PAGE} kỳ trước`}</button>}
+      {!isFiltered && draws && draws.length > 0 && !end && <button className="btn ghost more-btn" type="button" disabled={busy} onClick={() => setBefore(draws[draws.length - 1].draw_id)}>{busy ? 'Đang tải…' : `Xem thêm ${PAGE} kỳ trước`}</button>}
     </div>
   );
 }

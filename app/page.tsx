@@ -12,11 +12,12 @@ import { SpeakButton } from './speak';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, gameJackpotEntry, isTelemetryStale, returnFloor } from '@/lib/planner';
 import type { GameCode, Pick } from '@/lib/picks';
+import { afterTax } from '@/lib/prizes';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, hasResult, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, pickToInputText, saveFavorite, MAX_FAVORITES_PER_GAME, remainingBudget, resultOf, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState, type Ticket } from '@/lib/app';
-import { resolveFocusTarget, focusElement, type FocusTarget } from '@/lib/focus';
+import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, hasResult, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, pickToInputText, saveFavorite, MAX_FAVORITES_PER_GAME, remainingBudget, resultOf, slotState, todayRows, undo, undoMany, validatePurchase, type Ctx, type Row, type SlotState, type Ticket } from '@/lib/app';
+import { resolveFocusTarget, focusElement, type FocusTarget, type FocusSource } from '@/lib/focus';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
 /** "Hôm nay", "Ngày mai", else the weekday and date. */
@@ -25,7 +26,7 @@ const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 export type OptimisticUpdate = {
   apply: (tickets: Ticket[]) => Ticket[];
   slotId: string;
-  source: 'next' | 'row' | 'split';
+  source: FocusSource;
   action: 'buy' | 'undo';
   announcement?: string;
 };
@@ -439,7 +440,7 @@ function Dots({ rows, now, pausedUntil }: { rows: Row[]; now: number; pausedUnti
 function Claims({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => void }) {
   const list = claims(ctx, now); const [v, setV] = useState<Record<string, string>>({}); const [err, setErr] = useState('');
   async function done(c: Claim) {
-    const raw = v[c.t.id] ?? (c.amount == null ? '' : String(c.amount > 20_000_000 ? Math.round(c.amount - 0.1 * (c.amount - 20_000_000)) : c.amount));
+    const raw = v[c.t.id] ?? (c.amount == null ? '' : String(afterTax(c.amount, true)));
     const n = Math.round(Number(raw.replace(/[.\s]/g, '')));
     if (!raw.trim() || Number.isNaN(n) || n < 0) return setErr('Nhập số tiền bạn đã nhận.');
     const { error } = await supabase.from('vietlott_tickets').update({ actual_won: n }).eq('id', c.t.id);
@@ -455,7 +456,7 @@ function Claims({ ctx, now, reload }: { ctx: Ctx; now: number; reload: () => voi
           <p className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}>Còn <b className="num">{c.daysLeft}</b> ngày (hạn {c.deadline.split('-').reverse().join('/')}). Quá hạn thì vé không còn giá trị.</p>
           <ol className="claim__steps">{c.steps.map((x) => <li key={x}>{x}</li>)}</ol>
           <div className="claim__done">
-            <input className="input num w-s" inputMode="numeric" aria-label="Số tiền đã nhận (đ)" placeholder={c.amount == null ? 'số tiền đã nhận' : fmtMoney(c.amount > 20_000_000 ? Math.round(c.amount - 0.1 * (c.amount - 20_000_000)) : c.amount)} value={v[c.t.id] ?? ''} onChange={(e) => setV({ ...v, [c.t.id]: e.target.value })} />
+            <input className="input num w-s" inputMode="numeric" aria-label="Số tiền đã nhận (đ)" placeholder={c.amount == null ? 'số tiền đã nhận' : fmtMoney(afterTax(c.amount, true))} value={v[c.t.id] ?? ''} onChange={(e) => setV({ ...v, [c.t.id]: e.target.value })} />
             <button className="btn ghost sm" type="button" onClick={() => done(c)}><Icon name="check" />Đã nhận tiền</button>
           </div>
         </div>
@@ -521,16 +522,147 @@ function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now:
   );
 }
 
+/** Bulk confirmation bar for daily planned tickets: confirms all open tickets in one tap via buyMany. */
+function DayBulkBar({ ctx, pending, date, busy, act, setActiveSlot }: {
+  ctx: Ctx;
+  pending: Row[];
+  date: string;
+  busy: boolean;
+  act: Act;
+  setActiveSlot?: (slotId: string) => void;
+}) {
+  const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
+  const [bad, setBad] = useState('');
+  const ym = date.slice(0, 7);
+  const totalStake = pending.reduce((sum, r) => sum + GAMES[r.game].stake, 0);
+  const totalFee = pending.reduce((sum, r) => sum + (momo ? momoFee(GAMES[r.game].stake) : 0), 0);
+  const totalCost = totalStake + totalFee;
+  const remaining = remainingBudget(ctx, ym);
+  const budgetExceeded = totalCost > remaining;
+  const budgetMsg = budgetExceeded ? (validatePurchase(ctx, ym, totalCost) ?? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`) : '';
+
+  function submitBulk() {
+    if (budgetExceeded) return setBad(budgetMsg);
+    setBad('');
+    if (setActiveSlot) setActiveSlot('day-bulk');
+    const newTickets: Ticket[] = pending.map((r) => {
+      const stake = GAMES[r.game].stake;
+      const fee = momo ? momoFee(stake) : 0;
+      return {
+        id: `${r.game}_${r.slot.key}_${ctx.user!.id}`,
+        game: r.game,
+        draw_key: r.slot.key,
+        draw_date: r.slot.date,
+        draw_ti: r.slot.ti,
+        draw_id: r.slot.expectedId ?? null,
+        draw_at: new Date(r.slot.drawAt).toISOString(),
+        pick: r.pick,
+        method: r.method,
+        stake,
+        fee,
+        confirmed_at: new Date().toISOString(),
+        actual_won: null,
+        note: null,
+      };
+    });
+    act(
+      'day-bulk',
+      () => buyMany(ctx.user!.id, pending.map((r) => ({ game: r.game, slot: r.slot, pick: r.pick, method: r.method })), (stake) => (momo ? momoFee(stake) : 0)),
+      {
+        apply: (tickets) => [...newTickets, ...tickets],
+        slotId: 'day-bulk',
+        source: 'day-bulk',
+        action: 'buy',
+        announcement: `Đã ghi nhận mua tất cả ${pending.length} vé trong ngày`,
+      }
+    );
+  }
+
+  return (
+    <div className="day__bulk" role="region" aria-label="Xác nhận mua tất cả vé">
+      <div className="day__bulk-row">
+        <button
+          className="btn"
+          type="button"
+          title="Mua tất cả vé hôm nay"
+          disabled={busy || budgetExceeded}
+          onClick={submitBulk}
+        >
+          Tôi đã mua tất cả
+        </button>
+        <span className="buy__sum">
+          <span className="num">{fmtMoney(totalCost)}</span>
+          <span className="meta">({pending.length} vé{momo ? ', qua MoMo' : ''})</span>
+        </span>
+        <label className="check-line day__bulk-pay">
+          <input
+            type="checkbox"
+            checked={momo}
+            onChange={(e) => setMomo(e.target.checked)}
+            aria-label="Thanh toán qua MoMo (+3% phí)"
+          />
+          <span>MoMo (+3% phí)</span>
+        </label>
+      </div>
+      {(bad || budgetMsg) && (
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>{bad || budgetMsg}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The chosen day's tickets: buy, undo, or what happened; skipped draws in one line; a split day as one line. */
 function Day({ ctx, rows, date, now, busy, act, top, pausedUntil, setActiveSlot, reload }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string; pausedUntil: string | null; setActiveSlot?: (slotId: string) => void; reload?: () => void }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
+  const pending = list.filter((r) => !r.ticket && !r.slot.released && now < r.slot.closeAt && (!pausedUntil || r.slot.date >= pausedUntil));
+  const eligibleUndo = list.filter((r) => r.ticket && now < r.slot.closeAt);
+  const canBatchUndo = list.length >= 2 && list.every((r) => r.ticket) && eligibleUndo.length > 0;
+
+  function undoAll() {
+    if (setActiveSlot) setActiveSlot('day-bulk');
+    const ids = eligibleUndo.map((r) => r.ticket!.id);
+    const keys = new Set(eligibleUndo.map((r) => r.slot.key));
+    act('day-bulk', () => undoMany(ids), {
+      apply: (tickets) => tickets.filter((t) => !ids.includes(t.id) && !keys.has(t.draw_key)),
+      slotId: 'day-bulk',
+      source: 'day-bulk',
+      action: 'undo',
+      announcement: `Đã hoàn tác tất cả ${ids.length} vé trong ngày`,
+    });
+  }
+
   return (
     <section className="section day" aria-labelledby="day-h">
-      <h2 id="day-h" tabIndex={-1}>{dayLabel(date, now)}{date !== vnDate(now) && date !== addDays(vnDate(now), 1) ? '' : `, ${dayVN.format(Date.parse(date))}`}</h2>
+      <div className="day__head">
+        <h2 id="day-h" tabIndex={-1}>{dayLabel(date, now)}{date !== vnDate(now) && date !== addDays(vnDate(now), 1) ? '' : `, ${dayVN.format(Date.parse(date))}`}</h2>
+        {canBatchUndo && (
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick={undoAll}
+          >
+            Hoàn tác tất cả
+          </button>
+        )}
+      </div>
       {rows.length === 0 && <p className="meta">Không có vé nào trong kế hoạch ngày này.</p>}
+      {pending.length >= 2 && (
+        <DayBulkBar
+          ctx={ctx}
+          pending={pending}
+          date={date}
+          busy={busy}
+          act={act}
+          setActiveSlot={setActiveSlot}
+        />
+      )}
       <ul className="dayrows">
         {list.map((r) => {
           const st = slotState(r, now, pausedUntil), closed = now >= r.slot.closeAt, t = r.ticket;
