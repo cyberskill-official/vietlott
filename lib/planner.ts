@@ -43,14 +43,27 @@ const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate
 export type Market = { sales: Partial<Record<'power655' | 'mega645', [number, number]>>; splitReturn: number; splitN?: number };
 /** Fit of 2026-11-09 (600 recent draws each; 6 split-day draws #806–#988); used until a crawl publishes its own. */
 export const DEFAULT_MARKET: Market = { sales: { power655: [0.1234, 0.655], mega645: [2.523, 0.536] }, splitReturn: 1.0 };
+export type TelemetryStatus = 'verified' | 'single_source' | 'conflict';
+
+export type JackpotTelemetry = {
+  fetched_at?: string | null;
+  sources?: string[] | null;
+  status?: TelemetryStatus | string | null;
+  note?: string | null;
+};
+
+export type Power655Jackpot = JackpotTelemetry & { jackpot1: number | null; jackpot2: number | null };
+export type Mega645Jackpot = JackpotTelemetry & { jackpot: number | null };
+export type Lotto535Jackpot = JackpotTelemetry & { jackpot: number | null; split_next?: boolean | null; split_date?: string | null };
+
 export type Jackpots = {
   at?: number; // crawl time (ms); split_next then applies only to the first 21:00 draw after it. Absent: to every 21:00 draw.
   market?: Market | null;
   boost?: Partial<Record<GameCode, number>> | null; // fixed-prize return multiplier from the Max 3D units-digit signal (mean / 10%)
-  power655?: { jackpot1: number | null; jackpot2: number | null } | null;
-  mega645?: { jackpot: number | null } | null;
+  power655?: Power655Jackpot | null;
+  mega645?: Mega645Jackpot | null;
   // split_date: the 21:00 draw that shares the pool out (the day after the jackpot passed 12 tỷ); runs before it had only split_next
-  lotto535?: { jackpot: number | null; split_next?: boolean | null; split_date?: string | null } | null;
+  lotto535?: Lotto535Jackpot | null;
 };
 /** Jackpots in force at a moment (the latest crawl at or before it); a plain object means "the same at every moment". */
 export type JackpotSource = Jackpots | ((ms: number) => Jackpots | null) | null | undefined;
@@ -58,6 +71,29 @@ const jkAt = (jk: JackpotSource, ms: number): Jackpots | null => (typeof jk === 
 /** The game's main jackpot (Power: Jackpot 1). undefined when the game has none or it is unknown. */
 export const mainJackpot = (g: GameCode, jk: Jackpots | null | undefined) =>
   (g === 'power655' ? jk?.power655?.jackpot1 : g === 'mega645' ? jk?.mega645?.jackpot : g === 'lotto535' ? jk?.lotto535?.jackpot : null) ?? undefined;
+
+/** Telemetry entry for a game (power655, mega645, or lotto535). null if game has no jackpot or jk is missing. */
+export function gameJackpotEntry(g: GameCode, jk: Jackpots | null | undefined): (Power655Jackpot | Mega645Jackpot | Lotto535Jackpot) | null {
+  if (!jk) return null;
+  if (g === 'power655') return jk.power655 ?? null;
+  if (g === 'mega645') return jk.mega645 ?? null;
+  if (g === 'lotto535') return jk.lotto535 ?? null;
+  return null;
+}
+
+/** Age of telemetry in hours, or null if missing/unparseable. */
+export function telemetryAgeHours(entry: { fetched_at?: string | null } | null | undefined, nowMs = Date.now()): number | null {
+  if (!entry?.fetched_at) return null;
+  const t = Date.parse(entry.fetched_at);
+  if (isNaN(t)) return null;
+  return Math.max(0, (nowMs - t) / 3600_000);
+}
+
+/** True when telemetry exceeds thresholdHours (default 12 hours). */
+export function isTelemetryStale(entry: { fetched_at?: string | null } | null | undefined, thresholdHours = 12, nowMs = Date.now()): boolean {
+  const age = telemetryAgeHours(entry, nowMs);
+  return age != null && age > thresholdHours;
+}
 
 /** Odds (1 in N) of one ticket hitting each jackpot tier.
  *  Power 6/55 Jackpot 1: 1/C(55,6) = 1/28,989,675. Jackpot 2 = 5 of the 6 drawn numbers plus the special number: of the ticket's

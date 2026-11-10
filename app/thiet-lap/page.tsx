@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
-import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
+import { type PlanSettings, breakEven, eligibleSlots, expectedReturn, gameJackpotEntry, mainJackpot, monthPlan, returnFloor, strategyOf, suggestPlan, type GamePlan, type MonthPlan, type Strategy } from '@/lib/planner';
 import type { GameCode } from '@/lib/picks';
 import { MANUAL_SOURCES, copyText, download, isPaused, planLink, readPlanLink, fmtMoney, fmtPct, fmtTy, jackpotText, jackpotsAt, saveHistory, supabase, type Settings } from '@/lib/app';
 import { useCtx } from '../hooks';
@@ -13,6 +13,7 @@ import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
 import { InstallApp, PushToggle } from './push';
 import { CalendarLink } from './calendar';
 import { Icon } from '../icons';
+import { FreshnessBadge } from '../freshness';
 
 const PLAN_ORDER: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535', 'power655', 'mega645'];
 const BUDGETS = [300_000, 500_000, 1_000_000, 2_000_000];
@@ -202,7 +203,26 @@ export default function SettingsPage() {
           <li>Power, Mega, Lotto chỉ được mua khi nhận lại nhiều hơn Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ). Điều đó chỉ xảy ra khi jackpot rất lớn.</li>
           <li>Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải nhỏ. Những lần gần đây, mỗi 10.000 đ nhận lại khoảng {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó ứng dụng mua nhiều vé và chọn số đặc biệt ít người đánh.</li>
           <li>Power, Mega tránh các bộ số nhiều người hay chọn (ví dụ toàn số dưới 32, dãy số liên tiếp): nếu trúng jackpot thì ít phải chia với người khác.</li>
-          <li>{cur ? `Jackpot hiện tại: ${(['power655', 'mega645', 'lotto535'] as GameCode[]).map((g) => { const j = mainJackpot(g, cur); return j == null ? null : `${GAMES[g].name} ${fmtTy(j)}`; }).filter(Boolean).join(', ') || 'chưa có'}${cur.lotto535?.split_date ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải` : ''}.` : 'Chưa có số jackpot hiện tại.'}</li>
+          <li>
+            {cur ? (
+              <>
+                Jackpot hiện tại:{' '}
+                {(['power655', 'mega645', 'lotto535'] as GameCode[])
+                  .map((g) => {
+                    const j = mainJackpot(g, cur);
+                    if (j == null) return null;
+                    const telem = gameJackpotEntry(g, cur);
+                    return (
+                      <span key={g} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: 'var(--space-xs)' }}>
+                        <strong>{GAMES[g].name}</strong> {fmtTy(j)} <FreshnessBadge telemetry={telem} now={now} />
+                      </span>
+                    );
+                  })
+                  .filter(Boolean)}
+                {cur.lotto535?.split_date ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải` : ''}.
+              </>
+            ) : 'Chưa có số jackpot hiện tại.'}
+          </li>
         </ul></details>
       </section>
 

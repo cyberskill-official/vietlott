@@ -227,6 +227,28 @@ def parse_minhchinh_bingo(page):
     return out
 
 
+def extract_kqdt_cur(game, page, out):
+    """Current jackpot (for the upcoming draw) from ketquadientoan HTML or its latest draw block."""
+    if not out or game not in ('power655', 'mega645', 'lotto535'): return None
+    cur_m = re.search(r'(?:Jackpot [^<]*?|Độc đắc) hiện tại:.*?([\d.,]+)', page)
+    if cur_m: return _vnd(cur_m[1])
+    latest_id = max(out.keys())
+    latest = out[latest_id]
+    if game == 'power655':
+        w = re.search(r'<td>Jackpot 1</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
+        if w and _vnd(w[1]) > 0: return 30_000_000_000
+        return latest.get('jackpot')
+    if game == 'mega645':
+        w = re.search(r'<td>Jackpot</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
+        if w and _vnd(w[1]) > 0: return 12_000_000_000
+        return latest.get('jackpot')
+    if game == 'lotto535':
+        w = re.search(r'<td>Độc đắc</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
+        if w and _vnd(w[1]) > 0: return 3_000_000_000
+        return latest.get('jackpot')
+    return None
+
+
 def fetch_web(src, game, date=None, draw_id=None, page=None):
     """One page -> ({draw_id: obs}, current_jackpot). src 'html:xskt', 'html:kqdt', 'html:minhngoc' or 'html:minhchinh'."""
     today = datetime.datetime.now(VN).date()
@@ -241,7 +263,7 @@ def fetch_web(src, game, date=None, draw_id=None, page=None):
     out, cur = (parse_xskt(game, r.text) if src == 'html:xskt'
                 else (parse_minhngoc(game, r.text), None) if src == 'html:minhngoc'
                 else (parse_minhchinh_bingo(r.text), None) if src == 'html:minhchinh'
-                else (parse_kqdt(game, r.text), None))
+                else ((lambda o: (o, extract_kqdt_cur(game, r.text, o)))(parse_kqdt(game, r.text))))
     if game in WEEKDAYS: out = {k: v for k, v in out.items() if v['date'].weekday() in WEEKDAYS[game]}
     print(f'  {src} {game}: {len(out)} draws'); return out, cur
 
@@ -403,6 +425,29 @@ def split_date(draws):
 
 
 # ----------------------------------------------------------------------------- main
+def consensus_jackpot(obs, game=None):
+    """
+    Consensus verification across multiple jackpot mirrors.
+    obs: {source_id: jackpot_int_amount}
+    Returns: (val, status, sources, note)
+      status: 'verified' (>=2 sources agreeing), 'single_source' (1 source), or 'conflict'
+    """
+    valid = {s: v for s, v in obs.items() if v is not None}
+    if not valid:
+        return None, 'single_source', [], 'no data'
+    sources = sorted(valid.keys())
+    if len(valid) == 1:
+        s, v = next(iter(valid.items()))
+        return v, 'single_source', [s], None
+    vals = set(valid.values())
+    if len(vals) == 1:
+        return next(iter(vals)), 'verified', sources, None
+    note = f"discrepancy: {', '.join(f'{s}={v:,}' for s, v in valid.items())}"
+    print(f"WARNING: {game or 'game'} jackpot {note}", flush=True)
+    fallback = valid.get('html:xskt') or next(iter(valid.values()))
+    return fallback, 'conflict', sources, note
+
+
 def reconcile_online(db):
     """One-time full reconciliation of all historical draws against online web sources (runs once until bingo18 #83123 has html:minhngoc)."""
     if db.get('draw_sources', {'select': 'draw_id', 'game': 'eq.bingo18', 'source': 'eq.html:minhngoc', 'draw_id': 'eq.83123'}): return
@@ -493,15 +538,37 @@ def run(db):
                 obs[r['draw_id']][r['source']] = {'date': datetime.date.fromisoformat(r['draw_date']), 'numbers': r['numbers']}
         extra = {}
         if game in XSKT:
+            jk_obs = {}
             for src in ('html:minhngoc', 'html:kqdt', 'html:xskt'):  # xskt last: its Lotto prize table wins in `extra`
                 got, cur = fetch_web(src, game)
+                if cur is not None: jk_obs[src] = cur
                 for did, o in got.items():
                     if did > window: obs[did][src] = {'date': o['date'], 'numbers': o['numbers']}
                     extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
-                if src == 'html:xskt' and cur:  # "Jackpot ... hiện tại" = pot for the next draw (contract read by the planner)
-                    if game == 'power655': summary['jackpots'][game]['jackpot1'] = cur
-                    elif game == 'mega645': summary['jackpots'][game]['jackpot'] = cur
-                    elif game == 'lotto535': summary['jackpots'][game] = {'jackpot': cur, 'split_next': cur > 12_000_000_000}; summary['lotto_jackpot'] = cur
+            val, status, sources, note = consensus_jackpot(jk_obs, game)
+            now_iso = datetime.datetime.now(VN).isoformat()
+            if game == 'power655':
+                summary['jackpots'][game]['jackpot1'] = val
+                summary['jackpots'][game]['fetched_at'] = now_iso
+                summary['jackpots'][game]['sources'] = sources
+                summary['jackpots'][game]['status'] = status
+                if note: summary['jackpots'][game]['note'] = note
+            elif game == 'mega645':
+                summary['jackpots'][game]['jackpot'] = val
+                summary['jackpots'][game]['fetched_at'] = now_iso
+                summary['jackpots'][game]['sources'] = sources
+                summary['jackpots'][game]['status'] = status
+                if note: summary['jackpots'][game]['note'] = note
+            elif game == 'lotto535':
+                summary['jackpots'][game] = {
+                    'jackpot': val,
+                    'split_next': bool(val and val > 12_000_000_000),
+                    'fetched_at': now_iso,
+                    'sources': sources,
+                    'status': status,
+                    **({'note': note} if note else {})
+                }
+                summary['lotto_jackpot'] = val
             for d in sorted({next(iter(v.values()))['date'] for k, v in obs.items() if k > window and len([s for s in v if not s.startswith('gh:')]) < 2 and 'html:minhngoc' not in v}):
                 for did, o in fetch_web('html:minhngoc', game, d)[0].items():
                     if did > window: obs[did]['html:minhngoc'] = o
@@ -630,11 +697,22 @@ def claim_alerts(tickets, today):
     return out
 
 
-def worth_alerts(jackpots, worth, settings):
+def worth_alerts(jackpots, worth, settings, now=None):
     """Pure: {owner: {'worth:game:jackpot': text}} when a Power/Mega jackpot is at or above the smallest jackpot worth buying
     (summary.worth, from scripts/methods.ts), for players whose plan has that game and who are not on a break."""
     out = {}
+    now_dt = now or datetime.datetime.now(VN)
     for g, cur in (('power655', (jackpots.get('power655') or {}).get('jackpot1')), ('mega645', (jackpots.get('mega645') or {}).get('jackpot'))):
+        entry = jackpots.get(g) or {}
+        if entry.get('status') == 'conflict':
+            continue
+        if entry.get('fetched_at'):
+            try:
+                fa = datetime.datetime.fromisoformat(entry['fetched_at'])
+                if (now_dt - fa).total_seconds() > 24 * 3600:
+                    continue
+            except Exception:
+                pass
         need = (worth or {}).get(g)
         if not (cur and need and cur >= need): continue
         ty = lambda v: f'{v / 1e9:.1f}'.replace('.', ',') + ' tỷ'
@@ -851,6 +929,16 @@ def selftest():
     wa = worth_alerts({'power655': {'jackpot1': 30e9}, 'mega645': {'jackpot': 47_000_000_000}}, {'power655': 129e9, 'mega645': 46e9},
                       [{'owner': 'a', 'plan': {'mega645': {'on': True}}}, {'owner': 'b', 'plan': {'mega645': {'on': False}}}])
     assert wa == {'a': {'worth:mega645:47000000000': 'Mega 6/45 đáng mua: jackpot đang 47,0 tỷ, vượt mức khoảng 46,0 tỷ. Kế hoạch của bạn có vé Mega 6/45 ở kỳ tới.'}}, wa
+    # consensus jackpot verification tests
+    assert consensus_jackpot({'html:xskt': 12e9, 'html:kqdt': 12e9}) == (12e9, 'verified', ['html:kqdt', 'html:xskt'], None)
+    assert consensus_jackpot({'html:xskt': 12e9}) == (12e9, 'single_source', ['html:xskt'], None)
+    c_val, c_st, c_src, c_note = consensus_jackpot({'html:xskt': 12e9, 'html:kqdt': 13e9})
+    assert c_st == 'conflict' and 'discrepancy' in c_note and c_src == ['html:kqdt', 'html:xskt']
+    # conflict blocks automatic purchase triggers
+    assert worth_alerts({'mega645': {'jackpot': 47e9, 'status': 'conflict'}}, {'mega645': 46e9}, [{'owner': 'a', 'plan': {'mega645': {'on': True}}}]) == {}
+    # data older than 24h blocks automatic purchase triggers
+    assert worth_alerts({'mega645': {'jackpot': 47e9, 'fetched_at': '2026-11-08T00:00:00+07:00'}}, {'mega645': 46e9},
+                        [{'owner': 'a', 'plan': {'mega645': {'on': True}}}], now=datetime.datetime(2026, 11, 10, 0, 0, tzinfo=VN)) == {}
     assert per_user({'a': {'win:1': 'x'}}, {'split': 's'}, {'a': 'a@x', 'b': None}, {'missing:k': 'm'}, {'a'}) == {'a': {'split': 's', 'missing:k': 'm', 'win:1': 'x'}, 'b': {'split': 's'}}  # wins per owner, split for all, ops for admins
     fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures')
     lt, cur = parse_xskt('lotto535', open(f'{fx}/xskt_lotto535.html', encoding='utf-8').read())
@@ -873,6 +961,10 @@ def selftest():
     kq = parse_kqdt('lotto535', open(f'{fx}/kqdt_lotto535.html', encoding='utf-8').read())
     assert kq[984]['numbers'] == [4, 19, 25, 33, 35, 5] and kq[984]['date'] == datetime.date(2026, 11, 2) and kq[983]['numbers'] == [2, 8, 10, 13, 30, 6], kq
     assert kq[984]['jackpot'] == 9_849_543_500 and kq[984]['prizes'][0] == {'tier': 'J.pot', 'winners': 0, 'value': 9_849_543_500} and kq[984]['prizes'][2] == {'tier': 'G.2', 'winners': 11, 'value': 5_000_000} and len(kq[984]['prizes']) == 7, kq[984]
+    # test extract_kqdt_cur
+    assert extract_kqdt_cur('mega645', open(f'{fx}/kqdt_mega645.html', encoding='utf-8').read(), parse_kqdt('mega645', open(f'{fx}/kqdt_mega645.html', encoding='utf-8').read())) == 13_783_788_500
+    assert extract_kqdt_cur('power655', open(f'{fx}/kqdt_power655.html', encoding='utf-8').read(), parse_kqdt('power655', open(f'{fx}/kqdt_power655.html', encoding='utf-8').read())) == 30_000_000_000
+    assert extract_kqdt_cur('lotto535', open(f'{fx}/kqdt_lotto535.html', encoding='utf-8').read(), kq) == 9_849_543_500
     kq = parse_kqdt('max3d', open(f'{fx}/kqdt_max3d.html', encoding='utf-8').read())
     assert kq[1155]['numbers'] == ['962', '391', '752', '667', '631', '564', '559', '207', '819', '866', '222', '900', '238', '068', '874', '470', '884', '246', '338', '909'], kq
     kq = parse_kqdt('max3dpro', open(f'{fx}/kqdt_max3dpro.html', encoding='utf-8').read())

@@ -9,7 +9,7 @@ import { Clock } from './clock';
 import { Balls } from './balls';
 import { SpeakButton } from './speak';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
-import { breakEven, returnFloor } from '@/lib/planner';
+import { breakEven, gameJackpotEntry, isTelemetryStale, returnFloor } from '@/lib/planner';
 import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
@@ -105,6 +105,13 @@ export default function Plan() {
   const all = months.flatMap((ymd) => { const [yy, mm] = ymd.split('-').map(Number); return monthRows(ctx, yy, mm); }).filter((r) => r.ticket || r.slot.date >= start);
   const thisMonth = all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`));
   const stale = !ctx.lastSync || now - Date.parse(ctx.lastSync) > 36 * 3600_000;
+  const curJk = jackpotsAt(ctx)(now);
+  const staleJackpots = (['power655', 'mega645', 'lotto535'] as GameCode[]).filter((g) => {
+    const entry = gameJackpotEntry(g, curJk);
+    return entry && (isTelemetryStale(entry, 12, now) || entry.status === 'conflict');
+  });
+  const nextTelem = next ? gameJackpotEntry(next.game, next.jackpots ?? curJk) : null;
+  const nextDisabled = next && ['power655', 'mega645', 'lotto535'].includes(next.game) && !!(nextTelem && (isTelemetryStale(nextTelem, 12, now) || nextTelem.status === 'conflict'));
   async function act(id: string, f: () => Promise<void>) {
     setBusy(id); setActErr('');
     try { await f(); await reload(); } catch (e) { setActErr((e as Error).message); }
@@ -114,6 +121,15 @@ export default function Plan() {
   return (
     <>
       {stale && <p className="notice is-error" role="alert"><Icon name="alert" /><span>Kết quả chưa được cập nhật hơn 36 giờ, vé đã quay sẽ được dò sau.</span></p>}
+      {staleJackpots.length > 0 && (
+        <p className="notice" role="alert">
+          <Icon name="clock" />
+          <span className="tag wait">Cảnh báo dữ liệu (&gt; 12 giờ)</span>
+          <span>
+            Dữ liệu jackpot ({staleJackpots.map((g) => GAMES[g].name).join(', ')}) đã cũ hơn 12 giờ. Tạm dừng gợi ý tự động cho các trò này.
+          </span>
+        </p>
+      )}
       <Claims ctx={ctx} now={now} reload={reload} />
       {ctx.tickets.length === 0 && <section className="section" aria-labelledby="start-h"><h2 id="start-h">Bắt đầu trong 3 bước</h2><Steps /></section>}
 
@@ -125,9 +141,20 @@ export default function Plan() {
       ) : next ? (
         <section className="next" key={`${next.game}_${next.slot.key}`} data-game={next.game} aria-label="Vé cần mua tiếp theo">
           <div className="next__info">
-            <div className="ticket__head"><span className="game lg">{GAMES[next.game].name}</span><span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}{next.game === 'bingo18' && next.slot.expectedId != null ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}` : ''}</span></div>
+            <div className="ticket__head">
+              <span className="game lg">{GAMES[next.game].name}</span>
+              <span className="next__t">quay {fmtTime(next.slot.drawAt)} {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}{next.game === 'bingo18' && next.slot.expectedId != null ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}` : ''}</span>
+              {nextDisabled && <span className="tag wait">⚠️ Tạm dừng gợi ý (&gt; 12h)</span>}
+            </div>
             <div className="pickrow"><Balls pick={next.pick} /><PickTools row={next} /></div>
-            <BuyForm ctx={ctx} row={next} act={act} busy={!!busy} primary />
+            {nextDisabled ? (
+              <div className="notice" style={{ marginTop: 'var(--space-sm)' }}>
+                <span className="tag wait">Tạm dừng tự động</span>
+                <span>Dữ liệu jackpot đã cũ hơn 12 giờ hoặc có mâu thuẫn nguồn. Ứng dụng tạm dừng gợi ý mua vé tự động cho trò chơi này.</span>
+              </div>
+            ) : (
+              <BuyForm ctx={ctx} row={next} act={act} busy={!!busy} primary />
+            )}
           </div>
           <div className="next__clock">
             <span className="next__l">Hạn mua {fmtTime(next.slot.closeAt)}, còn</span>
