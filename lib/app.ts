@@ -256,6 +256,20 @@ export function ledger(ctx: Ctx, now: number) {
   return { rows, cost, actual, net: actual - cost, n };
 }
 
+export type TicketStatusFilter = 'all' | 'won' | 'open' | 'settled';
+
+/** Filters ticket ledger rows by game code and ticket status (all, won, open, settled). */
+export function filterTickets(rows: LedgerRow[], game: 'all' | GameCode, status: TicketStatusFilter): Extract<LedgerRow, { kind: 'ticket' }>[] {
+  return rows.filter((r): r is Extract<LedgerRow, { kind: 'ticket' }> => {
+    if (r.kind !== 'ticket') return false;
+    if (game !== 'all' && r.t.game !== game) return false;
+    if (status === 'won') return resultOf(r.status, r.label).stage === 'won';
+    if (status === 'open') return r.status === 'open';
+    if (status === 'settled') return hasResult(r.status);
+    return true;
+  });
+}
+
 // ---- formatting
 export const fmtVN = (ms: number, sec = false) => { const p = vnParts(ms); return `${pad(p.d)}/${pad(p.m)}/${p.y} ${pad(p.h)}:${pad(p.mi)}${sec ? ':' + pad(p.s) : ''}`; };
 export const fmtTime = (ms: number) => fmtVN(ms).slice(11);
