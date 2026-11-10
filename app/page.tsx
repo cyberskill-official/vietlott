@@ -7,6 +7,7 @@ import { useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { Clock } from './clock';
 import { Balls } from './balls';
+import { Fireworks } from './fireworks';
 import { SpeakButton } from './speak';
 import { GAMES, addDays, pad, vnDate, vnParts } from '@/lib/schedule';
 import { breakEven, returnFloor } from '@/lib/planner';
@@ -14,7 +15,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { Upcoming, upcoming } from './community';
 import { ReturnBars, per10k } from './returns';
 import { openAuth } from './hooks';
-import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState, type Ticket } from '@/lib/app';
+import { PICK_HINT, claims, copyText, supabase, type Claim, spoken, buy, buyMany, fmtId, fmtMoney, fmtTime, fmtTy, hasResult, jackpotText, jackpotsAt, isPaused, lastPaidByMomo, ledger, momoFee, monthRows, parsePick, pickText, resultOf, slotState, todayRows, undo, undoMany, type Ctx, type Row, type SlotState, type Ticket } from '@/lib/app';
 import { resolveFocusTarget, focusElement, type FocusTarget } from '@/lib/focus';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
@@ -394,6 +395,7 @@ function Summary({ ctx, rows, m, now }: { ctx: Ctx; rows: Row[]; m: number; now:
 function Day({ ctx, rows, date, now, busy, act, top, pausedUntil, setActiveSlot }: { ctx: Ctx; rows: Row[]; date: string; now: number; busy: boolean; act: Act; top?: string; pausedUntil: string | null; setActiveSlot?: (slotId: string) => void }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket), splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
   const list = rows.filter((r) => !(r.slot.released && !r.ticket) && !r.slot.split);
+  const [fwKey, setFwKey] = useState<Record<string, number>>({});
   return (
     <section className="section day" aria-labelledby="day-h">
       <h2 id="day-h" tabIndex={-1}>{dayLabel(date, now)}{date !== vnDate(now) && date !== addDays(vnDate(now), 1) ? '' : `, ${dayVN.format(Date.parse(date))}`}</h2>
@@ -402,13 +404,23 @@ function Day({ ctx, rows, date, now, busy, act, top, pausedUntil, setActiveSlot 
         {list.map((r) => {
           const st = slotState(r, now, pausedUntil), closed = now >= r.slot.closeAt, t = r.ticket;
           const slotId = `${r.game}_${r.slot.key}`;
+          const s = t ? ctx.settlements[t.id] : undefined;
+          const res = t ? resultOf(s?.status ?? (r.slot.drawAt > now ? 'open' : 'unverified'), s?.prize_label ?? null) : null;
+          const got = t && s && hasResult(s.status) ? (s.prize_rule == null ? t.actual_won ?? 0 : t.actual_won ?? s.prize_after_tax ?? 0) : 0;
+          const won = res?.stage === 'won';
           return (
-            <li key={slotId} data-game={r.game} data-slot={slotId} className={`dayrow${st === 'bought' ? ' is-done' : st === 'missed' || st === 'paused' ? ' is-closed' : ''}`}>
+            <li key={slotId} data-game={r.game} data-slot={slotId} className={`dayrow${st === 'bought' ? ' is-done' : st === 'missed' || st === 'paused' ? ' is-closed' : ''}${won ? ' is-win' : ''}`}
+              onClick={won && t ? () => setFwKey((prev) => ({ ...prev, [t.id]: (prev[t.id] ?? 0) + 1 })) : undefined}>
+              {won && t && <Fireworks replayKey={fwKey[t.id] ?? 0} />}
               <span className="game">{GAMES[r.game].name}</span>
-              <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}{r.game === 'bingo18' && r.slot.expectedId != null ? ` · kỳ ${fmtId(r.game, r.slot.expectedId)}` : ''}</span>
+              <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}{r.game === 'bingo18' && r.slot.expectedId != null ? `, kỳ ${fmtId(r.game, r.slot.expectedId)}` : ''}</span>
               {st === 'open' || st === 'later' ? <div className="pickrow"><Balls pick={r.pick} mini /><PickTools row={r} /></div> : <Balls pick={t?.pick ?? r.pick} mini />}
               <span className="dayrow__act">
-                {t && st === 'bought' ? <><span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>{t.note && <span className="meta">{t.note}</span>}
+                {t && st === 'bought' ? <>
+                  {won ? <span className="tag win"><span aria-hidden="true">🎉 </span>{res!.text}{got > 0 ? ` (+${fmtMoney(got)})` : ''}</span>
+                    : <span className="status ok"><Icon name="check" />Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}</span>}
+                  {!won && res && res.stage !== 'waiting' && <span className={`tag${res.stage === 'lost' ? '' : ' wait'}`}>{res.text}</span>}
+                  {t.note && <span className="meta">{t.note}</span>}
                   {!closed && <button className="btn ghost sm" type="button" disabled={busy} onClick={() => {
                     if (setActiveSlot) setActiveSlot(slotId);
                     act(t.id, () => undo(t.id), {
@@ -418,7 +430,8 @@ function Day({ ctx, rows, date, now, busy, act, top, pausedUntil, setActiveSlot 
                       action: 'undo',
                       announcement: `Đã hoàn tác vé ${GAMES[r.game].name}`,
                     });
-                  }}>Hoàn tác</button>}</>
+                  }}>Hoàn tác</button>}
+                </>
                   : st === 'missed' ? <span className="status off"><Icon name="clock" />Bỏ lỡ</span>
                   : st === 'paused' ? <span className="status off"><Icon name="clock" />Tạm nghỉ</span>
                   : top === slotId ? <><span className="tag open">Cần mua trước {fmtTime(r.slot.closeAt)}</span><button className="linkish" type="button" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>Mua ở ô trên cùng</button></>

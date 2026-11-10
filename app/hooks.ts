@@ -10,7 +10,10 @@ export function useCtx() {
     reload();
     // No supabase calls inside the callback itself (supabase-js holds a lock there): defer the reload.
     const { data } = supabase.auth.onAuthStateChange((e) => { if (e === 'SIGNED_IN' || e === 'SIGNED_OUT' || e === 'USER_UPDATED') setTimeout(reload, 0); });
-    return () => data.subscription.unsubscribe();
+    const onVis = () => { if (document.visibilityState === 'visible') reload(); };
+    const id = setInterval(onVis, 60_000);
+    window.addEventListener('focus', onVis); document.addEventListener('visibilitychange', onVis);
+    return () => { data.subscription.unsubscribe(); clearInterval(id); window.removeEventListener('focus', onVis); document.removeEventListener('visibilitychange', onVis); };
   }, []);
   return { ctx, err, reload };
 }
