@@ -22,7 +22,7 @@ test('Today: next planned slot per game with the fixed pick', () => {
   assert.ok(!by.max3dplus, 'Max 3D+ is off by default');
   assert.ok(rows.every((r, i) => i === 0 || rows[i - 1].slot.closeAt <= r.slot.closeAt), 'sorted by sale close');
   assert.equal(by.power655.slot.key, '2026-11-10'); assert.equal(by.power655.slot.expectedId, 1422);
-  assert.deepEqual(by.max3dpro.pick, { a: '156', b: '036' }); // test vector: max3dpro 2026-11-10, units 6
+  assert.deepEqual(by.max3dpro.pick, { a: '150', b: '317' }); // random pick: max3dpro 2026-11-10
 });
 
 test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought is "không chơi" at 0', () => {

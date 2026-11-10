@@ -81,13 +81,13 @@ export function lotto535Pick(salt: string, key: string, special: number | null =
   return { nums, special: special ?? sp };
 }
 
-/** Max 3D family. hotUnit: the active units-digit signal, or null for plain random. */
-export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', key: string, hotUnit: number | null): string | [string, string] {
+/** Max 3D family: generates all three digits randomly from 0 through 9. */
+export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', key: string, _hotUnit?: number | null): string | [string, string] {
   const rnd = mulberry32(seedOf(salt, game, key, 0));
   const mk = () => {
     let s = '';
-    for (let i = 0; i < 2; i++) s += Math.floor(rnd() * 10);
-    return s + (hotUnit != null ? String(hotUnit) : String(Math.floor(rnd() * 10)));
+    for (let i = 0; i < 3; i++) s += Math.floor(rnd() * 10);
+    return s;
   };
   const a = mk();
   if (game === 'max3d') return a;
@@ -99,11 +99,11 @@ export function pick3d(salt: string, game: 'max3d' | 'max3dplus' | 'max3dpro', k
 export const bingoNum = (salt: string, key: string) => 1 + Math.floor(mulberry32(seedOf(salt, 'bingo18', key, 0))() * 6);
 
 /** The one fixed pick for a draw key (YYYY-MM-DD, YYYY-MM-DDT21, or a Bingo18 draw id). */
-export function derivePick(game: GameCode, key: string, opts: { salt: string; avoidPopular: boolean; hotUnit: number | null; special?: number | null }): Pick {
+export function derivePick(game: GameCode, key: string, opts: { salt: string; avoidPopular: boolean; hotUnit?: number | null; special?: number | null }): Pick {
   const { salt } = opts;
   if (game === 'power655' || game === 'mega645') return { nums: lottoPick(salt, game, key, opts.avoidPopular) };
   if (game === 'lotto535') return lotto535Pick(salt, key, opts.special ?? null);
   if (game === 'bingo18') return { bet: { type: 'one', num: bingoNum(salt, key) } };
-  const p = pick3d(salt, game, key, opts.hotUnit);
+  const p = pick3d(salt, game, key);
   return typeof p === 'string' ? { num: p } : { a: p[0], b: p[1] };
 }

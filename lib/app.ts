@@ -88,9 +88,7 @@ const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
-/** With the units-digit signal on, the 3rd digit hits at the observed rate instead of 10%, so fixed prizes return mean / 10% more. */
-const boostOf = (sg: Signal | null | undefined) => { const b = (x?: { mean?: number } | null) => (x?.mean ? x.mean / 0.1 : 1); return sg ? { max3d: b(sg.max3d), max3dplus: b(sg.max3d), max3dpro: b(sg.max3dpro) } : null; };
-export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at, market: r[i].market, boost: boostOf(r[i].signal) }; return null; };
+export const jackpotsAt = (ctx: Ctx) => (ms: number): Jackpots | null => { const r = ctx.jackpotRuns; for (let i = r.length - 1; i >= 0; i--) if (r[i].at <= ms) return { ...r[i].jackpots, at: r[i].at, market: r[i].market }; return null; };
 /** Record the plan settings as in force from a date (upsert: one row per day). */
 export async function saveHistory(s: PlanSettings, from: string) {
   const { error } = await supabase.from('vietlott_settings_history').upsert({ effective_from: from, settings: planPart(s) }, { onConflict: 'owner,effective_from' });
@@ -99,19 +97,16 @@ export async function saveHistory(s: PlanSettings, from: string) {
 
 /** The fixed pick of a planned slot (Lịch chơi and the calendar feed both use it, so their numbers match). */
 export function pickFor(g: GameCode, slot: Slot, s: { salt: string; avoidPopular: boolean }, signal: Signal | null) {
-  const fam = g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
-  const sg = fam ? signal?.[g === 'max3dpro' ? 'max3dpro' : 'max3d'] ?? null : null;
   const sp = slot.split ? signal?.lotto535 ?? null : null; // split draw: prizes are shared, so the least-picked special number
-  return { sg, sp, pick: derivePick(g, slot.key, { salt: s.salt, avoidPopular: s.avoidPopular, hotUnit: sg?.unit ?? null, special: sp?.special ?? null }) };
+  return { sg: null, sp, pick: derivePick(g, slot.key, { salt: s.salt, avoidPopular: s.avoidPopular, special: sp?.special ?? null }) };
 }
 
 export type Row = { game: GameCode; slot: Slot; pick: Pick; method: string; rtp: number; ticket: Ticket | null; jackpots: Jackpots | null };
 /** A planned slot with its fixed pick, why that pick, its expected return and the ticket bought for it (if any). */
 function rowOf(ctx: Ctx, g: GameCode, slot: Slot, jk: (ms: number) => Jackpots | null): Row {
   if (g !== 'bingo18') slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
-  const { pick, sg, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
-  const method = sg ? `Số có đuôi ${sg.unit}: gần đây đuôi ${sg.unit} ra nhiều hơn các đuôi khác${sg.weak ? ' (chưa chắc chắn)' : ''}`
-    : g === 'bingo18' ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
+  const { pick, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
+  const method = g === 'bingo18' ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
     : sp ? `Ngày chia giải: số đặc biệt ${pad(sp.special)} ít người chọn nhất, nếu trúng thì được chia nhiều hơn`
     : 'Chọn ngẫu nhiên' + ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular ? ', tránh các bộ số nhiều người hay chọn' : '');
   return { game: g, slot, pick, method, rtp: expectedReturn(g, jk(slot.closeAt), slot.split), ticket: ticketFor(ctx, g, slot.key), jackpots: jk(slot.closeAt) };
@@ -444,7 +439,7 @@ const icsEsc = (v: string) => v.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/
  *  player can buy from the calendar alone. Days on a break are left out. Future draws are judged with the newest jackpots, like Lịch chơi; calendar apps re-read it every few hours. */
 export function icsFeed(c: CalendarRow, now: number, days = 14): string {
   const from = vnDate(now), to = addDays(from, days - 1), buyTime = String(c.buy_time).slice(0, 5), [bh, bm] = buyTime.split(':').map(Number);
-  const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market, boost: boostOf(c.run.signal) } : null;
+  const jk: Jackpots | null = c.run ? { ...c.run.jackpots, at: Date.parse(c.run.at), market: c.run.market } : null;
   const byDay = new Map<string, { g: GameCode; sl: Slot }[]>();
   for (const g of GAME_ORDER) for (const sl of plannedSlots(g, from, to, { budget: c.budget, buyTime, plan: c.plan }, jk)) {
     if (sl.released || (c.pause_until && sl.date < c.pause_until)) continue;
