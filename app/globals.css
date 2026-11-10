@@ -493,6 +493,8 @@ details.method > summary .game { flex: none; }
 .steps3 span { color: var(--color-ink-2); font-size: var(--text-sm); }
 .howto summary { font-size: var(--text-sm); }
 .howto__steps { margin: var(--space-xs) 0 0; padding-left: 1.4em; display: grid; gap: 4px; font-size: var(--text-sm); color: var(--color-ink-2); }
+.howto__steps a { color: var(--color-accent); font-weight: 500; text-decoration: underline; }
+.howto__steps a:hover { color: var(--color-accent-hi); }
 .next__why { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding-top: var(--space-xs); border-top: 1px dashed var(--color-rule); }
 /* ---- Kết quả: my tickets as compact cards */
 .tks { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
@@ -593,6 +595,7 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 .next .buy { justify-self: stretch; justify-items: stretch; }
 .next .buy__row { display: flex; }
 .next .buy__row .btn { width: auto; flex: none; padding-inline: var(--space-xl); }
+.next .buy__row .btn.app-handoff { padding-inline: var(--space-md); }
 @media (max-width: 30rem) { .next .buy__row .btn { flex: 1 0 100%; } }
 /* phone day rows: a bought or missed ticket is two lines (game, time and status; then the numbers) instead of three;
    a row with a button (buy, Hoàn tác) or a note keeps its action on its own line. Numbers a size smaller. */
