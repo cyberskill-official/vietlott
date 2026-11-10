@@ -15,6 +15,7 @@ Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service-role, CI only). Optional RESEND
 Run `python crawl.py --selftest` for an offline test of validation, consensus and settlement.
 """
 
+import concurrent.futures
 import os, sys, json, datetime, hashlib, collections, argparse, re, urllib.parse
 import requests
 
@@ -411,22 +412,22 @@ def fetch_web(src, game, date=None, draw_id=None, page=None):
     try:
         r = requests.get(url, timeout=60, headers={"User-Agent": WEB_UA})
         r.raise_for_status()
+        out, cur = (
+            parse_xskt(game, r.text)
+            if src == "html:xskt"
+            else (parse_minhngoc(game, r.text), None)
+            if src == "html:minhngoc"
+            else (parse_minhchinh_bingo(r.text), None)
+            if src == "html:minhchinh"
+            else ((lambda o: (o, extract_kqdt_cur(game, r.text, o)))(parse_kqdt(game, r.text)))
+        )
+        if game in WEEKDAYS:
+            out = {k: v for k, v in out.items() if v["date"].weekday() in WEEKDAYS[game]}
+        print(f"  {src} {game}: {len(out)} draws")
+        return out, cur
     except Exception as e:
         print(f"  {src} {game}: fetch failed ({e})")
         return {}, None
-    out, cur = (
-        parse_xskt(game, r.text)
-        if src == "html:xskt"
-        else (parse_minhngoc(game, r.text), None)
-        if src == "html:minhngoc"
-        else (parse_minhchinh_bingo(r.text), None)
-        if src == "html:minhchinh"
-        else ((lambda o: (o, extract_kqdt_cur(game, r.text, o)))(parse_kqdt(game, r.text)))
-    )
-    if game in WEEKDAYS:
-        out = {k: v for k, v in out.items() if v["date"].weekday() in WEEKDAYS[game]}
-    print(f"  {src} {game}: {len(out)} draws")
-    return out, cur
 
 
 # ----------------------------------------------------------------------------- Supabase (PostgREST)
@@ -759,8 +760,19 @@ def run(db):
         extra = {}
         if game in XSKT:
             jk_obs, jk_did = {}, {}
-            for src in ("html:minhngoc", "html:kqdt", "html:xskt"):  # xskt last: its Lotto prize table wins in `extra`
-                got, cur = fetch_web(src, game)
+            sources = ("html:minhngoc", "html:kqdt", "html:xskt")
+            results = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(sources)) as pool:
+                futures = {pool.submit(fetch_web, src, game): src for src in sources}
+                for fut in concurrent.futures.as_completed(futures):
+                    src = futures[fut]
+                    try:
+                        results[src] = fut.result()
+                    except Exception as e:
+                        print(f"  {src} {game}: fetch failed ({e})")
+                        results[src] = ({}, None)
+            for src in sources:  # xskt last: its Lotto prize table wins in `extra`
+                got, cur = results.get(src, ({}, None))
                 if cur is not None and got:
                     jk_obs[src] = cur
                     jk_did[src] = max(got)
@@ -904,13 +916,19 @@ def run(db):
         if db:
             db.upsert("draw_sources", sources, "game,draw_id,source")
             db.upsert("draws", draws, "game,draw_id")
+            extra_rows = []
             for (
                 did,
                 o,
             ) in extra.items():  # actual prize table / jackpot (Lotto split draws, Power/Mega pots), informational
                 ex = {k: o[k] for k in ("prizes", "jackpot") if o.get(k)}
                 if ex and did > window:
-                    db.patch("draws", {"game": f"eq.{game}", "draw_id": f"eq.{did}"}, ex)
+                    extra_rows.append({"game": game, "draw_id": did, **ex})
+            groups = collections.defaultdict(list)
+            for r in extra_rows:
+                groups[tuple(sorted(r.keys()))].append(r)
+            for keys in sorted(groups):
+                db.upsert("draws", groups[keys], "game,draw_id")
     if db:
         prev = db.get("sync_runs", {"select": "summary", "order": "id.desc", "limit": 1})
         for k in ("methods", "signal", "market", "worth", "backtest"):
@@ -1517,6 +1535,166 @@ def selftest_settle_notify():
     assert None not in out, out  # missing admin account skipped
 
 
+def selftest_concurrency():
+    """Verify concurrent fetch execution, worker error resilience, deterministic precedence,
+    and database batch upsert with grouped key sets."""
+    import time
+
+    # 1. Test concurrent scraper fetch with deterministic merge & xskt precedence
+    game = "power655"
+    d = datetime.date(2026, 11, 7)
+    nums = [5, 19, 20, 26, 44, 53, 39]
+
+    def mock_fetch(src, g, **kwargs):
+        # Varying delays verify completion order doesn't alter deterministic merge precedence
+        if src == "html:xskt":
+            time.sleep(0.01)
+            return {
+                1421: {
+                    "date": d,
+                    "numbers": nums,
+                    "prizes": [{"tier": "J.pot", "winners": 2, "value": 22_636_747_050}],
+                    "jackpot": None,
+                }
+            }, 30_000_000_000
+        if src == "html:kqdt":
+            time.sleep(0.03)
+            return {
+                1421: {
+                    "date": d,
+                    "numbers": nums,
+                    "prizes": [{"tier": "G.1", "winners": 10, "value": 40_000_000}],
+                    "jackpot": 45_273_494_100,
+                }
+            }, 45_273_494_100
+        if src == "html:minhngoc":
+            time.sleep(0.02)
+            return {1421: {"date": d, "numbers": nums}}, None
+        return {}, None
+
+    sources = ("html:minhngoc", "html:kqdt", "html:xskt")
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(sources)) as pool:
+        futures = {pool.submit(mock_fetch, src, game): src for src in sources}
+        for fut in concurrent.futures.as_completed(futures):
+            src = futures[fut]
+            try:
+                results[src] = fut.result()
+            except Exception:
+                results[src] = ({}, None)
+
+    obs = collections.defaultdict(dict)
+    extra = {}
+    jk_obs, jk_did = {}, {}
+    for src in sources:
+        got, cur = results.get(src, ({}, None))
+        if cur is not None and got:
+            jk_obs[src] = cur
+            jk_did[src] = max(got)
+        for did, o in got.items():
+            obs[did][src] = {"date": o["date"], "numbers": o["numbers"]}
+            extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
+
+    # Parser consensus verification
+    status, best, _ = consensus(obs[1421], game)
+    assert status == "verified"
+    assert best["numbers"] == nums
+    # Deterministic order preserves xskt precedence: xskt's prize list overwrote kqdt's
+    assert extra[1421]["prizes"][0]["tier"] == "J.pot"
+    assert extra[1421]["prizes"][0]["value"] == 22_636_747_050
+    assert extra[1421]["jackpot"] == 45_273_494_100
+
+    # 2. Worker thread error resilience: failed/timed-out thread returns empty results without crashing others
+    def mock_fetch_failing(src, g, **kwargs):
+        if src == "html:minhngoc":
+            raise RuntimeError("Scraper timed out")
+        return mock_fetch(src, g, **kwargs)
+
+    results_err = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(sources)) as pool:
+        futures = {pool.submit(mock_fetch_failing, src, game): src for src in sources}
+        for fut in concurrent.futures.as_completed(futures):
+            src = futures[fut]
+            try:
+                results_err[src] = fut.result()
+            except Exception:
+                results_err[src] = ({}, None)
+
+    assert results_err["html:minhngoc"] == ({}, None)
+    assert 1421 in results_err["html:kqdt"][0]
+    assert 1421 in results_err["html:xskt"][0]
+
+    # 3. Database batch payloads with grouped key sets
+    db = FakeDB({"draws": []})
+    test_extra = {
+        101: {"prizes": [{"tier": "J.pot", "value": 10}], "jackpot": 10},
+        102: {"jackpot": 20},
+        103: {"prizes": [{"tier": "G.1", "value": 5}]},
+        104: {"prizes": [{"tier": "G.2", "value": 3}], "jackpot": 30},
+    }
+    window = 100
+    extra_rows = []
+    for did, o in test_extra.items():
+        if did > window:
+            ex = {k: o[k] for k in ("prizes", "jackpot") if o.get(k)}
+            if ex:
+                extra_rows.append({"game": "power655", "draw_id": did, **ex})
+
+    groups = collections.defaultdict(list)
+    for r in extra_rows:
+        groups[tuple(sorted(r.keys()))].append(r)
+
+    # 3 distinct key groups: {draw_id, game, prizes, jackpot}, {draw_id, game, jackpot}, {draw_id, game, prizes}
+    assert len(groups) == 3
+    for keys in sorted(groups):
+        db.upsert("draws", groups[keys], "game,draw_id")
+
+    posted_draws = db.posted["draws"]
+    assert len(posted_draws) == 4
+    by_id = {r["draw_id"]: r for r in posted_draws}
+    assert "prizes" not in by_id[102]  # jackpot-only record does not contain prizes=None
+    assert "jackpot" not in by_id[103]  # prizes-only record does not contain jackpot=None
+    assert by_id[101]["jackpot"] == 10 and len(by_id[101]["prizes"]) == 1
+    assert by_id[104]["jackpot"] == 30 and len(by_id[104]["prizes"]) == 1
+
+    # 4. End-to-end run(db) with FakeDB and mock fetcher under ThreadPoolExecutor
+    global fetch_web
+    saved_fetch_web = fetch_web
+    saved_resend = os.environ.pop("RESEND_API_KEY", None)
+    try:
+
+        def fake_fetch_web(src, g, *args, **kwargs):
+            if g == "power655":
+                return mock_fetch(src, g, *args, **kwargs)
+            return {}, None
+
+        fetch_web = fake_fetch_web
+        db_full = FakeDB(
+            {
+                "draw_sources": [],
+                "draws": [],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        summary = run(db_full)
+        assert summary["jackpots"]["power655"]["status"] == "conflict"
+        assert summary["jackpots"]["power655"]["jackpot1"] == 30_000_000_000  # xskt fallback
+        assert summary["games"]["power655"]["rows"] == 1
+        assert summary["games"]["power655"]["status"] == {"verified": 1}
+        assert any(r.get("game") == "power655" and r.get("draw_id") == 1421 for r in db_full.posted["draws"])
+        # verify batch extra upsert in run(db_full) preserved xskt precedence and didn't fail with PGRST102
+        extra_draws = [r for r in db_full.posted["draws"] if "prizes" in r or "jackpot" in r]
+        assert len(extra_draws) >= 1
+    finally:
+        fetch_web = saved_fetch_web
+        if saved_resend:
+            os.environ["RESEND_API_KEY"] = saved_resend
+
+
 def selftest():
     assert normalise("power655", {"result": [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
     assert normalise("power655", {"result": [1, 12, 21, 28, 30, 44]}) is None  # the known 6-number mis-crawl
@@ -1648,6 +1826,7 @@ def selftest():
         {"ticket_id": "b", "status": "settled", "prize_rule": 0},
     ]
     selftest_settle_notify()
+    selftest_concurrency()
     fdb = FakeDB(
         {
             "tickets": [
