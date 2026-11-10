@@ -1,5 +1,6 @@
 // Monthly budget plan. Started as a port of the first prototype's ui.js eligibleSlots / pickEven / monthPlan / plannedSlots.
 import type { GameCode } from './picks.ts';
+import { afterTax } from './prizes.ts';
 import { GAMES, addDays, bingoSlotFor, minutesOf, msFromVN, pad, slotsBetween, vnDate, vnParts, type Slot } from './schedule.ts';
 
 /** splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
@@ -101,8 +102,6 @@ export function isTelemetryStale(entry: { fetched_at?: string | null } | null | 
  *  Mega 6/45: 1/C(45,6) = 1/8,145,060. Lotto 5/35 Độc đắc: 5 of 35 and the special 1–12 → 1/(C(35,5)·12) = 1/3,895,584. */
 export const JACKPOT_ODDS = { power655: { jackpot1: 28_989_675, jackpot2: 28_989_675 / 6 }, mega645: { jackpot: 8_145_060 }, lotto535: { jackpot: 324_632 * 12 } } as const;
 
-const TAX_FREE = 20_000_000; // 10% tax on the part of one ticket's prize above 20 tr (from 1/7/2026)
-const afterTax = (v: number) => (v <= TAX_FREE ? v : v - 0.1 * (v - TAX_FREE));
 /** Share of a jackpot one winning ticket keeps when the other winners are Poisson(λ): E[1 / (1 + K)] = (1 − e^−λ) / λ. */
 const keptShare = (lambda: number) => (lambda < 1e-9 ? 1 : (1 - Math.exp(-lambda)) / lambda);
 

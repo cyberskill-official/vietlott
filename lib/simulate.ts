@@ -3,13 +3,12 @@
 // split-day ticket's fixed prizes are scaled so its average matches the realised split-day return (market.splitReturn).
 import { mulberry32, sampleK, type GameCode, type Pick } from './picks.ts';
 import { DEFAULT_MARKET, JACKPOT_ODDS, type Jackpots } from './planner.ts';
-import { PRIZES, settle } from './prizes.ts';
+import { PRIZES, afterTax, settle } from './prizes.ts';
 
 /** Tickets per year for each game; split: how many of the Lotto 5/35 ones are split-day tickets. */
 export type YearPlan = Partial<Record<GameCode, { n: number; split?: number }>>;
 export type YearResult = { tickets: number; spent: number; got: number[]; mean: number; pProfit: number; pBig: number; pJackpot: number };
 
-const afterTax = (v: number) => (v <= 20_000_000 ? v : v - 0.1 * (v - 20_000_000));
 const C = (n: number, k: number) => { let r = 1; for (let i = 0; i < k; i++) r = (r * (n - i)) / (i + 1); return r; };
 /** Average fixed prize of one ordinary Lotto 5/35 ticket (no jackpot), per 10.000 đ: what split-day tickets are scaled from. */
 export function lottoFixed(): number {

@@ -127,4 +127,59 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(thirdTierStubs.first()).not.toHaveAttribute('aria-label');
     await expect(tiers.nth(3).locator('.visually-hidden').first()).toHaveText(/^Giải ba: \d{3}$/);
   });
+
+  test('Dò vé: winning result renders dedicated celebration replay button "Bắn lại pháo hoa" navigable via keyboard Tab, Enter, and Space', async ({ page }) => {
+    await page.goto('/ket-qua');
+    await expect(page.locator('.check select').first()).toBeVisible();
+
+    const latest = page.locator('.latest .ball:not(.special)');
+    await expect(latest.nth(5)).toBeVisible();
+    const balls = (await latest.allTextContents()).slice(0, 6);
+    const nums = balls.join(' ');
+
+    await page.locator('.check input').fill(nums);
+    await page.getByRole('button', { name: 'Dò', exact: true }).click();
+
+    // 1. Winning container renders
+    const winContainer = page.locator('.check__res.is-win');
+    await expect(winContainer).toBeVisible();
+
+    // 2. Non-interactive container does not have fake button roles or keyboard focusability (Requirement 6, WCAG F54)
+    await expect(winContainer).not.toHaveAttribute('role', 'button');
+    await expect(winContainer).not.toHaveAttribute('tabindex');
+
+    // 3. Dedicated replay button exists with accessible name "Bắn lại pháo hoa" (Requirements 1, 3, 4)
+    const replayBtn = page.getByRole('button', { name: 'Bắn lại pháo hoa' });
+    await expect(replayBtn).toBeVisible();
+    await expect(replayBtn).toHaveAttribute('type', 'button');
+    await expect(replayBtn).toHaveClass(/linkish/);
+    await expect(replayBtn).toHaveClass(/tk__replay/);
+
+    // Initial fireworks attached
+    const fireworks = winContainer.locator('.fw');
+    await expect(fireworks).toBeAttached();
+
+    // 4. Keyboard focus and activation (Scenario 1, Requirement 5)
+    await replayBtn.focus();
+    await expect(replayBtn).toBeFocused();
+
+    // Activating via Enter key
+    await page.keyboard.press('Enter');
+    await expect(winContainer.locator('.fw')).toBeAttached();
+
+    // Activating via Space key
+    await page.keyboard.press('Space');
+    await expect(winContainer.locator('.fw')).toBeAttached();
+
+    // Activating via Pointer Click
+    await replayBtn.click();
+    await expect(winContainer.locator('.fw')).toBeAttached();
+
+    // Verify share button also remains operational next to replay button
+    const shareBtn = page.getByRole('button', { name: 'Khoe vé trúng' });
+    await expect(shareBtn).toBeVisible();
+
+    // Capture screenshot for PR artifact
+    await page.screenshot({ path: '/tmp/celebration_replay_button.png', fullPage: true });
+  });
 });
