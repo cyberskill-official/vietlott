@@ -70,6 +70,14 @@ test('planner: default 1,000,000 đ in Nov 2026 = 100 tickets', () => {
   assert.ok(p.games.lotto535!.slots.every((s) => s.key.endsWith('T21'))); // 13:00 closes 12:30, before the 17:30 session
   const next = nextPlanned('power655', msFromVN('2026-11-08', 10, 0), { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN });
   assert.equal(next?.key, '2026-11-10');
+
+  // Reserving 3% MoMo fee margin (10,300 đ/ticket): Math.floor(1,000,000 / 10,300) = 97 tickets
+  const pFee = monthPlan(2026, 11, { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN, feePct: 3 });
+  assert.equal(pFee.total, 97);
+  const nFee = Object.fromEntries(Object.entries(pFee.games).map(([g, v]) => [g, [v!.n, v!.eligible]]));
+  assert.deepEqual(nFee, { bingo18: [30, 30], max3d: [13, 13], max3dpro: [12, 12], power655: [12, 12], mega645: [13, 13], lotto535: [17, 30] });
+  const pFeeArg = monthPlan(2026, 11, { budget: 1_000_000, buyTime: '17:30', plan: DEFAULT_PLAN }, undefined, 3);
+  assert.equal(pFeeArg.total, 97);
 });
 
 test('methods: units-digit signal turns on only for a real, stable bias', async () => {

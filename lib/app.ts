@@ -84,7 +84,7 @@ export async function loadCtx(): Promise<Ctx> {
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan });
+const planPart = (s: PlanSettings): PlanSettings => ({ budget: s.budget, buyTime: s.buyTime, plan: s.plan, ...(s.feePct != null ? { feePct: s.feePct } : {}) });
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) => settingsFor(ctx.history, y, m, ctx.settings);
 /** Jackpots in force at a moment: the latest crawl at or before it (for a future draw, the current ones); null before any crawl published them. */
@@ -173,6 +173,30 @@ export function claims(ctx: Pick_<Ctx, 'tickets' | 'settlements'>, now: number):
   return out.sort((a, b) => a.daysLeft - b.daysLeft);
 }
 export const momoFee = (stake: number) => Math.round((stake * MOMO_FEE_PCT) / 100);
+/** Total expenditure (stake + fee) for a given month (YYYY-MM). */
+export function spentInMonth(tickets: Ticket[], ym: string): number {
+  return tickets.filter((t) => t.draw_date.startsWith(ym)).reduce((a, t) => a + t.stake + (t.fee ?? 0), 0);
+}
+
+/** Remaining budget for a month: month's budget ceiling minus tickets already recorded. */
+export function remainingBudget(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, ym: string): number {
+  const [y, m] = ym.split('-').map(Number);
+  const budget = (ctx.history ? settingsFor(ctx.history, y, m, ctx.settings) : ctx.settings).budget;
+  return Math.max(0, budget - spentInMonth(ctx.tickets ?? [], ym));
+}
+
+/** Pre-purchase validation: returns null if the purchase fits within the remaining monthly budget,
+ *  or an error message if total cost (stake + fee) exceeds the budget ceiling. */
+export function validatePurchase(ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>, ym: string, totalCost: number): string | null {
+  const [y, m] = ym.split('-').map(Number);
+  const budget = (ctx.history ? settingsFor(ctx.history, y, m, ctx.settings) : ctx.settings).budget;
+  const spent = spentInMonth(ctx.tickets ?? [], ym);
+  if (spent + totalCost > budget) {
+    const remaining = Math.max(0, budget - spent);
+    return `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`;
+  }
+  return null;
+}
 /** The payment choice to offer first: the one used for the latest purchase (MoMo when its fee was 3% of the stake). */
 export const lastPaidByMomo = (ctx: Ctx) => { const t = ctx.tickets.reduce<Ticket | null>((a, x) => (!a || x.confirmed_at > a.confirmed_at ? x : a), null); return !!t && (t.fee ?? 0) === momoFee(t.stake); };
 type BuyItem = { game: GameCode; slot: Slot; pick: Pick; method: string; stake?: number; note?: string | null };
@@ -276,19 +300,20 @@ const STRATEGY_KEYS = ['return', 'steady', 'jackpot'] as const;
 const b64u = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
 export function planLink(s: PlanSettings, strategy: string | null): string {
-  return b64u(JSON.stringify(strategy ? { b: s.budget, t: s.buyTime, s: strategy } : { b: s.budget, t: s.buyTime, p: s.plan }));
+  return b64u(JSON.stringify(strategy ? { b: s.budget, t: s.buyTime, s: strategy, ...(s.feePct != null ? { f: s.feePct } : {}) } : { b: s.budget, t: s.buyTime, p: s.plan, ...(s.feePct != null ? { f: s.feePct } : {}) }));
 }
 export function readPlanLink(token: string | null): PlanSettings | null {
   try {
     const o = JSON.parse(unb64u(token ?? ''));
     if (!Number.isInteger(o.b) || o.b < 0 || o.b > 100_000_000 || !/^\d\d:\d\d$/.test(o.t)) return null;
-    if (STRATEGY_KEYS.includes(o.s)) return { budget: o.b, buyTime: o.t, plan: suggestPlan(o.s, o.b) };
+    const feePct = typeof o.f === 'number' && Number.isFinite(o.f) ? { feePct: o.f } : {};
+    if (STRATEGY_KEYS.includes(o.s)) return { budget: o.b, buyTime: o.t, plan: suggestPlan(o.s, o.b), ...feePct };
     const plan: PlanSettings['plan'] = {};
     for (const [g, v] of Object.entries(o.p ?? {}) as [GameCode, any][]) {
       if (!GAME_ORDER.includes(g) || typeof v?.on !== 'boolean' || !(v.target == null || Number.isInteger(v.target))) return null;
       plan[g] = { on: v.on, target: v.target ?? null, ...(Number.isInteger(v.splitTickets) ? { splitTickets: v.splitTickets } : {}) };
     }
-    return Object.keys(plan).length ? { budget: o.b, buyTime: o.t, plan } : null;
+    return Object.keys(plan).length ? { budget: o.b, buyTime: o.t, plan, ...feePct } : null;
   } catch { return null; }
 }
 export function pickText(p: Pick) {

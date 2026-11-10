@@ -4,9 +4,9 @@ import { GAMES, addDays, bingoSlotFor, minutesOf, msFromVN, pad, slotsBetween, v
 
 /** splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
 export type GamePlan = { on: boolean; target?: number | null; splitTickets?: number | null };
-/** The payment fee is not a plan setting: it is chosen per purchase (MoMo 3% or none) and stored on the ticket, so the plan
- *  counts tickets at their price and the ledger shows what was actually paid. */
-export type PlanSettings = { budget: number; buyTime: string; plan: Partial<Record<GameCode, GamePlan>> };
+/** feePct: optional payment fee percentage (e.g. 3 for MoMo 3%) to reserve required fee margin in plan capacity.
+ *  The ledger shows what was actually paid per ticket. */
+export type PlanSettings = { budget: number; buyTime: string; plan: Partial<Record<GameCode, GamePlan>>; feePct?: number };
 /** Fixed-prize games: their return does not depend on jackpots. The best of them is the floor a jackpot draw must beat. */
 export const FIXED: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'max3dplus'];
 /** Jackpot games, in base-plan order only: whether a draw is actually bought depends on its expected return (see monthPlan). */
@@ -124,8 +124,11 @@ export type MonthPlan = { y: number; m: number; total: number; cost: number; los
  *  2. a Lotto 5/35 split draw that beats that floor gets splitTickets tickets;
  *  3. unplanned draws are then bought in time order: fixed-prize ones with free or released budget; jackpot ones only when
  *     they beat the floor, also by dropping the lowest-return later ticket that returns less (never a past one). */
-export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSource): MonthPlan {
-  let remaining = Math.max(0, Math.floor((s.budget || 0) / 10000));
+export function monthPlan(y: number, m: number, s: PlanSettings, jk?: JackpotSource, feePct?: number): MonthPlan {
+  const fee = feePct ?? s.feePct ?? 0;
+  const feePerTicket = Math.round((10000 * fee) / 100);
+  const effectiveCost = 10000 + feePerTicket;
+  let remaining = Math.max(0, Math.floor((s.budget || 0) / effectiveCost));
   const plan: MonthPlan = { y, m, total: 0, cost: 0, loss: 0, games: {} };
   const at = (ms: number) => jkAt(jk, ms);
   const isSplit = (sl: Slot) => { // Lotto 5/35 jackpot > 12 tỷ unclaimed: the next day's 21:00 draw shares the whole pool out
@@ -202,17 +205,18 @@ export function settingsFor(history: SettingsHistory, y: number, m: number, fall
 }
 
 /** Planned slots of one game between two dates (inclusive), across month boundaries; s may resolve settings per month. */
-export function plannedSlots(game: GameCode, from: string, to: string, s: PlanSettings | ((y: number, m: number) => PlanSettings), jk?: JackpotSource): Slot[] {
+export function plannedSlots(game: GameCode, from: string, to: string, s: PlanSettings | ((y: number, m: number) => PlanSettings), jk?: JackpotSource, feePct?: number): Slot[] {
   const out: Slot[] = []; let [y, m] = from.split('-').map(Number); const [ey, em] = to.split('-').map(Number);
   while (y < ey || (y === ey && m <= em)) {
-    for (const sl of monthPlan(y, m, typeof s === 'function' ? s(y, m) : s, jk).games[game]?.slots ?? []) if (sl.date >= from && sl.date <= to) out.push(sl);
+    const ps = typeof s === 'function' ? s(y, m) : s;
+    for (const sl of monthPlan(y, m, ps, jk, feePct ?? ps.feePct).games[game]?.slots ?? []) if (sl.date >= from && sl.date <= to) out.push(sl);
     if (++m > 12) { m = 1; y++; }
   }
   return out;
 }
 
 /** Next planned slot of a game whose sale has not closed yet (what the Today screen shows). */
-export function nextPlanned(game: GameCode, nowMs: number, s: PlanSettings, jk?: JackpotSource): Slot | null {
+export function nextPlanned(game: GameCode, nowMs: number, s: PlanSettings, jk?: JackpotSource, feePct?: number): Slot | null {
   const from = vnDate(nowMs);
-  return plannedSlots(game, from, addDays(from, 45), s, jk).find((sl) => sl.closeAt > nowMs) ?? null;
+  return plannedSlots(game, from, addDays(from, 45), s, jk, feePct ?? s.feePct).find((sl) => sl.closeAt > nowMs) ?? null;
 }
