@@ -867,14 +867,10 @@ export function ledger(ctx: Ctx, now: number) {
   const first = ctx.tickets.map((t) => t.confirmed_at).sort()[0];
   const from =
     ctx.settings.startDate ?? (first ? vnDate(Date.parse(first)) : vnDate(now));
+  const planFn = planFor(ctx);
+  const jackpotsFn = jackpotsAt(ctx);
   for (const g of GAME_ORDER)
-    for (const slot of plannedSlots(
-      g,
-      from,
-      vnDate(now),
-      planFor(ctx),
-      jackpotsAt(ctx),
-    )) {
+    for (const slot of plannedSlots(g, from, vnDate(now), planFn, jackpotsFn)) {
       if (
         slot.closeAt > now ||
         slot.released ||

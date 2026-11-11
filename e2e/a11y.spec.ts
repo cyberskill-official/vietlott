@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 test.describe('Accessibility: ARIA Labels & Live Region', () => {
@@ -740,6 +741,192 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
 
     // Capture screenshot for PR artifact
     await page.screenshot({ path: '/tmp/text_size_button.png' });
+  });
+});
+
+test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, SC 2.4.6)', () => {
+  const routes = [
+    { path: '/ket-qua', expectedHeading: 'Kết quả xổ số', name: 'Results' },
+    {
+      path: '/phuong-phap',
+      expectedHeading: 'Phương pháp chọn vé',
+      name: 'Methods',
+    },
+    {
+      path: '/thiet-lap',
+      expectedHeading: 'Thiết lập kế hoạch',
+      name: 'Settings',
+    },
+    {
+      path: '/',
+      expectedHeading: 'Chơi Vietlott có kế hoạch',
+      name: 'Guest Home',
+    },
+  ];
+
+  for (const { path, expectedHeading, name } of routes) {
+    test(`${name} (${path}) renders visible level-one heading and has zero axe page-has-heading-one violations`, async ({
+      page,
+    }) => {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+
+      const h1 = page.getByRole('heading', { level: 1 });
+      await expect(h1).toHaveCount(1);
+      await expect(h1).toBeVisible();
+      await expect(h1).toHaveText(expectedHeading);
+
+      const accessibilityScanResults = await new AxeBuilder({ page })
+        .withRules(['page-has-heading-one'])
+        .analyze();
+      expect(accessibilityScanResults.violations).toEqual([]);
+    });
+  }
+
+  test('Authenticated home view renders visible level-one heading "Lịch chơi" and has zero axe page-has-heading-one violations', async ({
+    page,
+  }) => {
+    const mockUser = {
+      id: '00000000-0000-0000-0000-000000000001',
+      email: 'player@example.com',
+      app_metadata: {},
+      user_metadata: { app: 'vietlott' },
+      aud: 'authenticated',
+      role: 'authenticated',
+    };
+
+    const anonKey =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2bnpjd2p4cmVhbWVsZXdkd3FsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE2NTYwNjIsImV4cCI6MjEwNzIzMjA2Mn0.dDKcFIJF0QCRUxeU6Tcwy0OhY75kkNBcCRzY5uwgkCI';
+
+    await page.addInitScript((user) => {
+      window.localStorage.setItem(
+        'sb-lvnzcwjxreamelewdwql-auth-token',
+        JSON.stringify({
+          access_token: 'fake.access.token',
+          refresh_token: 'fake.refresh.token',
+          token_type: 'bearer',
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user,
+        }),
+      );
+    }, mockUser);
+
+    await page.route('**/auth/v1/user*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockUser),
+      });
+    });
+    await page.route('**/rest/v1/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('vietlott_settings_history')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([]),
+        });
+      }
+      if (url.includes('vietlott_settings')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            owner: mockUser.id,
+            email: mockUser.email,
+            budget: 1000000,
+            buy_time: '17:30',
+            start_date: '2026-11-01',
+            reminder_min: 15,
+            pause_until: null,
+            plan: { power655: { on: true }, mega645: { on: true } },
+          }),
+        });
+      }
+      if (url.includes('vietlott_profiles')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ nickname: 'PlayerOne', share_wins: false }),
+        });
+      }
+      if (url.includes('vietlott_tickets')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([]),
+        });
+      }
+      const headers = {
+        ...route.request().headers(),
+        authorization: `Bearer ${anonKey}`,
+      };
+      return route.continue({ headers });
+    });
+
+    await page.goto('/');
+    await page.waitForLoadState('networkidle');
+
+    const h1 = page.getByRole('heading', { level: 1 });
+    await expect(h1).toHaveText('Lịch chơi', { timeout: 15_000 });
+    await expect(h1).toBeVisible();
+
+    const accessibilityScanResults = await new AxeBuilder({ page })
+      .withRules(['page-has-heading-one'])
+      .analyze();
+    expect(accessibilityScanResults.violations).toEqual([]);
+
+    await page.screenshot({ path: '/tmp/page_header_home_authenticated.png' });
+  });
+
+  test('Primary views maintain hierarchical heading outline without skipping levels', async ({
+    page,
+  }) => {
+    for (const { path } of routes) {
+      await page.goto(path);
+      await page
+        .getByRole('heading', { level: 1 })
+        .waitFor({ state: 'visible' });
+
+      const headingLevels = await page.evaluate(() => {
+        const headings = Array.from(
+          document.querySelectorAll(
+            'main h1, main h2, main h3, main h4, main h5, main h6',
+          ),
+        );
+        return headings.map((h) => Number.parseInt(h.tagName.slice(1), 10));
+      });
+
+      expect(headingLevels.length).toBeGreaterThan(0);
+      expect(headingLevels[0]).toBe(1);
+
+      for (let i = 1; i < headingLevels.length; i++) {
+        const prev = headingLevels[i - 1];
+        const curr = headingLevels[i];
+        expect(curr).toBeLessThanOrEqual(prev + 1);
+      }
+    }
+  });
+
+  test('Capture visual screenshots of all primary view page headers', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    await page.screenshot({ path: '/tmp/page_header_home_guest.png' });
+
+    await page.goto('/ket-qua');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    await page.screenshot({ path: '/tmp/page_header_results.png' });
+
+    await page.goto('/phuong-phap');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    await page.screenshot({ path: '/tmp/page_header_methods.png' });
+
+    await page.goto('/thiet-lap');
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    await page.screenshot({ path: '/tmp/page_header_settings.png' });
   });
 });
 
