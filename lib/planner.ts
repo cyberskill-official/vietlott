@@ -20,14 +20,27 @@ export type GamePlan = {
   target?: number | null;
   splitTickets?: number | null;
 };
+export type PlanMode = 'budget' | 'free';
+export type PlanConfig = Partial<Record<GameCode, GamePlan>> & {
+  _mode?: PlanMode;
+  _smartFilter?: boolean;
+};
 /** feePct: optional payment fee percentage (e.g. 3 for MoMo 3%) to reserve required fee margin in plan capacity.
  *  The ledger shows what was actually paid per ticket. */
 export type PlanSettings = {
   budget: number;
   buyTime: string;
-  plan: Partial<Record<GameCode, GamePlan>>;
+  plan: PlanConfig;
   feePct?: number;
+  mode?: PlanMode;
+  smartFilter?: boolean;
 };
+export const isFreeMode = (
+  s: Pick<PlanSettings, 'mode' | 'plan'> | null | undefined,
+): boolean => (s?.mode ?? s?.plan?._mode) === 'free';
+export const isSmartFilter = (
+  s: Pick<PlanSettings, 'smartFilter' | 'plan'> | null | undefined,
+): boolean => !!(s?.smartFilter ?? s?.plan?._smartFilter);
 /** Fixed-prize games: their return does not depend on jackpots. The best of them is the floor a jackpot draw must beat. */
 export const FIXED: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'max3dplus'];
 /** Jackpot games, in base-plan order only: whether a draw is actually bought depends on its expected return (see monthPlan). */
@@ -84,6 +97,7 @@ export function strategyOf(
   plan: PlanSettings['plan'],
   budget: number,
 ): Strategy | null {
+  if (plan?._mode === 'free') return null;
   const key = (p: PlanSettings['plan']) =>
     JSON.stringify(
       PLAN_GAMES.map((g) => [
@@ -429,6 +443,24 @@ export function eligibleSlots(
   });
 }
 
+/** Every draw of the month in Free mode (not filtered by buyTime so 13:00 and 18:00 draws are never missed; Bingo18: 1/day at buyTime). */
+export function freeSlots(
+  game: GameCode,
+  y: number,
+  m: number,
+  buyTime = '17:30',
+): Slot[] {
+  const first = `${y}-${pad(m)}-01`,
+    last = `${y}-${pad(m)}-${pad(lastDay(y, m))}`;
+  if (game === 'bingo18') {
+    const out: Slot[] = [];
+    for (let d = first; d <= last; d = addDays(d, 1))
+      out.push(bingoSlotFor(d, buyTime));
+    return out;
+  }
+  return slotsBetween(game, first, last);
+}
+
 /** n items spread evenly over list. */
 export function pickEven<T>(list: T[], n: number): T[] {
   if (n >= list.length) return list.slice();
@@ -468,10 +500,13 @@ export function monthPlan(
   jk?: JackpotSource,
   feePct?: number,
 ): MonthPlan {
+  const free = isFreeMode(s);
   const fee = feePct ?? s.feePct ?? 0;
   const feePerTicket = Math.round((10000 * fee) / 100);
   const effectiveCost = 10000 + feePerTicket;
-  let remaining = Math.max(0, Math.floor((s.budget || 0) / effectiveCost));
+  let remaining = free
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, Math.floor((s.budget || 0) / effectiveCost));
   const plan: MonthPlan = { y, m, total: 0, cost: 0, loss: 0, games: {} };
   const at = (ms: number) => jkAt(jk, ms);
   const isSplit = (sl: Slot) => {
@@ -496,94 +531,144 @@ export function monthPlan(
     ...JACKPOT.filter((g) => s.plan[g]?.on),
   ];
   const E: Partial<Record<GameCode, Slot[]>> = {};
-  for (const g of order) {
-    const e = (E[g] = eligibleSlots(g, y, m, s.buyTime));
-    const n = Math.max(
-      0,
-      Math.min(s.plan[g]!.target ?? e.length, e.length, remaining),
-    );
-    remaining -= n;
-    plan.games[g] = {
-      slots: pickEven(e, n),
-      eligible: e.length,
-      n,
-      released: 0,
-    };
-  }
 
-  if (jk) {
-    const live = (g: GameCode) =>
-      plan.games[g]?.slots.filter((x) => !x.released).length ?? 0;
-    const beats = (g: GameCode, sl: Slot) => {
-      const j = at(sl.closeAt);
-      return mainJackpot(g, j) == null || ret(g, sl) >= returnFloor(s, j);
-    }; // unknown jackpot: play
-    const freed: number[] = []; // sale-close times of released tickets: that budget can only buy draws closing later
-    for (const g of order)
-      if (JACKPOT.includes(g))
-        for (const sl of plan.games[g]!.slots)
-          if (!beats(g, sl)) {
-            sl.released = true;
-            freed.push(sl.closeAt);
-          }
-    freed.sort((a, b) => a - b);
-    const take = (t: number) => {
-      // one ticket of budget for a draw closing at t: unallocated budget first, then a released earlier draw
-      if (remaining > 0) {
-        remaining--;
-        return true;
-      }
-      const i = freed.findIndex((x) => x < t);
-      if (i < 0) return false;
-      freed.splice(i, 1);
-      return true;
-    };
-    const drop = (t: number, r: number) => {
-      // the lowest-return planned ticket closing after t (latest among equals), if it returns less than r
-      let w: { g: GameCode; i: number; r: number; at: number } | null = null;
-      for (const g of order) {
-        const sl = plan.games[g]!.slots;
-        for (let i = 0; i < sl.length; i++) {
-          const x = sl[i];
-          if (x.released || x.closeAt <= t) continue;
-          const rx = ret(g, x);
-          if (rx < r && (!w || rx < w.r || (rx === w.r && x.closeAt > w.at)))
-            w = { g, i, r: rx, at: x.closeAt };
+  if (free) {
+    const smart = isSmartFilter(s);
+    for (const g of order) {
+      const e = (E[g] = freeSlots(g, y, m, s.buyTime || '17:30'));
+      const n =
+        s.plan[g]!.target != null
+          ? Math.max(0, Math.min(s.plan[g]!.target!, e.length))
+          : e.length;
+      plan.games[g] = {
+        slots: pickEven(e, n),
+        eligible: e.length,
+        n,
+        released: 0,
+      };
+    }
+    if (jk) {
+      const lp = s.plan.lotto535,
+        L = plan.games.lotto535;
+      if (lp?.on && L) {
+        for (const sl of E.lotto535!) {
+          if (!isSplit(sl)) continue;
+          const base = L.slots.find((x) => x.key === sl.key);
+          if (base) base.split = true;
+          else L.slots.push({ ...sl, split: true });
+          const splitN = lp.splitTickets ?? 10;
+          for (let n = 2; n <= splitN; n++)
+            L.slots.push({ ...sl, key: `${sl.key}#${n}`, split: true });
         }
       }
-      return w ? plan.games[w.g]!.slots.splice(w.i, 1).length > 0 : false;
-    };
-    const pay = (t: number, r: number) => take(t) || drop(t, r);
-    const lp = s.plan.lotto535,
-      L = plan.games.lotto535;
-    if (lp?.on && L)
-      for (const sl of E.lotto535!) {
-        if (!isSplit(sl) || !beats('lotto535', sl)) continue;
-        const r = ret('lotto535', sl),
-          base = L.slots.find((x) => x.key === sl.key);
-        if (base) base.split = true;
-        else if (pay(sl.closeAt, r)) L.slots.push({ ...sl, split: true });
-        else continue;
-        for (let n = 2; n <= (lp.splitTickets ?? 10) && pay(sl.closeAt, r); n++)
-          L.slots.push({ ...sl, key: `${sl.key}#${n}`, split: true });
+      if (smart) {
+        for (const g of order)
+          if (JACKPOT.includes(g))
+            for (const sl of plan.games[g]!.slots) {
+              if (sl.split) continue;
+              const j = at(sl.closeAt);
+              const floor = Math.max(GAMES.bingo18.rtp, returnFloor(s, j));
+              if (mainJackpot(g, j) != null && ret(g, sl) < floor) {
+                sl.released = true;
+              }
+            }
       }
-    const cands = order
-      .flatMap((g) => E[g]!.map((sl) => ({ g, sl })))
-      .sort((a, b) => a.sl.closeAt - b.sl.closeAt);
-    for (const { g, sl } of cands) {
-      const G = plan.games[g]!;
-      if (G.slots.some((x) => x.key === sl.key)) continue;
-      if (s.plan[g]!.target != null && live(g) >= s.plan[g]!.target!) continue;
-      if (!JACKPOT.includes(g)) {
-        if (take(sl.closeAt)) G.slots.push({ ...sl });
-        continue;
+    }
+  } else {
+    for (const g of order) {
+      const e = (E[g] = eligibleSlots(g, y, m, s.buyTime));
+      const n = Math.max(
+        0,
+        Math.min(s.plan[g]!.target ?? e.length, e.length, remaining),
+      );
+      remaining -= n;
+      plan.games[g] = {
+        slots: pickEven(e, n),
+        eligible: e.length,
+        n,
+        released: 0,
+      };
+    }
+
+    if (jk) {
+      const live = (g: GameCode) =>
+        plan.games[g]?.slots.filter((x) => !x.released).length ?? 0;
+      const beats = (g: GameCode, sl: Slot) => {
+        const j = at(sl.closeAt);
+        return mainJackpot(g, j) == null || ret(g, sl) >= returnFloor(s, j);
+      }; // unknown jackpot: play
+      const freed: number[] = []; // sale-close times of released tickets: that budget can only buy draws closing later
+      for (const g of order)
+        if (JACKPOT.includes(g))
+          for (const sl of plan.games[g]!.slots)
+            if (!beats(g, sl)) {
+              sl.released = true;
+              freed.push(sl.closeAt);
+            }
+      freed.sort((a, b) => a - b);
+      const take = (t: number) => {
+        // one ticket of budget for a draw closing at t: unallocated budget first, then a released earlier draw
+        if (remaining > 0) {
+          remaining--;
+          return true;
+        }
+        const i = freed.findIndex((x) => x < t);
+        if (i < 0) return false;
+        freed.splice(i, 1);
+        return true;
+      };
+      const drop = (t: number, r: number) => {
+        // the lowest-return planned ticket closing after t (latest among equals), if it returns less than r
+        let w: { g: GameCode; i: number; r: number; at: number } | null = null;
+        for (const g of order) {
+          const sl = plan.games[g]!.slots;
+          for (let i = 0; i < sl.length; i++) {
+            const x = sl[i];
+            if (x.released || x.closeAt <= t) continue;
+            const rx = ret(g, x);
+            if (rx < r && (!w || rx < w.r || (rx === w.r && x.closeAt > w.at)))
+              w = { g, i, r: rx, at: x.closeAt };
+          }
+        }
+        return w ? plan.games[w.g]!.slots.splice(w.i, 1).length > 0 : false;
+      };
+      const pay = (t: number, r: number) => take(t) || drop(t, r);
+      const lp = s.plan.lotto535,
+        L = plan.games.lotto535;
+      if (lp?.on && L)
+        for (const sl of E.lotto535!) {
+          if (!isSplit(sl) || !beats('lotto535', sl)) continue;
+          const r = ret('lotto535', sl),
+            base = L.slots.find((x) => x.key === sl.key);
+          if (base) base.split = true;
+          else if (pay(sl.closeAt, r)) L.slots.push({ ...sl, split: true });
+          else continue;
+          for (
+            let n = 2;
+            n <= (lp.splitTickets ?? 10) && pay(sl.closeAt, r);
+            n++
+          )
+            L.slots.push({ ...sl, key: `${sl.key}#${n}`, split: true });
+        }
+      const cands = order
+        .flatMap((g) => E[g]!.map((sl) => ({ g, sl })))
+        .sort((a, b) => a.sl.closeAt - b.sl.closeAt);
+      for (const { g, sl } of cands) {
+        const G = plan.games[g]!;
+        if (G.slots.some((x) => x.key === sl.key)) continue;
+        if (s.plan[g]!.target != null && live(g) >= s.plan[g]!.target!)
+          continue;
+        if (!JACKPOT.includes(g)) {
+          if (take(sl.closeAt)) G.slots.push({ ...sl });
+          continue;
+        }
+        if (
+          mainJackpot(g, at(sl.closeAt)) != null &&
+          beats(g, sl) &&
+          pay(sl.closeAt, ret(g, sl))
+        )
+          G.slots.push({ ...sl });
       }
-      if (
-        mainJackpot(g, at(sl.closeAt)) != null &&
-        beats(g, sl) &&
-        pay(sl.closeAt, ret(g, sl))
-      )
-        G.slots.push({ ...sl });
     }
   }
 

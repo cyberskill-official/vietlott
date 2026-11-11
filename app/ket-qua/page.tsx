@@ -14,7 +14,6 @@ import {
 import { mainJackpot } from '@/lib/planner';
 import { GAME_START_DATES, GAMES, vnDate } from '@/lib/schedule';
 import { ResultBalls } from '../balls';
-import { Wins } from '../community';
 import { triggerSyncLatest, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { SpeakButton } from '../speak';
@@ -544,8 +543,6 @@ export default function Results() {
           </button>
         )}
       </section>
-
-      {ctx && <Wins ctx={ctx} reload={reload} />}
     </div>
   );
 }

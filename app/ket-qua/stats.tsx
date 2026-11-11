@@ -9,7 +9,7 @@ import {
   type LedgerRow,
   myStats,
 } from '@/lib/app';
-import { expectedReturn } from '@/lib/planner';
+import { expectedReturn, isFreeMode } from '@/lib/planner';
 // "Thống kê của tôi" (Vé của tôi): praise for keeping to the budget, the biggest prize, and each game's real money back
 // against its long-run average. Numbers from myStats() in lib/app.ts.
 import { GAMES } from '@/lib/schedule';
@@ -28,13 +28,25 @@ export const MyStats = memo(function MyStats({
   const cur = useMemo(() => jackpotsAt(ctx)(now), [ctx, now]);
   if (!s.tickets) return null;
   const maxP = Math.max(...s.lucky.map((l) => l.played), 1);
+  const allFree =
+    isFreeMode(ctx.settings) && s.months.every((x) => Boolean(x.freeMode));
+  const maxMonthSpent = Math.max(...s.months.map((x) => x.spent), 1);
   return (
     <details className="more stats">
       <summary>Thống kê của tôi</summary>
       <ul className="stats__top">
         <li>
-          <b className="num">{s.streak} tháng</b>
-          <span className="meta">liên tiếp chi trong ngân sách</span>
+          {allFree ? (
+            <>
+              <b className="num">{s.months.length} tháng</b>
+              <span className="meta">theo dõi ở chế độ Tự do theo trò</span>
+            </>
+          ) : (
+            <>
+              <b className="num">{s.streak} tháng</b>
+              <span className="meta">liên tiếp chi trong ngân sách</span>
+            </>
+          )}
         </li>
         <li>
           {s.best ? (
@@ -94,16 +106,23 @@ export const MyStats = memo(function MyStats({
             <span>
               <i className="months__swatch is-got" /> Nhận lại
             </span>
-            <span>
-              <i className="months__swatch is-marker months__marker" /> Hạn mức
-              ngân sách
-            </span>
+            {!allFree && (
+              <span>
+                <i className="months__swatch is-marker months__marker" /> Hạn
+                mức ngân sách
+              </span>
+            )}
           </div>
           <ul className="months__list">
             {s.months.map((x) => {
-              const spendScale = Math.max(x.budget, x.spent, 1);
-              const returnScale = Math.max(x.budget, x.got, 1);
-              const isOver = x.spent > x.budget;
+              const isFree = Boolean(x.freeMode);
+              const spendScale = isFree
+                ? Math.max(maxMonthSpent, x.spent, 1)
+                : Math.max(x.budget, x.spent, 1);
+              const returnScale = isFree
+                ? Math.max(maxMonthSpent, x.got, 1)
+                : Math.max(x.budget, x.got, 1);
+              const isOver = !isFree && x.spent > x.budget;
               return (
                 <li key={x.ym} className="months__row">
                   <div className="months__head">
@@ -111,8 +130,8 @@ export const MyStats = memo(function MyStats({
                       Tháng {x.m}/{x.y}
                     </b>
                     <span className="meta">
-                      chi <b className="num">{fmtMoney(x.spent)}</b> /{' '}
-                      {fmtMoney(x.budget)} · nhận{' '}
+                      chi <b className="num">{fmtMoney(x.spent)}</b>{' '}
+                      {isFree ? '(Tự do)' : `/ ${fmtMoney(x.budget)}`} · nhận{' '}
                       <b className={`num${x.got > 0 ? ' pos' : ''}`}>
                         {fmtMoney(x.got)}
                       </b>{' '}
@@ -122,7 +141,11 @@ export const MyStats = memo(function MyStats({
                   <div
                     className="months__bars"
                     role="img"
-                    aria-label={`Tháng ${x.m}/${x.y}: chi ${fmtMoney(x.spent)} trên ngân sách ${fmtMoney(x.budget)} (${isOver ? 'vượt ngân sách' : 'trong ngân sách'}), nhận lại ${fmtMoney(x.got)}`}
+                    aria-label={
+                      isFree
+                        ? `Tháng ${x.m}/${x.y}: chi ${fmtMoney(x.spent)} (chế độ Tự do theo trò), nhận lại ${fmtMoney(x.got)}`
+                        : `Tháng ${x.m}/${x.y}: chi ${fmtMoney(x.spent)} trên ngân sách ${fmtMoney(x.budget)} (${isOver ? 'vượt ngân sách' : 'trong ngân sách'}), nhận lại ${fmtMoney(x.got)}`
+                    }
                   >
                     <span
                       className={`months__bar${isOver ? ' is-over' : ''}`}

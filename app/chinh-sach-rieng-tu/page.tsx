@@ -30,23 +30,20 @@ export default function Privacy() {
         <h2>Chúng tôi lưu những gì</h2>
         <ul className="plain">
           <li>
-            <b>Tài khoản:</b> email của bạn. Nếu bạn đăng nhập bằng email, mật
-            khẩu được mã hóa, không ai đọc được. Nếu bạn đăng nhập bằng Google,
-            Google chỉ gửi sang email, tên và ảnh đại diện; chúng tôi không bao
-            giờ thấy mật khẩu Google của bạn.
+            <b>Tài khoản:</b> email và tên hiển thị (không bắt buộc) của riêng
+            bạn. Nếu bạn đăng nhập bằng email, mật khẩu được mã hóa, không ai
+            đọc được. Nếu bạn đăng nhập bằng Google, Google chỉ gửi sang email,
+            tên và ảnh đại diện; chúng tôi không bao giờ thấy mật khẩu Google
+            của bạn.
           </li>
           <li>
-            <b>Kế hoạch chơi:</b> ngân sách, giờ mua, các trò bạn chọn, email
-            nhận tin, số phút nhắc trước và ngày bắt đầu tính tiền.
+            <b>Kế hoạch chơi:</b> chế độ chơi (theo ngân sách tháng hoặc tự do
+            theo trò), ngân sách, giờ mua, các trò bạn chọn, email nhận tin, số
+            phút nhắc trước và ngày bắt đầu tính tiền.
           </li>
           <li>
             <b>Vé bạn ghi lại:</b> trò, kỳ quay, bộ số, tiền vé và phí, ghi chú,
             số tiền bạn thực nhận.
-          </li>
-          <li>
-            <b>Nếu bạn bật “Chia sẻ khi trúng”:</b> biệt danh, giải trúng và số
-            tiền hiện ở mục “Cả nhà trúng thưởng” cho mọi người xem; cả lượt 🎉
-            bạn bấm.
           </li>
           <li>
             <b>Trên trình duyệt của bạn:</b> phiên đăng nhập và lựa chọn giao
@@ -61,19 +58,21 @@ export default function Privacy() {
       <section className="section">
         <h2>Dùng để làm gì</h2>
         <p>
-          Chỉ để ứng dụng chạy: gợi ý vé nên mua, dò kết quả, tính tiền chi và
-          tiền nhận, gửi email báo trúng thưởng và ngày Lotto chia giải tới
-          email bạn đặt trong Thiết lập. Ứng dụng không có quảng cáo, không theo
-          dõi bạn trên trang khác, và không bán hay đưa dữ liệu của bạn cho ai
-          để quảng cáo.
+          Chỉ để ứng dụng chạy cho riêng bạn: gợi ý vé nên mua, dò kết quả, tính
+          tiền chi và tiền nhận, gửi email báo trúng thưởng và ngày Lotto chia
+          giải tới email bạn đặt trong Thiết lập. Ứng dụng hoàn toàn riêng tư
+          cho từng cá nhân: không hiển thị danh sách người dùng khác, không công
+          khai vé hay giải trúng của bạn, không có quảng cáo, không theo dõi bạn
+          trên trang khác, và không bán hay đưa dữ liệu của bạn cho ai.
         </p>
       </section>
 
       <section className="section">
         <h2>Ai giữ dữ liệu</h2>
         <p>
-          Mỗi người chỉ xem được vé và kế hoạch của chính mình. Dữ liệu được lưu
-          và xử lý bởi các dịch vụ chúng tôi thuê, chỉ để chạy ứng dụng:
+          Mỗi tài khoản hoàn toàn độc lập — chỉ chính bạn mới xem được vé, tên
+          hiển thị và kế hoạch của mình. Dữ liệu được lưu và xử lý bởi các dịch
+          vụ chúng tôi thuê, chỉ để chạy ứng dụng:
         </p>
         <ul className="plain">
           <li>
@@ -99,9 +98,6 @@ export default function Privacy() {
           </li>
           <li>
             <b>Tải về:</b> Thiết lập → Sao lưu dữ liệu → Tải bản sao lưu.
-          </li>
-          <li>
-            <b>Thôi chia sẻ:</b> bỏ chọn “Chia sẻ khi trúng” trong Thiết lập.
           </li>
           <li>
             <b>Gỡ Google:</b> trong tài khoản Google, mục Bảo mật → Kết nối với

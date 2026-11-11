@@ -37,7 +37,7 @@ import {
   type FocusSource,
   focusElement,
 } from '@/lib/focus';
-import type { GameCode, Pick } from '@/lib/picks';
+import { derivePick, type GameCode, type Pick } from '@/lib/picks';
 import {
   addDays,
   bingoSlotAt,
@@ -74,6 +74,8 @@ export type TicketSheetTarget =
       late?: boolean;
       primary?: boolean;
       disabled?: boolean;
+      initialPick?: Pick;
+      initialPicks?: Pick[];
     }
   | {
       kind: 'free';
@@ -136,6 +138,8 @@ export function TicketSheet({
   const [bingoId, setBingoId] = useState('');
   const [smsText, setSmsText] = useState('');
   const [multiPicks, setMultiPicks] = useState<Pick[] | null>(null);
+  const [checkedCands, setCheckedCands] = useState<number[]>([]);
+  const [rerollSeq, setRerollSeq] = useState(0);
   const [own, setOwn] = useState('');
   const [k, setK] = useState(1);
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
@@ -160,6 +164,8 @@ export function TicketSheet({
 
     setSmsText('');
     setMultiPicks(null);
+    setCheckedCands([]);
+    setRerollSeq(0);
     setBad('');
     setAllowOverBudget(false);
     setFavSavedMsg('');
@@ -187,7 +193,6 @@ export function TicketSheet({
       setK(1);
       setMomo(lastPaidByMomo(ctx));
       setFee('0');
-      setOwn('');
       setNote('');
       setGame(target.row.game);
       setDrawDate(target.row.slot.date);
@@ -197,6 +202,28 @@ export function TicketSheet({
           ? String(target.row.slot.expectedId)
           : '',
       );
+      const cands = target.row.candidates ?? [];
+      if (target.initialPicks && target.initialPicks.length > 1) {
+        setMultiPicks(target.initialPicks);
+        setOwn(pickToInputText(target.initialPicks[0]));
+        const initKeys = new Set(
+          target.initialPicks.map((p) => pickToInputText(p)),
+        );
+        const idxs = cands
+          .map((c, idx) => (initKeys.has(pickToInputText(c.pick)) ? idx : -1))
+          .filter((idx) => idx >= 0);
+        setCheckedCands(idxs);
+      } else if (target.initialPick) {
+        const inp = pickToInputText(target.initialPick);
+        setOwn(inp === pickToInputText(target.row.pick) ? '' : inp);
+        const matchIdx = cands.findIndex(
+          (c) => pickToInputText(c.pick) === inp,
+        );
+        if (matchIdx >= 0) setCheckedCands([matchIdx]);
+      } else {
+        setOwn('');
+        if (cands.length > 0) setCheckedCands([0]);
+      }
     } else {
       setK(1);
       setMomo(lastPaidByMomo(ctx));
@@ -357,9 +384,63 @@ export function TicketSheet({
     }
   }
 
+  const slotCandidates =
+    target?.kind === 'slot' && !target.late
+      ? (target.row.candidates ?? [])
+      : [];
+
+  function selectSingleCandidate(idx: number) {
+    const c = slotCandidates[idx];
+    if (!c) return;
+    setCheckedCands([idx]);
+    setMultiPicks(null);
+    setOwn(idx === 0 ? '' : pickToInputText(c.pick));
+    setBad('');
+    setFavSavedMsg('');
+  }
+
+  function toggleCandidateCheck(idx: number) {
+    if (!slotCandidates[idx]) return;
+    const exists = checkedCands.includes(idx);
+    const next = exists
+      ? checkedCands.filter((x) => x !== idx)
+      : [...checkedCands, idx].sort((a, b) => a - b);
+    setCheckedCands(next);
+    setBad('');
+    setFavSavedMsg('');
+    if (next.length >= 2) {
+      setMultiPicks(next.map((i) => slotCandidates[i].pick));
+      setOwn(pickToInputText(slotCandidates[next[0]].pick));
+    } else if (next.length === 1) {
+      setMultiPicks(null);
+      setOwn(
+        next[0] === 0 ? '' : pickToInputText(slotCandidates[next[0]].pick),
+      );
+    } else {
+      setMultiPicks(null);
+      setOwn('');
+    }
+  }
+
+  function rollAnotherRandom() {
+    const seq = rerollSeq + 1;
+    setRerollSeq(seq);
+    const seed = `${resolvedSlot?.key ?? today}:${activeGame}:reroll:${seq}`;
+    const nextPick = derivePick(activeGame, seed, {
+      salt: ctx.settings.salt,
+      avoidPopular: ctx.settings.avoidPopular,
+    });
+    setCheckedCands([]);
+    setMultiPicks(null);
+    setOwn(pickToInputText(nextPick));
+    setBad('');
+    setFavSavedMsg('');
+  }
+
   function applyOwnInput(raw: string) {
     setFavSavedMsg('');
     setBad('');
+    setCheckedCands([]);
     setMultiPicks(null);
     if (raw.length > 10) {
       const smsG = target?.kind === 'free' ? parseSmsGame(raw) : null;
@@ -383,6 +464,7 @@ export function TicketSheet({
   function handleSmsPasteBox(raw: string) {
     setSmsText(raw);
     setBad('');
+    setCheckedCands([]);
     if (!raw.trim()) {
       setMultiPicks(null);
       return;
@@ -525,10 +607,19 @@ export function TicketSheet({
       workingTickets.push({ game: activeGame, draw_key: key });
       return key;
     };
+    const methodOfPick = (p: Pick, fallback: string) => {
+      const inp = pickToInputText(p);
+      const hit = slotCandidates.find((c) => pickToInputText(c.pick) === inp);
+      return hit ? hit.note : fallback;
+    };
 
     if (multiPicks && multiPicks.length > 1) {
       for (const p of multiPicks) {
-        picksToSave.push({ pick: p, method: 'Tự chọn', key: allocKey() });
+        picksToSave.push({
+          pick: p,
+          method: methodOfPick(p, 'Tự chọn'),
+          key: allocKey(),
+        });
       }
     } else if (own.trim()) {
       const parsed = parsePick(activeGame, own);
@@ -538,7 +629,7 @@ export function TicketSheet({
       }
       picksToSave.push({
         pick: parsed,
-        method: 'Tự chọn',
+        method: methodOfPick(parsed, 'Tự chọn'),
         key: allocKey(),
       });
     } else if (suggested) {
@@ -849,6 +940,19 @@ export function TicketSheet({
             </div>
           )}
 
+          {target.kind === 'slot' &&
+            target.row.slot.released &&
+            !target.late && (
+              <p className="notice" role="status">
+                <Icon name="clock" />
+                <span>
+                  {activeGame === 'lotto535'
+                    ? 'Kỳ Lotto 5/35 này đang đánh dấu “Chưa đáng mua” (Jackpot chưa vượt mốc 12 tỷ để mở kỳ Chia giải ~100% hoàn trả). Nếu vẫn muốn chơi, bạn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới.'
+                    : `Kỳ ${GAMES[activeGame].name} này đang đánh dấu “Chưa đáng mua” do Jackpot chưa đạt ngưỡng kỳ vọng. Bạn vẫn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới để mua.`}
+                </span>
+              </p>
+            )}
+
           {resolvedSlot && target.kind === 'free' && (
             <p className="meta">
               Kỳ {fmtId(activeGame, resolvedSlot.expectedId)}, quay{' '}
@@ -870,10 +974,82 @@ export function TicketSheet({
             </p>
           )}
 
-          {multiPicks && multiPicks.length > 1 ? (
+          {slotCandidates.length > 1 && (
+            <div
+              className="cand-sheet"
+              role="group"
+              aria-label="Gợi ý bộ số cho kỳ này"
+            >
+              <div className="cand-sheet__head">
+                <span className="cand-sheet__title">
+                  Gợi ý tối ưu cho kỳ này ({slotCandidates.length} dãy)
+                </span>
+                <span className="meta">
+                  Chạm để chọn 1 dãy hoặc tích chọn nhiều dãy mua cùng lúc
+                </span>
+              </div>
+              <ul className="plain cand-list">
+                {slotCandidates.map((c, idx) => {
+                  const candInput = pickToInputText(c.pick);
+                  const currentInput = own.trim()
+                    ? own.trim()
+                    : suggested
+                      ? pickToInputText(suggested.pick)
+                      : '';
+                  const isSingleActive =
+                    checkedCands.length < 2 &&
+                    !multiPicks &&
+                    currentInput === candInput;
+                  const isChecked = checkedCands.includes(idx);
+                  return (
+                    <li
+                      key={idx}
+                      className={`cand-item${isSingleActive || isChecked ? ' is-sel' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleCandidateCheck(idx)}
+                        aria-label={`Chọn mua dãy gợi ý ${idx + 1}`}
+                      />
+                      <button
+                        type="button"
+                        className="cand-item__btn"
+                        aria-pressed={isSingleActive}
+                        onClick={() => selectSingleCandidate(idx)}
+                      >
+                        <span className="cand-item__idx num">#{idx + 1}</span>
+                        <Balls pick={c.pick} mini />
+                        <span className="meta cand-item__note">{c.note}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {checkedCands.length >= 2 && (
+                <div className="cand-sheet__foot">
+                  <span className="tag ok">
+                    Đang chọn mua cùng lúc {checkedCands.length} dãy gợi ý
+                  </span>
+                  <button
+                    className="linkish"
+                    type="button"
+                    onClick={() => selectSingleCandidate(checkedCands[0] ?? 0)}
+                  >
+                    Chỉ mua 1 dãy / tự chỉnh tay
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {checkedCands.length >= 2 ? null : multiPicks &&
+            multiPicks.length > 1 ? (
             <div className="ticket-sheet__multi">
               <span className="tag ok">
-                Đã nhận diện {multiPicks.length} dãy số từ SMS
+                {smsText.trim()
+                  ? `Đã nhận diện ${multiPicks.length} dãy số từ SMS`
+                  : `Đang chọn ${multiPicks.length} dãy số để mua cùng lúc`}
               </span>
               <ul className="plain ticket-sheet__lines">
                 {multiPicks.map((p, i) => (
@@ -886,7 +1062,10 @@ export function TicketSheet({
               <button
                 className="linkish"
                 type="button"
-                onClick={() => setMultiPicks(null)}
+                onClick={() => {
+                  setMultiPicks(null);
+                  setCheckedCands([]);
+                }}
               >
                 Chỉ lưu 1 dãy đầu / sửa tay
               </button>
@@ -911,6 +1090,7 @@ export function TicketSheet({
                           aria-pressed={isSelected}
                           onClick={() => {
                             if (parsePick(activeGame, inputVal)) {
+                              setCheckedCands([]);
                               setOwn(inputVal);
                               setBad('');
                               setFavSavedMsg('');
@@ -958,6 +1138,24 @@ export function TicketSheet({
                     {PICK_HINT[activeGame]}
                   </span>
                 </label>
+              )}
+
+              {target.kind !== 'edit' && (
+                <div className="cand-reroll">
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={rollAnotherRandom}
+                  >
+                    Đổi bộ ngẫu nhiên khác
+                  </button>
+                  {slotCandidates.length === 1 && (
+                    <span className="meta">
+                      Trò giải cố định không chia thưởng — mọi bộ số có cùng tỷ
+                      lệ kỳ vọng nên hệ thống gợi ý 1 bộ chuẩn.
+                    </span>
+                  )}
+                </div>
               )}
 
               {own.trim() ? (

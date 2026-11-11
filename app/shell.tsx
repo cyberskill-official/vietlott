@@ -20,6 +20,9 @@ const TABS = [
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [profileName, setProfileName] = useState<string | null | undefined>(
+    undefined,
+  );
   const [recovering, setRecovering] = useState(false);
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
@@ -52,11 +55,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
+      if (!s) setProfileName(undefined);
       if (event === 'PASSWORD_RECOVERY') {
         setRecovering(true);
         dlg.current?.showModal();
       }
     });
+    const onName = (e: Event) => {
+      const detail = (e as CustomEvent<string | null>).detail;
+      setProfileName(detail?.trim() || null);
+    };
     const open = (e: Event) => {
       const custom = (e as CustomEvent)?.detail?.trigger;
       const active =
@@ -76,6 +84,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       setRecovering(true);
       dlg.current?.showModal();
     };
+    window.addEventListener('vf-name', onName);
     window.addEventListener('vf-auth', open);
     window.addEventListener('vf-recovery', openRecovery);
     // Android/desktop Chrome offers installing once; keep the offer for "Cài ứng dụng" in Thiết lập (app/thiet-lap/push.tsx)
@@ -87,11 +96,28 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     window.addEventListener('beforeinstallprompt', keep);
     return () => {
       data.subscription.unsubscribe();
+      window.removeEventListener('vf-name', onName);
       window.removeEventListener('vf-auth', open);
       window.removeEventListener('vf-recovery', openRecovery);
       window.removeEventListener('beforeinstallprompt', keep);
     };
   }, []);
+  useEffect(() => {
+    if (!registered || !session?.user.id) return;
+    let live = true;
+    supabase
+      .from('vietlott_profiles')
+      .select('nickname')
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!live || !data) return;
+        const nick = (data as { nickname?: string | null }).nickname?.trim();
+        if (nick) setProfileName(nick);
+      });
+    return () => {
+      live = false;
+    };
+  }, [registered, session?.user.id]);
   // Signed in and registered: the modal has done its job. Back from "Đăng nhập bằng Google" (vf-google): register without
   // asking, the player chose this app. Signed in elsewhere but not registered here: ask in the modal.
   useEffect(() => {
@@ -99,12 +125,45 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const fromGoogle = !!session && !!sessionStorage.getItem('vf-google');
     if (session) sessionStorage.removeItem('vf-google'); // once signed in, used or not (an account already registered keeps it otherwise)
     if (registered) dlg.current?.close();
-    else if (fromGoogle)
+    else if (fromGoogle && session) {
+      const gName =
+        (typeof session.user.user_metadata?.full_name === 'string' &&
+          session.user.user_metadata.full_name.trim()) ||
+        (typeof session.user.user_metadata?.name === 'string' &&
+          session.user.user_metadata.name.trim()) ||
+        '';
+      const cleanGName = gName ? gName.slice(0, 50) : null;
       supabase.auth
-        .updateUser({ data: { app: APP } })
-        .then(() => supabase.auth.refreshSession());
-    else if (session) dlg.current?.showModal();
+        .updateUser({
+          data: { app: APP, ...(cleanGName ? { name: cleanGName } : {}) },
+        })
+        .then(async () => {
+          if (cleanGName) {
+            await supabase.from('vietlott_profiles').upsert(
+              {
+                owner: session.user.id,
+                nickname: cleanGName,
+                share_wins: false,
+              },
+              { onConflict: 'owner', ignoreDuplicates: true },
+            );
+          }
+          await supabase.auth.refreshSession();
+        });
+    } else if (session) dlg.current?.showModal();
   }, [session, registered, recovering]);
+
+  const metaName =
+    typeof session?.user.user_metadata?.name === 'string'
+      ? session.user.user_metadata.name.trim()
+      : typeof session?.user.user_metadata?.full_name === 'string'
+        ? session.user.user_metadata.full_name.trim()
+        : '';
+  const displayLabel =
+    (profileName !== undefined ? profileName : null) ||
+    metaName ||
+    session?.user.email ||
+    '';
 
   return (
     <div className="container">
@@ -122,15 +181,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <Link
                 className="topbar__email"
                 href="/thiet-lap#account-h"
-                title={`Tài khoản: ${session.user.email}`}
+                title={`Tài khoản: ${displayLabel}`}
               >
-                {session.user.email}
+                {displayLabel}
               </Link>
               <Link
                 className="iconbtn sm topbar__acct"
                 href="/thiet-lap#account-h"
                 aria-label="Tài khoản"
-                title={`Tài khoản: ${session.user.email}`}
+                title={`Tài khoản: ${displayLabel}`}
               >
                 <Icon name="user" />
               </Link>
@@ -208,7 +267,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             }}
           />
         ) : account === 'unregistered' && session ? (
-          <Register email={session.user.email ?? ''} />
+          <Register email={session.user.email ?? ''} defaultName={metaName} />
         ) : (
           <Login />
         )}
@@ -272,6 +331,7 @@ export async function signInWithGoogle() {
 
 function Login() {
   const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPwd, setConfirmPwd] = useState('');
@@ -283,6 +343,7 @@ function Login() {
       setMsg('Mật khẩu nhập lại chưa khớp.');
       return;
     }
+    const cleanName = name.trim().slice(0, 50) || null;
     setBusy(true);
     setMsg('');
     const { data, error } =
@@ -291,8 +352,16 @@ function Login() {
         : await supabase.auth.signUp({
             email,
             password,
-            options: { data: { app: APP } },
+            options: {
+              data: { app: APP, ...(cleanName ? { name: cleanName } : {}) },
+            },
           });
+    if (!error && kind === 'up' && data.session && cleanName) {
+      await supabase
+        .from('vietlott_profiles')
+        .upsert({ nickname: cleanName, share_wins: false });
+      window.dispatchEvent(new CustomEvent('vf-name', { detail: cleanName }));
+    }
     setBusy(false);
     if (error) setMsg(error.message);
     else if (kind === 'up' && data.user?.identities?.length === 0)
@@ -396,6 +465,20 @@ function Login() {
       <p className="auth__or meta">
         <span>hoặc dùng email</span>
       </p>
+      {mode === 'up' && (
+        <label className="field">
+          <span>Tên (không bắt buộc)</span>
+          <input
+            className="input"
+            type="text"
+            autoComplete="name"
+            maxLength={50}
+            placeholder="VD: Minh Anh"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+      )}
       <label className="field">
         <span>Email</span>
         <input
@@ -560,12 +643,30 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Register({ email }: { email: string }) {
+function Register({
+  email,
+  defaultName = '',
+}: {
+  email: string;
+  defaultName?: string;
+}) {
+  const [name, setName] = useState(defaultName);
   const [msg, setMsg] = useState('');
   async function register() {
-    const { error } = await supabase.auth.updateUser({ data: { app: APP } });
+    const cleanName = name.trim().slice(0, 50) || null;
+    const { error } = await supabase.auth.updateUser({
+      data: { app: APP, ...(cleanName ? { name: cleanName } : {}) },
+    });
     if (error) setMsg(error.message);
-    else await supabase.auth.refreshSession();
+    else {
+      if (cleanName) {
+        await supabase
+          .from('vietlott_profiles')
+          .upsert({ nickname: cleanName, share_wins: false });
+        window.dispatchEvent(new CustomEvent('vf-name', { detail: cleanName }));
+      }
+      await supabase.auth.refreshSession();
+    }
   }
   return (
     <div className="auth">
@@ -574,6 +675,18 @@ function Register({ email }: { email: string }) {
         Tài khoản {email} đang dùng cho một ứng dụng khác của chúng tôi. Bấm bên
         dưới để dùng luôn tài khoản này cho Vietlott Fortune.
       </p>
+      <label className="field">
+        <span>Tên (không bắt buộc)</span>
+        <input
+          className="input"
+          type="text"
+          autoComplete="name"
+          maxLength={50}
+          placeholder="VD: Minh Anh"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
       <div className="done">
         <button className="btn" type="button" onClick={register}>
           Dùng tài khoản này

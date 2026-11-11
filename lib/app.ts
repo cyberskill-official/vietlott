@@ -3,13 +3,18 @@ import { createClient } from '@supabase/supabase-js';
 import type { BtDraw } from './backtest.ts';
 import {
   type BingoBet,
+  type CandidatePick,
   derivePick,
+  derivePickCandidates,
   type GameCode,
   type Pick,
 } from './picks.ts';
 import {
   expectedReturn,
+  freeSlots,
   gameJackpotEntry,
+  isFreeMode,
+  isSmartFilter,
   isTelemetryStale,
   type Jackpots,
   type JackpotTelemetry,
@@ -17,6 +22,7 @@ import {
   type Market,
   type Mega645Jackpot,
   monthPlan,
+  type PlanMode,
   type PlanSettings,
   type Power655Jackpot,
   plannedSlots,
@@ -47,12 +53,18 @@ import {
 
 export {
   type BingoBet,
+  type CandidatePick,
+  derivePickCandidates,
+  freeSlots,
   GAME_START_DATES,
   gameJackpotEntry,
+  isFreeMode,
+  isSmartFilter,
   isTelemetryStale,
   type JackpotTelemetry,
   type Lotto535Jackpot,
   type Mega645Jackpot,
+  type PlanMode,
   type Power655Jackpot,
   type TelemetryStatus,
   telemetryAgeHours,
@@ -112,7 +124,7 @@ export const DATA_GAMES: DataGame[] = [
 ];
 
 /** Signed-in, registered account; null for a guest (public dashboard only). */
-export type User = { id: string; email: string };
+export type User = { id: string; email: string; name?: string | null };
 export type Profile = { nickname: string | null; share_wins: boolean };
 export type FeedItem = {
   key: string;
@@ -166,7 +178,10 @@ export type Signal = Record<
     pooledZ: number | null;
     mean?: number;
   } | null
-> & { lotto535?: { special: number; ratio: number } | null }; // least-picked Lotto 5/35 special number, used on split-draw tickets
+> & {
+  lotto535?: { special: number; ratio: number } | null;
+  lotto535Specials?: { special: number; ratio: number }[] | null;
+}; // least-picked Lotto 5/35 special numbers, used on split-draw and multi-pick suggestions
 
 async function q<T>(
   p: PromiseLike<{ data: T | null; error: { message: string } | null }>,
@@ -235,7 +250,6 @@ export async function loadCtx(): Promise<Ctx> {
         .order('id', { ascending: false })
         .limit(1000),
     ),
-    q(supabase.rpc('vietlott_feed', { p_limit: 40 })), // shared wins and draws mixed; Kết quả shows the wins
     Promise.all(
       DATA_GAMES.map((g) =>
         q(
@@ -290,12 +304,7 @@ export async function loadCtx(): Promise<Ctx> {
             .select('effective_from,settings')
             .order('effective_from'),
         ),
-        q(
-          supabase
-            .from('vietlott_profiles')
-            .select('nickname,share_wins')
-            .maybeSingle(),
-        ),
+        q(supabase.from('vietlott_profiles').select('nickname').maybeSingle()),
         supabase
           .from('vietlott_favorite_picks')
           .select('id,game,label,pick,created_at')
@@ -313,7 +322,7 @@ export async function loadCtx(): Promise<Ctx> {
       ])
     : Promise.resolve([[], [], [], null, []] as const);
   const [
-    [runs, sig, jruns, feed, lasts],
+    [runs, sig, jruns, lasts],
     [tickets, settlements, history, profile, favorites],
     srow,
   ] = await Promise.all([pub, mine, settingsPromise]);
@@ -427,13 +436,29 @@ export async function loadCtx(): Promise<Ctx> {
       // Non-fatal: fall back to stored settlements if offline or query fails
     }
   }
+  const rawMetaName =
+    typeof me?.user_metadata?.name === 'string'
+      ? me.user_metadata.name.trim()
+      : typeof me?.user_metadata?.full_name === 'string'
+        ? me.user_metadata.full_name.trim()
+        : '';
+  const profileNick =
+    (profile as { nickname?: string | null } | null)?.nickname?.trim() || '';
+  const displayName = profileNick || rawMetaName || null;
+  if (
+    typeof window !== 'undefined' &&
+    me &&
+    typeof window.dispatchEvent === 'function'
+  ) {
+    window.dispatchEvent(new CustomEvent('vf-name', { detail: displayName }));
+  }
   return {
-    user: me ? { id: me.id, email: me.email ?? '' } : null,
-    profile: (profile as Profile | null) ?? {
-      nickname: null,
+    user: me ? { id: me.id, email: me.email ?? '', name: displayName } : null,
+    profile: {
+      nickname: displayName,
       share_wins: false,
     },
-    feed: feed as FeedItem[],
+    feed: [] as FeedItem[],
     settings,
     history: hist,
     tickets: tickets as Ticket[],
@@ -524,16 +549,28 @@ export function computeInstantSettlement(
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => ({
-  budget: s.budget,
-  buyTime: s.buyTime ?? (s as any).buy_time,
-  plan: s.plan,
-  ...(s.feePct != null
-    ? { feePct: s.feePct }
-    : (s as any).fee_pct != null
-      ? { feePct: (s as any).fee_pct }
-      : {}),
-});
+const planPart = (s: PlanSettings): PlanSettings => {
+  const mode = s.mode ?? s.plan?._mode;
+  const smartFilter = s.smartFilter ?? s.plan?._smartFilter;
+  const plan: PlanSettings['plan'] = {
+    ...s.plan,
+    ...(mode === 'free' ? { _mode: 'free' as const } : {}),
+    ...(smartFilter != null ? { _smartFilter: !!smartFilter } : {}),
+  };
+  if (mode !== 'free') delete plan._mode;
+  return {
+    budget: s.budget,
+    buyTime: s.buyTime ?? (s as any).buy_time,
+    plan,
+    ...(mode === 'free' ? { mode: 'free' as const } : {}),
+    ...(smartFilter != null ? { smartFilter: !!smartFilter } : {}),
+    ...(s.feePct != null
+      ? { feePct: s.feePct }
+      : (s as any).fee_pct != null
+        ? { feePct: (s as any).fee_pct }
+        : {}),
+  };
+};
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
 export const planFor = (ctx: Ctx) => (y: number, m: number) =>
   settingsFor(ctx.history, y, m, ctx.settings);
@@ -577,6 +614,24 @@ export function pickFor(
   };
 }
 
+/** Dynamic 1..5 candidate picks for a slot (index 0 always equals pickFor().pick). */
+export function candidatesFor(
+  g: GameCode,
+  slot: Slot,
+  s: { salt: string; avoidPopular: boolean },
+  signal: Signal | null,
+): CandidatePick[] {
+  const sp = slot.split ? (signal?.lotto535 ?? null) : null;
+  const specials =
+    signal?.lotto535Specials ?? (signal?.lotto535 ? [signal.lotto535] : null);
+  return derivePickCandidates(g, slot.key, {
+    salt: s.salt,
+    avoidPopular: s.avoidPopular,
+    special: sp?.special ?? null,
+    specials,
+  });
+}
+
 /** Map tickets keyed by `${game}|${draw_key}` for O(1) constant-time lookup. */
 export function ticketIndex(tickets: Ticket[]): Map<string, Ticket> {
   const map = new Map<string, Ticket>();
@@ -590,6 +645,7 @@ export type Row = {
   game: GameCode;
   slot: Slot;
   pick: Pick;
+  candidates?: CandidatePick[];
   method: string;
   rtp: number;
   ticket: Ticket | null;
@@ -606,6 +662,7 @@ function rowOf(
   if (g !== 'bingo18')
     slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
   const { pick, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
+  const candidates = candidatesFor(g, slot, ctx.settings, ctx.signal);
   const method =
     g === 'bingo18'
       ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
@@ -622,6 +679,7 @@ function rowOf(
     game: g,
     slot,
     pick,
+    candidates,
     method,
     rtp: expectedReturn(g, jk(slot.closeAt), slot.split),
     ticket,
@@ -858,19 +916,20 @@ export function spentInMonth(tickets: Ticket[], ym: string): number {
     .reduce((a, t) => a + t.stake + (t.fee ?? 0), 0);
 }
 
-/** Remaining budget for a month: month's budget ceiling minus tickets already recorded. */
+/** Remaining budget for a month: month's budget ceiling minus tickets already recorded (Infinity in free mode). */
 export function remainingBudget(
   ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>,
   ym: string,
 ): number {
   const [y, m] = ym.split('-').map(Number);
-  const budget = (
-    ctx.history ? settingsFor(ctx.history, y, m, ctx.settings) : ctx.settings
-  ).budget;
-  return Math.max(0, budget - spentInMonth(ctx.tickets ?? [], ym));
+  const ms = ctx.history
+    ? settingsFor(ctx.history, y, m, ctx.settings)
+    : ctx.settings;
+  if (isFreeMode(ms)) return Number.POSITIVE_INFINITY;
+  return Math.max(0, ms.budget - spentInMonth(ctx.tickets ?? [], ym));
 }
 
-/** Pre-purchase validation: returns null if the purchase fits within the remaining monthly budget,
+/** Pre-purchase validation: returns null if the purchase fits within the remaining monthly budget (or free mode is active),
  *  or an error message if total cost (stake + fee) exceeds the budget ceiling. */
 export function validatePurchase(
   ctx: Pick_<Ctx, 'tickets' | 'history' | 'settings'>,
@@ -878,9 +937,11 @@ export function validatePurchase(
   totalCost: number,
 ): string | null {
   const [y, m] = ym.split('-').map(Number);
-  const budget = (
-    ctx.history ? settingsFor(ctx.history, y, m, ctx.settings) : ctx.settings
-  ).budget;
+  const ms = ctx.history
+    ? settingsFor(ctx.history, y, m, ctx.settings)
+    : ctx.settings;
+  if (isFreeMode(ms)) return null;
+  const budget = ms.budget;
   const spent = spentInMonth(ctx.tickets ?? [], ym);
   if (spent + totalCost > budget) {
     const remaining = Math.max(0, budget - spent);
@@ -991,12 +1052,6 @@ export async function updateTicket(
       );
     throw new Error(error.message);
   }
-}
-export async function cheer(key: string, on: boolean) {
-  const { error } = on
-    ? await supabase.from('vietlott_reactions').insert({ key })
-    : await supabase.from('vietlott_reactions').delete().eq('key', key);
-  if (error) throw new Error(error.message);
 }
 export async function undoMany(ids: string[]) {
   const { error, count } = await supabase
@@ -1297,9 +1352,11 @@ const unb64u = (s: string) =>
     ),
   );
 export function planLink(s: PlanSettings, strategy: string | null): string {
+  const free = isFreeMode(s);
+  const sf = isSmartFilter(s);
   return b64u(
     JSON.stringify(
-      strategy
+      strategy && !free
         ? {
             b: s.budget,
             t: s.buyTime,
@@ -1309,7 +1366,11 @@ export function planLink(s: PlanSettings, strategy: string | null): string {
         : {
             b: s.budget,
             t: s.buyTime,
-            p: s.plan,
+            p: {
+              ...s.plan,
+              ...(free ? { _mode: 'free' } : {}),
+              ...(free && sf ? { _smartFilter: true } : {}),
+            },
             ...(s.feePct != null ? { f: s.feePct } : {}),
           },
     ),
@@ -1334,24 +1395,44 @@ export function readPlanLink(token: string | null): PlanSettings | null {
         plan: suggestPlan(o.s, o.b),
         ...feePct,
       };
-    const plan: PlanSettings['plan'] = {};
-    for (const [g, v] of Object.entries(o.p ?? {}) as [GameCode, any][]) {
+    const rawP = o.p && typeof o.p === 'object' ? o.p : {};
+    const free = rawP._mode === 'free' || o.m === 'free';
+    const sf =
+      typeof rawP._smartFilter === 'boolean'
+        ? rawP._smartFilter
+        : typeof o.sf === 'boolean'
+          ? o.sf
+          : false;
+    const plan: PlanSettings['plan'] = {
+      ...(free ? { _mode: 'free' } : {}),
+      ...(free && sf ? { _smartFilter: true } : {}),
+    };
+    let gameCount = 0;
+    for (const [g, v] of Object.entries(rawP)) {
+      if (g === '_mode' || g === '_smartFilter') continue;
       if (
-        !GAME_ORDER.includes(g) ||
-        typeof v?.on !== 'boolean' ||
-        !(v.target == null || Number.isInteger(v.target))
+        !GAME_ORDER.includes(g as GameCode) ||
+        typeof (v as any)?.on !== 'boolean' ||
+        !((v as any).target == null || Number.isInteger((v as any).target))
       )
         return null;
-      plan[g] = {
-        on: v.on,
-        target: v.target ?? null,
-        ...(Number.isInteger(v.splitTickets)
-          ? { splitTickets: v.splitTickets }
+      gameCount++;
+      plan[g as GameCode] = {
+        on: (v as any).on,
+        target: (v as any).target ?? null,
+        ...(Number.isInteger((v as any).splitTickets)
+          ? { splitTickets: (v as any).splitTickets }
           : {}),
       };
     }
-    return Object.keys(plan).length
-      ? { budget: o.b, buyTime: o.t, plan, ...feePct }
+    return gameCount > 0
+      ? {
+          budget: o.b,
+          buyTime: o.t,
+          plan,
+          ...(free ? { mode: 'free' as const, smartFilter: sf } : {}),
+          ...feePct,
+        }
       : null;
   } catch {
     return null;
@@ -1403,8 +1484,9 @@ export function myStats(
       const key = `${y}-${pad(m)}`,
         spent = mine
           .filter((r) => r.t.draw_date.startsWith(key))
-          .reduce((a, r) => a + r.t.stake + (r.t.fee ?? 0), 0);
-      if (spent > settingsFor(ctx.history, y, m, ctx.settings).budget) break;
+          .reduce((a, r) => a + r.t.stake + (r.t.fee ?? 0), 0),
+        ms = settingsFor(ctx.history, y, m, ctx.settings);
+      if (!isFreeMode(ms) && spent > ms.budget) break;
       streak++;
     }
   const best = mine.reduce<(typeof mine)[number] | null>(
@@ -1470,15 +1552,17 @@ export function myStats(
     const got = rs
       .filter((r) => hasResult(r.status))
       .reduce((a, r) => a + r.got, 0);
-    const budget = settingsFor(ctx.history, y, m, ctx.settings).budget;
-    return { ym, y, m, tickets: rs.length, spent, got, budget };
+    const ms = settingsFor(ctx.history, y, m, ctx.settings);
+    const budget = ms.budget;
+    const freeMode = isFreeMode(ms);
+    return { ym, y, m, tickets: rs.length, spent, got, budget, freeMode };
   });
   return { streak, best, games, lucky, months, tickets: mine.length };
 }
 
 /** "Năm … của bạn" (Kết quả → Vé của tôi): one year of tickets with a result. expected: what those tickets were expected to
  *  bring back (expectedReturn with the jackpots at each draw), to set luck apart. budgetMonths: months with tickets that
- *  stayed within that month's budget. */
+ *  stayed within that month's budget (or ran in free mode). */
 export function yearStats(
   ctx: Pick_<Ctx, 'history' | 'settings' | 'jackpotRuns'>,
   rows: LedgerRow[],
@@ -1528,9 +1612,10 @@ export function yearStats(
       null,
     ),
     months: months.length,
-    budgetMonths: months.filter(
-      (x) => x.spent <= settingsFor(ctx.history, y, x.m, ctx.settings).budget,
-    ).length,
+    budgetMonths: months.filter((x) => {
+      const ms = settingsFor(ctx.history, y, x.m, ctx.settings);
+      return isFreeMode(ms) || x.spent <= ms.budget;
+    }).length,
     topGame:
       GAME_ORDER.map((g) => ({
         g,

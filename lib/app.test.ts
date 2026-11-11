@@ -2185,13 +2185,22 @@ test('loadCtx: dispatches settings query and user data queries concurrently with
     );
 
     // Verify context properties
-    assert.deepEqual(ctx.user, { id: 'u1', email: 'u1@test.vn' });
+    assert.deepEqual(ctx.user, {
+      id: 'u1',
+      email: 'u1@test.vn',
+      name: 'Player1',
+    });
     assert.equal(ctx.settings.salt, 'VF-TEST');
     assert.equal(ctx.settings.budget, 1500000);
     assert.equal(ctx.settings.buyTime, '18:00');
     assert.equal(ctx.settings.feePct, 3);
     assert.equal(ctx.profile.nickname, 'Player1');
-    assert.equal(ctx.profile.share_wins, true);
+    assert.equal(ctx.profile.share_wins, false);
+    assert.deepEqual(ctx.feed, []);
+    assert.ok(
+      !mock.dispatchedTables.includes('rpc:vietlott_feed'),
+      'Single-player mode must never query vietlott_feed',
+    );
     assert.equal(ctx.tickets.length, 1);
     assert.equal(ctx.tickets[0].id, 'power655_2026-11-10_u1');
     assert.equal(ctx.settlements['power655_2026-11-10_u1']?.status, 'open');
@@ -2238,7 +2247,11 @@ test('loadCtx: handles new user settings upsert fallback while user queries run 
   try {
     const ctx = await loadCtx();
     assert.ok(checkedConcurrency, 'Verified concurrency during fallback');
-    assert.deepEqual(ctx.user, { id: 'new_u', email: 'new@test.vn' });
+    assert.deepEqual(ctx.user, {
+      id: 'new_u',
+      email: 'new@test.vn',
+      name: 'Player1',
+    });
     assert.ok(ctx.settings.budget > 0);
   } finally {
     mock.restore();
@@ -2273,10 +2286,10 @@ test('loadCtx: guest sessions dispatch only public queries', async () => {
       'No profile query for guest',
     );
 
-    // Public tables must be dispatched
+    // Public tables must be dispatched, community feed RPC must not
     assert.ok(mock.dispatchedTables.includes('vietlott_sync_runs'));
     assert.ok(mock.dispatchedTables.includes('vietlott_draws'));
-    assert.ok(mock.dispatchedTables.includes('rpc:vietlott_feed'));
+    assert.ok(!mock.dispatchedTables.includes('rpc:vietlott_feed'));
   } finally {
     mock.restore();
   }
@@ -2740,4 +2753,262 @@ test('Post-draw immediate sync & late-edit guard contracts exist across SQL, API
     'utf8',
   );
   assert.ok(crawlWf.includes('--watch'));
+});
+
+test('derivePickCandidates: dynamic 1..5 candidates preserve top-line invariant and mathematical bounds', async () => {
+  const { derivePick, derivePickCandidates } = await import('./picks.ts');
+  const opts = {
+    salt: 'VF-2026',
+    avoidPopular: true,
+    special: 11,
+    specials: [
+      { special: 11, ratio: 0.72 },
+      { special: 12, ratio: 0.81 },
+      { special: 10, ratio: 0.94 },
+    ],
+  };
+
+  for (const g of [
+    'power655',
+    'mega645',
+    'lotto535',
+    'max3d',
+    'max3dplus',
+    'max3dpro',
+    'bingo18',
+  ] as const) {
+    const cands = derivePickCandidates(g, '2026-11-10', opts);
+    assert.ok(
+      cands.length >= 1 && cands.length <= 5,
+      `${g} candidates in 1..5`,
+    );
+    assert.deepEqual(
+      cands[0].pick,
+      derivePick(g, '2026-11-10', opts),
+      `${g} candidate #1 must match derivePick bit-for-bit`,
+    );
+  }
+
+  const numsOf = (p: import('./picks.ts').Pick) => ('nums' in p ? p.nums : []);
+
+  // Max 3D family: fixed prizes -> strictly 1 candidate
+  assert.equal(derivePickCandidates('max3d', '2026-11-10', opts).length, 1);
+  assert.equal(derivePickCandidates('max3dplus', '2026-11-10', opts).length, 1);
+  assert.equal(derivePickCandidates('max3dpro', '2026-11-10', opts).length, 1);
+
+  // Bingo18: 2 distinct bet tiers (Một số 56,9% + Hòa 10–11 56,3%)
+  const bingo = derivePickCandidates('bingo18', '2026-11-10#001', opts);
+  assert.equal(bingo.length, 2);
+  assert.ok('bet' in bingo[0].pick && bingo[0].pick.bet.type === 'one');
+  assert.ok(
+    'bet' in bingo[1].pick &&
+      bingo[1].pick.bet.type === 'size' &&
+      bingo[1].pick.bet.size === 'draw',
+  );
+
+  const { isPopular } = await import('./picks.ts');
+
+  // Power 6/55: up to 4 disjoint lines, extra lines each have >= 5 balls > 31, zero overlap across lines
+  const pwr = derivePickCandidates('power655', '2026-11-10', opts);
+  assert.equal(pwr.length, 4);
+  const pwrBalls = pwr.flatMap((c) => numsOf(c.pick));
+  assert.equal(new Set(pwrBalls).size, 24);
+  assert.ok(pwr.every((c) => !isPopular(numsOf(c.pick))));
+  assert.ok(
+    pwr.slice(1).every((c) => numsOf(c.pick).filter((n) => n > 31).length >= 5),
+  );
+  assert.equal(
+    derivePickCandidates('power655', '2026-11-10', {
+      ...opts,
+      avoidPopular: false,
+    }).length,
+    1,
+  );
+
+  // Mega 6/45: up to 3 disjoint lines (14 balls > 31 capacity), extra lines each have >= 4 balls > 31, zero overlap
+  const mega = derivePickCandidates('mega645', '2026-11-10', opts);
+  assert.ok(mega.length >= 2 && mega.length <= 3);
+  assert.ok(mega.every((c) => !isPopular(numsOf(c.pick))));
+  assert.ok(
+    mega
+      .slice(1)
+      .every((c) => numsOf(c.pick).filter((n) => n > 31).length >= 4),
+  );
+  const megaBalls = mega.flatMap((c) => numsOf(c.pick));
+  assert.equal(new Set(megaBalls).size, mega.length * 6);
+
+  // Lotto 5/35: dynamic count matches specials with ratio < 1.0 (here 3), disjoint 5-ball main sets
+  const lotto3 = derivePickCandidates('lotto535', '2026-11-10T21', opts);
+  assert.equal(lotto3.length, 3);
+  assert.deepEqual(
+    lotto3.map((c) => ('nums' in c.pick ? c.pick.special : undefined)),
+    [11, 12, 10],
+  );
+  const lottoMain = lotto3.flatMap((c) => numsOf(c.pick));
+  assert.equal(new Set(lottoMain).size, 15);
+
+  // Caps at 5 even if more specials passed, and ignores ratio >= 1.0
+  const lotto5 = derivePickCandidates('lotto535', '2026-11-10T21', {
+    ...opts,
+    special: 12,
+    specials: [
+      { special: 12, ratio: 0.7 },
+      { special: 11, ratio: 0.75 },
+      { special: 10, ratio: 0.8 },
+      { special: 9, ratio: 0.85 },
+      { special: 8, ratio: 0.9 },
+      { special: 7, ratio: 0.95 },
+      { special: 6, ratio: 1.05 },
+    ],
+  });
+  assert.equal(lotto5.length, 5);
+  const lotto5Main = lotto5.flatMap((c) => numsOf(c.pick));
+  assert.equal(new Set(lotto5Main).size, 25);
+});
+
+test('Free Mode (_mode: "free"): schedules all enabled game draws, honors optional smartFilter, and lifts budget ceiling', async () => {
+  const { isFreeMode, isSmartFilter, monthPlan, strategyOf } = await import(
+    './planner.ts'
+  );
+  const { myStats, planLink, readPlanLink, remainingBudget, validatePurchase } =
+    await import('./app.ts');
+
+  const freePlan = {
+    ...DEFAULT_PLAN,
+    _mode: 'free' as const,
+    _smartFilter: true,
+    lotto535: { on: true, target: null, splitTickets: 5 },
+    bingo18: { on: true, target: null },
+  };
+  assert.equal(isFreeMode({ plan: freePlan }), true);
+  assert.equal(isSmartFilter({ plan: freePlan }), true);
+  assert.equal(strategyOf(freePlan, 1_000_000), null);
+
+  const lottoOnlyFreeSettings = {
+    budget: 100_000,
+    buyTime: '17:30',
+    plan: {
+      power655: { on: false, target: null },
+      mega645: { on: false, target: null },
+      lotto535: { on: true, target: null, splitTickets: 5 },
+      max3d: { on: false, target: null },
+      max3dplus: { on: false, target: null },
+      max3dpro: { on: false, target: null },
+      bingo18: { on: false, target: null },
+      _mode: 'free' as const,
+      _smartFilter: true,
+    },
+  };
+
+  // Lotto 5/35 has 2 draws/day -> in Free Mode, both 13:00 and 21:00 slots in Nov 2026 are scheduled (60 slots)
+  const lowJpPlan = monthPlan(2026, 11, lottoOnlyFreeSettings, {
+    lotto535: { jackpot: 6_500_000_000 },
+  });
+  const lowSlots = lowJpPlan.games.lotto535?.slots ?? [];
+  assert.equal(lowSlots.length, 60);
+  assert.ok(
+    lowSlots.every((s) => s.released),
+    'smartFilter marks Lotto 5/35 < 12 tỷ as released ("Chưa đáng mua")',
+  );
+
+  // At >= 12 tỷ split evening draw on 2026-11-10, Lotto 5/35 21:00 becomes open (!released) with split lines
+  const splitJpPlan = monthPlan(2026, 11, lottoOnlyFreeSettings, {
+    lotto535: { jackpot: 12_500_000_000, split_date: '2026-11-10' },
+  });
+  const splitSlots = splitJpPlan.games.lotto535?.slots ?? [];
+  assert.ok(
+    splitSlots.some(
+      (s) => s.date === '2026-11-10' && s.ti === 1 && !s.released,
+    ),
+    '21:00 Split Draw opens when split_date matches',
+  );
+
+  // Free Mode lifts monthly budget ceiling & purchase warnings
+  const freeCtx = {
+    ...base,
+    settings: { ...base.settings, budget: 50_000, plan: freePlan },
+    tickets: [
+      {
+        id: 't1',
+        game: 'power655',
+        draw_key: '2026-11-10',
+        draw_date: '2026-11-10',
+        draw_ti: 0,
+        draw_id: 1422,
+        draw_at: '2026-11-10T11:00:00Z',
+        pick: { nums: [32, 33, 34, 35, 36, 37] },
+        method: 'm',
+        stake: 200_000,
+        fee: 0,
+        confirmed_at: '2026-11-10T09:00:00Z',
+        actual_won: null,
+      },
+    ],
+  } as any;
+  assert.equal(remainingBudget(freeCtx, '2026-11'), Number.POSITIVE_INFINITY);
+  assert.equal(validatePurchase(freeCtx, '2026-11', 500_000), null);
+  const nowNov = msFromVN('2026-11-11', 12, 0);
+  const { rows } = ledger(freeCtx, nowNov);
+  const stats = myStats(freeCtx, rows, nowNov);
+  assert.equal(stats.months[0]?.freeMode, true);
+
+  // Plan share URL round-trip preserves Free Mode & smartFilter
+  const qs = planLink(freeCtx.settings, null);
+  const parsed = readPlanLink(qs);
+  assert.ok(parsed);
+  assert.equal(parsed.plan._mode, 'free');
+  assert.equal(parsed.plan._smartFilter, true);
+});
+
+test('Single-player privacy, personal "Tên", and "Chưa đáng mua" override contracts hold across UI & SQL', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const mig = fs.readFileSync(
+    path.join(
+      root,
+      'supabase/migrations/20261112_single_player_and_free_mode.sql',
+    ),
+    'utf8',
+  );
+  assert.ok(
+    mig.includes('revoke execute on function public.vietlott_community'),
+  );
+  assert.ok(mig.includes('public.vietlott_feed'));
+  assert.ok(
+    mig.includes('drop index if exists public.vietlott_profiles_nickname_ci'),
+  );
+
+  const ketQua = fs.readFileSync(
+    path.join(root, 'app/ket-qua/page.tsx'),
+    'utf8',
+  );
+  assert.ok(
+    !ketQua.includes('<Wins'),
+    'Wins community feed removed from /ket-qua',
+  );
+  assert.ok(!ketQua.includes('Cả nhà trúng thưởng'));
+
+  const community = fs.readFileSync(
+    path.join(root, 'app/community.tsx'),
+    'utf8',
+  );
+  assert.ok(!community.includes('Cả nhà trúng thưởng'));
+
+  const thietLap = fs.readFileSync(
+    path.join(root, 'app/thiet-lap/page.tsx'),
+    'utf8',
+  );
+  assert.ok(thietLap.includes('share_wins: false'));
+  assert.ok(!thietLap.includes('Cả nhà trúng thưởng'));
+  assert.ok(!thietLap.includes('Biệt danh'));
+  assert.ok(thietLap.includes('Thông tin cá nhân'));
+  assert.ok(thietLap.includes('Tự do theo trò'));
+
+  const home = fs.readFileSync(path.join(root, 'app/page.tsx'), 'utf8');
+  assert.ok(home.includes('Chưa đáng mua'));
+  assert.ok(home.includes('Xem số / Vẫn mua'));
+  assert.ok(home.includes('mốc chia giải'));
+  assert.ok(home.includes('vượt mốc 12 tỷ'));
 });

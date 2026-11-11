@@ -206,7 +206,7 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
 }) => {
   await page.goto('/ket-qua');
   await expect(
-    page.getByText(/Tự động cập nhật mỗi 30 phút sau giờ quay/),
+    page.getByText(/Tự động cập nhật (ngay|mỗi 30 phút) sau giờ quay/),
   ).toBeVisible();
   const latest = page.locator('.latest .ball:not(.special)');
   await expect(latest.nth(5)).toBeVisible();
@@ -392,14 +392,18 @@ test('password recovery flow: displays UpdatePassword dialog and saves password'
 
 test('Chữ to is kept after a reload', async ({ page }) => {
   await page.goto('/');
-  const h1 = page.getByRole('heading', { level: 1 }),
-    before = await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize));
+  const h1 = page.locator('.hero h1');
+  await expect(h1).toBeVisible();
+  const before = await h1.evaluate((x) =>
+    parseFloat(getComputedStyle(x).fontSize),
+  );
   await page.getByRole('button', { name: 'Chữ to' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Chữ to' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await expect(h1).toBeVisible();
   expect(
     await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize)),
   ).toBeGreaterThan(before * 1.1);

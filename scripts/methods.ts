@@ -58,8 +58,16 @@ const methods = {
   bingo18: evalBingo(bingo18),
   computedAt: new Date().toISOString(),
 };
-const { market, special } = evalMarket({ power655, mega645, lotto535 });
-const signal = { ...signalOf(fam), lotto535: special };
+const { market, special, specials } = evalMarket({
+  power655,
+  mega645,
+  lotto535,
+});
+const signal = {
+  ...signalOf(fam),
+  lotto535: special,
+  lotto535Specials: specials,
+};
 console.log('market', JSON.stringify(market));
 for (const [g, r] of Object.entries(methods))
   if (typeof r === 'object')

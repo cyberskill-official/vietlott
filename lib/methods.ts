@@ -686,6 +686,7 @@ export function evalMarket(d: {
     .filter(([, v]) => v.length >= 30)
     .map(([n, v]) => ({ special: Number(n), ratio: med(v) }))
     .sort((a, b) => a.ratio - b.ratio);
+  const specials = pop.filter((x) => x.ratio < 1).slice(0, 5);
   const last = rets.slice(-6);
   return {
     market: {
@@ -695,5 +696,6 @@ export function evalMarket(d: {
       splitN: last.length,
     },
     special: pop[0] ?? null,
+    specials,
   };
 }

@@ -2,6 +2,11 @@ name: vietlott-rls
 # Weekly (Monday 09:05 ICT) and on demand: supabase/policy_test.sql against the live project, rolled back. Fails, so
 # GitHub emails you, when a check reads FAIL or the report is missing. Needs the secret SUPABASE_ACCESS_TOKEN.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/policy_test.sql'
   schedule:
     - cron: '5 2 * * 1'
   workflow_dispatch:
@@ -16,6 +21,11 @@ jobs:
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: '2.119.0'   # 'db query --linked' (Management API) is missing from the action's default version
+      - name: Apply idempotent SQL migration (20261112_single_player_and_free_mode)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        run: |
+          supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/migrations/20261112_single_player_and_free_mode.sql
       - name: RLS policy test
         env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
         run: |

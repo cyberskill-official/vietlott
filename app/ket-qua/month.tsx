@@ -3,7 +3,7 @@
 // month's budget, received, net, and the two running totals day by day. The crawler emails the same at the month's start.
 import { useState } from 'react';
 import { type Ctx, fmtMoney, type LedgerRow, monthRows } from '@/lib/app';
-import { settingsFor } from '@/lib/planner';
+import { isFreeMode, settingsFor } from '@/lib/planner';
 import { pad, vnParts } from '@/lib/schedule';
 import { Icon } from '../icons';
 
@@ -41,7 +41,9 @@ export function MonthReport({
   const spent = mine.reduce((a, r) => a + r.t.stake + (r.t.fee ?? 0), 0),
     got = mine.reduce((a, r) => a + r.got, 0),
     net = got - spent;
-  const budget = settingsFor(ctx.history, y, m, ctx.settings).budget;
+  const mSettings = settingsFor(ctx.history, y, m, ctx.settings);
+  const free = isFreeMode(mSettings);
+  const budget = mSettings.budget;
   const distinctDays = new Set(mine.map((r) => r.t.draw_date)).size;
   // running totals by day of the month, for the chart (only useful when >= 2 days have purchases)
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate(),
@@ -129,10 +131,14 @@ export function MonthReport({
           <li>
             <span className="meta">Đã chi</span>
             <b className="num">{fmtMoney(spent)}</b>
-            <span className={`meta${spent > budget ? ' error' : ''}`}>
-              / {fmtMoney(budget)}
-              {spent > budget ? ', vượt ngân sách' : ''}
-            </span>
+            {free ? (
+              <span className="meta">(Tự do theo trò)</span>
+            ) : (
+              <span className={`meta${spent > budget ? ' error' : ''}`}>
+                / {fmtMoney(budget)}
+                {spent > budget ? ', vượt ngân sách' : ''}
+              </span>
+            )}
           </li>
           <li>
             <span className="meta">Đã nhận</span>

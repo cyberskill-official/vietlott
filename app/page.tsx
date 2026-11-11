@@ -56,8 +56,10 @@ import type { GameCode } from '@/lib/picks';
 import {
   breakEven,
   gameJackpotEntry,
+  isFreeMode,
   isTelemetryStale,
   returnFloor,
+  settingsFor,
   suggestPlan,
 } from '@/lib/planner';
 import { afterTax } from '@/lib/prizes';
@@ -184,10 +186,116 @@ function PickTools({ row }: { row: Row }) {
   );
 }
 
+/** Expandable 1..5 candidate pick drawer: lets users inspect alternate distinct-edge lines, switch active pick in 1 tap, or select multiple lines to buy together. */
+function CandidatePicker({
+  row,
+  selIdx,
+  onSelect,
+  onOpenSheet,
+  primary,
+  disabled,
+  guest,
+}: {
+  row: Row;
+  selIdx: number;
+  onSelect: (idx: number) => void;
+  onOpenSheet?: (target: TicketSheetTarget) => void;
+  primary?: boolean;
+  disabled?: boolean;
+  guest?: boolean;
+}) {
+  const cands = row.candidates ?? [];
+  const [open, setOpen] = useState(false);
+  const [checked, setChecked] = useState<number[]>([0]);
+
+  if (cands.length <= 1) return null;
+
+  function toggleCheck(idx: number) {
+    setChecked((prev) =>
+      prev.includes(idx)
+        ? prev.filter((x) => x !== idx)
+        : [...prev, idx].sort((a, b) => a - b),
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="cand-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>
+          +{cands.length - 1} gợi ý {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && (
+        <section
+          className="cand-panel"
+          aria-label={`Các bộ số gợi ý cho ${GAMES[row.game].name}`}
+        >
+          <ul className="cand-list">
+            {cands.map((c, idx) => {
+              const isSel = selIdx === idx;
+              const isChecked = checked.includes(idx);
+              return (
+                <li key={idx} className={`cand-item${isSel ? ' is-sel' : ''}`}>
+                  {!guest && onOpenSheet && (
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      disabled={disabled}
+                      onChange={() => toggleCheck(idx)}
+                      aria-label={`Tích chọn mua dãy ${idx + 1}`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="cand-item__btn"
+                    aria-pressed={isSel}
+                    onClick={() => onSelect(idx)}
+                  >
+                    <span className="cand-item__idx num">#{idx + 1}</span>
+                    <Balls pick={c.pick} mini />
+                    <span className="meta cand-item__note">{c.note}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {!guest && onOpenSheet && checked.length >= 2 && (
+            <div className="cand-panel__foot">
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={disabled}
+                onClick={() =>
+                  onOpenSheet({
+                    kind: 'slot',
+                    row,
+                    primary,
+                    disabled,
+                    initialPicks: checked.map((i) => cands[i].pick),
+                  })
+                }
+              >
+                Mua {checked.length} dãy đã chọn (
+                {fmtMoney(checked.length * GAMES[row.game].stake)})
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
 /** Clean 1-tap purchase action row: default 1-tap "Tôi đã mua", app handoff ("Mở MoMo" / "Mở Vietlott SMS") with auto-copy, SMS 9969, and "Đổi số". */
 function QuickBuyBar({
   ctx,
   row,
+  baseRow,
   act,
   busy,
   disabled = false,
@@ -198,6 +306,7 @@ function QuickBuyBar({
 }: {
   ctx: Ctx;
   row: Row;
+  baseRow?: Row;
   act: Act;
   busy: boolean;
   disabled?: boolean;
@@ -334,7 +443,8 @@ function QuickBuyBar({
           onClick={() =>
             onOpenSheet({
               kind: 'slot',
-              row,
+              row: baseRow ?? row,
+              initialPick: pick,
               primary,
               disabled,
             })
@@ -380,6 +490,7 @@ export default function Plan() {
   const [sheetTarget, setSheetTarget] = useState<TicketSheetTarget | null>(
     null,
   );
+  const [selCand, setSelCand] = useState<Record<string, number>>({});
   const [, setActiveSlot] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [hideSteps, setHideSteps] = useState(false);
@@ -880,66 +991,95 @@ export default function Plan() {
             </div>
           </section>
         ) : next ? (
-          <section
-            className="next"
-            key={`${next.game}_${next.slot.key}`}
-            data-game={next.game}
-            aria-label="Vé cần mua tiếp theo"
-          >
-            <div className="next__info">
-              <div className="ticket__head">
-                <span className="game lg">{GAMES[next.game].name}</span>
-                <span className="next__t">
-                  quay {fmtTime(next.slot.drawAt)}{' '}
-                  {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}
-                  {next.game === 'bingo18' && next.slot.expectedId != null
-                    ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}`
-                    : ''}
-                </span>
-              </div>
-              <div className="pickrow">
-                <Balls pick={next.pick} />
-                <PickTools row={next} />
-              </div>
-              {nextBlocked && (
-                <p className="notice is-error" role="alert">
-                  <Icon name="alert" />
-                  <span>
-                    {nextConflict
-                      ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
-                      : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}{' '}
-                    <button
-                      className="linkish"
-                      type="button"
-                      onClick={() =>
-                        setSheetTarget({ kind: 'free', defaultGame: next.game })
+          (() => {
+            const nextSlotId = `${next.game}_${next.slot.key}`;
+            const nextCandIdx = selCand[nextSlotId] ?? 0;
+            const nextActiveCand = next.candidates?.[nextCandIdx];
+            const activeNext =
+              nextCandIdx > 0 && nextActiveCand
+                ? {
+                    ...next,
+                    pick: nextActiveCand.pick,
+                    method: nextActiveCand.note,
+                  }
+                : next;
+            return (
+              <section
+                className="next"
+                key={nextSlotId}
+                data-game={next.game}
+                aria-label="Vé cần mua tiếp theo"
+              >
+                <div className="next__info">
+                  <div className="ticket__head">
+                    <span className="game lg">{GAMES[next.game].name}</span>
+                    <span className="next__t">
+                      quay {fmtTime(next.slot.drawAt)}{' '}
+                      {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}
+                      {next.game === 'bingo18' && next.slot.expectedId != null
+                        ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="pickrow">
+                    <Balls pick={activeNext.pick} />
+                    <PickTools row={activeNext} />
+                    <CandidatePicker
+                      row={next}
+                      selIdx={nextCandIdx}
+                      onSelect={(idx) =>
+                        setSelCand((prev) => ({ ...prev, [nextSlotId]: idx }))
                       }
-                    >
-                      Đã mua ngoài đại lý / SMS? Ghi vé vào sổ →
-                    </button>
+                      onOpenSheet={setSheetTarget}
+                      primary
+                      disabled={nextBlocked}
+                    />
+                  </div>
+                  {nextBlocked && (
+                    <p className="notice is-error" role="alert">
+                      <Icon name="alert" />
+                      <span>
+                        {nextConflict
+                          ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
+                          : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}{' '}
+                        <button
+                          className="linkish"
+                          type="button"
+                          onClick={() =>
+                            setSheetTarget({
+                              kind: 'free',
+                              defaultGame: next.game,
+                            })
+                          }
+                        >
+                          Đã mua ngoài đại lý / SMS? Ghi vé vào sổ →
+                        </button>
+                      </span>
+                    </p>
+                  )}
+                  <QuickBuyBar
+                    ctx={effectiveCtx}
+                    row={activeNext}
+                    baseRow={next}
+                    act={act}
+                    busy={!!busy}
+                    disabled={nextBlocked}
+                    primary
+                    setActiveSlot={setActiveSlot}
+                    onOpenSheet={setSheetTarget}
+                    onStartHandoff={startHandoff}
+                  />
+                </div>
+                <div className="next__clock">
+                  <span className="next__l">
+                    Hạn mua {fmtTime(next.slot.closeAt)}, còn
                   </span>
-                </p>
-              )}
-              <QuickBuyBar
-                ctx={effectiveCtx}
-                row={next}
-                act={act}
-                busy={!!busy}
-                disabled={nextBlocked}
-                primary
-                setActiveSlot={setActiveSlot}
-                onOpenSheet={setSheetTarget}
-                onStartHandoff={startHandoff}
-              />
-            </div>
-            <div className="next__clock">
-              <span className="next__l">
-                Hạn mua {fmtTime(next.slot.closeAt)}, còn
-              </span>
-              <Clock target={next.slot.closeAt} big onExpire={reload} />
-            </div>
-            <Info row={next} />
-          </section>
+                  <Clock target={next.slot.closeAt} big onExpire={reload} />
+                </div>
+                <Info row={activeNext} />
+              </section>
+            );
+          })()
         ) : (
           rows.length > 0 && (
             <section className="next is-clear">
@@ -990,6 +1130,10 @@ export default function Plan() {
         heroSlotId={heroSlotId}
         nextBlocked={nextBlocked}
         pausedUntil={paused ? pausedUntil : null}
+        selCand={selCand}
+        onSelectCand={(slotId, idx) =>
+          setSelCand((prev) => ({ ...prev, [slotId]: idx }))
+        }
         setActiveSlot={setActiveSlot}
         onOpenSheet={setSheetTarget}
         onStartHandoff={startHandoff}
@@ -1451,14 +1595,17 @@ function BudgetStatusBar({
   m: number;
   ym: string;
 }) {
+  const [yy, mm] = ym.split('-').map(Number);
+  const mSettings = settingsFor(ctx.history, yy, mm, ctx.settings);
+  const free = isFreeMode(mSettings);
   const live = rows.filter((r) => r.ticket || !r.slot.released),
     bought = live.filter((r) => r.ticket);
   const spent = bought.reduce(
     (a, r) => a + r.ticket!.stake + (r.ticket!.fee ?? 0),
     0,
   );
-  const left = Math.max(0, ctx.settings.budget - spent);
-  const over = spent > ctx.settings.budget;
+  const left = Math.max(0, mSettings.budget - spent);
+  const over = !free && spent > mSettings.budget;
   const midMonthStart =
     ctx.settings.startDate?.startsWith(ym) &&
     ctx.settings.startDate.slice(8) > '01'
@@ -1470,15 +1617,27 @@ function BudgetStatusBar({
       <Link
         className={`budget-pill${over ? ' is-over' : ''}`}
         href="/so-ve"
-        aria-label={`Ngân sách tháng ${m}, mở Sổ vé`}
+        aria-label={
+          free
+            ? `Chế độ Tự do theo trò tháng ${m}, mở Sổ vé`
+            : `Ngân sách tháng ${m}, mở Sổ vé`
+        }
       >
-        <span>
-          Tháng {m}: còn <b className="num">{fmtMoney(left)}</b> · đã mua{' '}
-          <b className="num">
-            {bought.length}/{live.length}
-          </b>{' '}
-          vé
-        </span>
+        {free ? (
+          <span>
+            Chế độ Tự do: tháng {m} đã chi{' '}
+            <b className="num">{fmtMoney(spent)}</b> (
+            <b className="num">{bought.length}</b> vé)
+          </span>
+        ) : (
+          <span>
+            Tháng {m}: còn <b className="num">{fmtMoney(left)}</b> · đã mua{' '}
+            <b className="num">
+              {bought.length}/{live.length}
+            </b>{' '}
+            vé
+          </span>
+        )}
         <span className="budget-pill__go">Sổ vé →</span>
       </Link>
       {midMonthStart && (
@@ -1492,7 +1651,7 @@ function BudgetStatusBar({
           <Icon name="alert" />
           <span>
             Tháng này đã chi {fmtMoney(spent)}, vượt ngân sách{' '}
-            {fmtMoney(ctx.settings.budget)}. Nên dừng lại tới tháng sau.
+            {fmtMoney(mSettings.budget)}. Nên dừng lại tới tháng sau.
           </span>
         </p>
       )}
@@ -1628,6 +1787,8 @@ function Day({
   heroSlotId,
   nextBlocked,
   pausedUntil,
+  selCand,
+  onSelectCand,
   setActiveSlot,
   onOpenSheet,
   onStartHandoff,
@@ -1641,6 +1802,8 @@ function Day({
   heroSlotId?: string;
   nextBlocked?: boolean;
   pausedUntil: string | null;
+  selCand: Record<string, number>;
+  onSelectCand: (slotId: string, idx: number) => void;
   setActiveSlot?: (slotId: string) => void;
   onOpenSheet: (target: TicketSheetTarget) => void;
   onStartHandoff?: (h: PendingHandoff) => void;
@@ -1746,6 +1909,14 @@ function Day({
             closed = now >= r.slot.closeAt,
             t = r.ticket;
           const slotId = `${r.game}_${r.slot.key}`;
+          const candIdx = selCand[slotId] ?? 0;
+          const activeCand = r.candidates?.[candIdx];
+          const activeRow =
+            candIdx > 0 && activeCand
+              ? { ...r, pick: activeCand.pick, method: activeCand.note }
+              : r;
+          const rowDisabled =
+            heroSlotId === slotId ? Boolean(nextBlocked) : false;
           const slotCount = t
             ? ticketsForSlot(ctx.tickets, r.game, baseSlotKey(r.slot.key))
                 .length
@@ -1792,8 +1963,15 @@ function Day({
               </span>
               {st === 'open' || st === 'later' ? (
                 <div className="pickrow">
-                  <Balls pick={r.pick} mini />
-                  <PickTools row={r} />
+                  <Balls pick={activeRow.pick} mini />
+                  <PickTools row={activeRow} />
+                  <CandidatePicker
+                    row={r}
+                    selIdx={candIdx}
+                    onSelect={(idx) => onSelectCand(slotId, idx)}
+                    onOpenSheet={onOpenSheet}
+                    disabled={rowDisabled}
+                  />
                 </div>
               ) : (
                 <Balls pick={t?.pick ?? r.pick} mini />
@@ -1944,21 +2122,23 @@ function Day({
                   <>
                     <QuickBuyBar
                       ctx={ctx}
-                      row={r}
+                      row={activeRow}
+                      baseRow={r}
                       act={act}
                       busy={busy}
-                      disabled={heroSlotId === slotId ? nextBlocked : false}
+                      disabled={rowDisabled}
                       setActiveSlot={setActiveSlot}
                       onOpenSheet={onOpenSheet}
                       onStartHandoff={onStartHandoff}
                     />
-                    <HowTo row={r} />
+                    <HowTo row={activeRow} />
                   </>
                 ) : (
                   <Later>
                     <QuickBuyBar
                       ctx={ctx}
-                      row={r}
+                      row={activeRow}
+                      baseRow={r}
                       act={act}
                       busy={busy}
                       setActiveSlot={setActiveSlot}
@@ -1985,57 +2165,137 @@ function Day({
           </li>
         )}
         {skipped.map((r) => (
-          <Skip key={`${r.game}_${r.slot.key}`} ctx={ctx} r={r} />
+          <Skip
+            key={`${r.game}_${r.slot.key}`}
+            ctx={ctx}
+            r={r}
+            now={now}
+            busy={busy}
+            onOpenSheet={onOpenSheet}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-function Skip({ ctx, r }: { ctx: Ctx; r: Row }) {
+const LOTTO_SPLIT_THRESHOLD = 12_000_000_000;
+
+function Skip({
+  ctx,
+  r,
+  now,
+  busy,
+  onOpenSheet,
+}: {
+  ctx: Ctx;
+  r: Row;
+  now: number;
+  busy: boolean;
+  onOpenSheet: (target: TicketSheetTarget) => void;
+}) {
   const g = r.game,
     j = r.jackpots,
+    lottoCur = g === 'lotto535' ? (j?.lotto535?.jackpot ?? null) : null,
     cur =
       g === 'power655'
         ? j?.power655?.jackpot1
         : g === 'mega645'
           ? j?.mega645?.jackpot
           : null;
+  const effFloor = isFreeMode(ctx.settings)
+    ? Math.max(GAMES.bingo18.rtp, returnFloor(ctx.settings, j))
+    : returnFloor(ctx.settings, j);
   const need =
     (g === 'power655' || g === 'mega645') && cur
-      ? breakEven(g, j, returnFloor(ctx.settings, j))
+      ? breakEven(g, j, effFloor)
       : null;
+  const open = now < r.slot.closeAt;
+  const tooOld = r.slot.drawAt <= now - 30 * 86400_000;
+
   return (
     <li data-game={g} className="dayrow is-skip">
       <span className="game">{GAMES[g].name}</span>
       <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}</span>
       <span className="dayrow__why">
-        {cur && need ? (
-          <span className="meter">
-            <span className="meter__l">
-              <span>
-                Jackpot đang <b className="num">{fmtTy(cur)}</b>
+        {g === 'lotto535' ? (
+          <>
+            {lottoCur != null && lottoCur > 0 ? (
+              <span className="meter">
+                <span className="meter__l">
+                  <span>
+                    Jackpot đang <b className="num">{fmtTy(lottoCur)}</b>
+                  </span>
+                  <span>
+                    mốc chia giải <b className="num">12 tỷ</b>
+                  </span>
+                </span>
+                <span className="meter__b" aria-hidden="true">
+                  <i
+                    style={
+                      {
+                        '--w': Math.min(1, lottoCur / LOTTO_SPLIT_THRESHOLD),
+                      } as React.CSSProperties
+                    }
+                  />
+                </span>
               </span>
-              <span>
-                cần khoảng <b className="num">{fmtTy(need)}</b>
+            ) : null}
+            <span>
+              Kỳ thường chỉ hoàn trả khoảng {per10k(r.rtp)}/10k — để dành vốn
+              chờ kỳ 21:00 Chia giải (vượt mốc 12 tỷ không ai trúng Độc đắc,
+              hoàn trả ~10.000 đ/10k).
+            </span>
+          </>
+        ) : (
+          <>
+            {cur && need ? (
+              <span className="meter">
+                <span className="meter__l">
+                  <span>
+                    Jackpot đang <b className="num">{fmtTy(cur)}</b>
+                  </span>
+                  <span>
+                    cần khoảng <b className="num">{fmtTy(need)}</b>
+                  </span>
+                </span>
+                <span className="meter__b" aria-hidden="true">
+                  <i
+                    style={
+                      { '--w': Math.min(1, cur / need) } as React.CSSProperties
+                    }
+                  />
+                </span>
               </span>
+            ) : null}
+            <span>
+              {cur && need ? 'Bỏ' : 'Jackpot còn nhỏ: bỏ'} 10.000 đ chỉ nhận lại
+              khoảng {per10k(r.rtp)}, chưa đáng mua.
             </span>
-            <span className="meter__b" aria-hidden="true">
-              <i
-                style={
-                  { '--w': Math.min(1, cur / need) } as React.CSSProperties
-                }
-              />
-            </span>
-          </span>
-        ) : null}
-        <span>
-          {cur && need ? 'Bỏ' : 'Jackpot còn nhỏ: bỏ'} 10.000 đ chỉ nhận lại
-          khoảng {per10k(r.rtp)}, chưa đáng mua.
-        </span>
+          </>
+        )}
       </span>
       <span className="dayrow__act">
-        <span className="status off">Không mua</span>
+        <span className="status off">Chưa đáng mua</span>
+        {open ? (
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick={() => onOpenSheet({ kind: 'slot', row: r })}
+          >
+            Xem số / Vẫn mua
+          </button>
+        ) : !tooOld ? (
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick={() => onOpenSheet({ kind: 'slot', row: r, late: true })}
+          >
+            Ghi bù
+          </button>
+        ) : null}
       </span>
     </li>
   );
@@ -2279,7 +2539,7 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
               Dùng thử lập kế hoạch
             </Link>
             <button className="btn ghost" type="button" onClick={openAuth}>
-              Đăng nhập
+              Tạo tài khoản / Lưu vé
             </button>
           </div>
         </div>
@@ -2322,6 +2582,7 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
 
 function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
   const [budget, setBudget] = useState(500_000);
+  const [selCand, setSelCand] = useState<Record<string, number>>({});
   const p = vnParts(now);
   const sampleCtx = useMemo<Ctx>(
     () => ({
@@ -2371,20 +2632,33 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
       </p>
       {sample.length > 0 ? (
         <ul className="guest-preview__list">
-          {sample.map((r) => (
-            <li
-              key={`${r.game}_${r.slot.key}`}
-              data-game={r.game}
-              className="guest-preview__row"
-            >
-              <span className="game">{GAMES[r.game].name}</span>
-              <span className="dayrow__t num">
-                {fmtTime(r.slot.drawAt)}{' '}
-                {dayLabel(vnDate(r.slot.drawAt), now).toLowerCase()}
-              </span>
-              <Balls pick={r.pick} mini />
-            </li>
-          ))}
+          {sample.map((r) => {
+            const slotId = `${r.game}_${r.slot.key}`;
+            const candIdx = selCand[slotId] ?? 0;
+            const activePick = r.candidates?.[candIdx]?.pick ?? r.pick;
+            return (
+              <li
+                key={slotId}
+                data-game={r.game}
+                className="guest-preview__row"
+              >
+                <span className="game">{GAMES[r.game].name}</span>
+                <span className="dayrow__t num">
+                  {fmtTime(r.slot.drawAt)}{' '}
+                  {dayLabel(vnDate(r.slot.drawAt), now).toLowerCase()}
+                </span>
+                <Balls pick={activePick} mini />
+                <CandidatePicker
+                  row={r}
+                  selIdx={candIdx}
+                  onSelect={(idx) =>
+                    setSelCand((prev) => ({ ...prev, [slotId]: idx }))
+                  }
+                  guest
+                />
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="meta">

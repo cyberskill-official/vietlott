@@ -60,10 +60,21 @@ begin
   -- back to the owner: the stranger's ticket must be invisible
   perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', true, 'role', 'authenticated')::text, true);
   select count(*) into n from vietlott_tickets where id = 't_other'; rep := rep || E'\n17 owner sees stranger ticket: ' || case when n = 0 then 'none (OK)' else 'FAIL' end;
-  -- community aggregates, as the stranger
+  -- single-player privacy: cross-user RPCs are blocked and duplicate personal names ("Tên") do not collide
+  perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', true, 'role', 'authenticated')::text, true);
+  insert into vietlott_profiles (owner, nickname, share_wins) values (owner_id, 'Minh', false)
+    on conflict (owner) do update set nickname = excluded.nickname, share_wins = false;
   perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
-  ok := (select ((c ->> 'players')::int >= 3) = (c ->> 'spent_total' is not null) from (select vietlott_community(current_date) c) x);
-  rep := rep || E'\n18 money totals hidden below 3 players, shown from 3: ' || case when ok then 'OK' else 'FAIL' end;
+  insert into vietlott_profiles (owner, nickname, share_wins) values (other_id, 'Minh', false)
+    on conflict (owner) do update set nickname = excluded.nickname, share_wins = false;
+  begin
+    perform vietlott_community(current_date);
+    rep := rep || E'\n18a stranger calls vietlott_community: FAIL (accepted)';
+  exception when others then rep := rep || E'\n18a stranger calls vietlott_community: refused (' || sqlerrm || ')'; end;
+  begin
+    perform vietlott_feed(10);
+    rep := rep || E'\n18b stranger calls vietlott_feed: FAIL (accepted)';
+  exception when others then rep := rep || E'\n18b stranger calls vietlott_feed: refused (' || sqlerrm || ')'; end;
   -- Xóa tài khoản: the stranger deletes their own account; their rows and Auth user go, the owner's stay
   perform set_config('request.jwt.claims', json_build_object('sub', other_id, 'email', 'stranger@example.com', 'role', 'authenticated')::text, true);
   perform vietlott_delete_me();

@@ -597,3 +597,14 @@ do $$ begin
   end if;
 end $$;
 
+-- ==== Chế độ cá nhân riêng tư & Tên hiển thị (applied 2026-11-12) ====
+-- Revoke cross-user community/feed RPCs and allow non-unique personal display names ("Tên", 1..50 chars).
+revoke execute on function public.vietlott_community(date), public.vietlott_feed(int) from public, anon, authenticated;
+drop index if exists public.vietlott_profiles_nickname_ci;
+alter table public.vietlott_profiles drop constraint if exists vietlott_profiles_nickname_check;
+alter table public.vietlott_profiles drop constraint if exists vietlott_profiles_name_len;
+alter table public.vietlott_profiles
+  add constraint vietlott_profiles_name_len
+  check (nickname is null or char_length(btrim(nickname)) between 1 and 50);
+update public.vietlott_profiles set share_wins = false where share_wins is true;
+

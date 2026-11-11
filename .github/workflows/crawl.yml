@@ -1,5 +1,10 @@
 name: vietlott-crawl
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/methods.ts'
+      - 'lib/methods.ts'
   schedule:
     - cron: '2 6 * * *'     # 13:02 ICT — right after Lotto 5/35 13:00 & midday Bingo18 (--watch polls until verified)
     - cron: '2 11 * * *'    # 18:02 ICT — right after 18:00 Power/Mega/Max3D/Pro draws (--watch polls until verified)
