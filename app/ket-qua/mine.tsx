@@ -1,6 +1,6 @@
 'use client';
 // "Vé của tôi" on Kết quả (was the Sổ vé tab): every ticket bought, its result and what it paid; planned draws not bought.
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { GAMES, dataGameOf } from '@/lib/schedule';
 import { Balls, ResultBalls, hitsOf } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
@@ -10,6 +10,7 @@ import { MyStats } from './stats';
 import { YearCard } from './year';
 import type { Pick, GameCode } from '@/lib/picks';
 import { fmtId, hasResult, resultOf, fmtMoney, fmtVN, ledger, supabase, filterTickets, type Ctx, type DataGame, type LedgerRow, type TicketStatusFilter } from '@/lib/app';
+import { focusElement } from '@/lib/focus';
 
 const PAGE_SIZE = 20;
 const TICKET_GAMES: GameCode[] = ['power655', 'mega645', 'lotto535', 'max3d', 'max3dplus', 'max3dpro', 'bingo18'];
@@ -217,6 +218,16 @@ function badge(status: Parameters<typeof resultOf>[0], label: string | null) {
  *  input for the amount actually received. unknown: no amount could be computed (a jackpot whose payout is not published). */
 function Received({ id, got, actual, unknown, onSaved }: { id: string; got: number; actual: number | null; unknown: boolean; onSaved: () => void }) {
   const [edit, setEdit] = useState(false); const [v, setV] = useState(actual == null ? '' : String(actual)); const [err, setErr] = useState('');
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const wasEditingRef = useRef(false);
+
+  useEffect(() => {
+    if (wasEditingRef.current && !edit) {
+      focusElement(triggerRef.current);
+    }
+    wasEditingRef.current = edit;
+  }, [edit]);
+
   async function save() {
     const next = v.trim() === '' ? null : Math.round(Number(v.replace(/[.\s]/g, '')));
     if (next != null && (Number.isNaN(next) || next < 0)) return setErr('Số tiền không hợp lệ.');
@@ -231,6 +242,6 @@ function Received({ id, got, actual, unknown, onSaved }: { id: string; got: numb
       {err && <span className="error">{err}</span>}
     </span>
   );
-  if (unknown && actual == null) return <button className="btn ghost sm" type="button" onClick={(e) => { e.stopPropagation(); setEdit(true); }}>Nhập số tiền nhận</button>;
-  return <span className="received"><span className={`num nowrap${got > 0 ? ' pos tk__won' : ''}`}>{got > 0 ? `+${fmtMoney(got)}` : fmtMoney(got)}</span>{(got > 0 || actual != null) && <button className="linkish" type="button" onClick={(e) => { e.stopPropagation(); setEdit(true); }}>Sửa</button>}</span>;
+  if (unknown && actual == null) return <button ref={triggerRef} className="btn ghost sm" type="button" onClick={(e) => { e.stopPropagation(); setEdit(true); }}>Nhập số tiền nhận</button>;
+  return <span className="received"><span className={`num nowrap${got > 0 ? ' pos tk__won' : ''}`}>{got > 0 ? `+${fmtMoney(got)}` : fmtMoney(got)}</span>{(got > 0 || actual != null) && <button ref={triggerRef} className="linkish" type="button" onClick={(e) => { e.stopPropagation(); setEdit(true); }}>Sửa</button>}</span>;
 }

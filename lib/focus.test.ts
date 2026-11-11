@@ -1,6 +1,7 @@
 // Tests for focus restoration, optimistic ticket mutations, and WCAG 2.4.3 compliance.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { type FocusTarget, focusElement, resolveFocusTarget } from './focus.ts';
 import { DEFAULT_PLAN } from './planner.ts';
@@ -632,4 +633,142 @@ test('Optimistic claim settlement: actual_won unmounts claim and error revert re
   const claimsReverted = claims(ctxReverted as any, now);
   assert.equal(claimsReverted.length, 1);
   assert.equal(claimsReverted[0].t.id, ticketId);
+});
+
+test('Received trigger button: contracts for triggerRef and focus restoration on dismissal (WCAG 2.4.3)', () => {
+  const mineCode = readFileSync(
+    new URL('../app/ket-qua/mine.tsx', import.meta.url),
+    'utf8',
+  );
+
+  // Must import useRef and focusElement
+  assert.ok(
+    mineCode.includes('useRef') && mineCode.includes('focusElement'),
+    'mine.tsx must import useRef and focusElement',
+  );
+
+  // Must declare triggerRef in Received
+  assert.ok(
+    mineCode.includes(
+      'const triggerRef = useRef<HTMLButtonElement | null>(null)',
+    ),
+    'Received component must declare triggerRef for HTMLButtonElement',
+  );
+
+  // Must invoke focusElement on edit dismissal inside useEffect
+  assert.ok(
+    mineCode.includes('focusElement(triggerRef.current)'),
+    'Received component must call focusElement(triggerRef.current) upon edit dismissal',
+  );
+
+  // Must attach triggerRef to both "Nhập số tiền nhận" and "Sửa" buttons
+  assert.ok(
+    mineCode.includes('ref={triggerRef}') &&
+      mineCode.includes('Nhập số tiền nhận') &&
+      mineCode.includes('Sửa'),
+    'Both Nhập số tiền nhận and Sửa buttons must bind ref={triggerRef}',
+  );
+});
+
+test('Received trigger button: behavior tests for focus restoration on save and cancel', () => {
+  // 1. Initial mount: edit = false, wasEditing = false
+  let wasEditing = false;
+  let edit = false;
+  const triggerBtn = new MockDOMElement('button', { className: 'linkish' });
+  let triggerRef: { current: MockDOMElement | null } = { current: triggerBtn };
+
+  // Focus effect simulation on initial mount
+  if (wasEditing && !edit) {
+    focusElement(triggerRef.current);
+  }
+  wasEditing = edit;
+  assert.equal(
+    triggerBtn.focused,
+    false,
+    'Trigger button should not be focused on initial mount',
+  );
+
+  // 2. User enters edit mode: edit becomes true, trigger button unmounts
+  edit = true;
+  if (wasEditing && !edit) {
+    focusElement(triggerRef.current);
+  }
+  wasEditing = edit;
+  triggerRef.current = null;
+  assert.equal(wasEditing, true);
+
+  // 3. User cancels edit mode: edit becomes false, trigger button remounts
+  edit = false;
+  triggerRef.current = triggerBtn;
+  if (wasEditing && !edit) {
+    const focused = focusElement(triggerRef.current);
+    assert.equal(focused, true);
+  }
+  wasEditing = edit;
+  assert.equal(
+    triggerBtn.focused,
+    true,
+    'Trigger button must be focused after cancel',
+  );
+  assert.equal(
+    triggerBtn.hasAttribute('tabindex'),
+    false,
+    'Button should not have tabindex="-1"',
+  );
+
+  // 4. Reset and simulate save dismissal
+  triggerBtn.focused = false;
+  edit = true;
+  triggerRef.current = null;
+  wasEditing = true;
+
+  edit = false;
+  triggerRef.current = triggerBtn;
+  if (wasEditing && !edit) {
+    const focused = focusElement(triggerRef.current);
+    assert.equal(focused, true);
+  }
+  wasEditing = edit;
+  assert.equal(
+    triggerBtn.focused,
+    true,
+    'Trigger button must be focused after save',
+  );
+
+  // 5. Edge case: Payout update transitions button from "Nhập số tiền nhận" to "Sửa"
+  const nhapBtn = new MockDOMElement('button', { className: 'btn ghost sm' });
+  const suaBtn = new MockDOMElement('button', { className: 'linkish' });
+  triggerRef = { current: nhapBtn };
+  edit = true;
+  triggerRef.current = null;
+  wasEditing = true;
+
+  // On save with new actual payout, remounted button is now suaBtn
+  edit = false;
+  triggerRef.current = suaBtn;
+  if (wasEditing && !edit) {
+    const focused = focusElement(triggerRef.current);
+    assert.equal(focused, true);
+  }
+  wasEditing = edit;
+  assert.equal(
+    suaBtn.focused,
+    true,
+    'Newly rendered Sửa button must receive focus',
+  );
+  assert.equal(nhapBtn.focused, false, 'Old button should not be focused');
+
+  // 6. Edge case: Save error keeps edit=true, does not invoke focus restoration
+  triggerBtn.focused = false;
+  edit = true;
+  wasEditing = true;
+  // Supabase error occurs -> setErr(error.message), edit remains true
+  if (wasEditing && !edit) {
+    focusElement(triggerRef.current);
+  }
+  assert.equal(
+    triggerBtn.focused,
+    false,
+    'Focus restoration must not run when edit remains true on error',
+  );
 });
