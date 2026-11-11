@@ -222,6 +222,7 @@ function BuyForm({
   row,
   act,
   busy,
+  disabled = false,
   primary,
   setActiveSlot,
 }: {
@@ -229,6 +230,7 @@ function BuyForm({
   row: Row;
   act: Act;
   busy: boolean;
+  disabled?: boolean;
   primary?: boolean;
   setActiveSlot?: (slotId: string) => void;
 }) {
@@ -256,6 +258,7 @@ function BuyForm({
     : '';
   const handoff = getAppHandoff(game, momo);
   function submit() {
+    if (disabled) return;
     if (budgetExceeded) return setBad(budgetMsg);
     let p: Pick = pick,
       m = method;
@@ -310,27 +313,42 @@ function BuyForm({
         <button
           className={primary ? 'btn' : 'btn ghost'}
           type="button"
-          disabled={busy || budgetExceeded}
+          disabled={busy || budgetExceeded || disabled}
           onClick={submit}
         >
           Tôi đã mua
         </button>
-        <a
-          className="btn ghost sm app-handoff"
-          href={handoff.deepLink}
-          data-fallback={handoff.fallbackUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) =>
-            handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl)
-          }
-          aria-label={`Mở ứng dụng ${handoff.appName}`}
-        >
-          <Icon name="external" />
-          <span>
-            {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
-          </span>
-        </a>
+        {disabled ? (
+          <button
+            className="btn ghost sm app-handoff"
+            type="button"
+            disabled
+            aria-disabled="true"
+            aria-label={`Mở ứng dụng ${handoff.appName}`}
+          >
+            <Icon name="external" />
+            <span>
+              {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
+            </span>
+          </button>
+        ) : (
+          <a
+            className="btn ghost sm app-handoff"
+            href={handoff.deepLink}
+            data-fallback={handoff.fallbackUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) =>
+              handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl)
+            }
+            aria-label={`Mở ứng dụng ${handoff.appName}`}
+          >
+            <Icon name="external" />
+            <span>
+              {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
+            </span>
+          </a>
+        )}
         <span className="buy__sum">
           <span className="num">{fmtMoney(stake + paidFee)}</span>
           <span className="meta">
@@ -520,12 +538,33 @@ export default function Plan() {
     !effectiveCtx.lastSync ||
     now - Date.parse(effectiveCtx.lastSync) > 36 * 3600_000;
   const curJk = jackpotsAt(effectiveCtx)(now);
+  const conflictJackpots = (
+    ['power655', 'mega645', 'lotto535'] as GameCode[]
+  ).filter((g) => {
+    const entry = gameJackpotEntry(g, curJk);
+    return entry?.status === 'conflict';
+  });
   const staleJackpots = (
     ['power655', 'mega645', 'lotto535'] as GameCode[]
   ).filter((g) => {
     const entry = gameJackpotEntry(g, curJk);
-    return entry && isTelemetryStale(entry, 36, now);
+    return (
+      entry && isTelemetryStale(entry, 12, now) && entry.status !== 'conflict'
+    );
   });
+  const isJackpotGame = (g: GameCode) =>
+    g === 'power655' || g === 'mega645' || g === 'lotto535';
+  const nextIsJackpot = next ? isJackpotGame(next.game) : false;
+  const nextEntry =
+    next && nextIsJackpot ? gameJackpotEntry(next.game, curJk) : null;
+  const nextConflict = nextIsJackpot && nextEntry?.status === 'conflict';
+  const nextStale =
+    nextIsJackpot &&
+    (!nextEntry ||
+      !nextEntry.fetched_at ||
+      isNaN(Date.parse(nextEntry.fetched_at)) ||
+      isTelemetryStale(nextEntry, 12, now));
+  const nextBlocked = nextIsJackpot && (nextConflict || nextStale);
   async function act(
     id: string,
     f: () => Promise<void>,
@@ -589,6 +628,16 @@ export default function Plan() {
           </span>
         </p>
       )}
+      {conflictJackpots.length > 0 && (
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>
+            Số liệu jackpot (
+            {conflictJackpots.map((g) => GAMES[g].name).join(', ')}) đang có sai
+            lệch giữa các nguồn.
+          </span>
+        </p>
+      )}
       {!stale && staleJackpots.length > 0 && (
         <p className="notice" role="status">
           <Icon name="clock" />
@@ -645,11 +694,22 @@ export default function Plan() {
               <Balls pick={next.pick} />
               <PickTools row={next} />
             </div>
+            {nextBlocked && (
+              <p className="notice is-error" role="alert">
+                <Icon name="alert" />
+                <span>
+                  {nextConflict
+                    ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
+                    : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}
+                </span>
+              </p>
+            )}
             <BuyForm
               ctx={effectiveCtx}
               row={next}
               act={act}
               busy={!!busy}
+              disabled={nextBlocked}
               primary
               setActiveSlot={setActiveSlot}
             />
