@@ -12,10 +12,10 @@ import { GoogleG, Icon } from './icons';
 import ThemeToggle, { TextSize } from './theme';
 
 const TABS = [
-  ['/', 'Lịch chơi', 'today'],
+  ['/', 'Hôm nay', 'today'],
+  ['/so-ve', 'Sổ vé', 'book'],
   ['/ket-qua', 'Kết quả', 'results'],
-  ['/phuong-phap', 'Phương pháp', 'method'],
-  ['/thiet-lap', 'Thiết lập', 'settings'],
+  ['/thiet-lap', 'Kế hoạch', 'sliders'],
 ] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -118,13 +118,23 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </Link>
         <div className="topbar__user">
           {session && (
-            <Link
-              className="topbar__email"
-              href="/thiet-lap#account-h"
-              title={`Tài khoản: ${session.user.email}`}
-            >
-              {session.user.email}
-            </Link>
+            <>
+              <Link
+                className="topbar__email"
+                href="/thiet-lap#account-h"
+                title={`Tài khoản: ${session.user.email}`}
+              >
+                {session.user.email}
+              </Link>
+              <Link
+                className="iconbtn sm topbar__acct"
+                href="/thiet-lap#account-h"
+                aria-label="Tài khoản"
+                title={`Tài khoản: ${session.user.email}`}
+              >
+                <Icon name="user" />
+              </Link>
+            </>
           )}
           {session ? (
             <button

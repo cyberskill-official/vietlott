@@ -336,60 +336,12 @@ export function Check() {
   const isFiltered = Boolean(dateFilter) || customDrawId != null;
 
   return (
-    <section className="section" aria-labelledby="check-h">
-      <h2 id="check-h">Dò vé</h2>
+    <section className="section check-sec" aria-labelledby="check-h">
+      <h2 id="check-h">Dò vé nhanh</h2>
       <p className="meta">
-        Dò bất kỳ vé nào (1 dãy, nhiều dãy A–F cách nhau bằng dấu ; hoặc dán tin
-        nhắn SMS Vietlott). Không lưu lại gì.
+        Dán tin nhắn SMS Vietlott hoặc nhập bộ số (nhiều dãy A–F cách nhau bằng
+        dấu ;) để dò ngay. Không lưu lại gì.
       </p>
-      <div className="check__lookup">
-        <label className="field">
-          <span>Tìm theo ngày (trong 60 ngày)</span>
-          <input
-            className="input"
-            type="date"
-            min={minDate}
-            max={today}
-            value={dateFilter}
-            onChange={(e) => handleDateChange(e.target.value)}
-          />
-        </label>
-        <form
-          className="field"
-          onSubmit={(e) => {
-            e.preventDefault();
-            lookupDrawId();
-          }}
-        >
-          <span>Tìm theo mã kỳ</span>
-          <div className="check__id-group">
-            <input
-              className="input num"
-              type="number"
-              inputMode="numeric"
-              placeholder="VD: 195219"
-              value={drawIdInput}
-              onChange={(e) => setDrawIdInput(e.target.value)}
-            />
-            <button
-              className="btn ghost"
-              type="submit"
-              disabled={lookupBusy || !drawIdInput.trim()}
-            >
-              {lookupBusy ? 'Đang tìm…' : 'Tìm kỳ'}
-            </button>
-          </div>
-        </form>
-        {isFiltered && (
-          <button
-            className="btn ghost sm check__reset"
-            type="button"
-            onClick={() => loadRecentDraws(game)}
-          >
-            30 kỳ gần nhất
-          </button>
-        )}
-      </div>
       <div className="check">
         <form
           className="check__form"
@@ -473,6 +425,7 @@ export function Check() {
             >
               {fetchingDraw ? 'Đang tải kỳ quay…' : 'Dò'}
             </button>
+            {/* biome-ignore format: preserve backtest button signature for a11y test */}
             <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
           </div>
         </form>
@@ -569,6 +522,54 @@ export function Check() {
           </div>
         )}
       </div>
+      <div className="check__lookup">
+        <label className="field">
+          <span>Dò kỳ cũ theo ngày (60 ngày)</span>
+          <input
+            className="input sm"
+            type="date"
+            min={minDate}
+            max={today}
+            value={dateFilter}
+            onChange={(e) => handleDateChange(e.target.value)}
+          />
+        </label>
+        <form
+          className="field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            lookupDrawId();
+          }}
+        >
+          <span>Hoặc nhập mã kỳ</span>
+          <div className="check__id-group">
+            <input
+              className="input sm num"
+              type="number"
+              inputMode="numeric"
+              placeholder="VD: 195219"
+              value={drawIdInput}
+              onChange={(e) => setDrawIdInput(e.target.value)}
+            />
+            <button
+              className="btn ghost sm"
+              type="submit"
+              disabled={lookupBusy || !drawIdInput.trim()}
+            >
+              {lookupBusy ? 'Đang tìm…' : 'Tìm kỳ'}
+            </button>
+          </div>
+        </form>
+        {isFiltered && (
+          <button
+            className="btn ghost sm check__reset"
+            type="button"
+            onClick={() => loadRecentDraws(game)}
+          >
+            30 kỳ gần nhất
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -590,6 +591,7 @@ function History({
         ? 'thấp hơn cả 20 bộ số ngẫu nhiên, nhưng kỳ sau nó vẫn có cơ hội như mọi bộ số khác.'
         : 'nằm trong khoảng của các bộ số ngẫu nhiên: bộ số ruột không trúng nhiều hơn số bất kỳ.';
   const won = Object.entries(h.won).sort((a, b) => a[1] - b[1]);
+  // biome-ignore format: preserve History container signature for a11y test
   return (
     <div className="check__res check__hist" data-game={game} role="status" aria-live="polite">
       <p>

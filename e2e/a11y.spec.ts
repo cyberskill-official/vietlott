@@ -493,7 +493,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     });
 
     try {
-      await page.goto('/ket-qua');
+      await page.goto('/so-ve');
 
       // Open "Thống kê của tôi" section
       const statsDetails = page.locator('details.stats');
@@ -746,6 +746,11 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
 
 test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, SC 2.4.6)', () => {
   const routes = [
+    {
+      path: '/so-ve',
+      expectedHeading: 'Sổ vé của tôi',
+      name: 'Tickets Ledger',
+    },
     { path: '/ket-qua', expectedHeading: 'Kết quả xổ số', name: 'Results' },
     {
       path: '/phuong-phap',
@@ -783,7 +788,7 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     });
   }
 
-  test('Authenticated home view renders visible level-one heading "Lịch chơi" and has zero axe page-has-heading-one violations', async ({
+  test('Authenticated home view renders visible level-one heading "Hôm nay" and has zero axe page-has-heading-one violations', async ({
     page,
   }) => {
     const mockUser = {
@@ -869,7 +874,7 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     await page.waitForLoadState('networkidle');
 
     const h1 = page.getByRole('heading', { level: 1 });
-    await expect(h1).toHaveText('Lịch chơi', { timeout: 15_000 });
+    await expect(h1).toHaveText('Hôm nay', { timeout: 15_000 });
     await expect(h1).toBeVisible();
 
     const accessibilityScanResults = await new AxeBuilder({ page })

@@ -145,7 +145,7 @@ test.describe('Telemetry staleness and conflict recommendation guardrails', () =
     await page.waitForLoadState('networkidle');
 
     const h1 = page.getByRole('heading', { level: 1 });
-    await expect(h1).toHaveText('Lịch chơi', { timeout: 15_000 });
+    await expect(h1).toHaveText('Hôm nay', { timeout: 15_000 });
 
     // Informational alert banners should be visible
     const conflictNotice = page.locator('p.notice.is-error[role="alert"]', {

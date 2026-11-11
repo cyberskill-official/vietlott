@@ -33,6 +33,7 @@ test.beforeEach(async ({ page }) => {
 
 for (const [path, text] of [
   ['/', 'Chơi Vietlott có kế hoạch'],
+  ['/so-ve', 'Sổ vé của tôi'],
   ['/ket-qua', 'Kết quả các kỳ quay'],
   ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
   ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],

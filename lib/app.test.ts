@@ -2473,32 +2473,75 @@ test('supabase/schema.sql and late_tickets migration are idempotent on re-runs',
   assert.match(migration, /create or replace function public\.vietlott_feed/i);
 });
 
-test('UI/UX v4 contracts across shell, home, settings, methods, and secondary pages', async () => {
+test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, Kết quả, and Kế hoạch', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
   const read = (p: string) => fs.readFileSync(path.resolve(p), 'utf-8');
 
   const shell = read('app/shell.tsx');
+  assert.ok(
+    shell.includes("['/so-ve', 'Sổ vé'") &&
+      shell.includes("['/', 'Hôm nay'") &&
+      shell.includes("['/thiet-lap', 'Kế hoạch'") &&
+      !shell.includes("['/phuong-phap', 'Phương pháp'"),
+  );
   assert.ok(shell.includes('auth__tabs') && shell.includes('Tạo tài khoản'));
   assert.ok(shell.includes('Mật khẩu nhập lại chưa khớp.'));
   assert.ok(shell.includes('Hiện mật khẩu') && shell.includes('Ẩn mật khẩu'));
-  assert.ok(shell.includes('href="/thiet-lap#account-h"'));
+  assert.ok(
+    shell.includes('topbar__acct') &&
+      shell.includes('href="/thiet-lap#account-h"'),
+  );
+
+  const sheet = read('app/ticket-sheet.tsx');
+  assert.ok(
+    sheet.includes('export function TicketSheet') &&
+      sheet.includes('Ghi vé đã mua / Dán SMS') &&
+      sheet.includes('NumberGrid'),
+  );
+
+  const ledger = read('app/so-ve/page.tsx');
+  assert.ok(
+    ledger.includes('<h1>Sổ vé của tôi</h1>') && ledger.includes('<MyTickets'),
+  );
 
   const home = read('app/page.tsx');
-  assert.ok(!home.includes('Mua ở ô trên cùng'));
+  assert.ok(home.includes('<h1>Hôm nay</h1>'));
+  assert.ok(
+    home.includes('BudgetStatusBar') &&
+      home.includes('date-bar') &&
+      home.includes('heroSlotId'),
+  );
   assert.ok(
     home.includes('GuestPreview') && home.includes('Xem thử gợi ý vé hôm nay'),
   );
   assert.ok(home.includes('vf-hide-steps'));
 
+  const results = read('app/ket-qua/page.tsx');
+  assert.ok(
+    results.includes('overview-grid') &&
+      results.includes('Tổng hợp kỳ mới nhất') &&
+      !results.includes('results-tabs'),
+  );
+
+  const mine = read('app/ket-qua/mine.tsx');
+  assert.ok(
+    mine.includes('mine-filters') &&
+      mine.includes('mine__game-select') &&
+      mine.includes('tk__drawn-fold'),
+  );
+
   const settings = read('app/thiet-lap/page.tsx');
   assert.ok(
-    settings.includes('settings-tabs') &&
-      settings.includes('Nhắc giờ & Số ruột'),
+    settings.includes('plan-summary') &&
+      settings.includes('wizard') &&
+      settings.includes('account-fold') &&
+      !settings.includes('settings-tabs'),
   );
   assert.ok(settings.includes('apply__sum'));
 
   const methods = read('app/phuong-phap/page.tsx');
+  assert.ok(methods.includes('<BackLink />'));
   assert.ok(methods.includes('Tóm tắt trong 15 giây'));
   assert.ok(methods.includes('method-guide'));
 

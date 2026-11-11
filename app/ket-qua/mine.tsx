@@ -1,30 +1,16 @@
 'use client';
-// "Vé của tôi" on Kết quả (was the Sổ vé tab): every ticket bought, its result and what it paid; planned draws not bought.
+// Sổ vé của tôi: every ticket bought, its result and what it paid; compact budget summary, 1-row filter bar, and shared TicketSheet.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  buy,
   type Ctx,
   type DataGame,
   filterTickets,
   fmtId,
   fmtMoney,
-  fmtTime,
   fmtVN,
   hasResult,
-  isMatrixGame,
   type LedgerRow,
-  lastPaidByMomo,
   ledger,
-  momoFee,
-  PICK_HINT,
-  parsePick,
-  parsePicks,
-  parseSmsDrawId,
-  parseSmsGame,
-  pickFor,
-  pickText,
-  pickToInputText,
-  remainingBudget,
   resultOf,
   supabase,
   type TicketStatusFilter,
@@ -32,20 +18,11 @@ import {
 import { focusElement } from '@/lib/focus';
 import type { GameCode, Pick } from '@/lib/picks';
 import { afterTax, settle } from '@/lib/prizes';
-import {
-  addDays,
-  bingoSlotAt,
-  bingoSlotById,
-  dataGameOf,
-  expectedIdForSlot,
-  GAMES,
-  slotOf,
-  vnDate,
-  weekday,
-} from '@/lib/schedule';
-import { Balls, hitsOf, NumberGrid, ResultBalls } from '../balls';
+import { dataGameOf, GAMES } from '@/lib/schedule';
+import { Balls, hitsOf, ResultBalls } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
+import { TicketSheet, type TicketSheetTarget } from '../ticket-sheet';
 import { MonthReport } from './month';
 import { MyStats } from './stats';
 import { YearCard } from './year';
@@ -59,15 +36,6 @@ const TICKET_GAMES: GameCode[] = [
   'max3dplus',
   'max3dpro',
   'bingo18',
-];
-const DAY_NAMES = [
-  'Chủ nhật',
-  'Thứ 2',
-  'Thứ 3',
-  'Thứ 4',
-  'Thứ 5',
-  'Thứ 6',
-  'Thứ 7',
 ];
 
 // biome-ignore format: preserve app.test.ts STATUS_FILTERS contract
@@ -100,6 +68,9 @@ export const MyTickets = memo(function MyTickets({
   const [drawn, setDrawn] = useState<Record<string, any[]>>({});
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
+  const [sheetTarget, setSheetTarget] = useState<TicketSheetTarget | null>(
+    null,
+  );
 
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
@@ -132,7 +103,6 @@ export const MyTickets = memo(function MyTickets({
     if (!uniqueNeeded.length) return;
     let live = true;
 
-    // Group draws by game
     const byGame = new Map<DataGame, number[]>();
     for (const { g, id } of uniqueNeeded) {
       const list = byGame.get(g) ?? [];
@@ -140,7 +110,6 @@ export const MyTickets = memo(function MyTickets({
       byGame.set(g, list);
     }
 
-    // Never request more than 20 draw IDs per network call
     const queries: Promise<{
       data: { game: DataGame; draw_id: number; numbers: any[] }[] | null;
     }>[] = [];
@@ -199,7 +168,23 @@ export const MyTickets = memo(function MyTickets({
 
   return (
     <section className="section" aria-labelledby="mine-h">
-      <h2 id="mine-h">Vé của tôi</h2>
+      <div className="mine-head">
+        <h2 id="mine-h">Tổng kết & Danh sách vé</h2>
+        <button
+          className="btn ghost sm"
+          type="button"
+          onClick={() =>
+            setSheetTarget({
+              kind: 'free',
+              defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
+            })
+          }
+        >
+          <Icon name="plus" />
+          Ghi vé / Dán SMS
+        </button>
+      </div>
+
       <MonthReport
         ctx={ctx}
         rows={L.rows}
@@ -211,67 +196,48 @@ export const MyTickets = memo(function MyTickets({
           net: L.net,
         }}
       />
-      <LateTicketAdder ctx={ctx} now={now} onSaved={reload} />
-      <div
-        className="chips"
-        role="group"
-        aria-label="Trò chơi"
-        style={{ marginTop: 'var(--space-sm)' }}
-      >
-        <button
-          type="button"
-          aria-label="Tất cả trò chơi"
-          aria-pressed={gameFilter === 'all'}
-          onClick={() => {
-            setGameFilter('all');
+
+      <div className="mine-filters">
+        <div className="chips" role="group" aria-label="Trạng thái">
+          {STATUS_FILTERS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              data-status={s.id}
+              aria-label={s.ariaLabel}
+              aria-pressed={statusFilter === s.id}
+              onClick={() => {
+                setStatusFilter(s.id);
+                setLimit(PAGE_SIZE);
+              }}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <select
+          className="input sm mine__game-select"
+          aria-label="Lọc theo trò chơi"
+          value={gameFilter}
+          onChange={(e) => {
+            setGameFilter(e.target.value as 'all' | GameCode);
             setLimit(PAGE_SIZE);
           }}
         >
-          Tất cả
-        </button>
-        {TICKET_GAMES.map((g) => (
-          <button
-            key={g}
-            type="button"
-            data-game={g}
-            aria-label={GAMES[g].name}
-            aria-pressed={gameFilter === g}
-            onClick={() => {
-              setGameFilter(g);
-              setLimit(PAGE_SIZE);
-            }}
-          >
-            {GAMES[g].name}
-          </button>
-        ))}
+          <option value="all">Tất cả trò ({tickets.length})</option>
+          {TICKET_GAMES.map((g) => (
+            <option key={g} value={g}>
+              {GAMES[g].name}
+            </option>
+          ))}
+        </select>
       </div>
-      <div
-        className="chips"
-        role="group"
-        aria-label="Trạng thái"
-        style={{ marginTop: 'var(--space-xs)' }}
-      >
-        {STATUS_FILTERS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            data-status={s.id}
-            aria-label={s.ariaLabel}
-            aria-pressed={statusFilter === s.id}
-            onClick={() => {
-              setStatusFilter(s.id);
-              setLimit(PAGE_SIZE);
-            }}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
+
       <ul className="tks">
         {tickets.length === 0 && (
           <li className="meta">
-            Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Lịch chơi
-            hoặc “Ghi bù vé quên bấm” ở trên.
+            Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Hôm nay
+            hoặc “Ghi vé / Dán SMS” ở góc trên.
           </li>
         )}
         {tickets.length > 0 && filtered.length === 0 && (
@@ -355,7 +321,7 @@ export const MyTickets = memo(function MyTickets({
                   )}
                 </span>
               </div>
-              {out && <Drawn g={g} r={out} pick={r.t.pick} />}
+              {out && <Drawn g={g} r={out} pick={r.t.pick} won={won} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
               {shareMsg[r.t.id] && (
                 <p className="meta tk__note" role="status">
@@ -402,392 +368,52 @@ export const MyTickets = memo(function MyTickets({
           </details>
         )}
       </div>
+
+      <TicketSheet
+        ctx={ctx}
+        now={now}
+        target={sheetTarget}
+        onClose={() => setSheetTarget(null)}
+        onSaved={reload}
+      />
     </section>
   );
 });
 
-/** Retroactive recorder for tickets bought in real life (especially Bingo18 bought in a hurry) where the player forgot to tap "Tôi đã mua". */
-function LateTicketAdder({
-  ctx,
-  now,
-  onSaved,
+/** Winning tickets highlight drawn balls directly; non-winning settled tickets collapse raw draw numbers into a subtle 1-line disclosure. */
+function Drawn({
+  g,
+  r,
+  pick,
+  won,
 }: {
-  ctx: Ctx;
-  now: number;
-  onSaved: () => void;
+  g: DataGame;
+  r: any[];
+  pick: Pick;
+  won: boolean;
 }) {
-  const today = vnDate(now);
-  const minDate = addDays(today, -29);
-  const [open, setOpen] = useState(false);
-  const [game, setGame] = useState<GameCode>('bingo18');
-  const [drawDate, setDrawDate] = useState(today);
-  const [ti, setTi] = useState(1); // Lotto 5/35: 21:00 default
-  const [bingoId, setBingoId] = useState(() => {
-    const next = bingoSlotAt(now)?.expectedId ?? ctx.last.bingo18?.draw_id;
-    return next ? String(Math.max(1, next - 1)) : '';
-  });
-  const [numText, setNumText] = useState('');
-  const [k, setK] = useState(1);
-  const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
-  const [fee, setFee] = useState('0');
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
-
-  const multi =
-    game === 'max3d' ||
-    game === 'max3dplus' ||
-    game === 'max3dpro' ||
-    game === 'bingo18';
-  const stake = GAMES[game].stake * (multi ? k : 1);
-  const paidFee = momo ? momoFee(stake) : Number(fee) || 0;
-
-  const resolvedSlot = useMemo(() => {
-    if (game === 'bingo18') {
-      const id = Number(bingoId.replace(/\D/g, ''));
-      if (!Number.isInteger(id) || id <= 0) return null;
-      return bingoSlotById(id);
-    }
-    if (!drawDate) return null;
-    const wd = weekday(drawDate);
-    if (!GAMES[game].days.includes(wd)) return null;
-    const slotTi = game === 'lotto535' ? ti : 0;
-    const s = slotOf(game, drawDate, slotTi);
-    const last = ctx.last[dataGameOf(game)];
-    s.expectedId = expectedIdForSlot(
-      game,
-      drawDate,
-      slotTi,
-      last ? { id: last.draw_id, date: last.draw_date } : null,
-    );
-    return s;
-  }, [game, bingoId, drawDate, ti, ctx.last]);
-
-  const suggestedPick = useMemo(
-    () =>
-      resolvedSlot
-        ? pickFor(game, resolvedSlot, ctx.settings, ctx.signal).pick
-        : null,
-    [game, resolvedSlot, ctx.settings, ctx.signal],
-  );
-
-  function handleInput(raw: string) {
-    setMsg(null);
-    if (raw.length > 12) {
-      const smsG = parseSmsGame(raw);
-      const targetG = smsG ?? game;
-      if (smsG && smsG !== game) setGame(smsG);
-      const smsId = parseSmsDrawId(raw);
-      if (targetG === 'bingo18' && smsId) setBingoId(String(smsId));
-      const smsPicks = parsePicks(targetG, raw);
-      if (smsPicks && smsPicks.length > 0) {
-        setNumText(pickToInputText(smsPicks[0]));
-        return;
-      }
-    }
-    setNumText(raw);
-  }
-
-  async function save() {
-    if (!ctx.user || busy) return;
-    setMsg(null);
-    if (!resolvedSlot) {
-      if (game === 'bingo18') {
-        return setMsg({
-          bad: true,
-          text: 'Nhập mã kỳ Bingo18 in trên vé hoặc trong tin nhắn SMS.',
-        });
-      }
-      const allowed = GAMES[game].days.map((d) => DAY_NAMES[d]).join(', ');
-      return setMsg({
-        bad: true,
-        text: `${GAMES[game].name} chỉ mở thưởng vào ${allowed}. Vui lòng chọn đúng ngày quay trên vé.`,
-      });
-    }
-    const nowMs = Date.now();
-    if (
-      resolvedSlot.drawAt <= nowMs - 30 * 86400_000 ||
-      resolvedSlot.drawAt >= nowMs + 45 * 86400_000
-    ) {
-      return setMsg({
-        bad: true,
-        text: 'Chỉ ghi bù được vé trong vòng 30 ngày gần đây.',
-      });
-    }
-    const already = ctx.tickets.some(
-      (t) => t.game === game && t.draw_key === resolvedSlot.key,
-    );
-    if (already) {
-      return setMsg({
-        bad: true,
-        text: 'Kỳ quay này đã có vé trong danh sách của bạn.',
-      });
-    }
-    const ym = resolvedSlot.date.slice(0, 7);
-    const rem = remainingBudget(ctx, ym);
-    if (stake + paidFee > rem) {
-      return setMsg({
-        bad: true,
-        text: `Vượt ngân sách tháng: còn ${fmtMoney(rem)}, cần ${fmtMoney(stake + paidFee)}.`,
-      });
-    }
-
-    let pick: Pick;
-    let method = 'Tự chọn';
-    if (numText.trim()) {
-      const parsed = parsePick(game, numText);
-      if (!parsed) {
-        return setMsg({
-          bad: true,
-          text: `Số chưa đúng: cần ${PICK_HINT[game]}.`,
-        });
-      }
-      pick = parsed;
-    } else if (suggestedPick) {
-      pick = suggestedPick;
-      method =
-        game === 'bingo18'
-          ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
-          : 'Chọn ngẫu nhiên';
-    } else {
-      return setMsg({ bad: true, text: 'Vui lòng nhập bộ số trên vé.' });
-    }
-
-    setBusy(true);
-    try {
-      await buy(
-        ctx.user.id,
-        { game, slot: resolvedSlot, pick, method, stake, note },
-        () => paidFee,
-      );
-      setNumText('');
-      setNote('');
-      setMsg({
-        bad: false,
-        text: `Đã ghi bù vé ${GAMES[game].name}${resolvedSlot.expectedId ? ` kỳ ${fmtId(game, resolvedSlot.expectedId)}` : ''}.`,
-      });
-      onSaved();
-    } catch (e) {
-      setMsg({ bad: true, text: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <details
-      className="more late-box"
-      open={open}
-      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary>+ Ghi bù vé quên bấm (Bingo18, vé mua gấp…)</summary>
-      <div className="late-box__body" data-game={game}>
-        <div className="late-box__row">
-          <label className="field">
-            <span>Trò chơi</span>
-            <select
-              className="input"
-              value={game}
-              onChange={(e) => {
-                setGame(e.target.value as GameCode);
-                setNumText('');
-                setMsg(null);
-              }}
-            >
-              {TICKET_GAMES.map((g) => (
-                <option key={g} value={g}>
-                  {GAMES[g].name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {game === 'bingo18' ? (
-            <label className="field">
-              <span>Mã kỳ trên vé / SMS</span>
-              <input
-                className="input num"
-                inputMode="numeric"
-                value={bingoId}
-                placeholder="VD: 195376"
-                onChange={(e) => {
-                  setBingoId(e.target.value.replace(/\D/g, ''));
-                  setMsg(null);
-                }}
-              />
-            </label>
-          ) : (
-            <label className="field">
-              <span>Ngày quay trên vé</span>
-              <input
-                className="input"
-                type="date"
-                min={minDate}
-                max={today}
-                value={drawDate}
-                onChange={(e) => {
-                  setDrawDate(e.target.value);
-                  setMsg(null);
-                }}
-              />
-            </label>
-          )}
-          {game === 'lotto535' && (
-            <div className="field">
-              <span>Giờ quay</span>
-              <div
-                className="seg"
-                role="group"
-                aria-label="Giờ quay Lotto 5/35"
-              >
-                <button
-                  type="button"
-                  aria-pressed={ti === 0}
-                  onClick={() => setTi(0)}
-                >
-                  13:00
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={ti === 1}
-                  onClick={() => setTi(1)}
-                >
-                  21:00
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-        {resolvedSlot && (
-          <p className="meta late-box__slot">
-            Kỳ {fmtId(game, resolvedSlot.expectedId)}, quay{' '}
-            {fmtTime(resolvedSlot.drawAt)} ngày{' '}
-            {resolvedSlot.date.split('-').reverse().join('/')}
-            {suggestedPick ? (
-              <>
-                {' · '}số gợi ý của lịch: <b>{pickText(suggestedPick)}</b> (để
-                trống ô số nếu bạn mua đúng số này)
-              </>
-            ) : null}
-          </p>
-        )}
-        {isMatrixGame(game) ? (
-          <NumberGrid
-            game={game}
-            value={numText}
-            onChange={handleInput}
-            placeholder={suggestedPick ? pickText(suggestedPick) : ''}
-            hintId="late_pick_hint"
-          />
-        ) : (
-          <label className="field">
-            <span>
-              Bộ số trên vé (hoặc dán nguyên tin nhắn SMS Vietlott vào đây)
-            </span>
-            <input
-              className="input num"
-              value={numText}
-              placeholder={
-                suggestedPick
-                  ? 'bet' in suggestedPick
-                    ? String(suggestedPick.bet.num)
-                    : pickText(suggestedPick)
-                  : PICK_HINT[game]
-              }
-              onChange={(e) => handleInput(e.target.value)}
-            />
-          </label>
-        )}
-        <div className="late-box__pay">
-          {multi && (
-            <div className="seg" role="group" aria-label="Mệnh giá">
-              {[1, 2, 5, 10].map((x) => (
-                <button
-                  key={x}
-                  type="button"
-                  aria-pressed={k === x}
-                  onClick={() => setK(x)}
-                >
-                  {x * 10}k
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="seg" role="group" aria-label="Cách trả tiền">
-            <button
-              type="button"
-              aria-pressed={momo}
-              onClick={() => setMomo(true)}
-            >
-              MoMo +3%
-            </button>
-            <button
-              type="button"
-              aria-pressed={!momo}
-              onClick={() => setMomo(false)}
-            >
-              Cách khác
-            </button>
-          </div>
-          {!momo && (
-            <label className="buy__k">
-              <span className="meta">Phí</span>
-              <input
-                className="input num w-s"
-                inputMode="numeric"
-                value={fee}
-                onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))}
-                aria-label="Phí (đ)"
-              />
-              <span className="meta">đ</span>
-            </label>
-          )}
-        </div>
-        <div className="done">
-          <button
-            className="btn ghost"
-            type="button"
-            disabled={busy}
-            onClick={save}
-          >
-            {busy
-              ? 'Đang lưu…'
-              : `Lưu vé đã mua (${fmtMoney(stake + paidFee)})`}
-          </button>
-        </div>
-        {msg && (
-          <p
-            className={`notice ${msg.bad ? 'is-error' : 'is-ok'}`}
-            role={msg.bad ? 'alert' : 'status'}
-          >
-            <Icon name={msg.bad ? 'alert' : 'check'} />
-            <span>{msg.text}</span>
-          </p>
-        )}
-      </div>
-    </details>
-  );
-}
-
-/** The draw under a ticket: the lotto and Bingo18 balls in one line; Max 3D's 20 prize numbers folded (open when the
- *  ticket's number is among them, lit up in its prize row). */
-function Drawn({ g, r, pick }: { g: DataGame; r: any[]; pick: Pick }) {
-  if (g !== 'max3d' && g !== 'max3dpro')
+  const mine = 'num' in pick ? [pick.num] : 'a' in pick ? [pick.a, pick.b] : [];
+  if (won && g !== 'max3d' && g !== 'max3dpro') {
     return (
       <div className="tk__res">
         <span className="meta">Kỳ này ra</span>
         <ResultBalls game={g} r={r} mini />
       </div>
     );
-  const mine = 'num' in pick ? [pick.num] : 'a' in pick ? [pick.a, pick.b] : [];
+  }
   return (
-    <details className="more tk__res" open={mine.some((x) => r.includes(x))}>
-      <summary>Xem các số giải kỳ này</summary>
-      <ResultBalls game={g} r={r} mini mark={mine} />
+    <details className="more tk__res tk__drawn-fold" open={won}>
+      <summary>Xem bộ số kỳ quay</summary>
+      <ResultBalls
+        game={g}
+        r={r}
+        mini
+        mark={g === 'max3d' || g === 'max3dpro' ? mine : undefined}
+      />
     </details>
   );
 }
 
-/** The result as one coloured badge (resultOf in lib/app.ts): green once won, amber while sources disagree. */
 const TONE = {
   won: 'win',
   lost: '',
@@ -800,8 +426,6 @@ function badge(status: Parameters<typeof resultOf>[0], label: string | null) {
   return { text: r.text, cls: TONE[r.stage], stage: r.stage };
 }
 
-/** Money received for a settled ticket: shown as text; "Sửa" only on a winning ticket (or one already corrected) opens an
- *  input for the amount actually received. unknown: no amount could be computed (a jackpot whose payout is not published). */
 function Received({
   id,
   got,

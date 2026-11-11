@@ -18,6 +18,7 @@ import {
   returnFloor,
 } from '@/lib/planner';
 import { GAMES } from '@/lib/schedule';
+import { BackLink } from '../back-link';
 import { FreshnessBadge } from '../freshness';
 import { useCtx } from '../hooks';
 import { Icon } from '../icons';
@@ -238,6 +239,7 @@ export default function MethodsPage() {
   if (err || cerr)
     return (
       <>
+        <BackLink />
         <h1>Phương pháp chọn vé</h1>
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
@@ -248,6 +250,7 @@ export default function MethodsPage() {
   if (m === undefined || !ctx)
     return (
       <>
+        <BackLink />
         <h1>Phương pháp chọn vé</h1>
         <p className="loading" role="status">
           Đang tải…
@@ -280,6 +283,7 @@ export default function MethodsPage() {
 
   return (
     <>
+      <BackLink />
       <h1>Phương pháp chọn vé</h1>
       <p className="lede">
         Xổ số là may rủi: không có cách chọn số nào giúp trúng thường hơn. Ứng

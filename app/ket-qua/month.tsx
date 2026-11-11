@@ -176,30 +176,33 @@ export function MonthReport({
         )
       )}
       {scope === 'month' && distinctDays >= 2 && (
-        <figure className="month__chart">
-          <svg
-            viewBox="0 0 100 42"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label={`Cộng dồn trong tháng: chi ${fmtMoney(spent)}, nhận ${fmtMoney(got)}`}
-          >
-            <polyline
-              className="month__spent"
-              points={line(S)}
-              vectorEffect="non-scaling-stroke"
-            />
-            <polyline
-              className="month__got"
-              points={line(G)}
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-          <figcaption className="meta">
-            <i className="month__key is-spent" />
-            tiền chi cộng dồn <i className="month__key is-got" />
-            tiền nhận cộng dồn
-          </figcaption>
-        </figure>
+        <details className="more month__fold">
+          <summary>Biểu đồ cộng dồn trong tháng</summary>
+          <figure className="month__chart">
+            <svg
+              viewBox="0 0 100 42"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label={`Cộng dồn trong tháng: chi ${fmtMoney(spent)}, nhận ${fmtMoney(got)}`}
+            >
+              <polyline
+                className="month__spent"
+                points={line(S)}
+                vectorEffect="non-scaling-stroke"
+              />
+              <polyline
+                className="month__got"
+                points={line(G)}
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            <figcaption className="meta">
+              <i className="month__key is-spent" />
+              tiền chi cộng dồn <i className="month__key is-got" />
+              tiền nhận cộng dồn
+            </figcaption>
+          </figure>
+        </details>
       )}
     </div>
   );
