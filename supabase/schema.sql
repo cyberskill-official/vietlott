@@ -483,3 +483,31 @@ alter table vietlott_favorite_picks enable row level security;
 drop policy if exists "vietlott own favorite picks" on vietlott_favorite_picks;
 create policy "vietlott own favorite picks" on vietlott_favorite_picks for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
+
+-- ==== Ghi bù vé quên bấm (applied 2026-11-11) ====
+-- Players who bought a real ticket (especially Bingo18 every 6 minutes) and forgot to tap "Tôi đã mua" before cutoff can record
+-- it retroactively within 30 days for their private ledger. Public shared wins in vietlott_feed still require confirmed_at < close_at
+-- so retroactive entries cannot spoof community wins; delete/undo after cutoff remains blocked.
+alter policy "vietlott tickets buy" on vietlott_tickets
+  with check (owner = (select auth.uid()) and draw_at > now() - interval '30 days' and draw_at < now() + interval '45 days');
+
+create or replace function vietlott_feed(p_limit int) returns jsonb language sql stable security definer set search_path = '' as $$
+  with wins as (
+    select t.game || ':' || coalesce(t.draw_id::text, t.draw_key) || ':' || left(md5(t.owner::text || 'vietlott-feed'), 10) key,
+           'win' kind, p.nickname, t.game, t.draw_id, max(s.prize_label) prize_label, sum(coalesce(t.actual_won, s.prize_after_tax, 0)) amount, max(t.draw_at) at, null::jsonb numbers
+    from public.vietlott_tickets t join public.vietlott_settlements s on s.ticket_id = t.id join public.vietlott_profiles p on p.owner = t.owner
+    where p.share_wins and p.nickname is not null
+      and t.confirmed_at < public.vietlott_close_at(t.game, t.draw_at)
+      and s.status in ('settled','provisional') and (s.prize_after_tax > 0 or t.actual_won > 0)
+    group by 1, 2, 3, 4, 5
+  ), results as (
+    select 'draw:' || d.game || ':' || d.draw_id, 'draw', null, d.game::text, d.draw_id, null, d.jackpot, d.draw_at, d.numbers
+    from public.vietlott_draws d
+    where d.game in ('power655','mega645','lotto535') and d.status <> 'conflict' and d.draw_at > now() - interval '4 days'
+  ), items as (select * from wins union all select * from results order by at desc limit least(greatest(p_limit, 1), 50))
+  select coalesce(jsonb_agg(jsonb_build_object('key', i.key, 'kind', i.kind, 'nickname', i.nickname, 'game', i.game, 'draw_id', i.draw_id,
+    'prize_label', i.prize_label, 'amount', i.amount, 'at', i.at, 'numbers', i.numbers,
+    'cheers', (select count(*) from public.vietlott_reactions r where r.key = i.key),
+    'mine', exists (select 1 from public.vietlott_reactions r where r.key = i.key and r.owner = auth.uid())) order by i.at desc), '[]')
+  from items i
+$$;

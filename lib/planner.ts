@@ -99,6 +99,139 @@ export function strategyOf(
   );
 }
 
+/** Re-suggests per-game targets and Lotto splitTickets when a player manually toggles games or changes budget in custom mode:
+ *  - Syncs lotto535.splitTickets with splitFor(budget) unless manually pinned (keepSplit).
+ *  - When total eligible draws of active games exceed budget capacity, distributes capacity proportionally across enabled
+ *    games (preserving at least 1 ticket per enabled game where possible, ties broken by higher expected return) instead of
+ *    letting Bingo18 consume 100% of a small budget and leaving Max 3D / Pro at 0 tickets.
+ *  - Clears auto-derived targets back to null once budget covers all eligible draws. */
+export function suggestCustomPlan(
+  plan: PlanSettings['plan'],
+  y: number,
+  m: number,
+  budget: number,
+  buyTime: string,
+  feePct = 0,
+  cur?: Jackpots | null,
+  opts?: {
+    keepTargets?: Partial<Record<GameCode, boolean>>;
+    keepSplit?: boolean;
+  },
+): PlanSettings['plan'] {
+  const feePerTicket = Math.round((10000 * feePct) / 100);
+  const effectiveCost = 10000 + feePerTicket;
+  const totalCap = Math.max(0, Math.floor((budget || 0) / effectiveCost));
+  const floor = returnFloor({ budget, buyTime, plan, feePct }, cur);
+
+  const elig = Object.fromEntries(
+    PLAN_GAMES.map((g) => [g, eligibleSlots(g, y, m, buyTime).length]),
+  ) as Record<GameCode, number>;
+
+  const active = PLAN_GAMES.filter((g) => {
+    if (!plan[g]?.on || elig[g] === 0) return false;
+    if (FIXED.includes(g)) return true;
+    return (
+      floor === 0 ||
+      mainJackpot(g, cur) == null ||
+      expectedReturn(g, cur) >= floor
+    );
+  });
+
+  let remCap = totalCap;
+  const pinned = opts?.keepTargets ?? {};
+  for (const g of active) {
+    if (pinned[g] && plan[g]?.target != null) {
+      remCap = Math.max(0, remCap - Math.min(elig[g], plan[g]!.target!));
+    }
+  }
+
+  const autoGames = active.filter(
+    (g) => !(pinned[g] && plan[g]?.target != null),
+  );
+  const totalAutoElig = autoGames.reduce((sum, g) => sum + elig[g], 0);
+  const autoTargets: Partial<Record<GameCode, number | null>> = {};
+
+  if (autoGames.length > 1 && totalAutoElig > remCap) {
+    if (remCap === 0) {
+      for (const g of autoGames) autoTargets[g] = 0;
+    } else {
+      const alloc = new Map<GameCode, number>();
+      const minOne = remCap >= autoGames.length;
+      let used = 0;
+      const remainders: { g: GameCode; frac: number; rtp: number }[] = [];
+      for (const g of autoGames) {
+        const exact = (remCap * elig[g]) / totalAutoElig;
+        const base = Math.min(
+          elig[g],
+          minOne ? Math.max(1, Math.floor(exact)) : Math.floor(exact),
+        );
+        alloc.set(g, base);
+        used += base;
+        remainders.push({
+          g,
+          frac: exact - Math.floor(exact),
+          rtp: expectedReturn(g, cur),
+        });
+      }
+      // Adjust if minOne pushed used slightly above remCap, or distribute leftover slots
+      if (used > remCap) {
+        const trimOrder = [...remainders].sort(
+          (a, b) => a.frac - b.frac || a.rtp - b.rtp,
+        );
+        for (const { g } of trimOrder) {
+          while (used > remCap && (alloc.get(g) ?? 0) > 1) {
+            alloc.set(g, alloc.get(g)! - 1);
+            used--;
+          }
+        }
+      } else if (used < remCap) {
+        const addOrder = [...remainders].sort(
+          (a, b) => b.frac - a.frac || b.rtp - a.rtp,
+        );
+        while (used < remCap) {
+          let progressed = false;
+          for (const { g } of addOrder) {
+            if (used >= remCap) break;
+            const curVal = alloc.get(g) ?? 0;
+            if (curVal < elig[g]) {
+              alloc.set(g, curVal + 1);
+              used++;
+              progressed = true;
+            }
+          }
+          if (!progressed) break;
+        }
+      }
+      for (const g of autoGames) autoTargets[g] = alloc.get(g) ?? 0;
+    }
+  } else {
+    for (const g of autoGames) autoTargets[g] = null;
+  }
+
+  return Object.fromEntries(
+    PLAN_GAMES.map((g) => {
+      const prev = plan[g];
+      const on = !!prev?.on;
+      const keepT = !!(pinned[g] && prev?.target != null);
+      const target = !on
+        ? null
+        : keepT
+          ? prev!.target!
+          : (autoTargets[g] ?? null);
+      const splitPart =
+        g === 'lotto535'
+          ? {
+              splitTickets:
+                opts?.keepSplit && prev?.splitTickets != null
+                  ? prev.splitTickets
+                  : splitFor(budget),
+            }
+          : {};
+      return [g, { on, target, ...splitPart }];
+    }),
+  );
+}
+
 const lastDay = (y: number, m: number) =>
   new Date(Date.UTC(y, m, 0)).getUTCDate();
 

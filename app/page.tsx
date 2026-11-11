@@ -30,6 +30,8 @@ import {
   monthRows,
   PICK_HINT,
   parsePick,
+  parsePicks,
+  parseSmsDrawId,
   pickText,
   pickToInputText,
   type Row,
@@ -61,7 +63,14 @@ import {
   returnFloor,
 } from '@/lib/planner';
 import { afterTax } from '@/lib/prizes';
-import { addDays, GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
+import {
+  addDays,
+  bingoSlotById,
+  GAMES,
+  pad,
+  vnDate,
+  vnParts,
+} from '@/lib/schedule';
 import { Balls, NumberGrid } from './balls';
 import { Clock } from './clock';
 import { Upcoming, upcoming } from './community';
@@ -77,13 +86,15 @@ const dayVN = new Intl.DateTimeFormat('vi-VN', {
   month: 'numeric',
   timeZone: 'UTC',
 });
-/** "Hôm nay", "Ngày mai", else the weekday and date. */
+/** "Hôm nay", "Hôm qua", "Ngày mai", else the weekday and date. */
 const dayLabel = (day: string, now: number) =>
   day === vnDate(now)
     ? 'Hôm nay'
-    : day === addDays(vnDate(now), 1)
-      ? 'Ngày mai'
-      : dayVN.format(Date.parse(day));
+    : day === addDays(vnDate(now), -1)
+      ? 'Hôm qua'
+      : day === addDays(vnDate(now), 1)
+        ? 'Ngày mai'
+        : dayVN.format(Date.parse(day));
 const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 export type OptimisticUpdate = {
   apply: (tickets: Ticket[]) => Ticket[];
@@ -182,6 +193,8 @@ function BuyForm({
   busy,
   disabled = false,
   primary,
+  late = false,
+  onDone,
   setActiveSlot,
   reload,
 }: {
@@ -191,20 +204,38 @@ function BuyForm({
   busy: boolean;
   disabled?: boolean;
   primary?: boolean;
+  late?: boolean;
+  onDone?: () => void;
   setActiveSlot?: (slotId: string) => void;
   reload?: () => void;
 }) {
   const { game, slot, pick, method } = row;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => Boolean(late && game === 'bingo18'));
   const [k, setK] = useState(1);
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [own, setOwn] = useState('');
+  const [bingoIdInput, setBingoIdInput] = useState(() =>
+    game === 'bingo18' && slot.expectedId != null
+      ? String(slot.expectedId)
+      : '',
+  );
   const [note, setNote] = useState('');
   const [bad, setBad] = useState('');
   const [favSaving, setFavSaving] = useState(false);
   const [favSavedMsg, setFavSavedMsg] = useState('');
   const [favLabel, setFavLabel] = useState('');
+  const cleanBingoId = bingoIdInput.replace(/\D/g, '');
+  const customBingoId =
+    game === 'bingo18' && cleanBingoId ? Number(cleanBingoId) : null;
+  const effectiveSlot =
+    game === 'bingo18' &&
+    customBingoId &&
+    Number.isInteger(customBingoId) &&
+    customBingoId > 0 &&
+    customBingoId !== slot.expectedId
+      ? bingoSlotById(customBingoId)
+      : slot;
   const multi =
     game === 'max3d' ||
     game === 'max3dplus' ||
@@ -212,7 +243,7 @@ function BuyForm({
     game === 'bingo18';
   const stake = GAMES[game].stake * k,
     paidFee = momo ? momoFee(stake) : Number(fee) || 0;
-  const ym = slot.date.slice(0, 7);
+  const ym = effectiveSlot.date.slice(0, 7);
   const totalCost = stake + paidFee;
   const remaining = remainingBudget(ctx, ym);
   const budgetExceeded = totalCost > remaining;
@@ -221,6 +252,19 @@ function BuyForm({
     : '';
   const handoff = getAppHandoff(game, momo);
   const gameFavorites = ctx.favorites?.filter((f) => f.game === game) ?? [];
+
+  function applyOwnInput(raw: string) {
+    setFavSavedMsg('');
+    const smsDraw = raw.length > 10 ? parseSmsDrawId(raw) : null;
+    const smsPicks = raw.length > 14 ? parsePicks(game, raw) : null;
+    if (game === 'bingo18' && smsDraw) setBingoIdInput(String(smsDraw));
+    if (smsPicks && smsPicks.length > 0) {
+      setOwn(pickToInputText(smsPicks[0]));
+      setBad('');
+      return;
+    }
+    setOwn(raw);
+  }
 
   async function handleSaveFavorite() {
     if (!ctx.user) {
@@ -260,6 +304,17 @@ function BuyForm({
   function submit() {
     if (disabled) return;
     if (budgetExceeded) return setBad(budgetMsg);
+    if (game === 'bingo18' && cleanBingoId) {
+      const nowMs = Date.now();
+      if (
+        !customBingoId ||
+        effectiveSlot.drawAt <= nowMs - 30 * 86400_000 ||
+        effectiveSlot.drawAt >= nowMs + 45 * 86400_000
+      ) {
+        setOpen(true);
+        return setBad('Mã kỳ Bingo18 không hợp lệ hoặc đã quá 30 ngày.');
+      }
+    }
     let p: Pick = pick,
       m = method;
     if (own.trim()) {
@@ -272,16 +327,16 @@ function BuyForm({
       m = 'Tự chọn';
     }
     setBad('');
-    const slotId = `${game}_${slot.key}`;
+    const slotId = `${game}_${effectiveSlot.key}`;
     if (setActiveSlot) setActiveSlot(slotId);
     const newTicket: Ticket = {
       id: `${slotId}_${ctx.user!.id}`,
       game,
-      draw_key: slot.key,
-      draw_date: slot.date,
-      draw_ti: slot.ti,
-      draw_id: slot.expectedId ?? null,
-      draw_at: new Date(slot.drawAt).toISOString(),
+      draw_key: effectiveSlot.key,
+      draw_date: effectiveSlot.date,
+      draw_ti: effectiveSlot.ti,
+      draw_id: effectiveSlot.expectedId ?? null,
+      draw_at: new Date(effectiveSlot.drawAt).toISOString(),
       pick: p,
       method: m,
       stake,
@@ -292,12 +347,14 @@ function BuyForm({
     };
     act(
       slotId,
-      () =>
-        buy(
+      async () => {
+        await buy(
           ctx.user!.id,
-          { game, slot, pick: p, method: m, stake, note },
+          { game, slot: effectiveSlot, pick: p, method: m, stake, note },
           () => paidFee,
-        ),
+        );
+        onDone?.();
+      },
       {
         apply: (tickets) => [newTicket, ...tickets],
         slotId,
@@ -308,17 +365,23 @@ function BuyForm({
     );
   }
   return (
-    <div className="buy">
+    <div className={`buy${late ? ' is-late' : ''}`}>
       <div className="buy__row">
         <button
-          className={primary ? 'btn' : 'btn ghost'}
+          className={primary ? 'btn' : late ? 'btn ghost sm' : 'btn ghost'}
           type="button"
           disabled={busy || budgetExceeded || disabled}
           onClick={submit}
         >
-          Tôi đã mua
+          {late ? 'Lưu vé đã mua' : 'Tôi đã mua'}
         </button>
-        {disabled ? (
+        {late ? (
+          onDone ? (
+            <button className="linkish" type="button" onClick={onDone}>
+              Hủy
+            </button>
+          ) : null
+        ) : disabled ? (
           <button
             className="btn ghost sm app-handoff"
             type="button"
@@ -368,6 +431,24 @@ function BuyForm({
       </div>
       {open && (
         <div className="buy__opts">
+          {game === 'bingo18' && (
+            <label className="field">
+              <span>
+                Mã kỳ trên vé / SMS (mỗi 6 phút 1 kỳ, sửa nếu mua lệch kỳ)
+              </span>
+              <input
+                className="input num w-s"
+                inputMode="numeric"
+                value={bingoIdInput}
+                placeholder={
+                  slot.expectedId ? String(slot.expectedId) : 'VD: 195377'
+                }
+                onChange={(e) =>
+                  setBingoIdInput(e.target.value.replace(/\D/g, ''))
+                }
+              />
+            </label>
+          )}
           {multi && (
             <div className="seg" role="group" aria-label="Mệnh giá">
               {[1, 2, 5, 10].map((x) => (
@@ -425,10 +506,7 @@ function BuyForm({
             <NumberGrid
               game={game}
               value={own}
-              onChange={(val) => {
-                setOwn(val);
-                setFavSavedMsg('');
-              }}
+              onChange={(val) => applyOwnInput(val)}
               placeholder={
                 'bet' in pick ? String(pick.bet.num) : pickText(pick)
               }
@@ -438,8 +516,7 @@ function BuyForm({
             <>
               <label className="field">
                 <span>
-                  Nếu bạn đánh số khác, nhập vào đây (để trống nếu mua đúng số
-                  gợi ý)
+                  Nếu bạn đánh số khác, nhập số (hoặc dán tin nhắn SMS Vietlott)
                 </span>
                 <input
                   className="input num"
@@ -447,10 +524,7 @@ function BuyForm({
                   placeholder={
                     'bet' in pick ? String(pick.bet.num) : pickText(pick)
                   }
-                  onChange={(e) => {
-                    setOwn(e.target.value);
-                    setFavSavedMsg('');
-                  }}
+                  onChange={(e) => applyOwnInput(e.target.value)}
                   aria-describedby={`h_${game}_${slot.key}`}
                 />
               </label>
@@ -539,29 +613,58 @@ export default function Plan() {
     () => (effectiveCtx ? todayRows(effectiveCtx, now) : []),
     [effectiveCtx, now],
   );
-  const strip = useMemo(
-    () => Array.from({ length: 14 }, (_, i) => addDays(today, i)),
-    [today],
-  );
-  const months = useMemo(
-    () => [...new Set(strip.map((d) => d.slice(0, 7)))],
-    [strip],
-  );
   const first = useMemo(
     () => effectiveCtx?.tickets.map((t) => t.draw_date).sort()[0],
     [effectiveCtx?.tickets],
   );
   const start = effectiveCtx?.settings.startDate ?? first ?? today;
+  const strip = useMemo(() => {
+    const earliest = addDays(today, -3);
+    const from = start < today ? (start > earliest ? start : earliest) : today;
+    const end = addDays(today, 13);
+    const out: string[] = [];
+    for (let d = from; d <= end; d = addDays(d, 1)) out.push(d);
+    return out;
+  }, [today, start]);
+  const months = useMemo(
+    () => [...new Set(strip.map((d) => d.slice(0, 7)))],
+    [strip],
+  );
 
   const all = useMemo(() => {
     if (!effectiveCtx) return [];
+    const boughtBingoDates = new Set(
+      effectiveCtx.tickets
+        .filter((t) => t.game === 'bingo18')
+        .map((t) => t.draw_date),
+    );
+    const rolledTodayBingo = rows.find(
+      (r) => r.game === 'bingo18' && r.slot.date === today && !r.ticket,
+    );
     return months
       .flatMap((ymd) => {
         const [yy, mm] = ymd.split('-').map(Number);
         return monthRows(effectiveCtx, yy, mm);
       })
-      .filter((r) => r.ticket || r.slot.date >= start);
-  }, [effectiveCtx, months, start]);
+      .map((r) =>
+        r.game === 'bingo18' &&
+        !r.ticket &&
+        r.slot.date === today &&
+        rolledTodayBingo &&
+        rolledTodayBingo.slot.key !== r.slot.key
+          ? rolledTodayBingo
+          : r,
+      )
+      .filter(
+        (r) =>
+          (r.ticket || r.slot.date >= start) &&
+          !(
+            r.game === 'bingo18' &&
+            !r.ticket &&
+            boughtBingoDates.has(r.slot.date)
+          ),
+      );
+  }, [effectiveCtx, months, start, rows, today]);
   const thisMonth = useMemo(
     () => all.filter((r) => r.slot.date.startsWith(`${p.y}-${pad(p.m)}`)),
     [all, p.y, p.m],
@@ -1527,6 +1630,56 @@ function DayBulkBar({
   );
 }
 
+function MissedBuy({
+  ctx,
+  row,
+  act,
+  busy,
+  setActiveSlot,
+  reload,
+}: {
+  ctx: Ctx;
+  row: Row;
+  act: Act;
+  busy: boolean;
+  setActiveSlot?: (slotId: string) => void;
+  reload?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const tooOld = row.slot.drawAt <= Date.now() - 30 * 86400_000;
+  if (!open)
+    return (
+      <>
+        <span className="status off">
+          <Icon name="clock" />
+          Bỏ lỡ
+        </span>
+        {!tooOld && (
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick={() => setOpen(true)}
+          >
+            Ghi bù
+          </button>
+        )}
+      </>
+    );
+  return (
+    <BuyForm
+      ctx={ctx}
+      row={row}
+      act={act}
+      busy={busy}
+      late
+      onDone={() => setOpen(false)}
+      setActiveSlot={setActiveSlot}
+      reload={reload}
+    />
+  );
+}
+
 /** The chosen day's tickets: buy, undo, or what happened; skipped draws in one line; a split day as one line. */
 function Day({
   ctx,
@@ -1588,7 +1741,9 @@ function Day({
       <div className="day__head">
         <h2 id="day-h" tabIndex={-1}>
           {dayLabel(date, now)}
-          {date !== vnDate(now) && date !== addDays(vnDate(now), 1)
+          {date !== vnDate(now) &&
+          date !== addDays(vnDate(now), -1) &&
+          date !== addDays(vnDate(now), 1)
             ? ''
             : `, ${dayVN.format(Date.parse(date))}`}
         </h2>
@@ -1745,10 +1900,14 @@ function Day({
                     )}
                   </>
                 ) : st === 'missed' ? (
-                  <span className="status off">
-                    <Icon name="clock" />
-                    Bỏ lỡ
-                  </span>
+                  <MissedBuy
+                    ctx={ctx}
+                    row={r}
+                    act={act}
+                    busy={busy}
+                    setActiveSlot={setActiveSlot}
+                    reload={reload}
+                  />
                 ) : st === 'paused' ? (
                   <span className="status off">
                     <Icon name="clock" />

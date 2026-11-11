@@ -63,25 +63,28 @@ export const MyStats = memo(function MyStats({
             return (
               <li key={g.game} data-game={g.game}>
                 <span className="game">{GAMES[g.game].name}</span>
-                <span className="meta">
-                  trúng{' '}
-                  <b className="num">
+                <span className="num stats__hit">
+                  Trúng{' '}
+                  <b>
                     {g.won}/{g.n}
                   </b>{' '}
-                  vé, nhận lại{' '}
+                  vé
+                </span>
+                <span className="meta stats__ret">
+                  Nhận{' '}
                   <b
                     className={`num${g.back != null && g.back > Math.round(expectedReturn(g.game, cur) * 1000) * 10 ? ' pos' : ''}`}
                   >
                     {fmtMoney(g.back ?? 0)}
-                  </b>{' '}
-                  mỗi 10.000 đ (trung bình của trò: {avg})
+                  </b>
+                  /10k <span className="stats__avg">(TB {avg})</span>
                 </span>
               </li>
             );
           })}
         </ul>
       )}
-      {s.months.length > 0 && (
+      {s.months.length > 1 && (
         <div className="stats__months">
           <h3>Chi & nhận lại theo tháng</h3>
           <div className="months__legend" aria-hidden="true">
@@ -193,11 +196,15 @@ export const MyStats = memo(function MyStats({
                       </>
                     )}
                   </span>
-                  <span className="lucky__bar" aria-hidden="true">
-                    <i
-                      style={{ '--w': x.played / maxP } as React.CSSProperties}
-                    />
-                  </span>
+                  {maxP > 1 && (
+                    <span className="lucky__bar" aria-hidden="true">
+                      <i
+                        style={
+                          { '--w': x.played / maxP } as React.CSSProperties
+                        }
+                      />
+                    </span>
+                  )}
                 </div>
               </li>
             ))}
@@ -205,8 +212,8 @@ export const MyStats = memo(function MyStats({
         </div>
       )}
       <p className="meta">
-        “Trung bình của trò” là số tiền một vé nhận lại nếu chơi rất lâu. Ít vé
-        thì con số của bạn còn dao động nhiều, cao hay thấp đều là may rủi.
+        “TB” là số tiền trung bình một vé nhận lại nếu chơi rất lâu. Ít vé thì
+        con số của bạn còn dao động nhiều, cao hay thấp đều là may rủi.
       </p>
     </details>
   );

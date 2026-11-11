@@ -2301,3 +2301,100 @@ test('loadCtx: database query error rejects loadCtx', async () => {
     mock.restore();
   }
 });
+
+test('Bingo18: rolls expired unbought planned draw today to next open draw and fulfills ledger', async () => {
+  const { bingoSlotById } = await import('./schedule.ts');
+  // buyTime is 17:30 -> planned Bingo18 draw closes around 17:35; at 19:00 VN it has expired
+  const now1900 = msFromVN('2026-11-08', 19, 0);
+  const rows = todayRows({ ...base, tickets: [] } as any, now1900);
+  const bingo = rows.find((r) => r.game === 'bingo18');
+  assert.ok(bingo, 'todayRows still offers an open Bingo18 draw today');
+  assert.equal(bingo!.slot.date, '2026-11-08');
+  assert.ok(bingo!.slot.closeAt > now1900);
+
+  // Buying ANY Bingo18 draw ID on 2026-11-08 fulfills the day's planned Bingo18 slot in ledger()
+  const customSlot = bingoSlotById(bingo!.slot.expectedId! + 1);
+  const boughtTicket = {
+    id: `bingo18_${customSlot.key}_u1`,
+    game: 'bingo18' as const,
+    draw_key: customSlot.key,
+    draw_date: '2026-11-08',
+    draw_ti: 0,
+    draw_id: customSlot.expectedId!,
+    draw_at: new Date(customSlot.drawAt).toISOString(),
+    pick: { bet: { type: 'one' as const, num: 3 } },
+    method: 'Tự chọn',
+    stake: 10_000,
+    fee: 300,
+    confirmed_at: new Date(now1900).toISOString(),
+    actual_won: null,
+  };
+  const led = ledger(
+    { ...base, tickets: [boughtTicket] } as any,
+    msFromVN('2026-11-08', 22, 0),
+  );
+  const skippedBingoToday = led.rows.filter(
+    (r) =>
+      r.kind === 'skipped' &&
+      r.game === 'bingo18' &&
+      r.slot.date === '2026-11-08',
+  );
+  assert.equal(
+    skippedBingoToday.length,
+    0,
+    'Buying any Bingo18 draw today satisfies the planned Bingo18 slot',
+  );
+});
+
+test('yearStats: reconciles total tickets and spend with open/unverified tickets while keeping luck metrics on settled', async () => {
+  const { yearStats } = await import('./app.ts');
+  const tSettled = {
+    id: 't1',
+    game: 'max3d' as const,
+    draw_key: '2026-11-06',
+    draw_date: '2026-11-06',
+    draw_ti: 0,
+    draw_id: 1155,
+    draw_at: new Date(msFromVN('2026-11-06', 18, 0)).toISOString(),
+    pick: { num: '123' },
+    method: 'Chọn ngẫu nhiên',
+    stake: 10_000,
+    fee: 300,
+    confirmed_at: new Date(msFromVN('2026-11-06', 12, 0)).toISOString(),
+    actual_won: null,
+  };
+  const tOpen = {
+    id: 't2',
+    game: 'bingo18' as const,
+    draw_key: '195120',
+    draw_date: '2026-11-08',
+    draw_ti: 0,
+    draw_id: 195120,
+    draw_at: new Date(msFromVN('2026-11-08', 20, 0)).toISOString(),
+    pick: { bet: { type: 'one' as const, num: 4 } },
+    method: 'Tự chọn',
+    stake: 20_000,
+    fee: 600,
+    confirmed_at: new Date(msFromVN('2026-11-08', 19, 50)).toISOString(),
+    actual_won: null,
+  };
+  const ctx = {
+    ...base,
+    tickets: [tSettled, tOpen],
+    settlements: {
+      t1: {
+        ticket_id: 't1',
+        status: 'settled',
+        prize_label: 'Không trúng',
+        prize_rule: 0,
+        prize_after_tax: 0,
+      },
+    },
+  } as any;
+  const led = ledger(ctx, msFromVN('2026-11-08', 19, 55));
+  const ys = yearStats(ctx, led.rows, 2026);
+  assert.equal(ys.tickets, 2);
+  assert.equal(ys.pending, 1);
+  assert.equal(ys.spent, 30_900);
+  assert.equal(ys.stake, 10_000);
+});

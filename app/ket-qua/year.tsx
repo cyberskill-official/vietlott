@@ -16,14 +16,20 @@ const per10k = (v: number, of: number) =>
 function lines(s: Y, hide: boolean): [string, string][] {
   const money = (v: number) => (hide ? '•••' : fmtMoney(v));
   const out: [string, string][] = [
-    ['Số vé đã mua', `${s.tickets} vé`],
+    [
+      'Số vé đã mua',
+      s.pending > 0
+        ? `${s.tickets} vé (${s.pending} chờ dò)`
+        : `${s.tickets} vé`,
+    ],
     ['Vé trúng', `${s.wins} vé`],
   ];
   if (!hide) out.push(['Đã chi', money(s.spent)], ['Đã nhận', money(s.got)]);
-  out.push([
-    'Mỗi 10.000 đ nhận lại',
-    `${per10k(s.got, s.stake)} (kỳ vọng ${per10k(s.expected, s.stake)})`,
-  ]);
+  if (s.stake > 0)
+    out.push([
+      'Mỗi 10.000 đ nhận lại',
+      `${per10k(s.got, s.stake)} (kỳ vọng ${per10k(s.expected, s.stake)})`,
+    ]);
   if (s.best)
     out.push([
       'Giải lớn nhất',
@@ -36,9 +42,11 @@ function lines(s: Y, hide: boolean): [string, string][] {
   return out;
 }
 const verdict = (s: Y) =>
-  s.got >= s.expected
-    ? 'Năm nay bạn may hơn mức trung bình. Năm sau may rủi lại bắt đầu từ đầu.'
-    : 'Năm nay nhận lại ít hơn mức trung bình: đó là may rủi, không phải cách chọn số.';
+  s.stake === 0
+    ? 'Các vé đang chờ kết quả kỳ quay.'
+    : s.got >= s.expected
+      ? 'Năm nay bạn may hơn mức trung bình. Năm sau may rủi lại bắt đầu từ đầu.'
+      : 'Năm nay nhận lại ít hơn mức trung bình: đó là may rủi, không phải cách chọn số.';
 
 export function YearCard({
   ctx,

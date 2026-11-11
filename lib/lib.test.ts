@@ -20,9 +20,13 @@ import {
   expectedReturn,
   monthPlan,
   nextPlanned,
+  splitFor,
+  suggestCustomPlan,
 } from './planner.ts';
 import {
   bingoIdToTime,
+  bingoSlotAt,
+  bingoSlotById,
   bingoSlotFor,
   expectedIdForSlot,
   msFromVN,
@@ -952,4 +956,93 @@ test('telemetry staleness and conflict recommendation guardrails contracts', () 
     pageCode.includes('nextConflict') && pageCode.includes('nextStale'),
     'Next ticket must identify both conflict and stale states',
   );
+});
+
+test('suggestCustomPlan: re-suggests ticket targets and splitTickets proportionally by budget', () => {
+  // Tight budget (200k = 20 tickets) with Bingo18 (30 draws in Nov) + Max 3D (13 draws) + Max 3D Pro (13 draws)
+  const rawPlan = {
+    ...DEFAULT_PLAN,
+    bingo18: { on: true, target: null },
+    max3d: { on: true, target: null },
+    max3dplus: { on: false, target: null },
+    max3dpro: { on: true, target: null },
+    lotto535: { on: true, target: null, splitTickets: 5 },
+    power655: { on: false, target: null },
+    mega645: { on: false, target: null },
+  };
+  const lowJk = {
+    power655: { jackpot1: 30_000_000_000, jackpot2: 3_000_000_000 },
+    mega645: { jackpot: 12_000_000_000 },
+    lotto535: { jackpot: 2_000_000_000 },
+  };
+  const balanced200k = suggestCustomPlan(
+    rawPlan,
+    2026,
+    11,
+    200_000,
+    '12:00',
+    0,
+    lowJk,
+  );
+  // Every enabled fixed game gets a positive share summing to 20 instead of Bingo18 starving Max 3D / Pro to 0
+  assert.ok((balanced200k.bingo18?.target ?? 0) > 0);
+  assert.ok((balanced200k.max3d?.target ?? 0) > 0);
+  assert.ok((balanced200k.max3dpro?.target ?? 0) > 0);
+  assert.equal(
+    (balanced200k.bingo18?.target ?? 0) +
+      (balanced200k.max3d?.target ?? 0) +
+      (balanced200k.max3dpro?.target ?? 0),
+    20,
+  );
+  assert.equal(balanced200k.lotto535?.splitTickets, splitFor(200_000));
+
+  // Increasing budget to 1,000,000 clears auto-targets back to null and scales splitTickets
+  const balanced1m = suggestCustomPlan(
+    balanced200k,
+    2026,
+    11,
+    1_000_000,
+    '12:00',
+    0,
+    lowJk,
+  );
+  assert.equal(balanced1m.bingo18?.target, null);
+  assert.equal(balanced1m.max3d?.target, null);
+  assert.equal(balanced1m.max3dpro?.target, null);
+  assert.equal(balanced1m.lotto535?.splitTickets, splitFor(1_000_000));
+
+  // Respects manually pinned targets and allocates remaining capacity to unpinned games
+  const pinned = suggestCustomPlan(
+    { ...rawPlan, bingo18: { on: true, target: 6 } },
+    2026,
+    11,
+    200_000,
+    '12:00',
+    0,
+    lowJk,
+    { keepTargets: { bingo18: true } },
+  );
+  assert.equal(pinned.bingo18?.target, 6);
+  assert.equal(
+    (pinned.max3d?.target ?? 0) + (pinned.max3dpro?.target ?? 0),
+    14,
+  );
+});
+
+test('bingoSlotById & bingoSlotAt: exact Bingo18 draw lookup and same-day open roll', () => {
+  const s = bingoSlotFor('2026-11-08', '17:30');
+  const byId = bingoSlotById(s.expectedId!);
+  assert.equal(byId.key, s.key);
+  assert.equal(byId.drawAt, s.drawAt);
+  assert.equal(byId.date, '2026-11-08');
+
+  // At 18:30 VN, next open Bingo18 draw is still on 2026-11-08 with closeAt > now
+  const now1830 = msFromVN('2026-11-08', 18, 30);
+  const openSlot = bingoSlotAt(now1830);
+  assert.ok(openSlot);
+  assert.equal(openSlot.date, '2026-11-08');
+  assert.ok(openSlot.closeAt > now1830);
+
+  // After 21:54 VN (all 159 draws closed), bingoSlotAt returns null
+  assert.equal(bingoSlotAt(msFromVN('2026-11-08', 21, 55)), null);
 });

@@ -14,10 +14,12 @@ begin
   set local role authenticated;
   insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_future', 'mega645', 'x', current_date, 0, now() + interval '2 hours', '{"nums":[1,2,3,4,5,6]}', 'test');
   rep := rep || E'\n1 owner buy before close: OK';
+  insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_late', 'mega645', 'x_late', current_date, 0, now() - interval '1 hour', '{"nums":[1,2,3,4,5,6]}', 'test');
+  rep := rep || E'\n2a owner retroactive buy within 30d: OK';
   begin
-    insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_past', 'mega645', 'x', current_date, 0, now() - interval '1 hour', '{"nums":[1,2,3,4,5,6]}', 'test');
-    rep := rep || E'\n2 owner buy after close: FAIL (accepted)';
-  exception when others then rep := rep || E'\n2 owner buy after close: refused (' || sqlerrm || ')'; end;
+    insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_too_old', 'mega645', 'x_old', current_date - 31, 0, now() - interval '31 days', '{"nums":[1,2,3,4,5,6]}', 'test');
+    rep := rep || E'\n2b owner buy older than 30d: FAIL (accepted)';
+  exception when others then rep := rep || E'\n2b owner buy older than 30d: refused (' || sqlerrm || ')'; end;
   begin
     update vietlott_tickets set pick = '{"nums":[9,9,9,9,9,9]}' where id = 't_future';
     rep := rep || E'\n3 owner edits pick: FAIL (accepted)';

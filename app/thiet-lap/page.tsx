@@ -33,7 +33,9 @@ import {
   type PlanSettings,
   returnFloor,
   type Strategy,
+  splitFor,
   strategyOf,
+  suggestCustomPlan,
   suggestPlan,
 } from '@/lib/planner';
 import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
@@ -86,6 +88,8 @@ export default function SettingsPage() {
   const [st, setSt] = useState<Strategy | null>(null);
   const [base, setBase] = useState<Strategy>('return');
   const [msg, setMsg] = useState<Msg>(null);
+  const pinnedTargets = useRef<Partial<Record<GameCode, boolean>>>({});
+  const pinnedSplit = useRef(false);
   /** How this account signs in ('email' = with a password, 'google'), for Đổi/Đặt mật khẩu and Liên kết Google. */
   const [prov, setProv] = useState<string[] | null>(null);
   useEffect(() => {
@@ -123,6 +127,33 @@ export default function SettingsPage() {
     if (shared.current && shared.current !== 'unread')
       s = { ...s, ...shared.current };
     const found = strategyOf(s.plan, s.budget);
+    const now0 = Date.now(),
+      p0 = vnParts(now0),
+      cur0 = jackpotsAt(ctx)(now0);
+    const autoBalanced = suggestCustomPlan(
+      s.plan,
+      p0.y,
+      p0.m,
+      s.budget,
+      s.buyTime,
+      s.feePct ?? 0,
+      cur0,
+    );
+    const pins: Partial<Record<GameCode, boolean>> = {};
+    if (!found) {
+      for (const g of PLAN_ORDER) {
+        if (
+          s.plan[g]?.target != null &&
+          s.plan[g]?.target !== autoBalanced[g]?.target
+        )
+          pins[g] = true;
+      }
+    }
+    pinnedTargets.current = pins;
+    pinnedSplit.current =
+      !found &&
+      s.plan.lotto535?.splitTickets != null &&
+      s.plan.lotto535.splitTickets !== splitFor(s.budget);
     setD(s);
     setSt(found);
     setBase(found ?? 'return');
@@ -237,11 +268,49 @@ export default function SettingsPage() {
   const spare = Math.max(0, d.budget - before - schedCost - reserve);
   const saved = ctx.settings;
   const set = (patch: Partial<Settings>) => setD({ ...d, ...patch });
+  const rebalance = (
+    nextPlan: Settings['plan'],
+    nextBudget = d.budget,
+    nextBuyTime = d.buyTime,
+    nextFeePct = d.feePct ?? 0,
+  ) => {
+    const balanced = suggestCustomPlan(
+      nextPlan,
+      p.y,
+      p.m,
+      nextBudget,
+      nextBuyTime,
+      nextFeePct,
+      cur,
+      {
+        keepTargets: pinnedTargets.current,
+        keepSplit: pinnedSplit.current,
+      },
+    );
+    const matched = strategyOf(balanced, nextBudget);
+    setSt(matched);
+    if (matched) setBase(matched);
+    setD({
+      ...d,
+      budget: nextBudget,
+      buyTime: nextBuyTime,
+      feePct: nextFeePct,
+      plan: balanced,
+    });
+  };
   const setBudget = (budget: number) =>
-    setD({ ...d, budget, plan: st ? suggestPlan(st, budget) : d.plan });
+    st
+      ? setD({ ...d, budget, plan: suggestPlan(st, budget) })
+      : rebalance(d.plan, budget, d.buyTime, d.feePct ?? 0);
+  const setFeePct = (feePct: number) =>
+    st ? set({ feePct }) : rebalance(d.plan, d.budget, d.buyTime, feePct);
+  const setBuyTime = (buyTime: string) =>
+    st ? set({ buyTime }) : rebalance(d.plan, d.budget, buyTime, d.feePct ?? 0);
   const revert = () => {
     shared.current = null;
     setMsg(null);
+    pinnedTargets.current = {};
+    pinnedSplit.current = false;
     const f = strategyOf(saved.plan, saved.budget);
     setD({
       ...d,
@@ -254,19 +323,62 @@ export default function SettingsPage() {
     setBase(f ?? 'return');
   };
   const choose = (s: Strategy) => {
+    pinnedTargets.current = {};
+    pinnedSplit.current = false;
     setSt(s);
     setBase(s);
     setD({ ...d, plan: suggestPlan(s, d.budget) });
   };
-  const setPlan = (g: GameCode, patch: Partial<GamePlan>) => {
-    setSt(null);
-    set({
-      plan: {
-        ...d.plan,
-        [g]: { on: false, target: null, ...d.plan[g], ...patch },
+  const toggleGame = (g: GameCode, on: boolean) => {
+    pinnedTargets.current = { ...pinnedTargets.current, [g]: false };
+    rebalance({
+      ...d.plan,
+      [g]: {
+        on,
+        target: null,
+        ...(g === 'lotto535'
+          ? {
+              splitTickets: d.plan.lotto535?.splitTickets ?? splitFor(d.budget),
+            }
+          : {}),
       },
     });
   };
+  const setTarget = (g: GameCode, raw: string) => {
+    const pinned = raw !== '';
+    pinnedTargets.current = { ...pinnedTargets.current, [g]: pinned };
+    rebalance({
+      ...d.plan,
+      [g]: {
+        on: true,
+        ...d.plan[g],
+        target: pinned ? Math.max(0, Math.floor(Number(raw))) : null,
+      },
+    });
+  };
+  const setSplitTickets = (raw: string) => {
+    const pinned = raw !== '';
+    pinnedSplit.current = pinned;
+    rebalance({
+      ...d.plan,
+      lotto535: {
+        on: true,
+        target: null,
+        ...d.plan.lotto535,
+        splitTickets: pinned
+          ? Math.max(1, Math.floor(Number(raw)))
+          : splitFor(d.budget),
+      },
+    });
+  };
+  const autoRebalance = () => {
+    pinnedTargets.current = {};
+    pinnedSplit.current = false;
+    rebalance(d.plan);
+  };
+  const hasManualPins =
+    pinnedSplit.current || Object.values(pinnedTargets.current).some(Boolean);
+  const floorNow = returnFloor(d, cur);
   const dirty =
     d.budget !== saved.budget ||
     d.buyTime !== saved.buyTime ||
@@ -420,14 +532,14 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   aria-pressed={(d.feePct ?? 0) === 3}
-                  onClick={() => set({ feePct: 3 })}
+                  onClick={() => setFeePct(3)}
                 >
                   MoMo +3% (10.300 đ/vé)
                 </button>
                 <button
                   type="button"
                   aria-pressed={(d.feePct ?? 0) === 0}
-                  onClick={() => set({ feePct: 0 })}
+                  onClick={() => setFeePct(0)}
                 >
                   Không mất phí (10.000 đ/vé)
                 </button>
@@ -449,7 +561,7 @@ export default function SettingsPage() {
                   key={t}
                   type="button"
                   aria-pressed={d.buyTime === t}
-                  onClick={() => set({ buyTime: t })}
+                  onClick={() => setBuyTime(t)}
                 >
                   {l} ({t})
                 </button>
@@ -460,9 +572,7 @@ export default function SettingsPage() {
                   className="input num"
                   type="time"
                   value={d.buyTime}
-                  onChange={(e) =>
-                    e.target.value && set({ buyTime: e.target.value })
-                  }
+                  onChange={(e) => e.target.value && setBuyTime(e.target.value)}
                   aria-label="Giờ mua khác"
                 />
               </label>
@@ -587,7 +697,20 @@ export default function SettingsPage() {
                 </span>
               ) : (
                 <>
-                  <span className="tag wait">Bạn đã chỉnh khác gợi ý</span>
+                  <span className="tag wait">
+                    {hasManualPins
+                      ? 'Bạn đã tự đặt giới hạn vé'
+                      : 'Tự chọn trò — đã tự chia số vé theo vốn'}
+                  </span>
+                  {hasManualPins && (
+                    <button
+                      className="btn ghost sm"
+                      type="button"
+                      onClick={autoRebalance}
+                    >
+                      Tự chia lại số vé theo vốn
+                    </button>
+                  )}
                   <button
                     className="btn ghost sm"
                     type="button"
@@ -604,6 +727,15 @@ export default function SettingsPage() {
                 const ps = d.plan[g] ?? { on: false, target: null };
                 const n = sched.filter((x) => x.g === g).length;
                 const r = expectedReturn(g, cur);
+                const countLabel = !ps.on
+                  ? 'không chơi'
+                  : n === 0 &&
+                      floorNow > 0 &&
+                      (g === 'power655' || g === 'mega645')
+                    ? 'chờ jackpot'
+                    : n === 0 && floorNow > 0 && g === 'lotto535'
+                      ? 'chờ chia giải'
+                      : `${n} vé`;
                 return (
                   <li
                     key={g}
@@ -615,15 +747,13 @@ export default function SettingsPage() {
                         type="checkbox"
                         role="switch"
                         checked={ps.on}
-                        onChange={(e) => setPlan(g, { on: e.target.checked })}
+                        onChange={(e) => toggleGame(g, e.target.checked)}
                         aria-label={`Chơi ${GAMES[g].name}`}
                       />
                       <span aria-hidden="true" />
                     </label>
                     <span className="game">{GAMES[g].name}</span>
-                    <span className="gamerow__n num">
-                      {ps.on ? `${n} vé` : 'không chơi'}
-                    </span>
+                    <span className="gamerow__n num">{countLabel}</span>
                     <span
                       className="gamerow__r"
                       title="Bỏ 10.000 đ, kỳ vọng nhận lại"
@@ -642,9 +772,11 @@ export default function SettingsPage() {
               })}
             </ul>
             <p className="meta games__note">
-              Bật hoặc tắt từng trò. Số vé tính từ hôm nay đến cuối tháng. Thanh
-              cho biết bỏ 10.000 đ thì kỳ vọng toán học nhận lại bao nhiêu:
-              thanh càng dài càng ít lỗ, đầy thanh là hòa vốn.
+              Bật hoặc tắt từng trò: hệ thống tự gợi ý lại số vé theo vốn (mỗi
+              kỳ tối đa 1 vé để không nhân lỗ kỳ vọng trên cùng một kỳ). Số vé
+              tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì kỳ
+              vọng toán học nhận lại bao nhiêu: thanh càng dài càng ít lỗ, đầy
+              thanh là hòa vốn.
             </p>
             <YearSim mp={mp} cur={cur} />
             <details className="more">
@@ -659,15 +791,8 @@ export default function SettingsPage() {
                       min={1}
                       max={100}
                       value={d.plan.lotto535.splitTickets ?? ''}
-                      placeholder="10"
-                      onChange={(e) =>
-                        setPlan('lotto535', {
-                          splitTickets:
-                            e.target.value === ''
-                              ? null
-                              : Math.max(1, Math.floor(Number(e.target.value))),
-                        })
-                      }
+                      placeholder={String(splitFor(d.budget))}
+                      onChange={(e) => setSplitTickets(e.target.value)}
                     />
                   </label>
                 )}
@@ -683,14 +808,7 @@ export default function SettingsPage() {
                         max={E}
                         value={d.plan[g]?.target ?? ''}
                         placeholder={`không giới hạn (${E} kỳ)`}
-                        onChange={(e) =>
-                          setPlan(g, {
-                            target:
-                              e.target.value === ''
-                                ? null
-                                : Math.max(0, Number(e.target.value)),
-                          })
-                        }
+                        onChange={(e) => setTarget(g, e.target.value)}
                       />
                     </label>
                   );

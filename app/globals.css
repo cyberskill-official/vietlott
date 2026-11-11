@@ -862,3 +862,31 @@ html[data-text="lg"] { font-size: 112.5%; }
 .fav-item__edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); width: 100%; }
 .fav-item__edit .input.sm { flex: 1 1 12rem; max-width: 20rem; }
 
+/* ---- Kết quả v3: segmented tabs, unified summary, late ticket recorder, aligned stats */
+.results-tabs { display: flex; flex-wrap: wrap; width: 100%; max-width: 30rem; margin: var(--space-xs) 0 var(--space-md); }
+.results-tabs button { flex: 1 1 auto; justify-content: center; font-weight: 600; }
+.month { background: var(--color-card); }
+.month__head { flex-wrap: wrap; gap: var(--space-xs); }
+.month__nav { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.month__scope { margin-left: auto; }
+.month__facts b.num { font-size: var(--text-md); }
+.late-box { margin-top: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px dashed var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); }
+.late-box > summary { font-weight: 600; color: var(--color-accent); }
+.late-box__body { display: grid; gap: var(--space-sm); margin-top: var(--space-sm); }
+.late-box__row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; }
+.late-box__row > .field { flex: 1 1 11rem; }
+.late-box__slot { margin: 0; }
+.late-box__pay { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); align-items: center; }
+.mine__more { margin-top: var(--space-md); padding-top: var(--space-xs); border-top: 1px solid var(--color-rule); display: grid; gap: var(--space-2xs); }
+.stats__games li { display: grid; grid-template-columns: 7.5rem 7rem minmax(0, 1fr); align-items: center; gap: 4px var(--space-sm); padding: 4px 0; border-bottom: 1px dashed var(--color-rule); }
+.stats__games li:last-child { border-bottom: 0; }
+.stats__games .game { justify-self: start; }
+.stats__hit { font-size: var(--text-sm); }
+.stats__ret { text-align: right; }
+@media (max-width: 34rem) {
+  .stats__games li { grid-template-columns: auto minmax(0, 1fr); }
+  .stats__hit { text-align: right; }
+  .stats__ret { grid-column: 1 / -1; text-align: left; }
+}
+.buy.is-late { width: 100%; }
+.dayrow:has(.buy.is-late) .dayrow__act { grid-column: 1 / -1; width: 100%; justify-content: flex-start; }

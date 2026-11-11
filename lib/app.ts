@@ -23,6 +23,7 @@ import {
 } from './planner.ts';
 import {
   addDays,
+  bingoSlotAt,
   dataGameOf,
   expectedIdForSlot,
   GAME_ORDER,
@@ -482,10 +483,11 @@ function rowOf(
 export function todayRows(ctx: Ctx, now: number) {
   const rows: Row[] = [];
   const jk = jackpotsAt(ctx);
+  const today = vnDate(now);
   for (const g of GAME_ORDER) {
     const all = plannedSlots(
       g,
-      vnDate(now),
+      today,
       vnDate(now + 45 * 86400_000),
       planFor(ctx),
       jk,
@@ -494,6 +496,18 @@ export function todayRows(ctx: Ctx, now: number) {
     const first = all.find(
       (s) => s.drawAt > now && (s.closeAt > now || ticketFor(ctx, g, s.key)),
     );
+    if (
+      g === 'bingo18' &&
+      (!first || first.date > today) &&
+      all.some((s) => s.date === today && !s.released) &&
+      !ctx.tickets.some((t) => t.game === 'bingo18' && t.draw_date === today)
+    ) {
+      const roll = bingoSlotAt(now);
+      if (roll) {
+        rows.push(rowOf(ctx, g, roll, jk));
+        continue;
+      }
+    }
     if (!first) continue;
     for (const slot of all.filter((s) => s.drawAt === first.drawAt))
       rows.push(rowOf(ctx, g, slot, jk)); // a split draw has several
@@ -740,7 +754,16 @@ export async function buyMany(
       },
     ),
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (
+      error.code === '42501' ||
+      /row-level security/i.test(error.message ?? '')
+    )
+      throw new Error(
+        'Không lưu được vé (quá hạn 30 ngày hoặc cơ sở dữ liệu chưa cập nhật quyền ghi bù vé trong supabase/schema.sql).',
+      );
+    throw new Error(error.message);
+  }
 }
 export async function cheer(key: string, on: boolean) {
   const { error } = on
@@ -867,6 +890,9 @@ export function ledger(ctx: Ctx, now: number) {
   const first = ctx.tickets.map((t) => t.confirmed_at).sort()[0];
   const from =
     ctx.settings.startDate ?? (first ? vnDate(Date.parse(first)) : vnDate(now));
+  const bingoDates = new Set(
+    ctx.tickets.filter((t) => t.game === 'bingo18').map((t) => t.draw_date),
+  );
   const planFn = planFor(ctx);
   const jackpotsFn = jackpotsAt(ctx);
   for (const g of GAME_ORDER)
@@ -874,7 +900,8 @@ export function ledger(ctx: Ctx, now: number) {
       if (
         slot.closeAt > now ||
         slot.released ||
-        ticketsByKey.has(`${g}|${slot.key}`)
+        ticketsByKey.has(`${g}|${slot.key}`) ||
+        (g === 'bingo18' && bingoDates.has(slot.date))
       )
         continue;
       if (g !== 'bingo18')
@@ -1191,45 +1218,47 @@ export function yearStats(
   rows: LedgerRow[],
   y: number,
 ) {
-  const mine = rows.flatMap((r) =>
-    r.kind === 'ticket' &&
-    r.t.draw_date.startsWith(`${y}-`) &&
-    hasResult(r.status)
-      ? [r]
-      : [],
+  const all = rows.flatMap((r) =>
+    r.kind === 'ticket' && r.t.draw_date.startsWith(`${y}-`) ? [r] : [],
   );
+  const settled = all.filter((r) => hasResult(r.status));
   const jk = jackpotsAt(ctx as Ctx),
-    spentOf = (r: (typeof mine)[number]) => r.t.stake + (r.t.fee ?? 0);
+    spentOf = (r: (typeof all)[number]) => r.t.stake + (r.t.fee ?? 0);
   const months = Array.from({ length: 12 }, (_, i) => {
-    const rs = mine.filter((r) => Number(r.t.draw_date.slice(5, 7)) === i + 1);
+    const rs = all.filter((r) => Number(r.t.draw_date.slice(5, 7)) === i + 1);
+    const settledRs = rs.filter((r) => hasResult(r.status));
     return {
       m: i + 1,
       n: rs.length,
+      settledN: settledRs.length,
       spent: rs.reduce((a, r) => a + spentOf(r), 0),
-      got: rs.reduce((a, r) => a + r.got, 0),
+      settledSpent: settledRs.reduce((a, r) => a + spentOf(r), 0),
+      got: settledRs.reduce((a, r) => a + r.got, 0),
     };
   }).filter((x) => x.n > 0);
-  const spent = mine.reduce((a, r) => a + spentOf(r), 0),
-    got = mine.reduce((a, r) => a + r.got, 0);
+  const settledMonths = months.filter((x) => x.settledN > 0);
+  const spent = all.reduce((a, r) => a + spentOf(r), 0),
+    got = settled.reduce((a, r) => a + r.got, 0);
   return {
     y,
-    tickets: mine.length,
+    tickets: all.length,
+    pending: all.length - settled.length,
     spent,
     got,
-    wins: mine.filter((r) => r.got > 0).length,
-    stake: mine.reduce((a, r) => a + r.t.stake, 0),
+    wins: settled.filter((r) => r.got > 0).length,
+    stake: settled.reduce((a, r) => a + r.t.stake, 0),
     expected: Math.round(
-      mine.reduce(
+      settled.reduce(
         (a, r) => a + r.t.stake * expectedReturn(r.t.game, jk(r.at)),
         0,
       ),
     ),
-    best: mine.reduce<(typeof mine)[number] | null>(
+    best: settled.reduce<(typeof settled)[number] | null>(
       (b, r) => (r.got > (b?.got ?? 0) ? r : b),
       null,
     ),
-    bestMonth: months.reduce<(typeof months)[number] | null>(
-      (b, x) => (!b || x.got - x.spent > b.got - b.spent ? x : b),
+    bestMonth: settledMonths.reduce<(typeof settledMonths)[number] | null>(
+      (b, x) => (!b || x.got - x.settledSpent > b.got - b.settledSpent ? x : b),
       null,
     ),
     months: months.length,
@@ -1239,7 +1268,7 @@ export function yearStats(
     topGame:
       GAME_ORDER.map((g) => ({
         g,
-        n: mine.filter((r) => r.t.game === g).length,
+        n: all.filter((r) => r.t.game === g).length,
       })).sort((a, b) => b.n - a.n)[0]?.g ?? null,
   };
 }
