@@ -54,6 +54,9 @@ for (const [path, text] of [
       await expect(
         page.getByRole('button', { name: /đã chép số tài khoản/i }),
       ).toBeVisible();
+      await expect(page.locator('.support__momo [role="status"]')).toHaveText(
+        'Đã chép số tài khoản',
+      );
     }
     await page.waitForLoadState('networkidle');
     await noSideScroll(page);
@@ -71,7 +74,11 @@ test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', a
   await expect(deepLink).toBeVisible();
   await expect(deepLink).toContainText('Mở ứng dụng MoMo');
 
-  // 2. Credential copy triggers and temporary check feedback
+  // 2. Credential copy triggers, temporary check feedback, and live region announcements
+  const liveRegion = page.locator('.support__momo [role="status"]');
+  await expect(liveRegion).toHaveAttribute('aria-live', 'polite');
+  await expect(liveRegion).toHaveAttribute('aria-atomic', 'true');
+
   const accountBtn = page.getByRole('button', { name: /số tài khoản/i });
   await expect(accountBtn).toBeVisible();
   await accountBtn.click();
@@ -80,12 +87,14 @@ test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', a
     'Đã chép số tài khoản',
   );
   await expect(accountBtn).toContainText('Đã chép');
+  await expect(liveRegion).toHaveText('Đã chép số tài khoản');
 
   const nameBtn = page.getByRole('button', { name: /người nhận/i });
   await expect(nameBtn).toBeVisible();
   await nameBtn.click();
   await expect(nameBtn).toHaveAttribute('aria-label', 'Đã chép tên người nhận');
   await expect(nameBtn).toContainText('Đã chép');
+  await expect(liveRegion).toHaveText('Đã chép tên người nhận');
 
   // 3. QR download link
   const downloadLink = page.getByRole('link', { name: 'Lưu ảnh mã' });

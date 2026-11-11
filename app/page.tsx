@@ -16,6 +16,7 @@ import {
   fmtTy,
   getAppHandoff,
   type HowToStep,
+  handleAppLaunch,
   hasResult,
   howToSteps,
   isMatrixGame,
@@ -170,52 +171,6 @@ function PickTools({ row }: { row: Row }) {
       />
     </span>
   );
-}
-
-/** Launches an application via custom URL scheme on mobile with graceful web fallback in a new tab. */
-function handleAppLaunch(
-  e: React.MouseEvent<HTMLAnchorElement>,
-  deepLink: string,
-  fallbackUrl: string,
-) {
-  e.preventDefault();
-  if (typeof window === 'undefined') return;
-
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  if (!isMobile) {
-    window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
-    return;
-  }
-
-  const start = Date.now();
-  let hasNavigated = false;
-
-  const onVisibilityChange = () => {
-    if (document.hidden) hasNavigated = true;
-  };
-  const onBlur = () => {
-    hasNavigated = true;
-  };
-
-  document.addEventListener('visibilitychange', onVisibilityChange, {
-    once: true,
-  });
-  window.addEventListener('blur', onBlur, { once: true });
-
-  try {
-    window.location.href = deepLink;
-  } catch {
-    window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
-    return;
-  }
-
-  setTimeout(() => {
-    document.removeEventListener('visibilitychange', onVisibilityChange);
-    window.removeEventListener('blur', onBlur);
-    if (!hasNavigated && !document.hidden && Date.now() - start < 2000) {
-      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
-    }
-  }, 1000);
 }
 
 /** One tap records the ticket with the defaults (suggested numbers, 10.000 đ, the latest purchase's way of paying); the

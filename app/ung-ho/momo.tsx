@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { copyText } from '@/lib/app';
+import { APP_HANDOFFS, copyText, handleAppLaunch } from '@/lib/app';
 import { Icon } from '../icons';
 
 export const MOMO_CREDENTIALS = {
@@ -24,7 +24,29 @@ export function MomoActions() {
 
   return (
     <div className="support__momo">
-      <a className="btn ghost" href="momo://">
+      <div
+        className="visually-hidden"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {copied === 'account'
+          ? 'Đã chép số tài khoản'
+          : copied === 'name'
+            ? 'Đã chép tên người nhận'
+            : ''}
+      </div>
+      <a
+        className="btn ghost"
+        href={APP_HANDOFFS.momo.deepLink}
+        onClick={(e) =>
+          handleAppLaunch(
+            e,
+            APP_HANDOFFS.momo.deepLink,
+            APP_HANDOFFS.momo.fallbackUrl,
+          )
+        }
+      >
         <Icon name="coffee" />
         Mở ứng dụng MoMo
       </a>

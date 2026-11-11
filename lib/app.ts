@@ -1930,6 +1930,52 @@ export function getAppHandoff(
   return isMomo ? APP_HANDOFFS.momo : APP_HANDOFFS.vietlottsms;
 }
 
+/** Launches an application via custom URL scheme on mobile with graceful web fallback in a new tab. */
+export function handleAppLaunch(
+  e: { preventDefault?: () => void },
+  deepLink: string,
+  fallbackUrl: string,
+) {
+  e.preventDefault?.();
+  if (typeof window === 'undefined') return;
+
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (!isMobile) {
+    window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  const start = Date.now();
+  let hasNavigated = false;
+
+  const onVisibilityChange = () => {
+    if (document.hidden) hasNavigated = true;
+  };
+  const onBlur = () => {
+    hasNavigated = true;
+  };
+
+  document.addEventListener('visibilitychange', onVisibilityChange, {
+    once: true,
+  });
+  window.addEventListener('blur', onBlur, { once: true });
+
+  try {
+    window.location.href = deepLink;
+  } catch {
+    window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('blur', onBlur);
+    if (!hasNavigated && !document.hidden && Date.now() - start < 2000) {
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
+    }
+  }, 1000);
+}
+
 export interface HowToStepLink {
   target: AppTarget;
   label: string;
