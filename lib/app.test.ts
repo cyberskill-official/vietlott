@@ -1337,6 +1337,272 @@ test('Purchase handoff: link generation and fallback URLs across all games and p
     pageSource.includes('renderHowToStep'),
     'app/page.tsx implements renderHowToStep for interactive links',
   );
+
+  // 5. Verify app/ung-ho/momo.tsx integration of deep link with web fallback and accessible live region
+  const momoSource = fs.readFileSync(
+    path.resolve('app/ung-ho/momo.tsx'),
+    'utf-8',
+  );
+  assert.ok(
+    momoSource.includes('handleAppLaunch'),
+    'app/ung-ho/momo.tsx calls handleAppLaunch',
+  );
+  assert.ok(
+    momoSource.includes('role="status"'),
+    'app/ung-ho/momo.tsx includes live region status role',
+  );
+  assert.ok(
+    momoSource.includes('aria-live="polite"'),
+    'app/ung-ho/momo.tsx includes aria-live polite',
+  );
+});
+
+test('handleAppLaunch: launches application via custom scheme on mobile with graceful web fallback on desktop', async () => {
+  const { handleAppLaunch } = await import('./app.ts');
+
+  // 1. SSR / undefined window safety
+  let ssrPrevented = false;
+  handleAppLaunch(
+    {
+      preventDefault: () => {
+        ssrPrevented = true;
+      },
+    },
+    'momo://',
+    'https://momo.vn',
+  );
+  assert.equal(
+    ssrPrevented,
+    true,
+    'Calls preventDefault even if window is undefined',
+  );
+
+  // Also handles event without preventDefault
+  handleAppLaunch({} as any, 'momo://', 'https://momo.vn');
+
+  // Save originals
+  const origWindow = (globalThis as any).window;
+  const origDocument = (globalThis as any).document;
+  const origUserAgent = navigator.userAgent;
+  const origSetTimeout = globalThis.setTimeout;
+
+  try {
+    // 2. Desktop branch: opens fallback URL in a new tab without deepLink navigation
+    const openedWindows: Array<{
+      url: string;
+      target: string;
+      features: string;
+    }> = [];
+    let desktopHref = '';
+    let desktopPrevented = false;
+
+    (globalThis as any).window = {
+      open: (url: string, target: string, features: string) => {
+        openedWindows.push({ url, target, features });
+        return null;
+      },
+      location: {
+        get href() {
+          return desktopHref;
+        },
+        set href(val: string) {
+          desktopHref = val;
+        },
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'userAgent', {
+      value:
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)',
+      configurable: true,
+    });
+    (globalThis as any).document = {
+      hidden: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    handleAppLaunch(
+      {
+        preventDefault: () => {
+          desktopPrevented = true;
+        },
+      },
+      'momo://',
+      'https://momo.vn',
+    );
+
+    assert.equal(desktopPrevented, true);
+    assert.equal(
+      desktopHref,
+      '',
+      'Desktop should not change location.href to deepLink',
+    );
+    assert.deepEqual(openedWindows, [
+      {
+        url: 'https://momo.vn',
+        target: '_blank',
+        features: 'noopener,noreferrer',
+      },
+    ]);
+
+    // 3. Mobile branch with unhandled navigation failure: sets deepLink and falls back if app not opened
+    let timerCallback: (() => void) | null = null;
+    let timerDelay = 0;
+    (globalThis as any).setTimeout = ((cb: () => void, delay: number) => {
+      timerCallback = cb;
+      timerDelay = delay;
+      return 1;
+    }) as any;
+
+    const mobileOpened: Array<{
+      url: string;
+      target: string;
+      features: string;
+    }> = [];
+    let mobileHref = '';
+    const winListeners = new Map<string, Array<() => void>>();
+    const docListeners = new Map<string, Array<() => void>>();
+
+    (globalThis as any).window = {
+      open: (url: string, target: string, features: string) => {
+        mobileOpened.push({ url, target, features });
+        return null;
+      },
+      location: {
+        get href() {
+          return mobileHref;
+        },
+        set href(val: string) {
+          mobileHref = val;
+        },
+      },
+      addEventListener: (type: string, fn: () => void) => {
+        const list = winListeners.get(type) ?? [];
+        list.push(fn);
+        winListeners.set(type, list);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        const list = winListeners.get(type) ?? [];
+        winListeners.set(
+          type,
+          list.filter((f) => f !== fn),
+        );
+      },
+    };
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
+      configurable: true,
+    });
+    (globalThis as any).document = {
+      hidden: false,
+      addEventListener: (type: string, fn: () => void) => {
+        const list = docListeners.get(type) ?? [];
+        list.push(fn);
+        docListeners.set(type, list);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        const list = docListeners.get(type) ?? [];
+        docListeners.set(
+          type,
+          list.filter((f) => f !== fn),
+        );
+      },
+    };
+
+    handleAppLaunch({ preventDefault: () => {} }, 'momo://', 'https://momo.vn');
+
+    assert.equal(
+      mobileHref,
+      'momo://',
+      'Mobile attempts to navigate to deepLink',
+    );
+    assert.equal(mobileOpened.length, 0, 'No immediate window.open on mobile');
+    assert.equal(
+      timerDelay,
+      1000,
+      'Fallback timer registered with 1000ms delay',
+    );
+    assert.ok(timerCallback, 'Timer callback was registered');
+
+    // Simulate timer expiring without app having navigated away
+    if (timerCallback) (timerCallback as () => void)();
+    assert.deepEqual(mobileOpened, [
+      {
+        url: 'https://momo.vn',
+        target: '_blank',
+        features: 'noopener,noreferrer',
+      },
+    ]);
+
+    // 4. Mobile branch: app successfully opens (visibilitychange fires)
+    mobileOpened.length = 0;
+    mobileHref = '';
+    winListeners.clear();
+    docListeners.clear();
+    timerCallback = null;
+
+    handleAppLaunch({ preventDefault: () => {} }, 'momo://', 'https://momo.vn');
+
+    assert.equal(mobileHref, 'momo://');
+    assert.ok(docListeners.has('visibilitychange'));
+    assert.ok(winListeners.has('blur'));
+
+    // Trigger blur / visibilitychange
+    (globalThis as any).document.hidden = true;
+    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+
+    // Timer expires
+    if (timerCallback) (timerCallback as () => void)();
+    assert.equal(
+      mobileOpened.length,
+      0,
+      'Does not open fallback when app successfully opened (document hidden)',
+    );
+
+    // 5. Mobile branch: setting location.href throws exception (e.g., protocol disallowed)
+    mobileOpened.length = 0;
+    (globalThis as any).window.location = {
+      get href() {
+        return '';
+      },
+      set href(_val: string) {
+        throw new Error('Protocol not supported');
+      },
+    };
+
+    handleAppLaunch(
+      { preventDefault: () => {} },
+      'invalid://',
+      'https://momo.vn',
+    );
+
+    assert.deepEqual(
+      mobileOpened,
+      [
+        {
+          url: 'https://momo.vn',
+          target: '_blank',
+          features: 'noopener,noreferrer',
+        },
+      ],
+      'Fallback opens immediately if setting location.href throws',
+    );
+  } finally {
+    if (origWindow !== undefined) (globalThis as any).window = origWindow;
+    else delete (globalThis as any).window;
+
+    if (origDocument !== undefined) (globalThis as any).document = origDocument;
+    else delete (globalThis as any).document;
+
+    Object.defineProperty(navigator, 'userAgent', {
+      value: origUserAgent,
+      configurable: true,
+    });
+
+    globalThis.setTimeout = origSetTimeout;
+  }
 });
 
 test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and error propagation', async () => {
