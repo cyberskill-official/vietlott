@@ -12,8 +12,6 @@ jobs:
     permissions:
       contents: write
     timeout-minutes: 10
-    permissions:
-      contents: write
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

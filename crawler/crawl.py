@@ -441,6 +441,15 @@ def uniform(rows):
     return [{k: r.get(k) for k in keys} for r in rows]
 
 
+def group_by_keys(rows):
+    """Split rows into homogeneous-key batches so PostgREST bulk upsert neither raises PGRST102 nor pads omitted optional
+    columns (e.g. prizes, jackpot) with null via uniform(), which would overwrite stored values on conflict."""
+    groups = collections.defaultdict(list)
+    for r in rows:
+        groups[tuple(sorted(r.keys()))].append(r)
+    return [groups[k] for k in sorted(groups)]
+
+
 class Supa:
     def __init__(self, url, key):
         self.url = url.rstrip("/") + "/rest/v1"
@@ -887,6 +896,13 @@ def run(db):
             st[status] += 1
             t = draw_time(game, did, best["date"], bref)
             draw_at = datetime.datetime.combine(best["date"], datetime.time.fromisoformat(t), VN)
+            # Actual prize table / jackpot (Lotto split draws, Power/Mega pots), merged into the full draw row because
+            # Postgres INSERT ... ON CONFLICT checks NOT NULL columns (draw_date, draw_time, draw_at, numbers) before conflict.
+            ex = (
+                {k: extra[did][k] for k in ("prizes", "jackpot") if extra[did].get(k)}
+                if did > window and did in extra
+                else {}
+            )
             draws.append(
                 {
                     "game": game,
@@ -898,6 +914,7 @@ def run(db):
                     "status": status,
                     "note": note,
                     "updated_at": datetime.datetime.now(VN).isoformat(),
+                    **ex,
                 }
             )
             for src, o in obs[did].items():
@@ -915,20 +932,8 @@ def run(db):
         print(f"{game}: {len(draws)} rows from id>{window} {dict(st)}")
         if db:
             db.upsert("draw_sources", sources, "game,draw_id,source")
-            db.upsert("draws", draws, "game,draw_id")
-            extra_rows = []
-            for (
-                did,
-                o,
-            ) in extra.items():  # actual prize table / jackpot (Lotto split draws, Power/Mega pots), informational
-                ex = {k: o[k] for k in ("prizes", "jackpot") if o.get(k)}
-                if ex and did > window:
-                    extra_rows.append({"game": game, "draw_id": did, **ex})
-            groups = collections.defaultdict(list)
-            for r in extra_rows:
-                groups[tuple(sorted(r.keys()))].append(r)
-            for keys in sorted(groups):
-                db.upsert("draws", groups[keys], "game,draw_id")
+            for batch in group_by_keys(draws):
+                db.upsert("draws", batch, "game,draw_id")
     if db:
         prev = db.get("sync_runs", {"select": "summary", "order": "id.desc", "limit": 1})
         for k in ("methods", "signal", "market", "worth", "backtest"):
@@ -1379,7 +1384,14 @@ def notify(db, jp=None, split=None, jackpots=None):
 
 class FakeDB(Supa):
     """In-memory stand-in for PostgREST in selftest: get() applies eq./neq./in. filters, order .desc and limit; _post() rejects a
-    batch with mixed keys as PostgREST does (PGRST102, the 09/11/2026 crawl failure) and records what was written."""
+    batch with mixed keys (PGRST102, the 09/11/2026 crawl failure) or missing NOT NULL columns (23502, the 11/11/2026 failure)."""
+
+    NOT_NULL = {
+        "draws": ("game", "draw_id", "draw_date", "draw_time", "draw_at", "numbers"),
+        "draw_sources": ("game", "draw_id", "source", "numbers", "draw_date"),
+        "settlements": ("ticket_id", "status"),
+        "sync_runs": ("summary",),
+    }
 
     def __init__(self, tables):
         self.t, self.posted, self.deleted = tables, collections.defaultdict(list), collections.defaultdict(list)
@@ -1412,6 +1424,12 @@ class FakeDB(Supa):
     def _post(self, table, batch, on_conflict):
         if len({tuple(r) for r in batch}) > 1:
             raise RuntimeError(f"{table} upsert failed 400: PGRST102 All object keys must match")
+        for r in batch:
+            for col in self.NOT_NULL.get(table, ()):
+                if r.get(col) is None:
+                    raise RuntimeError(
+                        f'{table} upsert failed 400: 23502 null value in column "{col}" violates not-null constraint'
+                    )
         self.posted[table] += batch
 
 
@@ -1624,38 +1642,58 @@ def selftest_concurrency():
     assert 1421 in results_err["html:kqdt"][0]
     assert 1421 in results_err["html:xskt"][0]
 
-    # 3. Database batch payloads with grouped key sets
+    # 3. Database batch payloads with grouped key sets and NOT NULL enforcement
     db = FakeDB({"draws": []})
+    try:
+        db.upsert("draws", [{"game": "power655", "draw_id": 101, "jackpot": 10}], "game,draw_id")
+        raise AssertionError("FakeDB must reject partial draws upsert missing NOT NULL columns (23502)")
+    except RuntimeError as e:
+        assert "23502" in str(e) and "draw_date" in str(e), e
+
     test_extra = {
         101: {"prizes": [{"tier": "J.pot", "value": 10}], "jackpot": 10},
         102: {"jackpot": 20},
         103: {"prizes": [{"tier": "G.1", "value": 5}]},
-        104: {"prizes": [{"tier": "G.2", "value": 3}], "jackpot": 30},
+        104: {},
+        105: {"prizes": [{"tier": "G.2", "value": 3}], "jackpot": 30},
     }
     window = 100
-    extra_rows = []
-    for did, o in test_extra.items():
-        if did > window:
-            ex = {k: o[k] for k in ("prizes", "jackpot") if o.get(k)}
-            if ex:
-                extra_rows.append({"game": "power655", "draw_id": did, **ex})
+    full_draws = []
+    for did in sorted(test_extra):
+        ex = (
+            {k: test_extra[did][k] for k in ("prizes", "jackpot") if test_extra[did].get(k)}
+            if did > window and did in test_extra
+            else {}
+        )
+        full_draws.append(
+            {
+                "game": "power655",
+                "draw_id": did,
+                "draw_date": "2026-11-07",
+                "draw_time": "18:00",
+                "draw_at": "2026-11-07T18:00:00+07:00",
+                "numbers": nums,
+                "status": "verified",
+                "note": None,
+                "updated_at": "2026-11-07T18:30:00+07:00",
+                **ex,
+            }
+        )
 
-    groups = collections.defaultdict(list)
-    for r in extra_rows:
-        groups[tuple(sorted(r.keys()))].append(r)
-
-    # 3 distinct key groups: {draw_id, game, prizes, jackpot}, {draw_id, game, jackpot}, {draw_id, game, prizes}
-    assert len(groups) == 3
-    for keys in sorted(groups):
-        db.upsert("draws", groups[keys], "game,draw_id")
+    batches = group_by_keys(full_draws)
+    # 4 distinct key groups: base+prizes+jackpot (101, 105), base+jackpot (102), base+prizes (103), base-only (104)
+    assert len(batches) == 4
+    for batch in batches:
+        db.upsert("draws", batch, "game,draw_id")
 
     posted_draws = db.posted["draws"]
-    assert len(posted_draws) == 4
+    assert len(posted_draws) == 5
     by_id = {r["draw_id"]: r for r in posted_draws}
     assert "prizes" not in by_id[102]  # jackpot-only record does not contain prizes=None
     assert "jackpot" not in by_id[103]  # prizes-only record does not contain jackpot=None
+    assert "prizes" not in by_id[104] and "jackpot" not in by_id[104]  # base record omits both optional columns
     assert by_id[101]["jackpot"] == 10 and len(by_id[101]["prizes"]) == 1
-    assert by_id[104]["jackpot"] == 30 and len(by_id[104]["prizes"]) == 1
+    assert by_id[105]["jackpot"] == 30 and len(by_id[105]["prizes"]) == 1
 
     # 4. End-to-end run(db) with FakeDB and mock fetcher under ThreadPoolExecutor
     global fetch_web
@@ -1685,10 +1723,12 @@ def selftest_concurrency():
         assert summary["jackpots"]["power655"]["jackpot1"] == 30_000_000_000  # xskt fallback
         assert summary["games"]["power655"]["rows"] == 1
         assert summary["games"]["power655"]["status"] == {"verified": 1}
-        assert any(r.get("game") == "power655" and r.get("draw_id") == 1421 for r in db_full.posted["draws"])
-        # verify batch extra upsert in run(db_full) preserved xskt precedence and didn't fail with PGRST102
-        extra_draws = [r for r in db_full.posted["draws"] if "prizes" in r or "jackpot" in r]
-        assert len(extra_draws) >= 1
+        assert len(db_full.posted["draws"]) == 1
+        row_1421 = db_full.posted["draws"][0]
+        assert row_1421["game"] == "power655" and row_1421["draw_id"] == 1421
+        assert row_1421["draw_date"] == "2026-11-07" and row_1421["numbers"] == nums
+        # verify merged extra fields in run(db_full) preserved xskt precedence and satisfied NOT NULL + PGRST102
+        assert row_1421["prizes"][0]["tier"] == "J.pot" and row_1421["jackpot"] == 45_273_494_100
     finally:
         fetch_web = saved_fetch_web
         if saved_resend:
