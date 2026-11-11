@@ -61,6 +61,7 @@ import {
   gameJackpotEntry,
   isTelemetryStale,
   returnFloor,
+  suggestPlan,
 } from '@/lib/planner';
 import { afterTax } from '@/lib/prizes';
 import {
@@ -589,10 +590,23 @@ export default function Plan() {
   const [day, setDay] = useState<string | null>(null);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [hideSteps, setHideSteps] = useState(false);
   const [optimisticTickets, setOptimisticTickets] = useState<Ticket[] | null>(
     null,
   );
   const pendingFocusRef = useRef<FocusTarget | null>(null);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('vf-hide-steps') === '1') setHideSteps(true);
+    } catch {}
+  }, []);
+  const dismissSteps = () => {
+    setHideSteps(true);
+    try {
+      localStorage.setItem('vf-hide-steps', '1');
+    } catch {}
+  };
 
   useEffect(() => {
     const target = pendingFocusRef.current;
@@ -823,12 +837,19 @@ export default function Plan() {
         </p>
       )}
       <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
-      {effectiveCtx.tickets.length === 0 && (
-        <section className="section" aria-labelledby="start-h">
-          <h2 id="start-h">Bắt đầu trong 3 bước</h2>
-          <Steps />
-        </section>
-      )}
+      {effectiveCtx.tickets.length === 0 &&
+        !hideSteps &&
+        effectiveCtx.history.length === 0 && (
+          <section className="section" aria-labelledby="start-h">
+            <div className="start-head">
+              <h2 id="start-h">Bắt đầu trong 3 bước</h2>
+              <button className="linkish" type="button" onClick={dismissSteps}>
+                Ẩn hướng dẫn
+              </button>
+            </div>
+            <Steps />
+          </section>
+        )}
 
       {paused ? (
         <section className="next is-clear">
@@ -909,6 +930,19 @@ export default function Plan() {
           </section>
         )
       )}
+      {effectiveCtx.tickets.length === 0 &&
+        !hideSteps &&
+        effectiveCtx.history.length > 0 && (
+          <details className="more">
+            <summary>Xem lại hướng dẫn 3 bước</summary>
+            <Steps />
+            <p className="meta">
+              <button className="linkish" type="button" onClick={dismissSteps}>
+                Ẩn hướng dẫn này
+              </button>
+            </p>
+          </details>
+        )}
       {!paused && <SplitSoon ctx={effectiveCtx} now={now} />}
       {split.length > 0 && !paused && (
         <SplitCard
@@ -996,6 +1030,7 @@ export default function Plan() {
         busy={!!busy}
         act={act}
         top={next && `${next.game}_${next.slot.key}`}
+        nextBlocked={nextBlocked}
         pausedUntil={paused ? pausedUntil : null}
         setActiveSlot={setActiveSlot}
         reload={reload}
@@ -1689,6 +1724,7 @@ function Day({
   busy,
   act,
   top,
+  nextBlocked,
   pausedUntil,
   setActiveSlot,
   reload,
@@ -1700,6 +1736,7 @@ function Day({
   busy: boolean;
   act: Act;
   top?: string;
+  nextBlocked?: boolean;
   pausedUntil: string | null;
   setActiveSlot?: (slotId: string) => void;
   reload?: () => void;
@@ -1913,26 +1950,19 @@ function Day({
                     <Icon name="clock" />
                     Tạm nghỉ
                   </span>
-                ) : top === slotId ? (
+                ) : top === slotId || st === 'open' ? (
                   <>
-                    <span className="tag open">
-                      Cần mua trước {fmtTime(r.slot.closeAt)}
-                    </span>
-                    <button
-                      className="linkish"
-                      type="button"
-                      onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}
-                    >
-                      Mua ở ô trên cùng
-                    </button>
-                  </>
-                ) : st === 'open' ? (
-                  <>
+                    {top === slotId && (
+                      <span className="tag open">
+                        Cần mua trước {fmtTime(r.slot.closeAt)}
+                      </span>
+                    )}
                     <BuyForm
                       ctx={ctx}
                       row={r}
                       act={act}
                       busy={busy}
+                      disabled={top === slotId ? nextBlocked : false}
                       setActiveSlot={setActiveSlot}
                       reload={reload}
                     />
@@ -2282,6 +2312,7 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
           </div>
         )}
       </div>
+      <GuestPreview ctx={ctx} now={now} />
       <section className="section" aria-labelledby="how-h">
         <h2 id="how-h">Cách dùng</h2>
         <Steps guest />
@@ -2299,5 +2330,86 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>
       </p>
     </>
+  );
+}
+
+function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
+  const [budget, setBudget] = useState(500_000);
+  const p = vnParts(now);
+  const sampleCtx = useMemo<Ctx>(
+    () => ({
+      ...ctx,
+      history: [],
+      tickets: [],
+      settings: {
+        ...ctx.settings,
+        budget,
+        plan: suggestPlan('return', budget),
+      },
+    }),
+    [ctx, budget],
+  );
+  const month = useMemo(
+    () => monthRows(sampleCtx, p.y, p.m).filter((r) => !r.slot.released),
+    [sampleCtx, p.y, p.m],
+  );
+  const sample = useMemo(
+    () =>
+      todayRows(sampleCtx, now)
+        .filter((r) => !r.slot.split)
+        .slice(0, 3),
+    [sampleCtx, now],
+  );
+  return (
+    <section className="section guest-preview" aria-labelledby="preview-h">
+      <div className="start-head">
+        <h2 id="preview-h">Xem thử gợi ý vé hôm nay</h2>
+        <div className="chips" role="group" aria-label="Mức chi thử nghiệm">
+          {[300_000, 500_000, 1_000_000].map((b) => (
+            <button
+              key={b}
+              type="button"
+              aria-pressed={budget === b}
+              onClick={() => setBudget(b)}
+            >
+              {fmtMoney(b)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="meta">
+        Với ngân sách <b className="num">{fmtMoney(budget)}/tháng</b>, kế hoạch
+        dự kiến <b className="num">{month.length} vé</b> còn lại trong tháng{' '}
+        {p.m} (<b className="num">{fmtMoney(month.length * 10_000)}</b>):
+      </p>
+      {sample.length > 0 ? (
+        <ul className="guest-preview__list">
+          {sample.map((r) => (
+            <li
+              key={`${r.game}_${r.slot.key}`}
+              data-game={r.game}
+              className="guest-preview__row"
+            >
+              <span className="game">{GAMES[r.game].name}</span>
+              <span className="dayrow__t num">
+                {fmtTime(r.slot.drawAt)}{' '}
+                {dayLabel(vnDate(r.slot.drawAt), now).toLowerCase()}
+              </span>
+              <Balls pick={r.pick} mini />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">
+          Các kỳ mở thưởng kế tiếp sẽ được lên lịch tự động khi bạn lưu kế
+          hoạch.
+        </p>
+      )}
+      <div className="done">
+        <button className="btn ghost sm" type="button" onClick={openAuth}>
+          Lưu kế hoạch {fmtMoney(budget)}/tháng này
+        </button>
+      </div>
+    </section>
   );
 }

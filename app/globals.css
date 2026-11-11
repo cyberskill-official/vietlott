@@ -890,3 +890,24 @@ html[data-text="lg"] { font-size: 112.5%; }
 }
 .buy.is-late { width: 100%; }
 .dayrow:has(.buy.is-late) .dayrow__act { grid-column: 1 / -1; width: 100%; justify-content: flex-start; }
+
+/* ---- UI/UX v4: back-nav, auth tabs & password eye, settings tabs, method summary/guide, home preview */
+.back-nav { margin: 0 0 var(--space-xs); }
+.back-link { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; text-decoration: none; }
+.seg button[aria-selected="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
+.auth__tabs { display: flex; width: 100%; }
+.auth__tabs button { flex: 1 1 0; justify-content: center; }
+.field__row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-xs); }
+.pwd-box { position: relative; display: flex; align-items: center; }
+.pwd-box .input { width: 100%; padding-right: 2.5rem; }
+.pwd-toggle { position: absolute; right: 3px; width: 34px; height: 34px; border: 0; background: transparent; color: var(--color-ink-2); }
+.settings-tabs { max-width: 36rem; }
+.apply__sum { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
+@media (max-width: 48rem) { .apply.is-dirty { flex-wrap: wrap; } .apply__sum { order: -1; flex: 1 1 100%; font-size: var(--text-xs); } }
+.method-tldr { padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-card); }
+.method-tldr h2 { margin-top: 0; }
+.method-guide { margin: var(--space-xs) 0 var(--space-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-inner); background: var(--color-paper-2); border-left: 3px solid var(--color-accent); }
+.start-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
+.guest-preview__list { list-style: none; margin: var(--space-sm) 0; padding: 0; display: grid; gap: var(--space-xs); }
+.guest-preview__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-left: 4px solid var(--game-fill, var(--color-rule)); border-radius: var(--radius-inner); background: var(--color-card); }
+

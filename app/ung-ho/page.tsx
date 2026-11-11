@@ -1,6 +1,7 @@
 // Ủng hộ tác giả: the author's MoMo fund (QR, also scannable by any banking app through VietQR). Voluntary; nothing about
 // it is recorded by the app. Linked from Thiết lập and the guest home page.
 import type { Metadata } from 'next';
+import { BackLink } from '../back-link';
 import { Icon } from '../icons';
 import { MomoActions } from './momo';
 
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 export default function Support() {
   return (
     <div className="support">
+      <BackLink />
       <h1>Ủng hộ tác giả</h1>
       <p className="lede">
         Vietlott Fortune miễn phí và không có quảng cáo. Nếu ứng dụng giúp ích

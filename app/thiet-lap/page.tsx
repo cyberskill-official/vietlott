@@ -80,7 +80,18 @@ const STRATEGIES: { st: Strategy; name: string; text: string }[] = [
     text: 'Mua Power, Mega, Lotto mọi kỳ để mong trúng lớn. Lỗ nhiều nhất.',
   },
 ];
-type Msg = { where: 'plan' | 'notify'; text: string; bad: boolean } | null;
+type Msg = {
+  where: 'plan' | 'notify' | 'account';
+  text: string;
+  bad: boolean;
+} | null;
+type SettingsTab = 'plan' | 'prefs' | 'account';
+
+function hashToSettingsTab(hash: string): SettingsTab {
+  if (hash === '#notify-h' || hash === '#favs-h') return 'prefs';
+  if (hash === '#account-h') return 'account';
+  return 'plan';
+}
 
 export default function SettingsPage() {
   const { ctx, err, reload } = useCtx();
@@ -88,6 +99,7 @@ export default function SettingsPage() {
   const [st, setSt] = useState<Strategy | null>(null);
   const [base, setBase] = useState<Strategy>('return');
   const [msg, setMsg] = useState<Msg>(null);
+  const [tab, setTab] = useState<SettingsTab>('plan');
   const pinnedTargets = useRef<Partial<Record<GameCode, boolean>>>({});
   const pinnedSplit = useRef(false);
   /** How this account signs in ('email' = with a password, 'google'), for Đổi/Đặt mật khẩu and Liên kết Google. */
@@ -106,6 +118,10 @@ export default function SettingsPage() {
   const [sharedAsk, setSharedAsk] = useState(false);
   useEffect(() => {
     setSharedAsk(new URLSearchParams(location.search).has('ke-hoach'));
+    const syncHash = () => setTab(hashToSettingsTab(location.hash));
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
   }, []);
   useEffect(() => {
     if (!ctx) return;
@@ -383,13 +399,17 @@ export default function SettingsPage() {
     d.budget !== saved.budget ||
     d.buyTime !== saved.buyTime ||
     (d.feePct ?? 0) !== (saved.feePct ?? 0) ||
+    (d.startDate ?? null) !== (saved.startDate ?? null) ||
     JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
   const reach = PLAN_ORDER.map(
     (g) => [g, eligibleSlots(g, p.y, p.m, d.buyTime).length] as const,
   ).filter(([, n]) => n > 0);
-  const say = (where: 'plan' | 'notify', text: string, bad = false) =>
-    setMsg({ where, text, bad });
-  const note = (where: 'plan' | 'notify') =>
+  const say = (
+    where: 'plan' | 'notify' | 'account',
+    text: string,
+    bad = false,
+  ) => setMsg({ where, text, bad });
+  const note = (where: 'plan' | 'notify' | 'account') =>
     msg?.where === where && (
       <p className={`notice ${msg.bad ? 'is-error' : 'is-ok'}`} role="status">
         <Icon name={msg.bad ? 'alert' : 'check'} />
@@ -422,6 +442,7 @@ export default function SettingsPage() {
       buyTime: d!.buyTime,
       plan: d!.plan,
       feePct: d!.feePct,
+      startDate: d!.startDate,
     });
     if (error) return say('plan', error.message, true);
     shared.current = null;
@@ -438,7 +459,6 @@ export default function SettingsPage() {
   }
   async function saveNotify() {
     const { error } = await saveSettings({
-      startDate: d!.startDate,
       email: d!.email,
       reminderMin: d!.reminderMin,
     });
@@ -471,552 +491,633 @@ export default function SettingsPage() {
   }
   async function importJson(file: File) {
     try {
-      say('notify', await importBackup(JSON.parse(await file.text())));
+      say('account', await importBackup(JSON.parse(await file.text())));
       reload();
     } catch (e) {
-      say('notify', 'Không nhập được: ' + (e as Error).message, true);
+      say('account', 'Không nhập được: ' + (e as Error).message, true);
     }
   }
+  const selectTab = (next: SettingsTab) => {
+    setTab(next);
+    if (typeof history !== 'undefined') {
+      const h =
+        next === 'prefs' ? '#notify-h' : next === 'account' ? '#account-h' : '';
+      history.replaceState(null, '', `${location.pathname}${h}`);
+    }
+  };
+  const favCount = (ctx.favorites ?? []).length;
 
   return (
     <>
       <h1>Thiết lập kế hoạch</h1>
-      <section className="section wizard" aria-labelledby="plan-h">
-        <h2 id="plan-h">Kế hoạch chơi</h2>
-        <p className="meta lede">
-          Trả lời 3 câu hỏi, ứng dụng sẽ gợi ý kế hoạch. Bạn có thể chỉnh rồi
-          bấm “Áp dụng kế hoạch”. Kế hoạch dùng luôn cho các tháng sau, tới khi
-          bạn đổi.
-        </p>
-        <ol className="steps">
-          <li className="step">
-            <h3>
-              <span className="step__n">1</span>Mỗi tháng chi tối đa bao nhiêu?
-            </h3>
-            <div
-              className="chips plain"
-              role="group"
-              aria-label="Ngân sách mỗi tháng"
-            >
-              {BUDGETS.map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  aria-pressed={d.budget === b}
-                  onClick={() => setBudget(b)}
-                >
-                  {fmtMoney(b)}
-                </button>
-              ))}
-              <label className="buy__k">
-                <span className="meta">Khác</span>
-                <input
-                  className="input num w-s"
-                  inputMode="numeric"
-                  value={d.budget.toLocaleString('vi-VN')}
-                  onChange={(e) =>
-                    setBudget(Number(e.target.value.replace(/\D/g, '')) || 0)
-                  }
-                  aria-label="Ngân sách khác (đ)"
-                />
-                <span className="meta">đ</span>
-              </label>
-            </div>
-            <div className="pay" style={{ marginTop: 'var(--space-xs)' }}>
-              <span className="meta">Cách trả tiền thường dùng:</span>
-              <div
-                className="seg"
-                role="group"
-                aria-label="Phí thanh toán trong kế hoạch"
-              >
-                <button
-                  type="button"
-                  aria-pressed={(d.feePct ?? 0) === 3}
-                  onClick={() => setFeePct(3)}
-                >
-                  MoMo +3% (10.300 đ/vé)
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={(d.feePct ?? 0) === 0}
-                  onClick={() => setFeePct(0)}
-                >
-                  Không mất phí (10.000 đ/vé)
-                </button>
-              </div>
-            </div>
-            <p className="meta">
-              Đây là số tiền tối đa (đã tính phí nếu chọn MoMo). Ứng dụng không
-              bắt bạn tiêu hết.
+      <div
+        className="seg results-tabs settings-tabs"
+        role="group"
+        aria-label="Mục thiết lập"
+      >
+        <button
+          type="button"
+          aria-pressed={tab === 'plan'}
+          onClick={() => selectTab('plan')}
+        >
+          Kế hoạch{dirty && tab !== 'plan' ? ' •' : ''}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'prefs'}
+          onClick={() => selectTab('prefs')}
+        >
+          Nhắc giờ & Số ruột{favCount > 0 ? ` (${favCount})` : ''}
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'account'}
+          onClick={() => selectTab('account')}
+        >
+          Tài khoản
+        </button>
+      </div>
+      {tab === 'plan' && (
+        <>
+          <section className="section wizard" aria-labelledby="plan-h">
+            <h2 id="plan-h">Kế hoạch chơi</h2>
+            <p className="meta lede">
+              Trả lời 3 câu hỏi, ứng dụng sẽ gợi ý kế hoạch. Bạn có thể chỉnh
+              rồi bấm “Áp dụng kế hoạch”. Kế hoạch dùng luôn cho các tháng sau,
+              tới khi bạn đổi.
             </p>
-          </li>
-          <li className="step">
-            <h3>
-              <span className="step__n">2</span>Bạn thường mua vé lúc nào trong
-              ngày?
-            </h3>
-            <div className="chips plain" role="group" aria-label="Giờ mua">
-              {TIMES.map(([t, l]) => (
-                <button
-                  key={t}
-                  type="button"
-                  aria-pressed={d.buyTime === t}
-                  onClick={() => setBuyTime(t)}
+            <ol className="steps">
+              <li className="step">
+                <h3>
+                  <span className="step__n">1</span>Mỗi tháng chi tối đa bao
+                  nhiêu?
+                </h3>
+                <div
+                  className="chips plain"
+                  role="group"
+                  aria-label="Ngân sách mỗi tháng"
                 >
-                  {l} ({t})
-                </button>
-              ))}
-              <label className="buy__k">
-                <span className="meta">Giờ khác</span>
-                <input
-                  className="input num"
-                  type="time"
-                  value={d.buyTime}
-                  onChange={(e) => e.target.value && setBuyTime(e.target.value)}
-                  aria-label="Giờ mua khác"
-                />
-              </label>
-            </div>
-            <p className="meta">
-              Mua vào giờ này, tháng {p.m} bạn mua được số kỳ sau:
-            </p>
-            <div
-              className="reach"
-              aria-label={`Số kỳ mua được trong tháng ${p.m}`}
-            >
-              {reach.map(([g, n]) => (
-                <span key={g} className="game" data-game={g}>
-                  {GAMES[g].name} <b className="num">{n} kỳ</b>
-                </span>
-              ))}
-            </div>
-          </li>
-          <li className="step">
-            <h3>
-              <span className="step__n">3</span>Bạn muốn chơi kiểu nào?
-            </h3>
-            <div className="choices" role="radiogroup" aria-label="Kiểu chơi">
-              {STRATEGIES.map((x) => {
-                const m = ahead(planOf(suggestPlan(x.st, d.budget)));
-                return (
-                  <label
-                    key={x.st}
-                    className={`choice${base === x.st ? ' is-on' : ''}`}
-                  >
+                  {BUDGETS.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      aria-pressed={d.budget === b}
+                      onClick={() => setBudget(b)}
+                    >
+                      {fmtMoney(b)}
+                    </button>
+                  ))}
+                  <label className="buy__k">
+                    <span className="meta">Khác</span>
                     <input
-                      type="radio"
-                      name="strategy"
-                      checked={base === x.st}
-                      onChange={() => choose(x.st)}
+                      className="input num w-s"
+                      inputMode="numeric"
+                      value={d.budget.toLocaleString('vi-VN')}
+                      onChange={(e) =>
+                        setBudget(
+                          Number(e.target.value.replace(/\D/g, '')) || 0,
+                        )
+                      }
+                      aria-label="Ngân sách khác (đ)"
                     />
-                    <span className="choice__t">
-                      {x.name}
-                      {x.st === 'return' && (
-                        <span className="tag ok">Gợi ý</span>
-                      )}
-                    </span>
-                    <span className="meta">
-                      {x.st === 'return' ? returnText : x.text}
-                    </span>
-                    <span className="choice__games">
-                      {PLAN_ORDER.filter(
-                        (g) => suggestPlan(x.st, d.budget)[g]?.on,
-                      ).map((g) => (
-                        <i
-                          key={g}
-                          className="dot is-bought"
-                          data-game={g}
-                          title={GAMES[g].name}
-                        />
-                      ))}
-                    </span>
-                    <span className="choice__n">
-                      Bỏ 10.000 đ, kỳ vọng nhận lại{' '}
-                      <b className="num">{fmtMoney(m.per10k)}</b>
-                    </span>
-                    <span className="meta">{m.n} vé từ nay đến cuối tháng</span>
+                    <span className="meta">đ</span>
                   </label>
-                );
-              })}
-            </div>
-          </li>
-          <li className="step">
-            <h3>
-              <span className="step__n">4</span>Kế hoạch của bạn tháng {p.m}
-            </h3>
-            <ul className="budget" aria-label="Ngân sách đi đâu">
-              {before > 0 && (
-                <li>
-                  <span>
-                    Đầu tháng, trước ngày bạn bắt đầu (
-                    {start
-                      .split('-')
-                      .reverse()
-                      .slice(0, 2)
-                      .map(Number)
-                      .join('/')}
-                    ), không tính
+                </div>
+                <div className="pay" style={{ marginTop: 'var(--space-xs)' }}>
+                  <span className="meta">Cách trả tiền thường dùng:</span>
+                  <div
+                    className="seg"
+                    role="group"
+                    aria-label="Phí thanh toán trong kế hoạch"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={(d.feePct ?? 0) === 3}
+                      onClick={() => setFeePct(3)}
+                    >
+                      MoMo +3% (10.300 đ/vé)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={(d.feePct ?? 0) === 0}
+                      onClick={() => setFeePct(0)}
+                    >
+                      Không mất phí (10.000 đ/vé)
+                    </button>
+                  </div>
+                </div>
+                <div className="pay" style={{ marginTop: 'var(--space-2xs)' }}>
+                  <label className="buy__k">
+                    <span className="meta">Bắt đầu tính tiền từ ngày:</span>
+                    <input
+                      className="input"
+                      type="date"
+                      value={d.startDate ?? ''}
+                      onChange={(e) =>
+                        set({ startDate: e.target.value || null })
+                      }
+                    />
+                  </label>
+                </div>
+                <p className="meta">
+                  Đây là số tiền tối đa (đã tính phí nếu chọn MoMo). Ứng dụng
+                  không bắt bạn tiêu hết.
+                </p>
+              </li>
+              <li className="step">
+                <h3>
+                  <span className="step__n">2</span>Bạn thường mua vé lúc nào
+                  trong ngày?
+                </h3>
+                <div className="chips plain" role="group" aria-label="Giờ mua">
+                  {TIMES.map(([t, l]) => (
+                    <button
+                      key={t}
+                      type="button"
+                      aria-pressed={d.buyTime === t}
+                      onClick={() => setBuyTime(t)}
+                    >
+                      {l} ({t})
+                    </button>
+                  ))}
+                  <label className="buy__k">
+                    <span className="meta">Giờ khác</span>
+                    <input
+                      className="input num"
+                      type="time"
+                      value={d.buyTime}
+                      onChange={(e) =>
+                        e.target.value && setBuyTime(e.target.value)
+                      }
+                      aria-label="Giờ mua khác"
+                    />
+                  </label>
+                </div>
+                <p className="meta">
+                  Mua vào giờ này, tháng {p.m} bạn mua được số kỳ sau:
+                </p>
+                <div
+                  className="reach"
+                  aria-label={`Số kỳ mua được trong tháng ${p.m}`}
+                >
+                  {reach.map(([g, n]) => (
+                    <span key={g} className="game" data-game={g}>
+                      {GAMES[g].name} <b className="num">{n} kỳ</b>
+                    </span>
+                  ))}
+                </div>
+              </li>
+              <li className="step">
+                <h3>
+                  <span className="step__n">3</span>Bạn muốn chơi kiểu nào?
+                </h3>
+                <div
+                  className="choices"
+                  role="radiogroup"
+                  aria-label="Kiểu chơi"
+                >
+                  {STRATEGIES.map((x) => {
+                    const m = ahead(planOf(suggestPlan(x.st, d.budget)));
+                    return (
+                      <label
+                        key={x.st}
+                        className={`choice${base === x.st ? ' is-on' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name="strategy"
+                          checked={base === x.st}
+                          onChange={() => choose(x.st)}
+                        />
+                        <span className="choice__t">
+                          {x.name}
+                          {x.st === 'return' && (
+                            <span className="tag ok">Gợi ý</span>
+                          )}
+                        </span>
+                        <span className="meta">
+                          {x.st === 'return' ? returnText : x.text}
+                        </span>
+                        <span className="choice__games">
+                          {PLAN_ORDER.filter(
+                            (g) => suggestPlan(x.st, d.budget)[g]?.on,
+                          ).map((g) => (
+                            <i
+                              key={g}
+                              className="dot is-bought"
+                              data-game={g}
+                              title={GAMES[g].name}
+                            />
+                          ))}
+                        </span>
+                        <span className="choice__n">
+                          Bỏ 10.000 đ, kỳ vọng nhận lại{' '}
+                          <b className="num">{fmtMoney(m.per10k)}</b>
+                        </span>
+                        <span className="meta">
+                          {m.n} vé từ nay đến cuối tháng
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </li>
+              <li className="step">
+                <h3>
+                  <span className="step__n">4</span>Kế hoạch của bạn tháng {p.m}
+                </h3>
+                <ul className="budget" aria-label="Ngân sách đi đâu">
+                  {before > 0 && (
+                    <li>
+                      <span>
+                        Đầu tháng, trước ngày bạn bắt đầu (
+                        {start
+                          .split('-')
+                          .reverse()
+                          .slice(0, 2)
+                          .map(Number)
+                          .join('/')}
+                        ), không tính
+                      </span>
+                      <span className="num">{fmtMoney(before)}</span>
+                    </li>
+                  )}
+                  <li>
+                    <span>
+                      Vé sẽ mua từ nay đến cuối tháng ({sched.length} vé)
+                    </span>
+                    <span className="num">{fmtMoney(schedCost)}</span>
+                  </li>
+                  {reserve > 0 && (
+                    <li>
+                      <span>
+                        Để dành cho ngày Lotto chia giải (thường 1–2 lần mỗi
+                        tháng, {d.plan.lotto535?.splitTickets ?? 10} vé mỗi lần)
+                      </span>
+                      <span className="num">{fmtMoney(reserve)}</span>
+                    </li>
+                  )}
+                  <li>
+                    <span>
+                      Còn dư, không phải tiêu (mỗi kỳ chỉ mua 1 vé; jackpot nhỏ
+                      thì bỏ qua)
+                    </span>
+                    <span className="num">{fmtMoney(spare)}</span>
+                  </li>
+                  <li className="budget__sum">
+                    <span>Tổng số tiền tối đa</span>
+                    <span className="num">{fmtMoney(d.budget)}</span>
+                  </li>
+                </ul>
+                <p className="meta">
+                  Kỳ vọng toán học mỗi 10.000 đ tiền vé nhận lại{' '}
+                  {fmtMoney(Math.round(schedBack * 1000) * 10)}
+                  {d.feePct ? ' (chưa tính phí MoMo)' : ''}. Về lâu dài vẫn lỗ.
+                </p>
+                <div className="done" style={{ margin: 'var(--space-xs) 0' }}>
+                  {st ? (
+                    <span className="tag ok">
+                      Đang theo gợi ý “
+                      {STRATEGIES.find((x) => x.st === st)!.name}”
+                    </span>
+                  ) : (
+                    <>
+                      <span className="tag wait">
+                        {hasManualPins
+                          ? 'Bạn đã tự đặt giới hạn vé'
+                          : 'Tự chọn trò — đã tự chia số vé theo vốn'}
+                      </span>
+                      {hasManualPins && (
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          onClick={autoRebalance}
+                        >
+                          Tự chia lại số vé theo vốn
+                        </button>
+                      )}
+                      <button
+                        className="btn ghost sm"
+                        type="button"
+                        onClick={() => choose(base)}
+                      >
+                        Dùng lại gợi ý “
+                        {STRATEGIES.find((x) => x.st === base)!.name}”
+                      </button>
+                    </>
+                  )}
+                </div>
+                <ul className="games" aria-label="Trò chơi trong kế hoạch">
+                  {PLAN_ORDER.map((g) => {
+                    const ps = d.plan[g] ?? { on: false, target: null };
+                    const n = sched.filter((x) => x.g === g).length;
+                    const r = expectedReturn(g, cur);
+                    const countLabel = !ps.on
+                      ? 'không chơi'
+                      : n === 0 &&
+                          floorNow > 0 &&
+                          (g === 'power655' || g === 'mega645')
+                        ? 'chờ jackpot'
+                        : n === 0 && floorNow > 0 && g === 'lotto535'
+                          ? 'chờ chia giải'
+                          : `${n} vé`;
+                    return (
+                      <li
+                        key={g}
+                        data-game={g}
+                        className={`gamerow${ps.on ? '' : ' is-off'}`}
+                      >
+                        <label className="switch">
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            checked={ps.on}
+                            onChange={(e) => toggleGame(g, e.target.checked)}
+                            aria-label={`Chơi ${GAMES[g].name}`}
+                          />
+                          <span aria-hidden="true" />
+                        </label>
+                        <span className="game">{GAMES[g].name}</span>
+                        <span className="gamerow__n num">{countLabel}</span>
+                        <span
+                          className="gamerow__r"
+                          title="Bỏ 10.000 đ, kỳ vọng nhận lại"
+                        >
+                          <span className="gamerow__bar" aria-hidden="true">
+                            <i
+                              style={
+                                { '--w': Math.min(1, r) } as React.CSSProperties
+                              }
+                            />
+                          </span>
+                          <span className="num">kỳ vọng {per10k(r)}</span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="meta games__note">
+                  Bật hoặc tắt từng trò: hệ thống tự gợi ý lại số vé theo vốn
+                  (mỗi kỳ tối đa 1 vé để không nhân lỗ kỳ vọng trên cùng một
+                  kỳ). Số vé tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ
+                  10.000 đ thì kỳ vọng toán học nhận lại bao nhiêu: thanh càng
+                  dài càng ít lỗ, đầy thanh là hòa vốn.
+                </p>
+                <YearSim mp={mp} cur={cur} />
+                <details className="more">
+                  <summary>Chỉnh chi tiết (không bắt buộc)</summary>
+                  <div className="form">
+                    {d.plan.lotto535?.on && (
+                      <label className="field">
+                        <span>Số vé mua mỗi ngày Lotto chia giải</span>
+                        <input
+                          className="input num"
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={d.plan.lotto535.splitTickets ?? ''}
+                          placeholder={String(splitFor(d.budget))}
+                          onChange={(e) => setSplitTickets(e.target.value)}
+                        />
+                      </label>
+                    )}
+                    {PLAN_ORDER.filter((g) => d.plan[g]?.on).map((g) => {
+                      const E = eligibleSlots(g, p.y, p.m, d.buyTime).length;
+                      return (
+                        <label key={g} className="field">
+                          <span>
+                            Tối đa bao nhiêu vé {GAMES[g].name} mỗi tháng
+                          </span>
+                          <input
+                            className="input num"
+                            type="number"
+                            min={0}
+                            max={E}
+                            value={d.plan[g]?.target ?? ''}
+                            placeholder={`không giới hạn (${E} kỳ)`}
+                            onChange={(e) => setTarget(g, e.target.value)}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </details>
+              </li>
+            </ol>
+            <div className={`done apply${dirty ? ' is-dirty' : ''}`}>
+              <button
+                className="btn"
+                type="button"
+                disabled={!dirty}
+                onClick={apply}
+              >
+                Áp dụng kế hoạch
+              </button>
+              {dirty ? (
+                <>
+                  <span className="apply__sum num">
+                    {sched.length} vé · {fmtMoney(schedCost)}
                   </span>
-                  <span className="num">{fmtMoney(before)}</span>
-                </li>
-              )}
-              <li>
-                <span>Vé sẽ mua từ nay đến cuối tháng ({sched.length} vé)</span>
-                <span className="num">{fmtMoney(schedCost)}</span>
-              </li>
-              {reserve > 0 && (
-                <li>
-                  <span>
-                    Để dành cho ngày Lotto chia giải (thường 1–2 lần mỗi tháng,{' '}
-                    {d.plan.lotto535?.splitTickets ?? 10} vé mỗi lần)
+                  <span className="meta">
+                    Bạn đã đổi kế hoạch, chưa áp dụng.
                   </span>
-                  <span className="num">{fmtMoney(reserve)}</span>
-                </li>
-              )}
-              <li>
-                <span>
-                  Còn dư, không phải tiêu (mỗi kỳ chỉ mua 1 vé; jackpot nhỏ thì
-                  bỏ qua)
-                </span>
-                <span className="num">{fmtMoney(spare)}</span>
-              </li>
-              <li className="budget__sum">
-                <span>Tổng số tiền tối đa</span>
-                <span className="num">{fmtMoney(d.budget)}</span>
-              </li>
-            </ul>
-            <p className="meta">
-              Kỳ vọng toán học mỗi 10.000 đ tiền vé nhận lại{' '}
-              {fmtMoney(Math.round(schedBack * 1000) * 10)}
-              {d.feePct ? ' (chưa tính phí MoMo)' : ''}. Về lâu dài vẫn lỗ.
-            </p>
-            <div className="done" style={{ margin: 'var(--space-xs) 0' }}>
-              {st ? (
-                <span className="tag ok">
-                  Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”
-                </span>
+                  <button className="linkish" type="button" onClick={revert}>
+                    Bỏ thay đổi
+                  </button>
+                </>
               ) : (
                 <>
-                  <span className="tag wait">
-                    {hasManualPins
-                      ? 'Bạn đã tự đặt giới hạn vé'
-                      : 'Tự chọn trò — đã tự chia số vé theo vốn'}
-                  </span>
-                  {hasManualPins && (
-                    <button
-                      className="btn ghost sm"
-                      type="button"
-                      onClick={autoRebalance}
-                    >
-                      Tự chia lại số vé theo vốn
-                    </button>
-                  )}
-                  <button
-                    className="btn ghost sm"
-                    type="button"
-                    onClick={() => choose(base)}
-                  >
-                    Dùng lại gợi ý “
-                    {STRATEGIES.find((x) => x.st === base)!.name}”
+                  <span className="meta">Đang dùng kế hoạch này.</span>
+                  <button className="linkish" type="button" onClick={share}>
+                    Chia sẻ kế hoạch này
                   </button>
                 </>
               )}
             </div>
-            <ul className="games" aria-label="Trò chơi trong kế hoạch">
-              {PLAN_ORDER.map((g) => {
-                const ps = d.plan[g] ?? { on: false, target: null };
-                const n = sched.filter((x) => x.g === g).length;
-                const r = expectedReturn(g, cur);
-                const countLabel = !ps.on
-                  ? 'không chơi'
-                  : n === 0 &&
-                      floorNow > 0 &&
-                      (g === 'power655' || g === 'mega645')
-                    ? 'chờ jackpot'
-                    : n === 0 && floorNow > 0 && g === 'lotto535'
-                      ? 'chờ chia giải'
-                      : `${n} vé`;
-                return (
-                  <li
-                    key={g}
-                    data-game={g}
-                    className={`gamerow${ps.on ? '' : ' is-off'}`}
-                  >
-                    <label className="switch">
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        checked={ps.on}
-                        onChange={(e) => toggleGame(g, e.target.checked)}
-                        aria-label={`Chơi ${GAMES[g].name}`}
-                      />
-                      <span aria-hidden="true" />
-                    </label>
-                    <span className="game">{GAMES[g].name}</span>
-                    <span className="gamerow__n num">{countLabel}</span>
-                    <span
-                      className="gamerow__r"
-                      title="Bỏ 10.000 đ, kỳ vọng nhận lại"
-                    >
-                      <span className="gamerow__bar" aria-hidden="true">
-                        <i
-                          style={
-                            { '--w': Math.min(1, r) } as React.CSSProperties
-                          }
-                        />
-                      </span>
-                      <span className="num">kỳ vọng {per10k(r)}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="meta games__note">
-              Bật hoặc tắt từng trò: hệ thống tự gợi ý lại số vé theo vốn (mỗi
-              kỳ tối đa 1 vé để không nhân lỗ kỳ vọng trên cùng một kỳ). Số vé
-              tính từ hôm nay đến cuối tháng. Thanh cho biết bỏ 10.000 đ thì kỳ
-              vọng toán học nhận lại bao nhiêu: thanh càng dài càng ít lỗ, đầy
-              thanh là hòa vốn.
-            </p>
-            <YearSim mp={mp} cur={cur} />
-            <details className="more">
-              <summary>Chỉnh chi tiết (không bắt buộc)</summary>
-              <div className="form">
-                {d.plan.lotto535?.on && (
-                  <label className="field">
-                    <span>Số vé mua mỗi ngày Lotto chia giải</span>
-                    <input
-                      className="input num"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={d.plan.lotto535.splitTickets ?? ''}
-                      placeholder={String(splitFor(d.budget))}
-                      onChange={(e) => setSplitTickets(e.target.value)}
-                    />
-                  </label>
-                )}
-                {PLAN_ORDER.filter((g) => d.plan[g]?.on).map((g) => {
-                  const E = eligibleSlots(g, p.y, p.m, d.buyTime).length;
-                  return (
-                    <label key={g} className="field">
-                      <span>Tối đa bao nhiêu vé {GAMES[g].name} mỗi tháng</span>
-                      <input
-                        className="input num"
-                        type="number"
-                        min={0}
-                        max={E}
-                        value={d.plan[g]?.target ?? ''}
-                        placeholder={`không giới hạn (${E} kỳ)`}
-                        onChange={(e) => setTarget(g, e.target.value)}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
+            {note('plan')}
+            <details
+              className="more hint"
+              style={{ marginTop: 'var(--space-md)' }}
+            >
+              <summary>Vì sao ứng dụng chọn như vậy?</summary>
+              <ul className="plain meta">
+                <li>
+                  Ứng dụng so từng kỳ: bỏ 10.000 đ thì kỳ vọng toán học nhận lại
+                  bao nhiêu (đã trừ thuế, và tính cả khả năng phải chia jackpot
+                  với người cùng trúng). Max 3D và Bingo18 có giải cố định nên
+                  được mua trước.
+                </li>
+                <li>
+                  Power, Mega, Lotto chỉ được mua khi kỳ vọng nhận lại cao hơn
+                  Max 3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000
+                  đ). Điều đó chỉ xảy ra khi jackpot rất lớn.
+                </li>
+                <li>
+                  Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai
+                  trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải
+                  nhỏ. Những lần gần đây, kỳ vọng mỗi 10.000 đ nhận lại khoảng{' '}
+                  {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó
+                  ứng dụng mua nhiều vé và chọn số đặc biệt ít người đánh.
+                </li>
+                <li>
+                  Power, Mega tránh các bộ số nhiều người hay chọn (ví dụ toàn
+                  số dưới 32, dãy số liên tiếp): nếu trúng jackpot thì ít phải
+                  chia với người khác.
+                </li>
+                <li>
+                  {cur ? (
+                    <>
+                      Jackpot hiện tại:{' '}
+                      {(['power655', 'mega645', 'lotto535'] as GameCode[])
+                        .map((g) => {
+                          const j = mainJackpot(g, cur);
+                          if (j == null) return null;
+                          const telem = gameJackpotEntry(g, cur);
+                          return (
+                            <span
+                              key={g}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                marginRight: 'var(--space-xs)',
+                              }}
+                            >
+                              <strong>{GAMES[g].name}</strong> {fmtTy(j)}{' '}
+                              <FreshnessBadge telemetry={telem} now={now} />
+                            </span>
+                          );
+                        })
+                        .filter(Boolean)}
+                      {cur.lotto535?.split_date
+                        ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải`
+                        : ''}
+                      .
+                    </>
+                  ) : (
+                    'Chưa có số jackpot hiện tại.'
+                  )}
+                </li>
+              </ul>
             </details>
-          </li>
-        </ol>
-        <div className={`done apply${dirty ? ' is-dirty' : ''}`}>
-          <button
-            className="btn"
-            type="button"
-            disabled={!dirty}
-            onClick={apply}
-          >
-            Áp dụng kế hoạch
-          </button>
-          {dirty ? (
-            <>
-              <span className="meta">Bạn đã đổi kế hoạch, chưa áp dụng.</span>
-              <button className="linkish" type="button" onClick={revert}>
-                Bỏ thay đổi
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="meta">Đang dùng kế hoạch này.</span>
-              <button className="linkish" type="button" onClick={share}>
-                Chia sẻ kế hoạch này
-              </button>
-            </>
-          )}
-        </div>
-        {note('plan')}
-        <details className="more hint" style={{ marginTop: 'var(--space-md)' }}>
-          <summary>Vì sao ứng dụng chọn như vậy?</summary>
-          <ul className="plain meta">
-            <li>
-              Ứng dụng so từng kỳ: bỏ 10.000 đ thì kỳ vọng toán học nhận lại bao
-              nhiêu (đã trừ thuế, và tính cả khả năng phải chia jackpot với
-              người cùng trúng). Max 3D và Bingo18 có giải cố định nên được mua
-              trước.
-            </li>
-            <li>
-              Power, Mega, Lotto chỉ được mua khi kỳ vọng nhận lại cao hơn Max
-              3D, Bingo18 (hiện {per10k(returnFloor(d, cur))} mỗi 10.000 đ).
-              Điều đó chỉ xảy ra khi jackpot rất lớn.
-            </li>
-            <li>
-              Ngày Lotto 5/35 chia giải: khi jackpot vượt 12 tỷ mà không ai
-              trúng, kỳ 21:00 hôm sau chia hết tiền jackpot cho các giải nhỏ.
-              Những lần gần đây, kỳ vọng mỗi 10.000 đ nhận lại khoảng{' '}
-              {per10k(expectedReturn('lotto535', cur, true))}, nên ngày đó ứng
-              dụng mua nhiều vé và chọn số đặc biệt ít người đánh.
-            </li>
-            <li>
-              Power, Mega tránh các bộ số nhiều người hay chọn (ví dụ toàn số
-              dưới 32, dãy số liên tiếp): nếu trúng jackpot thì ít phải chia với
-              người khác.
-            </li>
-            <li>
-              {cur ? (
-                <>
-                  Jackpot hiện tại:{' '}
-                  {(['power655', 'mega645', 'lotto535'] as GameCode[])
-                    .map((g) => {
-                      const j = mainJackpot(g, cur);
-                      if (j == null) return null;
-                      const telem = gameJackpotEntry(g, cur);
-                      return (
-                        <span
-                          key={g}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            marginRight: 'var(--space-xs)',
-                          }}
-                        >
-                          <strong>{GAMES[g].name}</strong> {fmtTy(j)}{' '}
-                          <FreshnessBadge telemetry={telem} now={now} />
-                        </span>
-                      );
+          </section>
+
+          <Pause until={ctx.settings.pauseUntil} onSaved={reload} />
+        </>
+      )}
+
+      {tab === 'prefs' && (
+        <>
+          <section className="section" aria-labelledby="notify-h">
+            <h2 id="notify-h">Nhắc giờ mua và thông báo</h2>
+            <div className="form">
+              <label className="field">
+                <span>Email nhận tin khi trúng thưởng</span>
+                <input
+                  className="input"
+                  type="email"
+                  value={d.email ?? ''}
+                  onChange={(e) => set({ email: e.target.value || null })}
+                />
+              </label>
+              <label className="field">
+                <span>Nhắc trước giờ mua bao nhiêu phút</span>
+                <input
+                  className="input num"
+                  type="number"
+                  min={0}
+                  value={d.reminderMin}
+                  onChange={(e) =>
+                    set({
+                      reminderMin: Math.max(0, Number(e.target.value) || 0),
                     })
-                    .filter(Boolean)}
-                  {cur.lotto535?.split_date
-                    ? `; ngày ${cur.lotto535.split_date.split('-').reverse().slice(0, 2).join('/')} Lotto chia giải`
-                    : ''}
-                  .
-                </>
-              ) : (
-                'Chưa có số jackpot hiện tại.'
-              )}
-            </li>
-          </ul>
-        </details>
-      </section>
+                  }
+                />
+              </label>
+            </div>
+            <div className="done" style={{ marginTop: 'var(--space-md)' }}>
+              <button className="btn ghost" type="button" onClick={saveNotify}>
+                Lưu
+              </button>
+            </div>
+            <CalendarLink owner={ctx.user!.id} />
+            <InstallApp />
+            <PushToggle />
+            {note('notify')}
+          </section>
 
-      <Pause until={ctx.settings.pauseUntil} onSaved={reload} />
-
-      <section className="section" aria-labelledby="notify-h">
-        <h2 id="notify-h">Nhắc giờ mua và thông báo</h2>
-        <div className="form">
-          <label className="field">
-            <span>Email nhận tin khi trúng thưởng</span>
-            <input
-              className="input"
-              type="email"
-              value={d.email ?? ''}
-              onChange={(e) => set({ email: e.target.value || null })}
+          <section className="section" aria-labelledby="favs-h">
+            <h2 id="favs-h">Bộ số yêu thích</h2>
+            <FavoritePicksManager
+              favorites={ctx.favorites ?? []}
+              onReload={reload}
             />
-          </label>
-          <label className="field">
-            <span>Nhắc trước giờ mua bao nhiêu phút</span>
-            <input
-              className="input num"
-              type="number"
-              min={0}
-              value={d.reminderMin}
-              onChange={(e) =>
-                set({ reminderMin: Math.max(0, Number(e.target.value) || 0) })
-              }
-            />
-          </label>
-          <label className="field">
-            <span>Bắt đầu tính tiền từ ngày</span>
-            <input
-              className="input"
-              type="date"
-              value={d.startDate ?? ''}
-              onChange={(e) => set({ startDate: e.target.value || null })}
-            />
-          </label>
-        </div>
-        <div className="done" style={{ marginTop: 'var(--space-md)' }}>
-          <button className="btn ghost" type="button" onClick={saveNotify}>
-            Lưu
-          </button>
-        </div>
-        <CalendarLink owner={ctx.user!.id} />
-        <InstallApp />
-        <PushToggle />
-        {note('notify')}
-      </section>
+          </section>
+        </>
+      )}
 
-      <section className="section" aria-labelledby="favs-h">
-        <h2 id="favs-h">Bộ số yêu thích</h2>
-        <FavoritePicksManager
-          favorites={ctx.favorites ?? []}
-          onReload={reload}
-        />
-      </section>
+      {tab === 'account' && (
+        <>
+          <section className="section" aria-labelledby="account-h">
+            <h2 id="account-h">Cộng đồng</h2>
+            <Community profile={ctx.profile} onSaved={reload} />
+          </section>
 
-      <section className="section">
-        <h2>Cộng đồng</h2>
-        <Community profile={ctx.profile} onSaved={reload} />
-      </section>
+          <details className="more fold-sec">
+            <summary>
+              <h2>
+                {prov && !prov.includes('email')
+                  ? 'Đặt mật khẩu'
+                  : 'Đổi mật khẩu'}
+              </h2>
+            </summary>
+            <ChangePassword hasPassword={!prov || prov.includes('email')} />
+          </details>
 
-      <details className="more fold-sec">
-        <summary>
-          <h2>
-            {prov && !prov.includes('email') ? 'Đặt mật khẩu' : 'Đổi mật khẩu'}
-          </h2>
-        </summary>
-        <ChangePassword hasPassword={!prov || prov.includes('email')} />
-      </details>
+          <details className="more fold-sec">
+            <summary>
+              <h2>Đổi email đăng nhập</h2>
+            </summary>
+            <ChangeLoginEmail />
+          </details>
 
-      <details className="more fold-sec">
-        <summary>
-          <h2>Đổi email đăng nhập</h2>
-        </summary>
-        <ChangeLoginEmail />
-      </details>
-
-      <details className="more fold-sec">
-        <summary>
-          <h2>Sao lưu dữ liệu</h2>
-        </summary>
-        <p className="meta">
-          Tải về một tệp chứa vé và kế hoạch của bạn để cất giữ, hoặc khôi phục
-          từ tệp đó. Vé của kỳ đã hết hạn mua không khôi phục được.
-        </p>
-        <div className="done" style={{ marginTop: 'var(--space-md)' }}>
-          <button className="btn ghost" type="button" onClick={exportJson}>
-            <Icon name="download" />
-            Tải bản sao lưu
-          </button>
-          {/* biome-ignore format: preserve contract line structure */}
-          <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
-        </div>
-      </details>
-      <details className="more fold-sec">
-        <summary>
-          <h2>Xóa tài khoản</h2>
-        </summary>
-        <DeleteAccount email={ctx.user!.email} />
-      </details>
-      <div className="done signout">
-        <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
-        {prov && <GoogleLink linked={prov.includes('google')} />}
-        <button
-          className="btn ghost"
-          type="button"
-          onClick={() => supabase.auth.signOut({ scope: 'local' })}
-        >
-          Đăng xuất
-        </button>
-      </div>
+          <details className="more fold-sec">
+            <summary>
+              <h2>Sao lưu dữ liệu</h2>
+            </summary>
+            <p className="meta">
+              Tải về một tệp chứa vé và kế hoạch của bạn để cất giữ, hoặc khôi
+              phục từ tệp đó. Vé của kỳ đã hết hạn mua không khôi phục được.
+            </p>
+            <div className="done" style={{ marginTop: 'var(--space-md)' }}>
+              <button className="btn ghost" type="button" onClick={exportJson}>
+                <Icon name="download" />
+                Tải bản sao lưu
+              </button>
+              {/* biome-ignore format: preserve contract line structure */}
+              <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
+            </div>
+            {note('account')}
+          </details>
+          <details className="more fold-sec">
+            <summary>
+              <h2>Xóa tài khoản</h2>
+            </summary>
+            <DeleteAccount email={ctx.user!.email} />
+          </details>
+          <div className="done signout">
+            <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
+            {prov && <GoogleLink linked={prov.includes('google')} />}
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => supabase.auth.signOut({ scope: 'local' })}
+            >
+              Đăng xuất
+            </button>
+          </div>
+        </>
+      )}
       <p className="meta fine links">
         <Link href="/ung-ho">
           <Icon name="coffee" />

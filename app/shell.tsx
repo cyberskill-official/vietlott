@@ -118,9 +118,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </Link>
         <div className="topbar__user">
           {session && (
-            <span className="topbar__email" title={session.user.email}>
+            <Link
+              className="topbar__email"
+              href="/thiet-lap#account-h"
+              title={`Tài khoản: ${session.user.email}`}
+            >
               {session.user.email}
-            </span>
+            </Link>
           )}
           {session ? (
             <button
@@ -257,11 +261,18 @@ export async function signInWithGoogle() {
 }
 
 function Login() {
+  const [mode, setMode] = useState<'in' | 'up'>('in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   async function run(kind: 'in' | 'up') {
+    if (kind === 'up' && password !== confirmPwd) {
+      setMsg('Mật khẩu nhập lại chưa khớp.');
+      return;
+    }
     setBusy(true);
     setMsg('');
     const { data, error } =
@@ -276,7 +287,7 @@ function Login() {
     if (error) setMsg(error.message);
     else if (kind === 'up' && data.user?.identities?.length === 0)
       setMsg(
-        'Email này đã có tài khoản ở một ứng dụng khác của chúng tôi. Hãy bấm “Đăng nhập” bằng mật khẩu của tài khoản đó, rồi bấm “Dùng tài khoản này”.',
+        'Email này đã có tài khoản ở một ứng dụng khác của chúng tôi. Hãy chuyển sang “Đăng nhập” bằng mật khẩu của tài khoản đó, rồi bấm “Dùng tài khoản này”.',
       );
     else if (kind === 'up' && !data.session)
       setMsg(
@@ -309,7 +320,7 @@ function Login() {
       className="auth"
       onSubmit={(e) => {
         e.preventDefault();
-        run('in');
+        run(mode);
       }}
     >
       <div className="balls" aria-hidden="true">
@@ -329,8 +340,40 @@ function Login() {
           18
         </span>
       </div>
-      <h1>Đăng nhập</h1>
-      <p className="meta">Đăng nhập để lưu vé và kế hoạch của bạn.</p>
+      <h1>{mode === 'in' ? 'Đăng nhập' : 'Tạo tài khoản'}</h1>
+      <p className="meta">
+        {mode === 'in'
+          ? 'Đăng nhập để lưu vé và kế hoạch của bạn.'
+          : 'Tạo tài khoản miễn phí để lưu kế hoạch chơi và tự dò kết quả.'}
+      </p>
+      <div
+        className="seg auth__tabs"
+        role="tablist"
+        aria-label="Chế độ tài khoản"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'in'}
+          onClick={() => {
+            setMode('in');
+            setMsg('');
+          }}
+        >
+          Đăng nhập
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'up'}
+          onClick={() => {
+            setMode('up');
+            setMsg('');
+          }}
+        >
+          Tạo tài khoản
+        </button>
+      </div>
       <button
         className="btn ghost google"
         type="button"
@@ -343,10 +386,6 @@ function Login() {
       <p className="auth__or meta">
         <span>hoặc dùng email</span>
       </p>
-      <p className="meta">
-        Chưa có tài khoản? Điền email và mật khẩu (ít nhất 6 ký tự) rồi bấm “Tạo
-        tài khoản”.
-      </p>
       <label className="field">
         <span>Email</span>
         <input
@@ -358,18 +397,59 @@ function Login() {
           onChange={(e) => setEmail(e.target.value)}
         />
       </label>
-      <label className="field">
-        <span>Mật khẩu</span>
-        <input
-          className="input"
-          type="password"
-          autoComplete="current-password"
-          required
-          minLength={6}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-      </label>
+      <div className="field">
+        <div className="field__row">
+          <label htmlFor="auth-pwd">
+            {mode === 'in' ? 'Mật khẩu' : 'Mật khẩu (tối thiểu 6 ký tự)'}
+          </label>
+          {mode === 'in' && (
+            <button
+              className="linkish"
+              type="button"
+              disabled={busy}
+              onClick={reset}
+            >
+              Quên mật khẩu?
+            </button>
+          )}
+        </div>
+        <div className="pwd-box">
+          <input
+            id="auth-pwd"
+            className="input"
+            type={showPwd ? 'text' : 'password'}
+            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button
+            className="iconbtn sm pwd-toggle"
+            type="button"
+            aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            aria-pressed={showPwd}
+            onClick={() => setShowPwd((v) => !v)}
+          >
+            <Icon name={showPwd ? 'eyeOff' : 'eye'} />
+          </button>
+        </div>
+      </div>
+      {mode === 'up' && (
+        <div className="field">
+          <label htmlFor="auth-pwd-confirm">Nhập lại mật khẩu</label>
+          <input
+            id="auth-pwd-confirm"
+            className="input"
+            type={showPwd ? 'text' : 'password'}
+            autoComplete="new-password"
+            required
+            minLength={6}
+            value={confirmPwd}
+            onChange={(e) => setConfirmPwd(e.target.value)}
+          />
+        </div>
+      )}
       {msg && (
         <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
           <Icon name={bad ? 'alert' : 'check'} />
@@ -378,23 +458,7 @@ function Login() {
       )}
       <div className="done">
         <button className="btn" type="submit" disabled={busy}>
-          Đăng nhập
-        </button>
-        <button
-          className="btn ghost"
-          type="button"
-          disabled={busy}
-          onClick={() => run('up')}
-        >
-          Tạo tài khoản
-        </button>
-        <button
-          className="btn ghost"
-          type="button"
-          disabled={busy}
-          onClick={reset}
-        >
-          Quên mật khẩu?
+          {mode === 'in' ? 'Đăng nhập' : 'Tạo tài khoản'}
         </button>
       </div>
       <p className="meta">
@@ -408,6 +472,7 @@ function Login() {
 
 function UpdatePassword({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   async function update(e: React.FormEvent) {
@@ -446,18 +511,30 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
       <p className="meta">
         Nhập mật khẩu mới (ít nhất 6 ký tự) cho tài khoản của bạn.
       </p>
-      <label className="field">
-        <span>Mật khẩu mới</span>
-        <input
-          className="input"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={6}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-      </label>
+      <div className="field">
+        <label htmlFor="recovery-pwd">Mật khẩu mới</label>
+        <div className="pwd-box">
+          <input
+            id="recovery-pwd"
+            className="input"
+            type={showPwd ? 'text' : 'password'}
+            autoComplete="new-password"
+            required
+            minLength={6}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button
+            className="iconbtn sm pwd-toggle"
+            type="button"
+            aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            aria-pressed={showPwd}
+            onClick={() => setShowPwd((v) => !v)}
+          >
+            <Icon name={showPwd ? 'eyeOff' : 'eye'} />
+          </button>
+        </div>
+      </div>
       {msg && (
         <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
           <Icon name={bad ? 'alert' : 'check'} />

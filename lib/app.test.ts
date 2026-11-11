@@ -2398,3 +2398,110 @@ test('yearStats: reconciles total tickets and spend with open/unverified tickets
   assert.equal(ys.spent, 30_900);
   assert.equal(ys.stake, 10_000);
 });
+
+test('supabase/schema.sql and late_tickets migration are idempotent on re-runs', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const schema = fs.readFileSync(path.resolve('supabase/schema.sql'), 'utf-8');
+  const migration = fs.readFileSync(
+    path.resolve('supabase/migrations/20261111_late_tickets.sql'),
+    'utf-8',
+  );
+
+  // Every enum creation is wrapped in a duplicate_object exception handler
+  const withoutDoBlocks = schema.replace(/do \$\$[\s\S]*?end \$\$;/gi, '');
+  assert.equal(
+    /\bcreate\s+type\b/i.test(withoutDoBlocks),
+    false,
+    'Raw CREATE TYPE outside duplicate_object DO block found in schema.sql',
+  );
+
+  // Every CREATE TABLE, CREATE [UNIQUE] INDEX, and CREATE FUNCTION is idempotent
+  for (const m of schema.matchAll(/^\s*create\s+table\b(.*)$/gim)) {
+    assert.match(
+      m[1],
+      /\bif\s+not\s+exists\b/i,
+      `Non-idempotent table: ${m[0]}`,
+    );
+  }
+  for (const m of schema.matchAll(
+    /^\s*create\s+(?:unique\s+)?index\b(.*)$/gim,
+  )) {
+    assert.match(
+      m[1],
+      /\bif\s+not\s+exists\b/i,
+      `Non-idempotent index: ${m[0]}`,
+    );
+  }
+  assert.equal(
+    /^\s*create\s+function\b/im.test(schema),
+    false,
+    'Use CREATE OR REPLACE FUNCTION in schema.sql',
+  );
+
+  // Policies and triggers drop existing definitions before creation
+  const policyCreates = [
+    ...schema.matchAll(/^\s*create\s+policy\s+"([^"]+)"/gim),
+  ];
+  assert.ok(policyCreates.length > 0);
+  for (const [, name] of policyCreates) {
+    assert.ok(
+      schema.includes(`drop policy if exists "${name}"`),
+      `Missing DROP POLICY IF EXISTS for "${name}"`,
+    );
+  }
+  const triggerCreates = [
+    ...schema.matchAll(/^\s*create\s+trigger\s+(\w+)/gim),
+  ];
+  assert.ok(triggerCreates.length > 0);
+  for (const [, name] of triggerCreates) {
+    assert.ok(
+      schema.includes(`drop trigger if exists ${name}`),
+      `Missing DROP TRIGGER IF EXISTS for ${name}`,
+    );
+  }
+
+  // Dependent SQL function vietlott_pool_tickets is dropped before pool_id column
+  assert.ok(
+    schema.indexOf('drop function if exists vietlott_pool_tickets(uuid)') <
+      schema.indexOf('drop column if exists pool_id'),
+    'Drop vietlott_pool_tickets before dropping vietlott_tickets.pool_id',
+  );
+
+  // Standalone migration is also idempotent
+  assert.match(migration, /drop policy if exists "vietlott tickets buy"/i);
+  assert.match(migration, /create or replace function public\.vietlott_feed/i);
+});
+
+test('UI/UX v4 contracts across shell, home, settings, methods, and secondary pages', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const read = (p: string) => fs.readFileSync(path.resolve(p), 'utf-8');
+
+  const shell = read('app/shell.tsx');
+  assert.ok(shell.includes('auth__tabs') && shell.includes('Tạo tài khoản'));
+  assert.ok(shell.includes('Mật khẩu nhập lại chưa khớp.'));
+  assert.ok(shell.includes('Hiện mật khẩu') && shell.includes('Ẩn mật khẩu'));
+  assert.ok(shell.includes('href="/thiet-lap#account-h"'));
+
+  const home = read('app/page.tsx');
+  assert.ok(!home.includes('Mua ở ô trên cùng'));
+  assert.ok(
+    home.includes('GuestPreview') && home.includes('Xem thử gợi ý vé hôm nay'),
+  );
+  assert.ok(home.includes('vf-hide-steps'));
+
+  const settings = read('app/thiet-lap/page.tsx');
+  assert.ok(
+    settings.includes('settings-tabs') &&
+      settings.includes('Nhắc giờ & Số ruột'),
+  );
+  assert.ok(settings.includes('apply__sum'));
+
+  const methods = read('app/phuong-phap/page.tsx');
+  assert.ok(methods.includes('Tóm tắt trong 15 giây'));
+  assert.ok(methods.includes('method-guide'));
+
+  assert.ok(read('app/ung-ho/page.tsx').includes('<BackLink />'));
+  assert.ok(read('app/chinh-sach-rieng-tu/page.tsx').includes('<BackLink />'));
+});

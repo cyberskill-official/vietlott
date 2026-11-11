@@ -2,15 +2,22 @@
 -- Conventions: all timestamps are timestamptz (store UTC); draw_at is the official draw time in Asia/Ho_Chi_Minh (+07:00).
 -- Games: power655, mega645, lotto535, max3d, max3dpro, bingo18. Max 3D+ has NO rows of its own: it settles on max3d draws.
 
-create type vietlott_game_code as enum ('power655','mega645','lotto535','max3d','max3dpro','bingo18');
-create type vietlott_verify_status as enum ('official','verified','single','conflict','mirror');
+do $$ begin
+  create type vietlott_game_code as enum ('power655','mega645','lotto535','max3d','max3dpro','bingo18');
+exception when duplicate_object then null; end $$;
+do $$ begin
+  create type vietlott_verify_status as enum ('official','verified','single','conflict','mirror');
+exception when duplicate_object then null; end $$;
+alter type vietlott_verify_status add value if not exists 'mirror';
 -- 'mirror' (added later with: alter type vietlott_verify_status add value 'mirror'): only GitHub mirrors agree, no web source yet; provisional like 'single'.
-create type vietlott_ticket_status as enum ('open','unverified','provisional','settled','conflict');
+do $$ begin
+  create type vietlott_ticket_status as enum ('open','unverified','provisional','settled','conflict');
+exception when duplicate_object then null; end $$;
 
 -- One row per draw. "numbers" is the canonical result:
 --   power655: [n1..n6 (sorted), special]   mega645: [n1..n6 (sorted)]   lotto535: [n1..n5 (sorted), special 1-12]
 --   max3d/max3dpro: 20 three-digit strings in official order [DB1,DB2,G1x4,G2x6,G3x8]   bingo18: [d1,d2,d3]
-create table vietlott_draws (
+create table if not exists vietlott_draws (
   game        vietlott_game_code   not null,
   draw_id     integer     not null,
   draw_date   date        not null,
@@ -24,10 +31,10 @@ create table vietlott_draws (
   updated_at  timestamptz not null default now(),
   primary key (game, draw_id)
 );
-create index vietlott_draws_game_date on vietlott_draws (game, draw_date, draw_time);
+create index if not exists vietlott_draws_game_date on vietlott_draws (game, draw_date, draw_time);
 
 -- Every source observation, never deleted: the audit trail behind "status".
-create table vietlott_draw_sources (
+create table if not exists vietlott_draw_sources (
   game        vietlott_game_code   not null,
   draw_id     integer     not null,
   source      text        not null,          -- 'gh:vietvudanh', 'gh:thanhnhu', 'gh:Cyndaquil322', 'html:xskt', 'official:vietlott.vn', 'manual'
@@ -39,7 +46,7 @@ create table vietlott_draw_sources (
 );
 
 -- A purchase confirmation. Only rows here count toward cost; "skipped" planned slots are DERIVED, never stored.
-create table vietlott_tickets (
+create table if not exists vietlott_tickets (
   id           text primary key,              -- `${game}_${key}` e.g. 'lotto535_2026-11-09T21', 'bingo18_195219'
   game         text not null,                 -- includes 'max3dplus'
   draw_key     text not null,                 -- 'YYYY-MM-DD' | 'YYYY-MM-DDT21' | bingo draw id as text
@@ -55,10 +62,10 @@ create table vietlott_tickets (
   note         text,
   owner        uuid not null default auth.uid()
 );
-create index vietlott_tickets_owner_date on vietlott_tickets (owner, draw_date desc);
+create index if not exists vietlott_tickets_owner_date on vietlott_tickets (owner, draw_date desc);
 
 -- Materialised settlement (recomputed by the crawler after every verified draw).
-create table vietlott_settlements (
+create table if not exists vietlott_settlements (
   ticket_id    text primary key references vietlott_tickets(id) on delete cascade,
   status       vietlott_ticket_status not null,
   prize_label  text,
@@ -69,7 +76,7 @@ create table vietlott_settlements (
 );
 
 -- Single-row user settings (mirrors the artifact's settings/main document).
-create table vietlott_settings (
+create table if not exists vietlott_settings (
   owner        uuid primary key default auth.uid(),
   salt         text not null default 'VF-2026',
   budget       integer not null default 1000000,
@@ -82,7 +89,7 @@ create table vietlott_settings (
 );
 
 -- Crawler run log (also keeps the free project from pausing: one write per day).
-create table vietlott_sync_runs (
+create table if not exists vietlott_sync_runs (
   id          bigserial primary key,
   ran_at      timestamptz not null default now(),
   summary     jsonb not null
@@ -91,7 +98,7 @@ create table vietlott_sync_runs (
 -- Any signed-in account may use the app (Auth is shared with the other apps in this project; an account there sees only
 -- public draws and its own rows here). Entering manual results changes shared data (everyone's consensus), so it is limited
 -- to the allowlist below. Add a member:  insert into vietlott_members values ('x@y');
-create table vietlott_members (email text primary key);
+create table if not exists vietlott_members (email text primary key);
 alter table vietlott_members enable row level security;   -- no policies: read only through vietlott_is_member()
 create or replace function vietlott_is_member() returns boolean language sql stable security definer set search_path = '' as
 $$ select coalesce((auth.jwt() ->> 'email_verified')::boolean, false) = true and exists (select 1 from public.vietlott_members where email = coalesce(auth.jwt() ->> 'email', '')) $$;
@@ -111,32 +118,42 @@ alter table vietlott_tickets enable row level security;
 alter table vietlott_settlements enable row level security;
 alter table vietlott_settings enable row level security;
 alter table vietlott_sync_runs enable row level security;
+drop policy if exists "vietlott read draws" on vietlott_draws;
 create policy "vietlott read draws" on vietlott_draws for select to authenticated using (true);
+drop policy if exists "vietlott read sources" on vietlott_draw_sources;
 create policy "vietlott read sources" on vietlott_draw_sources for select to authenticated using (true);
+drop policy if exists "vietlott read runs" on vietlott_sync_runs;
 create policy "vietlott read runs" on vietlott_sync_runs for select to authenticated using (true);
 -- Tickets: buy/undo only before sale closes; afterwards only actual_won/note are editable .
 create or replace function vietlott_close_at(g text, at timestamptz) returns timestamptz language sql immutable as
 $$ select at - case g when 'lotto535' then interval '30 minutes' when 'bingo18' then interval '1 minute' else interval '15 minutes' end $$;
+drop policy if exists "vietlott tickets read" on vietlott_tickets;
 create policy "vietlott tickets read" on vietlott_tickets for select to authenticated using (owner = (select auth.uid()));
+drop policy if exists "vietlott tickets buy" on vietlott_tickets;
 create policy "vietlott tickets buy" on vietlott_tickets for insert to authenticated
   with check (owner = (select auth.uid()) and now() < vietlott_close_at(game, draw_at));
+drop policy if exists "vietlott tickets undo" on vietlott_tickets;
 create policy "vietlott tickets undo" on vietlott_tickets for delete to authenticated
   using (owner = (select auth.uid()) and now() < vietlott_close_at(game, draw_at));
+drop policy if exists "vietlott tickets edit" on vietlott_tickets;
 create policy "vietlott tickets edit" on vietlott_tickets for update to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 revoke update on vietlott_tickets from authenticated, anon;
 grant update (actual_won, note) on vietlott_tickets to authenticated;
+drop policy if exists "vietlott own settlements" on vietlott_settlements;
 create policy "vietlott own settlements" on vietlott_settlements for select to authenticated
   using (exists (select 1 from vietlott_tickets t where t.id = ticket_id and t.owner = (select auth.uid())));
+drop policy if exists "vietlott own settings" on vietlott_settings;
 create policy "vietlott own settings" on vietlott_settings for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 -- Manual results entered in the UI go through draw_sources (insert only; the crawler re-derives status on its next run):
+drop policy if exists "vietlott manual sources" on vietlott_draw_sources;
 create policy "vietlott manual sources" on vietlott_draw_sources for insert to authenticated
   with check ((select vietlott_is_member()) and source in ('official:vietlott.vn','official:vietlott-sms','manual','press'));
 
 -- Plan settings as they were in force per month, so a budget/plan change never re-plans a past month.
 -- One row per save (effective from that VN date); the planner uses, for month M, the latest row dated on or before M's last day.
-create table vietlott_settings_history (
+create table if not exists vietlott_settings_history (
   owner          uuid not null default auth.uid(),
   effective_from date not null,
   settings       jsonb not null,            -- {budget, buyTime, plan}
@@ -144,6 +161,7 @@ create table vietlott_settings_history (
   primary key (owner, effective_from)
 );
 alter table vietlott_settings_history enable row level security;
+drop policy if exists "vietlott own settings history" on vietlott_settings_history;
 create policy "vietlott own settings history" on vietlott_settings_history for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 
@@ -153,41 +171,46 @@ create policy "vietlott own settings history" on vietlott_settings_history for a
 -- a ticket id or an email.
 
 -- Guests (anon) see public data: draws, their sources, crawl runs. Tickets, settings, history, settlements stay private.
+drop policy if exists "vietlott anon read draws" on vietlott_draws;
 create policy "vietlott anon read draws" on vietlott_draws for select to anon using (true);
+drop policy if exists "vietlott anon read sources" on vietlott_draw_sources;
 create policy "vietlott anon read sources" on vietlott_draw_sources for select to anon using (true);
+drop policy if exists "vietlott anon read runs" on vietlott_sync_runs;
 create policy "vietlott anon read runs" on vietlott_sync_runs for select to anon using (true);
 
 -- Nickname + opt-in for the feed. Own row only; others' nicknames are read only through the functions below.
-create table vietlott_profiles (
+create table if not exists vietlott_profiles (
   owner      uuid primary key default auth.uid() references auth.users on delete cascade,
   nickname   text check (length(nickname) between 2 and 24),
   share_wins boolean not null default false,
   created_at timestamptz not null default now()
 );
-create unique index vietlott_profiles_nickname_ci on vietlott_profiles (lower(nickname));  -- "An" and "an" are the same nickname
+create unique index if not exists vietlott_profiles_nickname_ci on vietlott_profiles (lower(nickname));  -- "An" and "an" are the same nickname
 alter table vietlott_profiles enable row level security;
+drop policy if exists "vietlott own profile" on vietlott_profiles;
 create policy "vietlott own profile" on vietlott_profiles for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 
 -- One 🎉 per signed-in person per feed item (key from vietlott_feed).
-create table vietlott_reactions (
+create table if not exists vietlott_reactions (
   key   text not null check (length(key) <= 80),
   owner uuid not null default auth.uid() references auth.users on delete cascade,
   primary key (key, owner)
 );
 alter table vietlott_reactions enable row level security;
+drop policy if exists "vietlott own reactions" on vietlott_reactions;
 create policy "vietlott own reactions" on vietlott_reactions for all to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
 
 -- Pools: a shared ledger of contributed tickets. The app only records; members pay each other themselves.
-create table vietlott_pools (
+create table if not exists vietlott_pools (
   id          uuid primary key default gen_random_uuid(),
   name        text not null check (length(name) between 1 and 40),
   owner       uuid not null default auth.uid() references auth.users on delete cascade,
   invite_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)),
   created_at  timestamptz not null default now()
 );
-create table vietlott_pool_members (
+create table if not exists vietlott_pool_members (
   pool_id   uuid not null references vietlott_pools on delete cascade,
   owner     uuid not null default auth.uid() references auth.users on delete cascade,
   joined_at timestamptz not null default now(),
@@ -196,21 +219,25 @@ create table vietlott_pool_members (
 alter table vietlott_pools enable row level security;
 alter table vietlott_pool_members enable row level security;
 -- Membership lookup without RLS recursion; used as `pool_id in (select ...)`, a subplan evaluated once per statement.
-create function vietlott_my_pool_ids() returns setof uuid language sql stable security definer set search_path = '' as
+create or replace function vietlott_my_pool_ids() returns setof uuid language sql stable security definer set search_path = '' as
 $$ select pool_id from public.vietlott_pool_members where owner = auth.uid() $$;
+drop policy if exists "vietlott pools read" on vietlott_pools;
 create policy "vietlott pools read" on vietlott_pools for select to authenticated using (id in (select vietlott_my_pool_ids()));
+drop policy if exists "vietlott pool members read" on vietlott_pool_members;
 create policy "vietlott pool members read" on vietlott_pool_members for select to authenticated using (pool_id in (select vietlott_my_pool_ids()));
+drop policy if exists "vietlott pool members leave" on vietlott_pool_members;
 create policy "vietlott pool members leave" on vietlott_pool_members for delete to authenticated using (owner = (select auth.uid()));
 -- Leaving takes back my contributions to tickets still on sale (I could no longer see the pool to undo them); closed ones stay in its ledger.
-create function vietlott_pool_left() returns trigger language plpgsql security definer set search_path = '' as $$
+create or replace function vietlott_pool_left() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   update public.vietlott_tickets set pool_id = null
   where owner = old.owner and pool_id = old.pool_id and now() < public.vietlott_close_at(game, draw_at);
   return old;
 end $$;
+drop trigger if exists vietlott_pool_left on vietlott_pool_members;
 create trigger vietlott_pool_left after delete on vietlott_pool_members for each row execute function vietlott_pool_left();
 -- No insert policies: creating (pool + creator's membership) and joining (by invite code) go through these functions.
-create function vietlott_create_pool(p_name text) returns uuid language plpgsql security definer set search_path = '' as $$
+create or replace function vietlott_create_pool(p_name text) returns uuid language plpgsql security definer set search_path = '' as $$
 declare v uuid;
 begin
   if auth.uid() is null then raise exception 'Cần đăng nhập'; end if;
@@ -218,7 +245,7 @@ begin
   insert into public.vietlott_pool_members (pool_id, owner) values (v, auth.uid());
   return v;
 end $$;
-create function vietlott_join_pool(code text) returns uuid language plpgsql security definer set search_path = '' as $$
+create or replace function vietlott_join_pool(code text) returns uuid language plpgsql security definer set search_path = '' as $$
 declare v uuid;
 begin
   if auth.uid() is null then raise exception 'Cần đăng nhập'; end if;
@@ -229,13 +256,13 @@ begin
 end $$;
 
 -- A ticket can be contributed to one of my pools; set/unset only before sale closes (actual_won/note stay editable after).
-alter table vietlott_tickets add column pool_id uuid references vietlott_pools on delete set null;
+alter table vietlott_tickets add column if not exists pool_id uuid references vietlott_pools on delete set null;
 grant update (actual_won, note, pool_id) on vietlott_tickets to authenticated;
 alter policy "vietlott tickets buy" on vietlott_tickets
   with check (owner = (select auth.uid()) and now() < vietlott_close_at(game, draw_at) and (pool_id is null or pool_id in (select vietlott_my_pool_ids())));
 -- RLS cannot compare old and new values, so changing pool_id (before close, into one of my pools) is checked by a trigger;
 -- a ticket keeps its pool after its owner leaves, and actual_won/note stay editable.
-create function vietlott_pool_lock() returns trigger language plpgsql as $$
+create or replace function vietlott_pool_lock() returns trigger language plpgsql as $$
 begin
   if new.pool_id is distinct from old.pool_id then
     if now() >= public.vietlott_close_at(old.game, old.draw_at) then raise exception 'Đã qua giờ khóa, không đổi hội của vé được'; end if;
@@ -243,15 +270,16 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists vietlott_pool_lock on vietlott_tickets;
 create trigger vietlott_pool_lock before update on vietlott_tickets for each row execute function vietlott_pool_lock();
 
 -- Amount a settled/provisional ticket brought in: same rule as the ledger (lib/pool.ts gotOf).
-create function vietlott_got(s public.vietlott_settlements, t public.vietlott_tickets) returns bigint language sql immutable as
+create or replace function vietlott_got(s public.vietlott_settlements, t public.vietlott_tickets) returns bigint language sql immutable as
 $$ select case when s.status in ('settled','provisional') then
      case when s.prize_rule is null then coalesce(t.actual_won, 0) else coalesce(t.actual_won, s.prize_after_tax, 0) end else 0 end $$;
 
 -- Pool tickets for members: only tickets contributed to that pool. member = a per-pool hash (stable, not the owner id).
-create function vietlott_pool_tickets(p_pool uuid) returns table (
+create or replace function vietlott_pool_tickets(p_pool uuid) returns table (
   member text, mine boolean, nickname text, game text, draw_id integer, draw_key text, draw_at timestamptz, numbers jsonb,
   stake integer, status text, prize_label text, prize_after_tax bigint, actual_won bigint, got bigint
 ) language sql stable security definer set search_path = '' as $$
@@ -269,7 +297,7 @@ $$;
 -- Cả nhà: aggregates for one VN date. Money totals are withheld until at least 3 people have bought: with 1 they are one person's,
 -- with 2 each could subtract their own and read the other's.
 -- lines/covered: tickets for that date's draws not yet drawn; numbers never come with a person.
-create function vietlott_community(p_date date) returns jsonb language sql stable security definer set search_path = '' as $$
+create or replace function vietlott_community(p_date date) returns jsonb language sql stable security definer set search_path = '' as $$
   with t as (select * from public.vietlott_tickets),
   open_t as (select * from t where draw_date = p_date and draw_at > now()),
   nums as (select game, (jsonb_array_elements(pick->'nums'))::int n from open_t where game in ('power655','mega645','lotto535')),
@@ -302,7 +330,7 @@ $$;
 
 -- Feed: shared wins (opt-in, nickname set) plus recent jackpot-game results so it is never empty. Newest first.
 -- key: game:draw:hash(owner) for wins, draw:game:id for results. 🎉 count and whether I reacted come along.
-create function vietlott_feed(p_limit int) returns jsonb language sql stable security definer set search_path = '' as $$
+create or replace function vietlott_feed(p_limit int) returns jsonb language sql stable security definer set search_path = '' as $$
   with wins as (
     select t.game || ':' || coalesce(t.draw_id::text, t.draw_key) || ':' || left(md5(t.owner::text || 'vietlott-feed'), 10) key,
            'win' kind, p.nickname, t.game, t.draw_id, max(s.prize_label) prize_label, sum(coalesce(t.actual_won, s.prize_after_tax, 0)) amount, max(t.draw_at) at, null::jsonb numbers
@@ -327,7 +355,7 @@ revoke execute on function vietlott_create_pool(text), vietlott_join_pool(text),
 grant execute on function vietlott_create_pool(text), vietlott_join_pool(text), vietlott_pool_tickets(uuid), vietlott_my_pool_ids() to authenticated;
 
 -- Members of one of my pools, by nickname (no owner ids).
-create function vietlott_pool_roster(p_pool uuid) returns table (nickname text, mine boolean, joined_at timestamptz)
+create or replace function vietlott_pool_roster(p_pool uuid) returns table (nickname text, mine boolean, joined_at timestamptz)
 language sql stable security definer set search_path = '' as $$
   select coalesce(p.nickname, 'ẩn danh'), m.owner = auth.uid(), m.joined_at
   from public.vietlott_pool_members m left join public.vietlott_profiles p on p.owner = m.owner
@@ -344,9 +372,10 @@ alter table vietlott_settings alter column salt set default 'VF-' || upper(subst
 -- ==== Fee + multi-stake (applied 2026-11-09) ====
 -- Fee + multi-stake (applied 2026-11-09). Max 3D family sells in multiples of 10.000 đ (prizes scale, see crawler settle);
 -- payment fee (MoMo 3%) is per ticket so changing the setting never rewrites past costs.
-alter table vietlott_tickets add column fee integer not null default 0 check (fee >= 0);
+alter table vietlott_tickets add column if not exists fee integer not null default 0 check (fee >= 0);
+alter table vietlott_tickets drop constraint if exists vietlott_tickets_stake_10k;
 alter table vietlott_tickets add constraint vietlott_tickets_stake_10k check (stake > 0 and stake % 10000 = 0);
-alter table vietlott_settings add column fee_pct real not null default 0 check (fee_pct >= 0 and fee_pct < 100);
+alter table vietlott_settings add column if not exists fee_pct real not null default 0 check (fee_pct >= 0 and fee_pct < 100);
 -- Cả nhà money totals include the fee.
 create or replace function vietlott_community(p_date date) returns jsonb language sql stable security definer set search_path = '' as $$
   with t as (select * from public.vietlott_tickets),
@@ -381,7 +410,7 @@ $$;
 
 -- ==== Plan by return (applied 2026-11-09) ====
 -- Plan by expected return (applied 2026-11-09): at most jackpot_cap % of the monthly budget on Power 6/55 + Mega 6/45 tickets.
-alter table vietlott_settings add column jackpot_cap smallint not null default 30 check (jackpot_cap between 0 and 100);
+alter table vietlott_settings add column if not exists jackpot_cap smallint not null default 30 check (jackpot_cap between 0 and 100);
 
 
 -- ==== Hội removed (applied 2026-11-09) ====
@@ -391,9 +420,9 @@ alter policy "vietlott tickets buy" on vietlott_tickets
   with check (owner = (select auth.uid()) and now() < vietlott_close_at(game, draw_at));
 drop trigger if exists vietlott_pool_lock on vietlott_tickets;
 drop function if exists vietlott_pool_lock();
-alter table vietlott_tickets drop column if exists pool_id;
 drop function if exists vietlott_pool_tickets(uuid);
 drop function if exists vietlott_pool_roster(uuid);
+alter table vietlott_tickets drop column if exists pool_id;
 drop function if exists vietlott_create_pool(text);
 drop function if exists vietlott_join_pool(text);
 drop trigger if exists vietlott_pool_left on vietlott_pool_members;
@@ -488,7 +517,8 @@ create policy "vietlott own favorite picks" on vietlott_favorite_picks for all t
 -- Players who bought a real ticket (especially Bingo18 every 6 minutes) and forgot to tap "Tôi đã mua" before cutoff can record
 -- it retroactively within 30 days for their private ledger. Public shared wins in vietlott_feed still require confirmed_at < close_at
 -- so retroactive entries cannot spoof community wins; delete/undo after cutoff remains blocked.
-alter policy "vietlott tickets buy" on vietlott_tickets
+drop policy if exists "vietlott tickets buy" on vietlott_tickets;
+create policy "vietlott tickets buy" on vietlott_tickets for insert to authenticated
   with check (owner = (select auth.uid()) and draw_at > now() - interval '30 days' and draw_at < now() + interval '45 days');
 
 create or replace function vietlott_feed(p_limit int) returns jsonb language sql stable security definer set search_path = '' as $$

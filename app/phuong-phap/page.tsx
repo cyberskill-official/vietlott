@@ -287,6 +287,33 @@ export default function MethodsPage() {
         dưới đây để bạn mất ít tiền nhất.
       </p>
 
+      <section className="section method-tldr" aria-labelledby="tldr-h">
+        <h2 id="tldr-h">Tóm tắt trong 15 giây</h2>
+        <ol className="steps3 method-tldr__list">
+          <li>
+            <b>Không đoán số hay soi cầu</b>
+            <span>
+              Mọi kỳ quay độc lập như tung đồng xu; số nóng, số lạnh hay máy
+              tính dự đoán đều không tăng cơ hội trúng.
+            </span>
+          </li>
+          <li>
+            <b>Chọn trò ít thiệt nhất theo thời điểm</b>
+            <span>
+              Ngày thường ưu tiên Max 3D, Bingo18; chỉ mua Power, Mega khi
+              jackpot lên đủ cao và dồn vé vào ngày Lotto 5/35 chia giải.
+            </span>
+          </li>
+          <li>
+            <b>Tránh dãy số đám đông hay đánh</b>
+            <span>
+              Tránh ngày sinh (01–31) và dãy số liên tiếp ở Power, Mega để nếu
+              trúng jackpot thì ít phải chia tiền với người khác.
+            </span>
+          </li>
+        </ol>
+      </section>
+
       <section className="section" aria-labelledby="back-h">
         <h2 id="back-h">Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé</h2>
         <p className="meta">
@@ -434,6 +461,14 @@ export default function MethodsPage() {
             nhiên; ứng dụng luôn chọn số ngẫu nhiên và không áp dụng bất kỳ
             chiến thuật chọn số nào.
           </p>
+          <div className="method-guide meta">
+            <b>Cách đọc bảng dễ hiểu:</b> <code>Độ lệch (z)</code> nằm trong
+            khoảng <b>-2,0 đến +2,0</b> nghĩa là chênh lệch hoàn toàn bình
+            thường do may rủi (như tung đồng xu). Cột{' '}
+            <code>Nửa đầu, nửa sau</code> chia đôi lịch sử để kiểm chứng: nếu
+            nửa đầu dương mà nửa sau âm (hoặc sát 0) thì đó chỉ là trùng hợp
+            nhất thời trong quá khứ.
+          </div>
           <ul className="methods">
             {ORDER.map((g) => {
               const e = m[g];
