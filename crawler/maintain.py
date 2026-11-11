@@ -172,11 +172,20 @@ def deploy_check(site, sha, committed_at, now=None, fetch=None):
     return False
 
 
+OPTIONAL_TABLES = {'favorite_picks'}
+
+
 def backup(db, out, key=None):
     key_bytes = get_backup_key(key)
     tables_data = {}
     for name, (table, flt, order, _) in TABLES.items():
-        rows = db.get_all(table, {'select': '*', **flt}, order)
+        try:
+            rows = db.get_all(table, {'select': '*', **flt}, order)
+        except requests.HTTPError as e:
+            if name in OPTIONAL_TABLES and e.response is not None and e.response.status_code == 404:
+                print(f'{name}: table missing in PostgREST (404), skipped')
+                continue
+            raise
         tables_data[name] = rows
         print(f'{name}: {len(rows)} rows')
 
@@ -244,11 +253,16 @@ def restore(db, src, key=None):
 
 def selftest():
     class FakeDB:
-        def __init__(self, data):
+        def __init__(self, data, errors=None):
             self.data = data
+            self.errors = errors or {}
             self.upserted = collections.defaultdict(list)
 
         def get_all(self, table, params, order=None):
+            if table in self.errors:
+                resp = requests.Response()
+                resp.status_code = self.errors[table]
+                raise requests.HTTPError(f'{resp.status_code} error for {table}', response=resp)
             return list(self.data.get(table, []))
 
         def upsert(self, table, rows, conflict):
@@ -300,6 +314,19 @@ def selftest():
         assert 'jackpot_cap' not in db_target.upserted['settings'][0], 'Deprecated jackpot_cap column was not stripped'
         assert len(db_target.upserted['tickets']) == 1, 'Tickets not restored'
         assert 'pool_id' not in db_target.upserted['tickets'][0], 'Deprecated pool_id column was not stripped'
+
+        # Test optional unapplied table (favorite_picks 404) is skipped cleanly, while required table 404 aborts
+        no_fav_file = os.path.join(tmpdir, 'no_fav.tar.gz.enc')
+        backup(FakeDB(sample_data, errors={'favorite_picks': 404}), no_fav_file, key=test_key)
+        db_no_fav = FakeDB({})
+        restore(db_no_fav, no_fav_file, key=test_key)
+        assert len(db_no_fav.upserted['tickets']) == 1 and 'favorite_picks' not in db_no_fav.upserted
+        failed_req_404 = False
+        try:
+            backup(FakeDB(sample_data, errors={'tickets': 404}), os.path.join(tmpdir, 'bad.tar.gz.enc'), key=test_key)
+        except requests.HTTPError:
+            failed_req_404 = True
+        assert failed_req_404, 'Backup did not raise on 404 for required table'
 
         # Test invalid key rejects and aborts
         wrong_key = 'badbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadbadb'

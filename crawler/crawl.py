@@ -452,7 +452,8 @@ def group_by_keys(rows):
 
 class Supa:
     def __init__(self, url, key):
-        self.url = url.rstrip("/") + "/rest/v1"
+        self.base_url = url.rstrip("/")
+        self.url = self.base_url + "/rest/v1"
         self.h = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
     def get(self, table, params):
@@ -467,6 +468,24 @@ class Supa:
             out += page
             if len(page) < 1000:
                 return out
+
+    def auth_users(self):
+        """List Auth users via GoTrue Admin API (service-role key)."""
+        out, page = [], 1
+        while True:
+            r = requests.get(
+                f"{self.base_url}/auth/v1/admin/users",
+                headers=self.h,
+                params={"page": page, "per_page": 1000},
+                timeout=60,
+            )
+            r.raise_for_status()
+            data = r.json()
+            users = data.get("users", []) if isinstance(data, dict) else data
+            out += users
+            if len(users) < 1000:
+                return out
+            page += 1
 
     def patch(self, table, params, row):
         r = requests.patch(
@@ -1344,14 +1363,7 @@ def notify(db, jp=None, split=None, jackpots=None):
         wins[o].update(a)
     for o, a in split_soon_alerts(jp, split, [r for r in settings if r["owner"] not in paused]).items():
         wins[o].update(a)
-    admin_rows = db.get("admin_owners", {"select": "owner,email"})
-    admins = set()
-    for r in admin_rows:
-        o = r.get("owner")
-        if not o:
-            print(f"WARNING: admin account {r.get('email')} does not exist in auth.users", flush=True)
-            continue
-        admins.add(o)
+    admins = resolve_admin_owners(db)
     alerts = per_user(wins, shared, emails, ops, admins)
     for o in paused & alerts.keys():
         alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
@@ -1382,6 +1394,46 @@ def notify(db, jp=None, split=None, jackpots=None):
     return out
 
 
+def resolve_admin_owners(db):
+    """Return verified admin owner UUIDs. Uses vietlott_admin_owners view when present; if the view is not deployed in
+    PostgREST yet (HTTP 404), resolves vietlott_members against GoTrue Admin API (/auth/v1/admin/users) so notify() works
+    without trusting user-editable vietlott_settings.email and without crashing crawl/remind runs."""
+    try:
+        admin_rows = db.get("admin_owners", {"select": "owner,email"})
+    except requests.HTTPError as e:
+        if e.response is None or e.response.status_code != 404:
+            raise
+        print(
+            "WARNING: vietlott_admin_owners view missing (404); resolving via vietlott_members + Auth API",
+            flush=True,
+        )
+        member_rows = db.get("members", {"select": "email"})
+        try:
+            users = db.auth_users()
+        except Exception as auth_err:
+            print(f"WARNING: Auth Admin API unavailable ({auth_err}); skipping operator alerts", flush=True)
+            return set()
+        by_email = collections.defaultdict(list)
+        for u in users:
+            if u.get("id") and u.get("email"):
+                by_email[u["email"].strip().lower()].append(u["id"])
+        admin_rows = []
+        for r in member_rows:
+            ids = by_email.get((r.get("email") or "").strip().lower())
+            if ids:
+                admin_rows.extend({"owner": uid, "email": r.get("email")} for uid in ids)
+            else:
+                admin_rows.append({"owner": None, "email": r.get("email")})
+    admins = set()
+    for r in admin_rows:
+        o = r.get("owner")
+        if not o:
+            print(f"WARNING: admin account {r.get('email')} does not exist in auth.users", flush=True)
+            continue
+        admins.add(o)
+    return admins
+
+
 class FakeDB(Supa):
     """In-memory stand-in for PostgREST in selftest: get() applies eq./neq./in. filters, order .desc and limit; _post() rejects a
     batch with mixed keys (PGRST102, the 09/11/2026 crawl failure) or missing NOT NULL columns (23502, the 11/11/2026 failure)."""
@@ -1393,10 +1445,15 @@ class FakeDB(Supa):
         "sync_runs": ("summary",),
     }
 
-    def __init__(self, tables):
-        self.t, self.posted, self.deleted = tables, collections.defaultdict(list), collections.defaultdict(list)
+    def __init__(self, tables, missing=frozenset()):
+        self.t, self.missing = tables, set(missing)
+        self.posted, self.deleted = collections.defaultdict(list), collections.defaultdict(list)
 
     def get(self, table, params):
+        if table in self.missing:
+            resp = requests.Response()
+            resp.status_code = 404
+            raise requests.HTTPError(f"404 Client Error: Not Found for {table}", response=resp)
         rows = list(self.t.get(table, []))
         for k, v in params.items():
             if isinstance(v, str) and v.startswith(("eq.", "neq.")):
@@ -1411,6 +1468,11 @@ class FakeDB(Supa):
         if str(params.get("order", "")).endswith(".desc"):
             rows.sort(key=lambda r: r[params["order"][:-5]], reverse=True)
         return rows[: params["limit"]] if "limit" in params else rows
+
+    def auth_users(self):
+        if "auth_users" in self.missing:
+            raise RuntimeError("Auth Admin API unavailable")
+        return list(self.t.get("auth_users", []))
 
     def delete(self, table, params):
         rows = list(self.t.get(table, []))
@@ -1535,6 +1597,23 @@ def selftest_settle_notify():
     key = os.environ.pop("RESEND_API_KEY", None)  # never email from a test
     try:
         out = notify(db, 13_000_000_000, "2026-11-12")
+        # Fallback when vietlott_admin_owners view is not yet applied (HTTP 404): resolves via vietlott_members + auth_users()
+        db_no_view = FakeDB(
+            {
+                **db.t,
+                "members": [{"email": "A@x"}, {"email": "missing_admin@x"}],
+                "auth_users": [{"id": "a", "email": "a@x"}, {"id": "b", "email": "stranger@x"}],
+            },
+            missing={"admin_owners"},
+        )
+        out_fallback = notify(db_no_view, 13_000_000_000, "2026-11-12")
+        assert out_fallback == out, (out_fallback, out)
+        # Fail-closed when both view and Auth Admin API are unavailable: notify() still succeeds without leaking ops alerts
+        db_no_auth = FakeDB({**db.t, "members": [{"email": "A@x"}]}, missing={"admin_owners", "auth_users"})
+        out_closed = notify(db_no_auth, 13_000_000_000, "2026-11-12")
+        assert "win:m3" in out_closed["a"] and not any(
+            k.startswith(("conflict:", "missing:", "prizes:")) for k in out_closed["a"]
+        ), out_closed
     finally:
         if key:
             os.environ["RESEND_API_KEY"] = key
