@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DATA_GAMES,
   type DataGame,
@@ -36,8 +36,6 @@ export default function Results() {
   const { ctx, err, reload } = useCtx();
   const now = useNow();
   const [game, setGame] = useState<DataGame>('power655');
-  /** before: null for the newest page, else load the page older than this draw id and append it ("Xem thêm"). */
-  const [before, setBefore] = useState<number | null>(null);
   const [draws, setDraws] = useState<Draw[] | null>(null);
   const [end, setEnd] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,6 +51,7 @@ export default function Results() {
   const minDate = GAME_START_DATES[game];
   const isFiltered = Boolean(debouncedDrawId || debouncedDate);
   const led = useMemo(() => (ctx?.user ? ledger(ctx, now) : null), [ctx, now]);
+  const prevSyncRef = useRef<string | null | undefined>(undefined);
 
   // 300ms debounce on search inputs
   useEffect(() => {
@@ -79,19 +78,46 @@ export default function Results() {
     setDebouncedDrawId('');
     setDebouncedDate('');
     setSearchErr(null);
-    setBefore(null);
   }
 
   function handleSelectGame(g: DataGame) {
     if (g !== game) {
       setDraws(null);
       setGame(g);
-      setBefore(null);
       setDrawIdInput('');
       setDateFilter('');
       setDebouncedDrawId('');
       setDebouncedDate('');
       setSearchErr(null);
+    }
+  }
+
+  async function handleLoadMore() {
+    if (!draws || draws.length === 0 || busy) return;
+    const lastDraw = draws[draws.length - 1];
+    setBusy(true);
+    try {
+      const q = supabase
+        .from('vietlott_draws')
+        .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+        .eq('game', game)
+        .order('draw_id', { ascending: false })
+        .lt('draw_id', lastDraw.draw_id)
+        .limit(PAGE);
+      const { data, error } = await q;
+      if (error) throw new Error(error.message);
+      const rows = data ?? [];
+      setDraws((prev) => {
+        if (!prev) return rows;
+        const seen = new Set(prev.map((d) => d.draw_id));
+        const fresh = rows.filter((d) => !seen.has(d.draw_id));
+        return [...prev, ...fresh];
+      });
+      setEnd(rows.length < PAGE);
+    } catch (e) {
+      setSearchErr((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -146,18 +172,17 @@ export default function Results() {
             );
           }
         } else {
-          let q = supabase
+          const q = supabase
             .from('vietlott_draws')
             .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
             .eq('game', game)
             .order('draw_id', { ascending: false })
             .limit(PAGE);
-          if (before != null) q = q.lt('draw_id', before);
           const { data, error } = await q;
           if (!live) return;
           if (error) throw new Error(error.message);
           const rows = data ?? [];
-          setDraws((d) => (before == null ? rows : [...(d ?? []), ...rows]));
+          setDraws(rows);
           setEnd(rows.length < PAGE);
         }
       } catch (e) {
@@ -170,7 +195,34 @@ export default function Results() {
     return () => {
       live = false;
     };
-  }, [game, before, debouncedDrawId, debouncedDate, ctx?.lastSync]);
+  }, [game, debouncedDrawId, debouncedDate]);
+
+  // When a crawler sync finishes while on this page, refresh the latest draws without duplicating
+  useEffect(() => {
+    if (!ctx?.lastSync) return;
+    if (prevSyncRef.current === undefined) {
+      prevSyncRef.current = ctx.lastSync;
+      return;
+    }
+    if (ctx.lastSync === prevSyncRef.current) return;
+    prevSyncRef.current = ctx.lastSync;
+    if (!debouncedDrawId && !debouncedDate) {
+      let live = true;
+      (async () => {
+        const { data, error } = await supabase
+          .from('vietlott_draws')
+          .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+          .eq('game', game)
+          .order('draw_id', { ascending: false })
+          .limit(PAGE);
+        if (!live || error) return;
+        setDraws(data ?? []);
+      })();
+      return () => {
+        live = false;
+      };
+    }
+  }, [ctx?.lastSync, game, debouncedDrawId, debouncedDate]);
 
   // opened from the "Dò vé" shortcut (manifest): scroll there once Vé của tôi above it has loaded and stopped moving it
   useEffect(() => {
@@ -353,7 +405,7 @@ export default function Results() {
           className="btn ghost more-btn"
           type="button"
           disabled={busy}
-          onClick={() => setBefore(draws[draws.length - 1].draw_id)}
+          onClick={handleLoadMore}
         >
           {busy ? 'Đang tải…' : `Xem thêm ${PAGE} kỳ trước`}
         </button>

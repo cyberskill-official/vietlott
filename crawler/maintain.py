@@ -22,6 +22,7 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
     # nicknames, 🎉
     'profiles': ('profiles', {}, 'owner', 'owner'),
     'reactions': ('reactions', {}, 'key,owner', 'key,owner'),
+    'favorite_picks': ('favorite_picks', {}, 'owner,created_at', 'id'),
     'manual_sources': ('draw_sources', {'source': 'in.(official:vietlott.vn,official:vietlott-sms,manual,press)'}, 'game,draw_id,source', 'game,draw_id,source'),  # html:* rows are re-crawlable (backfill.py)
 }
 

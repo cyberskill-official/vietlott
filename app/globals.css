@@ -840,3 +840,25 @@ html[data-text="lg"] { font-size: 112.5%; }
 .lucky__info { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .lucky__bar { display: block; height: 6px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
 .lucky__bar i { display: block; height: 100%; width: calc(var(--w, 0) * 100%); min-width: 4px; border-radius: inherit; background: var(--game-fill, var(--color-accent)); }
+
+/* ---- Favorite picks: chips in BuyForm and manager in Settings */
+.fav-picks { display: grid; gap: 4px; }
+.fav-picks .chips { gap: 6px; }
+.fav-picks .chips button { min-height: 32px; padding: 2px 10px; font-size: var(--text-xs); border-radius: var(--radius-pill); border: 1px solid var(--color-rule); background: var(--color-card); color: var(--color-ink); cursor: pointer; }
+.fav-picks .chips button[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent); font-weight: 600; }
+.fav-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.fav-save .input.sm { width: auto; max-width: 14rem; flex: 1 1 10rem; }
+.fav-save .btn.sm { width: auto; }
+.fav-manager { display: grid; gap: var(--space-sm); }
+.fav-group { padding: var(--space-sm); border: 1px solid var(--color-rule); border-left: 5px solid var(--game-fill, var(--color-rule)); border-radius: var(--radius-inner); background: var(--color-card); display: grid; gap: var(--space-xs); }
+.fav-group__head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--color-rule); padding-bottom: var(--space-2xs); }
+.fav-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; }
+.fav-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-2xs) 0; border-bottom: 1px dashed var(--color-rule); }
+.fav-item:last-child { border-bottom: none; }
+.fav-item__info { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); }
+.fav-item__label { font-weight: 600; color: var(--color-ink); }
+.fav-item__pick { font-family: var(--font-display); font-weight: 700; color: var(--color-ink-2); letter-spacing: 0.02em; }
+.fav-item__actions { display: flex; align-items: center; gap: var(--space-2xs); }
+.fav-item__edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); width: 100%; }
+.fav-item__edit .input.sm { flex: 1 1 12rem; max-width: 20rem; }
+

@@ -33,6 +33,7 @@ const baseCtx: Ctx = {
     plan: DEFAULT_PLAN,
   },
   history: [],
+  favorites: [],
   tickets: [],
   settlements: {},
   lastSync: null,

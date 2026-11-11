@@ -24,15 +24,18 @@ import {
   jackpotText,
   lastPaidByMomo,
   ledger,
+  MAX_FAVORITES_PER_GAME,
   momoFee,
   monthRows,
   PICK_HINT,
   parsePick,
   pickText,
+  pickToInputText,
   type Row,
   remainingBudget,
   resultOf,
   type SlotState,
+  saveFavorite,
   slotState,
   spoken,
   supabase,
@@ -224,6 +227,7 @@ function BuyForm({
   busy,
   primary,
   setActiveSlot,
+  reload,
 }: {
   ctx: Ctx;
   row: Row;
@@ -231,6 +235,7 @@ function BuyForm({
   busy: boolean;
   primary?: boolean;
   setActiveSlot?: (slotId: string) => void;
+  reload?: () => void;
 }) {
   const { game, slot, pick, method } = row;
   const [open, setOpen] = useState(false);
@@ -240,6 +245,9 @@ function BuyForm({
   const [own, setOwn] = useState('');
   const [note, setNote] = useState('');
   const [bad, setBad] = useState('');
+  const [favSaving, setFavSaving] = useState(false);
+  const [favSavedMsg, setFavSavedMsg] = useState('');
+  const [favLabel, setFavLabel] = useState('');
   const multi =
     game === 'max3d' ||
     game === 'max3dplus' ||
@@ -255,6 +263,43 @@ function BuyForm({
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
   const handoff = getAppHandoff(game, momo);
+  const gameFavorites = ctx.favorites?.filter((f) => f.game === game) ?? [];
+
+  async function handleSaveFavorite() {
+    if (!ctx.user) {
+      openAuth();
+      return;
+    }
+    const trimmed = own.trim();
+    if (!trimmed) {
+      setBad('Vui lòng nhập bộ số trước khi lưu.');
+      return;
+    }
+    const parsed = parsePick(game, trimmed);
+    if (!parsed) {
+      setBad(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
+      return;
+    }
+    if (gameFavorites.length >= MAX_FAVORITES_PER_GAME) {
+      setBad(
+        `Mỗi trò chỉ được lưu tối đa ${MAX_FAVORITES_PER_GAME} bộ số yêu thích.`,
+      );
+      return;
+    }
+    setFavSaving(true);
+    setBad('');
+    try {
+      await saveFavorite(ctx.user.id, game, parsed, favLabel.trim() || null);
+      setFavSavedMsg('Đã lưu vào bộ số yêu thích');
+      setFavLabel('');
+      setTimeout(() => setFavSavedMsg(''), 3000);
+      if (reload) reload();
+    } catch (e: any) {
+      setBad(e.message ?? 'Không thể lưu bộ số yêu thích.');
+    } finally {
+      setFavSaving(false);
+    }
+  }
   function submit() {
     if (budgetExceeded) return setBad(budgetMsg);
     let p: Pick = pick,
@@ -365,11 +410,52 @@ function BuyForm({
             </div>
           )}
           <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} />
+          {gameFavorites.length > 0 && (
+            <div
+              className="fav-picks"
+              role="group"
+              aria-label="Bộ số yêu thích"
+            >
+              <span className="meta">Số yêu thích:</span>
+              <div className="chips plain">
+                {gameFavorites.map((f) => {
+                  const inputVal = pickToInputText(f.pick);
+                  const isSelected = own.trim() === inputVal.trim();
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        const parsed = parsePick(game, inputVal);
+                        if (parsed) {
+                          setOwn(inputVal);
+                          setBad('');
+                          setFavSavedMsg('');
+                        }
+                      }}
+                      title={
+                        f.label
+                          ? `${f.label}: ${pickText(f.pick)}`
+                          : pickText(f.pick)
+                      }
+                    >
+                      {f.label ? <strong>{f.label}: </strong> : null}
+                      <span>{pickText(f.pick)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {isMatrixGame(game) ? (
             <NumberGrid
               game={game}
               value={own}
-              onChange={setOwn}
+              onChange={(val) => {
+                setOwn(val);
+                setFavSavedMsg('');
+              }}
               placeholder={
                 'bet' in pick ? String(pick.bet.num) : pickText(pick)
               }
@@ -388,7 +474,10 @@ function BuyForm({
                   placeholder={
                     'bet' in pick ? String(pick.bet.num) : pickText(pick)
                   }
-                  onChange={(e) => setOwn(e.target.value)}
+                  onChange={(e) => {
+                    setOwn(e.target.value);
+                    setFavSavedMsg('');
+                  }}
                   aria-describedby={`h_${game}_${slot.key}`}
                 />
               </label>
@@ -397,6 +486,33 @@ function BuyForm({
               </span>
             </>
           )}
+          {own.trim() ? (
+            <div className="fav-save">
+              <input
+                className="input sm"
+                placeholder="Tên gợi nhớ (không bắt buộc)"
+                value={favLabel}
+                onChange={(e) => setFavLabel(e.target.value)}
+                maxLength={30}
+                aria-label="Tên gợi nhớ cho bộ số yêu thích"
+              />
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={favSaving}
+                onClick={handleSaveFavorite}
+              >
+                <Icon name="star" />
+                {favSaving ? 'Đang lưu…' : 'Lưu số yêu thích'}
+              </button>
+              {favSavedMsg && (
+                <span className="meta ok" role="status">
+                  <Icon name="check" />
+                  {favSavedMsg}
+                </span>
+              )}
+            </div>
+          ) : null}
           <label className="field">
             <span>Ghi chú (không bắt buộc)</span>
             <input
@@ -652,6 +768,7 @@ export default function Plan() {
               busy={!!busy}
               primary
               setActiveSlot={setActiveSlot}
+              reload={reload}
             />
           </div>
           <div className="next__clock">
@@ -763,6 +880,7 @@ export default function Plan() {
         top={next && `${next.game}_${next.slot.key}`}
         pausedUntil={paused ? pausedUntil : null}
         setActiveSlot={setActiveSlot}
+        reload={reload}
       />
     </>
   );
@@ -1405,6 +1523,7 @@ function Day({
   top,
   pausedUntil,
   setActiveSlot,
+  reload,
 }: {
   ctx: Ctx;
   rows: Row[];
@@ -1415,6 +1534,7 @@ function Day({
   top?: string;
   pausedUntil: string | null;
   setActiveSlot?: (slotId: string) => void;
+  reload?: () => void;
 }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket),
     splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
@@ -1640,6 +1760,7 @@ function Day({
                       act={act}
                       busy={busy}
                       setActiveSlot={setActiveSlot}
+                      reload={reload}
                     />
                     <HowTo row={r} />
                   </>
@@ -1651,6 +1772,7 @@ function Day({
                       act={act}
                       busy={busy}
                       setActiveSlot={setActiveSlot}
+                      reload={reload}
                     />
                   </Later>
                 )}
