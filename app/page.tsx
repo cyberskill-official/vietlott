@@ -487,16 +487,22 @@ export default function Plan() {
 
   if (err)
     return (
-      <p className="notice is-error" role="alert">
-        <Icon name="alert" />
-        <span>Không tải được dữ liệu: {err}</span>
-      </p>
+      <>
+        <h1>Chơi Vietlott có kế hoạch</h1>
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>Không tải được dữ liệu: {err}</span>
+        </p>
+      </>
     );
   if (!effectiveCtx || !ctx)
     return (
-      <p className="loading" role="status">
-        Đang tính bộ số…
-      </p>
+      <>
+        <h1>Chơi Vietlott có kế hoạch</h1>
+        <p className="loading" role="status">
+          Đang tính bộ số…
+        </p>
+      </>
     );
   if (!ctx.user) return <Guest ctx={effectiveCtx} now={now} />;
 
@@ -574,6 +580,7 @@ export default function Plan() {
       >
         {liveAnnouncement}
       </div>
+      <h1>Lịch chơi</h1>
       {stale && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
