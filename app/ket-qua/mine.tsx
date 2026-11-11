@@ -3,6 +3,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type Ctx,
+  canDeleteTicket,
+  canEditTicketCore,
   type DataGame,
   filterTickets,
   fmtId,
@@ -14,6 +16,7 @@ import {
   resultOf,
   supabase,
   type TicketStatusFilter,
+  undo,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 import type { GameCode, Pick } from '@/lib/picks';
@@ -21,13 +24,14 @@ import { afterTax, settle } from '@/lib/prizes';
 import { dataGameOf, GAMES } from '@/lib/schedule';
 import { Balls, hitsOf, ResultBalls } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
+import { triggerSyncLatest } from '../hooks';
 import { Icon } from '../icons';
 import { TicketSheet, type TicketSheetTarget } from '../ticket-sheet';
 import { MonthReport } from './month';
 import { MyStats } from './stats';
 import { YearCard } from './year';
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 30;
 const TICKET_GAMES: GameCode[] = [
   'power655',
   'mega645',
@@ -71,6 +75,9 @@ export const MyTickets = memo(function MyTickets({
   const [sheetTarget, setSheetTarget] = useState<TicketSheetTarget | null>(
     null,
   );
+  const [syncing, setSyncing] = useState(false);
+  const [busyId, setBusyId] = useState('');
+  const [actionErr, setActionErr] = useState('');
 
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
@@ -170,20 +177,47 @@ export const MyTickets = memo(function MyTickets({
     <section className="section" aria-labelledby="mine-h">
       <div className="mine-head">
         <h2 id="mine-h">Tổng kết & Danh sách vé</h2>
-        <button
-          className="btn ghost sm"
-          type="button"
-          onClick={() =>
-            setSheetTarget({
-              kind: 'free',
-              defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
-            })
-          }
-        >
-          <Icon name="plus" />
-          Ghi vé / Dán SMS
-        </button>
+        <div className="mine-head__act">
+          <button
+            className="btn ghost sm sync-btn"
+            type="button"
+            disabled={syncing}
+            onClick={async () => {
+              setSyncing(true);
+              setActionErr('');
+              try {
+                await triggerSyncLatest(true);
+                reload();
+              } finally {
+                setSyncing(false);
+              }
+            }}
+          >
+            <Icon name="clock" />
+            {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+          </button>
+          <button
+            className="btn ghost sm"
+            type="button"
+            onClick={() =>
+              setSheetTarget({
+                kind: 'free',
+                defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
+              })
+            }
+          >
+            <Icon name="plus" />
+            Ghi vé / Dán SMS
+          </button>
+        </div>
       </div>
+
+      {actionErr && (
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>{actionErr}</span>
+        </p>
+      )}
 
       <MonthReport
         ctx={ctx}
@@ -261,6 +295,8 @@ export const MyTickets = memo(function MyTickets({
             : ctx.settlements[r.t.id]?.prize_rule == null;
           const b = badge(effStatus, effLabel),
             won = b.stage === 'won';
+          const canEdit = canEditTicketCore(r.t, now);
+          const canDel = canDeleteTicket(r.t, now);
           return (
             <li
               key={r.t.id}
@@ -323,6 +359,43 @@ export const MyTickets = memo(function MyTickets({
               </div>
               {out && <Drawn g={g} r={out} pick={r.t.pick} won={won} />}
               {r.t.note && <p className="meta tk__note">{r.t.note}</p>}
+              {(canEdit || canDel) && (
+                <div className="tk__edit-act">
+                  {canEdit && (
+                    <button
+                      className="linkish"
+                      type="button"
+                      disabled={busyId === r.t.id}
+                      onClick={() =>
+                        setSheetTarget({ kind: 'edit', ticket: r.t })
+                      }
+                    >
+                      Sửa vé
+                    </button>
+                  )}
+                  {canDel && (
+                    <button
+                      className="linkish"
+                      type="button"
+                      disabled={busyId === r.t.id}
+                      onClick={async () => {
+                        setBusyId(r.t.id);
+                        setActionErr('');
+                        try {
+                          await undo(r.t.id);
+                          reload();
+                        } catch (e) {
+                          setActionErr((e as Error).message);
+                        } finally {
+                          setBusyId('');
+                        }
+                      }}
+                    >
+                      {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé'}
+                    </button>
+                  )}
+                </div>
+              )}
               {shareMsg[r.t.id] && (
                 <p className="meta tk__note" role="status">
                   {shareMsg[r.t.id]}

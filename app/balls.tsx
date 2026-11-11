@@ -1,6 +1,9 @@
+'use client';
 // Numbers drawn as a ticket shows them: a pick (Lịch chơi, Vé của tôi) and a draw's result (Kết quả).
-import { type CSSProperties, Fragment } from 'react';
+import { type CSSProperties, Fragment, useState } from 'react';
 import {
+  type BingoBet,
+  bingoBetText,
   canSelectBall,
   type DataGame,
   formatGridSelection,
@@ -8,6 +11,8 @@ import {
   isMatrixGame,
   PICK_HINT,
   parseGridSelection,
+  parsePick,
+  pickToInputText,
   toggleGridBall,
 } from '@/lib/app';
 import type { GameCode, Pick } from '@/lib/picks';
@@ -19,7 +24,7 @@ const miss = (hit: Hit | undefined, v: number | string, sp = false) =>
 const hitLabel = (hit: Hit | undefined, v: number | string, sp = false) =>
   hit ? `: ${hit(v, sp) ? 'khớp' : 'không khớp'}` : '';
 
-/** The pick as a ticket: round balls for lotto games, a printed stub for Max 3D digits, one ball for the Bingo18 bet.
+/** The pick as a ticket: round balls for lotto games, a printed stub for Max 3D digits, or any of the 6 Bingo18 bet types.
  *  hit: once drawn, the numbers that did not come out are faded, so the ones that did stand out. */
 export function Balls({
   pick,
@@ -82,20 +87,100 @@ export function Balls({
         </span>
       </div>
     );
+  const b = pick.bet;
+  if (b.type === 'one') {
+    return (
+      <div className={`balls${mini ? ' mini' : ''}`}>
+        <span className="visually-hidden">{`Số ${b.num}${hitLabel(hit, b.num)}`}</span>
+        <span className={`ball${miss(hit, b.num)}`} aria-hidden="true">
+          {b.num}
+        </span>
+        <span className="cap">cược “1 số”</span>
+      </div>
+    );
+  }
+  if (b.type === 'two') {
+    const key = `two:${b.num}`;
+    return (
+      <div className={`balls${mini ? ' mini' : ''}`}>
+        <span className="visually-hidden">{`2 số trùng ${b.num}${b.num}${hitLabel(hit, key)}`}</span>
+        <span className={`ball${miss(hit, key)}`} aria-hidden="true">
+          {b.num}
+        </span>
+        <span className={`ball${miss(hit, key)}`} aria-hidden="true">
+          {b.num}
+        </span>
+        <span className="cap">2 số trùng</span>
+      </div>
+    );
+  }
+  if (b.type === 'three') {
+    const key = `three:${b.num}`;
+    return (
+      <div className={`balls${mini ? ' mini' : ''}`}>
+        <span className="visually-hidden">{`3 số trùng ${b.num}${b.num}${b.num}${hitLabel(hit, key)}`}</span>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className={`ball${miss(hit, key)}`} aria-hidden="true">
+            {b.num}
+          </span>
+        ))}
+        <span className="cap">3 số trùng</span>
+      </div>
+    );
+  }
+  const key =
+    b.type === 'triple_any'
+      ? 'triple_any'
+      : b.type === 'sum'
+        ? `sum:${b.total}`
+        : `size:${b.size}`;
+  const label = bingoBetText(b);
   return (
-    <div className="balls">
-      <span className="visually-hidden">{`Số ${pick.bet.num}${hitLabel(hit, pick.bet.num)}`}</span>
-      <span className={`ball${miss(hit, pick.bet.num)}`} aria-hidden="true">
-        {pick.bet.num}
+    <div className={`balls${mini ? ' mini' : ''}`}>
+      <span className="visually-hidden">{`${label}${hitLabel(hit, key)}`}</span>
+      <span className={`stub${miss(hit, key)}`} aria-hidden="true">
+        {b.type === 'triple_any'
+          ? '111–666'
+          : b.type === 'sum'
+            ? `Tổng ${b.total}`
+            : label}
       </span>
-      <span className="cap">cược “1 số”</span>
+      <span className="cap">
+        {b.type === 'triple_any'
+          ? '3 số bất kỳ'
+          : b.type === 'sum'
+            ? 'cộng tổng'
+            : 'cược tổng'}
+      </span>
     </div>
   );
 }
 
 /** Which of a ticket's numbers came out in draw r: lotto numbers among the main balls (Lotto 5/35's special number against
- *  the special ball), a Max 3D number in any prize tier, the Bingo18 bet among the three balls. */
+ *  the special ball), a Max 3D number in any prize tier, or any of the 6 Bingo18 bet types against the three dice. */
 export function hitsOf(g: DataGame, r: any[]): Hit {
+  if (g === 'bingo18') {
+    const d = r.map(Number);
+    const total = d[0] + d[1] + d[2];
+    const isTriple = d[0] === d[1] && d[1] === d[2];
+    return (v) => {
+      if (typeof v === 'number') return d.includes(v);
+      if (v === 'triple_any') return isTriple;
+      if (v.startsWith('two:')) {
+        const n = Number(v.slice(4));
+        return d.filter((x) => x === n).length >= 2;
+      }
+      if (v.startsWith('three:')) {
+        const n = Number(v.slice(6));
+        return isTriple && d[0] === n;
+      }
+      if (v.startsWith('sum:')) return total === Number(v.slice(4));
+      if (v === 'size:small') return !isTriple && total >= 3 && total <= 9;
+      if (v === 'size:draw') return total === 10 || total === 11;
+      if (v === 'size:big') return !isTriple && total >= 12 && total <= 18;
+      return false;
+    };
+  }
   const main =
     g === 'power655' ? r.slice(0, 6) : g === 'lotto535' ? r.slice(0, 5) : r;
   return (v, sp) => (sp ? v === r[5] : main.includes(v));
@@ -199,6 +284,15 @@ export type NumberGridProps = {
   className?: string;
 };
 
+const BINGO_TABS: { type: BingoBet['type']; label: string }[] = [
+  { type: 'one', label: '1 số' },
+  { type: 'two', label: '2 số trùng' },
+  { type: 'three', label: '3 số trùng' },
+  { type: 'triple_any', label: '3 số bất kỳ' },
+  { type: 'sum', label: 'Cộng tổng' },
+  { type: 'size', label: 'Lớn / Hòa / Nhỏ' },
+];
+
 /** Interactive number grid selector with touch chips, count feedback, and quick clear action. */
 export function NumberGrid({
   game,
@@ -208,7 +302,224 @@ export function NumberGrid({
   hintId,
   className = '',
 }: NumberGridProps) {
+  const [bingoTab, setBingoTab] = useState<BingoBet['type']>('one');
   if (!isMatrixGame(game)) return null;
+
+  if (game === 'bingo18') {
+    const parsed = parsePick('bingo18', value);
+    const activeBet = parsed && 'bet' in parsed ? parsed.bet : null;
+    const effectiveTab = activeBet ? activeBet.type : bingoTab;
+    const selectBet = (bet: BingoBet) => {
+      setBingoTab(bet.type);
+      const nextText = pickToInputText({ bet });
+      onChange(value.trim() === nextText ? '' : nextText);
+    };
+    return (
+      <div className={`number-grid ${className}`.trim()} data-game="bingo18">
+        <div className="number-grid__bar">
+          <span className="number-grid__badge" role="status" aria-live="polite">
+            {activeBet ? (
+              <>
+                Đã chọn: <b>{bingoBetText(activeBet)}</b>
+              </>
+            ) : (
+              'Chọn kiểu cược Bingo18'
+            )}
+          </span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => onChange('')}
+            disabled={!value.trim()}
+            aria-label="Xóa các số đã chọn"
+          >
+            Xóa chọn
+          </button>
+        </div>
+
+        <div
+          className="chips plain bingo-bets"
+          role="group"
+          aria-label="Kiểu cược Bingo18"
+        >
+          {BINGO_TABS.map((tab) => (
+            <button
+              key={tab.type}
+              type="button"
+              aria-pressed={effectiveTab === tab.type}
+              onClick={() => {
+                setBingoTab(tab.type);
+                if (tab.type === 'triple_any') {
+                  selectBet({ type: 'triple_any' });
+                } else if (activeBet && activeBet.type !== tab.type) {
+                  onChange('');
+                }
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {effectiveTab === 'one' && (
+          <div
+            className="number-grid__balls"
+            role="group"
+            aria-label="Chọn 1 số Bingo18"
+          >
+            {[1, 2, 3, 4, 5, 6].map((n) => {
+              const isSel = activeBet?.type === 'one' && activeBet.num === n;
+              return (
+                <button
+                  type="button"
+                  key={n}
+                  className={`ball-chip${isSel ? ' is-selected' : ''}`}
+                  aria-pressed={isSel}
+                  aria-label={`Số ${n}`}
+                  onClick={() => selectBet({ type: 'one', num: n })}
+                >
+                  {n}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {effectiveTab === 'two' && (
+          <div
+            className="number-grid__balls is-special"
+            role="group"
+            aria-label="Chọn 2 số trùng Bingo18"
+          >
+            {[1, 2, 3, 4, 5, 6].map((n) => {
+              const isSel = activeBet?.type === 'two' && activeBet.num === n;
+              return (
+                <button
+                  type="button"
+                  key={n}
+                  className={`ball-chip${isSel ? ' is-selected' : ''}`}
+                  aria-pressed={isSel}
+                  onClick={() => selectBet({ type: 'two', num: n })}
+                >
+                  {`${n}${n}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {effectiveTab === 'three' && (
+          <div
+            className="number-grid__balls is-special"
+            role="group"
+            aria-label="Chọn 3 số trùng Bingo18"
+          >
+            {[1, 2, 3, 4, 5, 6].map((n) => {
+              const isSel = activeBet?.type === 'three' && activeBet.num === n;
+              return (
+                <button
+                  type="button"
+                  key={n}
+                  className={`ball-chip${isSel ? ' is-selected' : ''}`}
+                  aria-pressed={isSel}
+                  onClick={() => selectBet({ type: 'three', num: n })}
+                >
+                  {`${n}${n}${n}`}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {effectiveTab === 'triple_any' && (
+          <div
+            className="chips plain"
+            role="group"
+            aria-label="3 số trùng bất kỳ"
+          >
+            <button
+              type="button"
+              aria-pressed={activeBet?.type === 'triple_any'}
+              onClick={() => selectBet({ type: 'triple_any' })}
+            >
+              Bộ ba bất kỳ (111–666) · gấp 20 lần
+            </button>
+          </div>
+        )}
+
+        {effectiveTab === 'sum' && (
+          <div
+            className="number-grid__balls is-special"
+            role="group"
+            aria-label="Chọn tổng 3 số Bingo18"
+          >
+            {Array.from({ length: 16 }, (_, i) => i + 3).map((tot) => {
+              const isSel =
+                activeBet?.type === 'sum' && activeBet.total === tot;
+              return (
+                <button
+                  type="button"
+                  key={tot}
+                  className={`ball-chip${isSel ? ' is-selected' : ''}`}
+                  aria-pressed={isSel}
+                  aria-label={`Tổng ${tot}`}
+                  onClick={() => selectBet({ type: 'sum', total: tot })}
+                >
+                  {tot}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {effectiveTab === 'size' && (
+          <div
+            className="chips plain"
+            role="group"
+            aria-label="Chọn Lớn Hòa Nhỏ Bingo18"
+          >
+            {(
+              [
+                ['small', 'Nhỏ (3–9)'],
+                ['draw', 'Hòa (10–11)'],
+                ['big', 'Lớn (12–18)'],
+              ] as const
+            ).map(([sz, lbl]) => {
+              const isSel = activeBet?.type === 'size' && activeBet.size === sz;
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  aria-pressed={isSel}
+                  onClick={() => selectBet({ type: 'size', size: sz })}
+                >
+                  {lbl}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="number-grid__sync">
+          <label className="field">
+            <span>Hoặc nhập / dán dãy số:</span>
+            <input
+              className="input num"
+              value={value}
+              placeholder={placeholder}
+              onChange={(e) => onChange(e.target.value)}
+              aria-describedby={hintId}
+            />
+          </label>
+          {hintId && (
+            <span className="meta" id={hintId}>
+              {PICK_HINT.bingo18}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const cfg = GRID_CONFIGS[game];
   const selection = parseGridSelection(game, value);
@@ -267,18 +578,17 @@ export function NumberGrid({
         {primaryNumbers.map((n) => {
           const isSel = selection.nums.includes(n);
           const canSelect = canSelectBall(game, selection, n, false);
-          const label = game === 'bingo18' ? String(n) : pad(n);
           return (
             <button
               type="button"
               key={n}
               className={`ball-chip${isSel ? ' is-selected' : ''}`}
               aria-pressed={isSel}
-              aria-label={game === 'bingo18' ? `Số ${n}` : `Số ${pad(n)}`}
+              aria-label={`Số ${pad(n)}`}
               disabled={!isSel && !canSelect}
               onClick={() => handleToggle(n, false)}
             >
-              {label}
+              {pad(n)}
             </button>
           );
         })}

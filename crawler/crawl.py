@@ -16,7 +16,7 @@ Run `python crawl.py --selftest` for an offline test of validation, consensus an
 """
 
 import concurrent.futures
-import os, sys, json, datetime, hashlib, collections, argparse, re, urllib.parse
+import os, sys, json, time, datetime, hashlib, collections, argparse, re, urllib.parse
 import requests
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
@@ -676,11 +676,47 @@ def _settle(game, pick, numbers):
     return ("Giải Năm/Sáu" if amt else "Không trúng"), amt
 
 
+BINGO_SUM_MULT = {
+    3: 120,
+    18: 120,
+    4: 40,
+    17: 40,
+    5: 20,
+    16: 20,
+    6: 12,
+    15: 12,
+    7: 8,
+    14: 8,
+    8: 5.5,
+    13: 5.5,
+    9: 4.7,
+    12: 4.7,
+    10: 4.4,
+    11: 4.4,
+}
+
+
 def settle_bingo(bet, numbers, stake):
-    if bet["type"] != "one":
-        raise ValueError('only the "1 số" bet is implemented')
-    c = numbers.count(bet["num"])
-    mult = [0, 1.2, 2.0, 3.0][c]
+    bt = bet.get("type")
+    if bt == "one":
+        c = numbers.count(bet["num"])
+        mult = [0, 1.2, 2.0, 3.0][c]
+    elif bt == "two":
+        mult = 7.5 if numbers.count(bet["num"]) >= 2 else 0
+    elif bt == "three":
+        mult = 120 if numbers.count(bet["num"]) == 3 else 0
+    elif bt == "triple_any":
+        mult = 20 if len(numbers) == 3 and numbers[0] == numbers[1] == numbers[2] else 0
+    elif bt == "sum":
+        s = sum(numbers)
+        mult = BINGO_SUM_MULT.get(s, 0) if s == bet["total"] else 0
+    elif bt == "size":
+        s = sum(numbers)
+        sz = bet["size"]
+        hit = (sz == "small" and 3 <= s <= 9) or (sz == "draw" and s in (10, 11)) or (sz == "big" and 12 <= s <= 18)
+        mult = (2.0 if sz == "draw" else 1.5) if hit else 0
+    else:
+        raise ValueError(f"unsupported Bingo18 bet type: {bt!r}")
     return (f"Trúng x{mult}" if mult else "Không trúng"), round(mult * stake)
 
 
@@ -736,7 +772,8 @@ def consensus_jackpot(obs, game=None):
     return fallback, "conflict", sources, note
 
 
-def run(db):
+def run(db, games=None):
+    target_games = tuple(g for g in GAMES if games is None or g in games)
     summary = {
         "ran_at": datetime.datetime.now(VN).isoformat(),
         "games": {},
@@ -746,7 +783,7 @@ def run(db):
             "lotto535": {"jackpot": None, "split_next": False},
         },
     }
-    for game in GAMES:
+    for game in target_games:
         since = db.max_id(game) if db else 0
         # Re-read recent ids too (200 for Bingo18 = over a full day of 159 draws), so second sources upgrade 'single' -> 'verified'.
         window = max(0, since - int(os.environ.get("REREAD", 200 if game == "bingo18" else 60)))
@@ -955,9 +992,18 @@ def run(db):
                 db.upsert("draws", batch, "game,draw_id")
     if db:
         prev = db.get("sync_runs", {"select": "summary", "order": "id.desc", "limit": 1})
+        prev_sum = (prev[0].get("summary") or {}) if prev else {}
+        if games is not None:
+            for g in ("power655", "mega645", "lotto535"):
+                if g not in target_games and (prev_sum.get("jackpots") or {}).get(g):
+                    summary["jackpots"][g] = dict(prev_sum["jackpots"][g])
+                    if g == "lotto535" and summary["jackpots"][g].get("jackpot") is not None:
+                        summary["lotto_jackpot"] = summary["jackpots"][g]["jackpot"]
+            if "bingo18" not in target_games and prev_sum.get("bingo_ref"):
+                summary["bingo_ref"] = prev_sum["bingo_ref"]
         for k in ("methods", "signal", "market", "worth", "backtest"):
-            if prev and (prev[0].get("summary") or {}).get(k) is not None:
-                summary[k] = prev[0]["summary"][k]
+            if prev_sum.get(k) is not None:
+                summary[k] = prev_sum[k]
         if "backtest" not in summary:
             bt = db.get(
                 "sync_runs", {"select": "summary", "summary->>backtest": "not.is.null", "order": "id.desc", "limit": 1}
@@ -979,11 +1025,100 @@ def run(db):
     return summary
 
 
+def due_draws_today(now):
+    """Scheduled (game, draw_date, draw_time) slots whose draw time has arrived on `now`'s VN date."""
+    now_vn = now.astimezone(VN)
+    d = now_vn.date()
+    out = []
+    for game, wds in WEEKDAYS.items():
+        if d.weekday() not in wds:
+            continue
+        times = ("13:00", "21:00") if game == "lotto535" else (DRAW_TIME[game],)
+        for t in times:
+            at = datetime.datetime.combine(d, datetime.time.fromisoformat(t), VN)
+            if at <= now_vn:
+                out.append((game, d.isoformat(), t))
+    return out
+
+
+def pending_due_games(db, now):
+    """Games with a scheduled draw today (<= now) not yet 'verified', or a bought ticket drawn in the last 12 h still unsettled."""
+    if not db:
+        return set()
+    now_vn = now.astimezone(VN)
+    today = now_vn.date().isoformat()
+    today_draws = db.get("draws", {"select": "game,draw_date,draw_time,status", "draw_date": f"eq.{today}"})
+    verified = {
+        (r["game"], r["draw_date"], str(r.get("draw_time") or "")[:5])
+        for r in today_draws
+        if r.get("status") == "verified"
+    }
+    pending = {game for game, d, t in due_draws_today(now_vn) if (game, d, t) not in verified}
+    # Final daily Bingo18 sweep (21:54–22:10 ICT): wait until the 21:54 draw reaches verified
+    if datetime.time(21, 54) <= now_vn.time() <= datetime.time(22, 10):
+        if ("bingo18", today, "21:54") not in verified:
+            pending.add("bingo18")
+    # Also poll any game where a player has a bought ticket drawn in the last 12 h not yet settled/conflict
+    cutoff = now_vn - datetime.timedelta(hours=12)
+    tickets = db.get("tickets", {"select": "id,game,draw_date,draw_at"})
+    settled_or_conflict = {
+        r["ticket_id"]
+        for r in db.get("settlements", {"select": "ticket_id,status"})
+        if r.get("status") in ("settled", "conflict")
+    }
+    for t in tickets:
+        if t["id"] in settled_or_conflict or not t.get("draw_at"):
+            continue
+        at = datetime.datetime.fromisoformat(t["draw_at"]).astimezone(VN)
+        if cutoff <= at <= now_vn:
+            pending.add("max3d" if t["game"] == "max3dplus" else t["game"])
+    return pending
+
+
+def watch(
+    db, max_wait_sec=1200, interval_sec=25, sleep_fn=time.sleep, now_fn=lambda: datetime.datetime.now(VN), runner=run
+):
+    """Post-draw watch loop: runs an initial full crawl immediately (persisting provisional results as soon as 1 source
+    publishes), then polls only pending due games every `interval_sec` until all reach `verified` or `max_wait_sec` expires."""
+    summary = runner(db)
+    if not db or max_wait_sec <= 0:
+        return summary
+    elapsed = 0
+    while elapsed < max_wait_sec:
+        pending = pending_due_games(db, now_fn())
+        if not pending:
+            print("watch: all due draws and tickets verified")
+            break
+        wait = min(interval_sec, max_wait_sec - elapsed)
+        print(
+            f"watch: waiting {wait}s for verified results of {sorted(pending)} ({elapsed}/{max_wait_sec}s)...",
+            flush=True,
+        )
+        sleep_fn(wait)
+        elapsed += wait
+        summary = runner(db, games=pending)
+    return summary
+
+
 def settle_tickets(db):
-    tickets = db.get("tickets", {"select": "*"})
-    if not tickets:
+    all_tickets = db.get("tickets", {"select": "*"})
+    if not all_tickets:
         db.upsert("settlements", [], "ticket_id")
         print("settled 0 tickets")
+        return
+
+    # Incremental settlement: skip re-fetching draws and re-upserting tickets already permanently 'settled' > 14 days ago.
+    settled_ids = {
+        r["ticket_id"]
+        for r in db.get("settlements", {"select": "ticket_id,status", "status": "eq.settled"})
+        if r.get("ticket_id")
+    }
+    recent_cutoff = (datetime.datetime.now(VN).date() - datetime.timedelta(days=14)).isoformat()
+    tickets = [
+        t for t in all_tickets if t["id"] not in settled_ids or (t.get("draw_date") or "9999-12-31") >= recent_cutoff
+    ]
+    if not tickets:
+        print(f"settled 0 active tickets ({len(all_tickets)} historical already settled)")
         return
 
     dates_by_game = collections.defaultdict(set)
@@ -1124,7 +1259,7 @@ def month_report(tickets, now):
         o: {
             f"month:{ym}": f"Tổng kết tháng {last.month}/{last.year}: mua {n} vé, chi {vnd(sp)}, nhận {vnd(g)}, "
             + (f"lỗ {vnd(sp - g)}." if g < sp else f"lãi {vnd(g - sp)}." if g > sp else "hòa vốn.")
-            + (f" Xem cả năm ở “Năm {last.year} của bạn” trong Kết quả." if last.month == 12 else "")
+            + (f" Xem cả năm ở “Năm {last.year} của bạn” trong Sổ vé." if last.month == 12 else "")
         }
         for o, (n, sp, g) in out.items()
     }
@@ -1155,7 +1290,7 @@ def claim_alerts(tickets, today):
             if 0 <= left <= n:
                 out[t["owner"]][f"claim:{t['id']}:{n}"] = (
                     f"Còn {left} ngày để lĩnh thưởng vé {NAMES.get(t['game'], t['game'])} ngày {'/'.join(reversed(t['draw_date'].split('-')))} "
-                    f"({label}), hạn {deadline:%d/%m/%Y}. Xem cách lĩnh ở Lịch chơi; đã nhận tiền thì bấm “Đã nhận tiền” để thôi nhắc."
+                    f"({label}), hạn {deadline:%d/%m/%Y}. Xem cách lĩnh ở trang Hôm nay; đã nhận tiền thì bấm “Đã nhận tiền” để thôi nhắc."
                 )
     return out
 
@@ -1246,7 +1381,7 @@ def push(db, new):
             {
                 "title": title,
                 "body": "\n".join(texts)[:400],
-                "url": "/ket-qua" if any(t.startswith(("🎉 Trúng", "Trúng", "Tổng kết")) for t in texts) else "/",
+                "url": "/so-ve" if any(t.startswith(("🎉 Trúng", "Trúng", "Tổng kết", "Còn ")) for t in texts) else "/",
                 "win": won,
             },
             ensure_ascii=False,
@@ -2447,6 +2582,50 @@ def selftest():
         {"endpoint": "eq.http://fcm.googleapis.com/bad_scheme"},
     ]
 
+    # Bingo18 full bet-type tests
+    assert settle_bingo({"type": "two", "num": 4}, [4, 4, 1], 10000) == ("Trúng x7.5", 75000)
+    assert settle_bingo({"type": "two", "num": 4}, [4, 4, 4], 10000) == ("Trúng x7.5", 75000)
+    assert settle_bingo({"type": "two", "num": 4}, [4, 2, 1], 10000) == ("Không trúng", 0)
+    assert settle_bingo({"type": "three", "num": 6}, [6, 6, 6], 10000) == ("Trúng x120", 1200000)
+    assert settle_bingo({"type": "triple_any"}, [3, 3, 3], 10000) == ("Trúng x20", 200000)
+    assert settle_bingo({"type": "triple_any"}, [3, 3, 2], 10000) == ("Không trúng", 0)
+    assert settle_bingo({"type": "sum", "total": 3}, [1, 1, 1], 10000) == ("Trúng x120", 1200000)
+    assert settle_bingo({"type": "sum", "total": 10}, [3, 3, 4], 10000) == ("Trúng x4.4", 44000)
+    assert settle_bingo({"type": "size", "size": "small"}, [1, 2, 3], 10000) == ("Trúng x1.5", 15000)
+    assert settle_bingo({"type": "size", "size": "draw"}, [3, 3, 4], 10000) == ("Trúng x2.0", 20000)
+    assert settle_bingo({"type": "size", "size": "big"}, [5, 5, 6], 10000) == ("Trúng x1.5", 15000)
+
+    # watch() post-draw polling selftest: polls only pending due games and exits immediately once verified
+    watch_now = datetime.datetime(2026, 11, 11, 18, 5, tzinfo=VN)  # Wednesday: Mega 6/45 + Max 3D + Lotto 13:00 due
+    watch_db = FakeDB(
+        {
+            "draws": [
+                {"game": "lotto535", "draw_date": "2026-11-11", "draw_time": "13:00:00", "status": "verified"},
+                {"game": "max3d", "draw_date": "2026-11-11", "draw_time": "18:00:00", "status": "verified"},
+                {"game": "mega645", "draw_date": "2026-11-11", "draw_time": "18:00:00", "status": "single"},
+            ],
+            "tickets": [],
+            "settlements": [],
+        }
+    )
+    watch_calls = []
+
+    def fake_runner(db, games=None):
+        watch_calls.append(games)
+        if games is not None:
+            db.t["draws"][2]["status"] = "verified"
+        return {"ok": True}
+
+    watch(
+        watch_db,
+        max_wait_sec=120,
+        interval_sec=10,
+        sleep_fn=lambda _: None,
+        now_fn=lambda: watch_now,
+        runner=fake_runner,
+    )
+    assert watch_calls == [None, {"mega645"}], watch_calls
+
     print("selftest OK")
 
 
@@ -2454,6 +2633,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--watch", action="store_true", help="poll due games after draw start until verified")
+    ap.add_argument("--max-wait", type=int, default=1200, help="max seconds to wait in --watch mode")
+    ap.add_argument("--interval", type=int, default=25, help="seconds between polls in --watch mode")
     a = ap.parse_args()
     if a.selftest:
         selftest()
@@ -2462,4 +2644,5 @@ if __name__ == "__main__":
     db = None if (a.dry_run or not url or not key) else Supa(url, key)
     if db is None:
         print("dry run: no Supabase credentials, fetching only")
-    print(json.dumps(run(db), ensure_ascii=False)[:2000])
+    out = watch(db, max_wait_sec=a.max_wait, interval_sec=a.interval) if a.watch else run(db)
+    print(json.dumps(out, ensure_ascii=False)[:2000])

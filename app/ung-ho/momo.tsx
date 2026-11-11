@@ -5,7 +5,7 @@ import { APP_HANDOFFS, copyText, handleAppLaunch } from '@/lib/app';
 import { Icon } from '../icons';
 
 export const MOMO_CREDENTIALS = {
-  account: 'PSG2624116600000022',
+  account: 'PSP2612713400000310',
   name: 'TRINH THAI ANH',
 };
 
@@ -53,7 +53,7 @@ export function MomoActions() {
       <div className="support__creds">
         <div className="support__cred">
           <div className="support__cred-info">
-            <span className="meta">Số tài khoản / Mã quỹ</span>
+            <span className="meta">Số tài khoản VietQR (MoMo)</span>
             <strong>{MOMO_CREDENTIALS.account}</strong>
           </div>
           <button

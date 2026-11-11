@@ -2548,3 +2548,196 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
   assert.ok(read('app/ung-ho/page.tsx').includes('<BackLink />'));
   assert.ok(read('app/chinh-sach-rieng-tu/page.tsx').includes('<BackLink />'));
 });
+
+test('Personal MoMo / VietQR donate card: credentials and copy match personal card', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const momoSrc = fs.readFileSync(
+    path.join(root, 'app/ung-ho/momo.tsx'),
+    'utf8',
+  );
+  assert.ok(momoSrc.includes("account: 'PSP2612713400000310'"));
+  assert.ok(momoSrc.includes("name: 'TRINH THAI ANH'"));
+  assert.ok(momoSrc.includes('Số tài khoản VietQR (MoMo)'));
+  const donatePage = fs.readFileSync(
+    path.join(root, 'app/ung-ho/page.tsx'),
+    'utf8',
+  );
+  assert.ok(donatePage.includes('Ví MoMo / VietQR cá nhân'));
+  assert.ok(donatePage.includes('width={936}'));
+  assert.ok(donatePage.includes('height={1024}'));
+  assert.ok(fs.existsSync(path.join(root, 'public/momo-qr.jpg')));
+});
+
+test('Bingo 18 all 6 bet types: parsePick, parsePicks, pickText, pickToInputText, spoken, and settle payouts', async () => {
+  const { parsePick, parsePicks, pickText, pickToInputText, spoken } =
+    await import('./app.ts');
+  const { settle } = await import('./prizes.ts');
+
+  assert.equal(parsePick('bingo18', '7'), null);
+  const pOne = parsePick('bingo18', '4');
+  assert.deepEqual(pOne, { bet: { type: 'one', num: 4 } });
+  const pTwo = parsePick('bingo18', '44');
+  assert.deepEqual(pTwo, { bet: { type: 'two', num: 4 } });
+  const pThree = parsePick('bingo18', '666');
+  assert.deepEqual(pThree, { bet: { type: 'three', num: 6 } });
+  const pAny = parsePick('bingo18', '3 số trùng bất kỳ');
+  assert.deepEqual(pAny, { bet: { type: 'triple_any' } });
+  const pSum = parsePick('bingo18', 'Tổng 10');
+  assert.deepEqual(pSum, { bet: { type: 'sum', total: 10 } });
+  const pBig = parsePick('bingo18', 'Lớn');
+  assert.deepEqual(pBig, { bet: { type: 'size', size: 'big' } });
+  const pDraw = parsePick('bingo18', 'Hòa');
+  assert.deepEqual(pDraw, { bet: { type: 'size', size: 'draw' } });
+  const pSmall = parsePick('bingo18', 'Nhỏ');
+  assert.deepEqual(pSmall, { bet: { type: 'size', size: 'small' } });
+
+  for (const p of [
+    pOne!,
+    pTwo!,
+    pThree!,
+    pAny!,
+    pSum!,
+    pBig!,
+    pDraw!,
+    pSmall!,
+  ]) {
+    assert.deepEqual(parsePick('bingo18', pickToInputText(p)), p);
+    assert.ok(pickText(p).length > 0);
+    assert.ok(spoken('bingo18', p).length > 0);
+  }
+
+  const smsLines = parsePicks(
+    'bingo18',
+    'Bingo18 Kỳ #195200 10/11/2026 A: Hòa B: Tổng 10 C: 3 số trùng bất kỳ 30.000đ',
+  );
+  assert.deepEqual(smsLines, [pDraw, pSum, pAny]);
+
+  assert.equal(settle('bingo18', pOne!, [4, 4, 2], 10_000).amount, 20_000);
+  assert.equal(settle('bingo18', pTwo!, [4, 4, 2], 10_000).amount, 75_000);
+  assert.equal(settle('bingo18', pThree!, [6, 6, 6], 10_000).amount, 1_200_000);
+  assert.equal(settle('bingo18', pAny!, [2, 2, 2], 10_000).amount, 200_000);
+  assert.equal(
+    settle('bingo18', { bet: { type: 'sum', total: 3 } }, [1, 1, 1], 10_000)
+      .amount,
+    1_200_000,
+  );
+  assert.equal(settle('bingo18', pSum!, [2, 3, 5], 10_000).amount, 44_000);
+  assert.equal(settle('bingo18', pBig!, [5, 5, 4], 10_000).amount, 15_000);
+  assert.equal(settle('bingo18', pBig!, [5, 5, 5], 10_000).amount, 15_000);
+  assert.equal(settle('bingo18', pSmall!, [1, 1, 2], 10_000).amount, 15_000);
+  assert.equal(settle('bingo18', pSmall!, [5, 5, 4], 10_000).amount, 0);
+  assert.equal(settle('bingo18', pDraw!, [3, 3, 4], 10_000).amount, 20_000);
+  assert.equal(settle('bingo18', pDraw!, [3, 3, 5], 10_000).amount, 20_000);
+});
+
+test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0ms instant settlement', async () => {
+  const {
+    parseSmsStake,
+    parseSmsDate,
+    buildSms9969Href,
+    baseSlotKey,
+    nextAvailableSlotKey,
+    ticketsForSlot,
+    isLateRecordedTicket,
+    canDeleteTicket,
+    canEditTicketCore,
+    computeInstantSettlement,
+  } = await import('./app.ts');
+
+  assert.equal(parseSmsStake('Max 3D Kỳ #01155 516 Giá 20.000đ'), 20_000);
+  assert.equal(parseSmsStake('Bingo18 50,000d'), 50_000);
+  assert.deepEqual(parseSmsDate('Lotto 5/35 ngày 10/11/2026 kỳ 13h'), {
+    date: '2026-11-10',
+    ti: 0,
+  });
+  assert.deepEqual(parseSmsDate('Power 6/55 12-11-2026'), {
+    date: '2026-11-12',
+  });
+
+  const href = buildSms9969Href(
+    'power655',
+    { nums: [5, 14, 27, 28, 33, 36] },
+    10_000,
+  );
+  assert.ok(href.startsWith('sms:9969?body='));
+  assert.ok(decodeURIComponent(href).includes('P655 K1 S 05 14 27 28 33 36'));
+
+  assert.equal(baseSlotKey('2026-11-10#2'), '2026-11-10');
+  const existing = [
+    { game: 'power655', draw_key: '2026-11-10' },
+    { game: 'power655', draw_key: '2026-11-10#2' },
+  ] as any[];
+  assert.equal(ticketsForSlot(existing, 'power655', '2026-11-10').length, 2);
+  assert.equal(
+    nextAvailableSlotKey(existing, 'power655', '2026-11-10'),
+    '2026-11-10#3',
+  );
+
+  // Power 6/55 closes 15 min before 18:00 ICT draw
+  const drawAtMs = msFromVN('2026-11-10', 18, 0);
+  const preCutoffTicket = {
+    id: 't1',
+    game: 'power655',
+    draw_key: '2026-11-10',
+    draw_date: '2026-11-10',
+    draw_ti: 0,
+    draw_id: 1422,
+    draw_at: new Date(drawAtMs).toISOString(),
+    confirmed_at: new Date(msFromVN('2026-11-10', 17, 0)).toISOString(),
+    pick: { nums: [1, 2, 3, 4, 5, 6] },
+    method: 'Kế hoạch',
+    stake: 10_000,
+    fee: 0,
+    actual_won: null,
+    note: null,
+  } as any;
+  const lateTicket = {
+    ...preCutoffTicket,
+    id: 't2',
+    confirmed_at: new Date(msFromVN('2026-11-10', 19, 30)).toISOString(),
+  };
+
+  assert.equal(isLateRecordedTicket(preCutoffTicket), false);
+  assert.equal(isLateRecordedTicket(lateTicket), true);
+  const afterDraw = msFromVN('2026-11-10', 20, 0);
+  assert.equal(canEditTicketCore(preCutoffTicket, afterDraw), false);
+  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw), false);
+  assert.equal(canEditTicketCore(lateTicket, afterDraw), true);
+  assert.equal(canDeleteTicket(lateTicket, afterDraw), true);
+
+  const settled = computeInstantSettlement(lateTicket, {
+    numbers: [1, 2, 3, 40, 41, 42, 50],
+    status: 'verified',
+    prizes: [],
+  });
+  assert.equal(settled.status, 'settled');
+  assert.equal(settled.prize_label, 'Trúng 3/6');
+  assert.equal(settled.prize_rule, 50_000);
+  assert.equal(settled.prize_after_tax, 50_000);
+});
+
+test('Post-draw immediate sync & late-edit guard contracts exist across SQL, API, and workflows', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+  const mig = fs.readFileSync(
+    path.join(root, 'supabase/migrations/20261111_late_edit_and_realtime.sql'),
+    'utf8',
+  );
+  assert.ok(mig.includes('vietlott_ticket_edit_guard'));
+  assert.ok(mig.includes('supabase_realtime'));
+
+  const syncApi = fs.readFileSync(
+    path.join(root, 'app/api/sync-latest/route.ts'),
+    'utf8',
+  );
+  assert.ok(syncApi.includes('export async function POST'));
+
+  const crawlWf = fs.readFileSync(
+    path.join(root, '.github/workflows/crawl.yml'),
+    'utf8',
+  );
+  assert.ok(crawlWf.includes('--watch'));
+});

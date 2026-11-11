@@ -1,7 +1,12 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import type { BtDraw } from './backtest.ts';
-import { derivePick, type GameCode, type Pick } from './picks.ts';
+import {
+  type BingoBet,
+  derivePick,
+  type GameCode,
+  type Pick,
+} from './picks.ts';
 import {
   expectedReturn,
   gameJackpotEntry,
@@ -21,6 +26,7 @@ import {
   type TelemetryStatus,
   telemetryAgeHours,
 } from './planner.ts';
+import { afterTax, settle } from './prizes.ts';
 import {
   addDays,
   bingoSlotAt,
@@ -40,6 +46,7 @@ import {
 } from './schedule.ts';
 
 export {
+  type BingoBet,
   GAME_START_DATES,
   gameJackpotEntry,
   isTelemetryStale,
@@ -342,6 +349,84 @@ export async function loadCtx(): Promise<Ctx> {
       },
     ];
   }
+  const settlementMap: Record<string, Settlement> = Object.fromEntries(
+    (settlements as Settlement[]).map((x) => [x.ticket_id, x]),
+  );
+  // Instant 0ms settlement fallback: if a bought/late-recorded ticket has passed draw_at and has no settled/provisional/conflict
+  // row in vietlott_settlements yet, check vietlott_draws immediately so the player sees the result without waiting for CI.
+  const nowMs = Date.now();
+  const pendingTickets = (tickets as Ticket[]).filter((t) => {
+    const st = settlementMap[t.id]?.status;
+    return (
+      Date.parse(t.draw_at) <= nowMs &&
+      st !== 'settled' &&
+      st !== 'provisional' &&
+      st !== 'conflict'
+    );
+  });
+  if (pendingTickets.length > 0) {
+    try {
+      const bingoIds = [
+        ...new Set(
+          pendingTickets
+            .filter((t) => t.game === 'bingo18' && t.draw_id != null)
+            .map((t) => t.draw_id as number),
+        ),
+      ];
+      const byGameDates = new Map<DataGame, Set<string>>();
+      for (const t of pendingTickets) {
+        if (t.game === 'bingo18' || !t.draw_date) continue;
+        const dg = dataGameOf(t.game) as DataGame;
+        if (!byGameDates.has(dg)) byGameDates.set(dg, new Set());
+        byGameDates.get(dg)!.add(t.draw_date);
+      }
+      const queries: Promise<any[]>[] = [];
+      if (bingoIds.length > 0) {
+        queries.push(
+          q(
+            supabase
+              .from('vietlott_draws')
+              .select('game,draw_id,draw_date,draw_time,numbers,status,prizes')
+              .eq('game', 'bingo18')
+              .in('draw_id', bingoIds),
+          ),
+        );
+      }
+      for (const [dg, dates] of byGameDates.entries()) {
+        queries.push(
+          q(
+            supabase
+              .from('vietlott_draws')
+              .select('game,draw_id,draw_date,draw_time,numbers,status,prizes')
+              .eq('game', dg)
+              .in('draw_date', [...dates]),
+          ),
+        );
+      }
+      const fetchedDraws = (await Promise.all(queries)).flat();
+      for (const t of pendingTickets) {
+        const dg = dataGameOf(t.game);
+        const match =
+          t.game === 'bingo18'
+            ? fetchedDraws.find(
+                (d) => d.game === 'bingo18' && d.draw_id === t.draw_id,
+              )
+            : fetchedDraws.find(
+                (d) =>
+                  d.game === dg &&
+                  d.draw_date === t.draw_date &&
+                  (t.game !== 'lotto535' ||
+                    String(d.draw_time ?? '').slice(0, 5) ===
+                      (t.draw_ti === 0 ? '13:00' : '21:00')),
+              );
+        if (match) {
+          settlementMap[t.id] = computeInstantSettlement(t, match);
+        }
+      }
+    } catch {
+      // Non-fatal: fall back to stored settlements if offline or query fails
+    }
+  }
   return {
     user: me ? { id: me.id, email: me.email ?? '' } : null,
     profile: (profile as Profile | null) ?? {
@@ -352,9 +437,7 @@ export async function loadCtx(): Promise<Ctx> {
     settings,
     history: hist,
     tickets: tickets as Ticket[],
-    settlements: Object.fromEntries(
-      (settlements as Settlement[]).map((x) => [x.ticket_id, x]),
-    ),
+    settlements: settlementMap,
     favorites: (favorites as FavoritePick[]) ?? [],
     last: Object.fromEntries(
       DATA_GAMES.map((g, i) => [g, (lasts[i] as LastDraw[])[0]]).filter(
@@ -371,6 +454,73 @@ export async function loadCtx(): Promise<Ctx> {
         market: r.market ?? null,
       }))
       .reverse(),
+  };
+}
+
+const PAID_TIER_MAP: Partial<Record<GameCode, Record<string, string>>> = {
+  power655: { 'Jackpot 1': 'J.pot', 'Jackpot 2': 'Jpot2' },
+  mega645: { Jackpot: 'J.pot' },
+  lotto535: {
+    'Độc đắc': 'J.pot',
+    'Giải Nhất': 'G.1',
+    'Giải Nhì': 'G.2',
+    'Giải Ba': 'G.3',
+    'Giải Tư': 'G.4',
+    'Giải Năm': 'G.5',
+    'Khuyến khích': 'KK',
+  },
+};
+
+/** Pure instant settlement computation matching crawler/crawl.py settle_tickets() for late-recorded or not-yet-settled tickets. */
+export function computeInstantSettlement(
+  t: Pick_<Ticket, 'id' | 'game' | 'pick' | 'stake' | 'draw_date'>,
+  draw: {
+    numbers: any[];
+    status: string;
+    prizes?: { tier: string; winners?: number; value?: number }[] | null;
+  },
+): Settlement {
+  if (draw.status === 'conflict') {
+    return {
+      ticket_id: t.id,
+      status: 'conflict',
+      prize_label: null,
+      prize_rule: null,
+      prize_after_tax: null,
+    };
+  }
+  const p = settle(t.game, t.pick, draw.numbers, t.stake);
+  let amt = p.amount;
+  const tierKey = PAID_TIER_MAP[t.game]?.[p.label];
+  if (tierKey && Array.isArray(draw.prizes)) {
+    const row = draw.prizes.find((x) => x.tier === tierKey);
+    if (
+      row &&
+      typeof row.value === 'number' &&
+      (tierKey !== 'J.pot' && tierKey !== 'Jpot2'
+        ? true
+        : (row.winners ?? 0) > 0)
+    ) {
+      amt = Math.floor((row.value * t.stake) / 10000);
+    }
+  }
+  const afterTaxAmt =
+    amt == null
+      ? null
+      : t.draw_date && t.draw_date < '2026-07-01'
+        ? amt <= 10_000_000
+          ? amt
+          : Math.round(amt - 0.1 * (amt - 10_000_000))
+        : afterTax(amt, true);
+  return {
+    ticket_id: t.id,
+    status:
+      draw.status === 'single' || draw.status === 'mirror'
+        ? 'provisional'
+        : 'settled',
+    prize_label: p.label,
+    prize_rule: amt,
+    prize_after_tax: afterTaxAmt,
   };
 }
 
@@ -570,6 +720,49 @@ const lastOf = (ctx: Ctx, g: GameCode) => {
 export const ticketFor = (ctx: Ctx, game: GameCode, key: string) =>
   ctx.tickets.find((t) => t.game === game && t.draw_key === key) ?? null;
 
+/** Strip `#2`, `#3` multi-ticket suffix to obtain the canonical draw slot key. */
+export const baseSlotKey = (drawKey: string) => drawKey.replace(/#\d+$/, '');
+
+/** All tickets recorded for a given canonical draw slot (primary + any `#2`, `#3` extra lines). */
+export const ticketsForSlot = (
+  tickets: Ticket[],
+  game: GameCode,
+  baseKey: string,
+) =>
+  tickets.filter((t) => t.game === game && baseSlotKey(t.draw_key) === baseKey);
+
+/** Returns `baseKey` if free, or `${baseKey}#2`, `${baseKey}#3`, ... so multiple tickets can be recorded on the same draw. */
+export function nextAvailableSlotKey(
+  tickets: Pick_<Ticket, 'game' | 'draw_key'>[],
+  game: GameCode,
+  baseKey: string,
+): string {
+  const clean = baseSlotKey(baseKey);
+  const used = new Set(
+    tickets.filter((t) => t.game === game).map((t) => t.draw_key),
+  );
+  if (!used.has(clean)) return clean;
+  let idx = 2;
+  while (used.has(`${clean}#${idx}`)) idx++;
+  return `${clean}#${idx}`;
+}
+
+export const closeAtOf = (t: Pick_<Ticket, 'game' | 'draw_at'>) =>
+  Date.parse(t.draw_at) - GAMES[t.game].cutoffMin * 60_000;
+
+/** True when the ticket was logged retroactively after official sale close ("ghi bù vé"). */
+export const isLateRecordedTicket = (
+  t: Pick_<Ticket, 'game' | 'draw_at' | 'confirmed_at'>,
+) => Date.parse(t.confirmed_at) >= closeAtOf(t);
+
+/** Pre-cutoff tickets may be undone/edited before close_at; late-recorded tickets may always be edited/deleted by their owner. */
+export const canDeleteTicket = (
+  t: Pick_<Ticket, 'game' | 'draw_at' | 'confirmed_at'>,
+  now: number,
+) => now < closeAtOf(t) || isLateRecordedTicket(t);
+
+export const canEditTicketCore = canDeleteTicket;
+
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
 /** Paying through MoMo adds 3% to the ticket price; other ways to pay are taken as free. Chosen per purchase. */
 export const MOMO_FEE_PCT = 3;
@@ -765,6 +958,40 @@ export async function buyMany(
     throw new Error(error.message);
   }
 }
+export async function updateTicket(
+  id: string,
+  patch: Partial<
+    Pick_<
+      Ticket,
+      | 'pick'
+      | 'stake'
+      | 'fee'
+      | 'method'
+      | 'draw_id'
+      | 'draw_date'
+      | 'draw_ti'
+      | 'draw_key'
+      | 'draw_at'
+      | 'note'
+      | 'actual_won'
+    >
+  >,
+) {
+  const { error } = await supabase
+    .from('vietlott_tickets')
+    .update(patch)
+    .eq('id', id);
+  if (error) {
+    if (
+      error.code === '42501' ||
+      /permission denied|row-level security/i.test(error.message ?? '')
+    )
+      throw new Error(
+        'Chưa cập nhật được vé (cần chạy file supabase/migrations/20261111_late_edit_and_realtime.sql trên Supabase).',
+      );
+    throw new Error(error.message);
+  }
+}
 export async function cheer(key: string, on: boolean) {
   const { error } = on
     ? await supabase.from('vietlott_reactions').insert({ key })
@@ -785,7 +1012,10 @@ export async function undo(id: string) {
     .delete({ count: 'exact' })
     .eq('id', id);
   if (error) throw new Error(error.message);
-  if (!count) throw new Error('Đã qua giờ khóa, không hoàn tác được.');
+  if (!count)
+    throw new Error(
+      'Không xóa được vé (vé xác nhận trước giờ khóa đã đóng sổ hoặc chưa chạy migration mới).',
+    );
 }
 
 export const MAX_FAVORITES_PER_GAME = 20;
@@ -865,6 +1095,9 @@ export function ledger(ctx: Ctx, now: number) {
     skipped: 0,
   };
   const ticketsByKey = ticketIndex(ctx.tickets ?? []);
+  const boughtBaseKeys = new Set(
+    (ctx.tickets ?? []).map((t) => `${t.game}|${baseSlotKey(t.draw_key)}`),
+  );
   for (const t of ctx.tickets) {
     const s = ctx.settlements[t.id];
     const at = Date.parse(t.draw_at);
@@ -901,6 +1134,7 @@ export function ledger(ctx: Ctx, now: number) {
         slot.closeAt > now ||
         slot.released ||
         ticketsByKey.has(`${g}|${slot.key}`) ||
+        boughtBaseKeys.has(`${g}|${slot.key}`) ||
         (g === 'bingo18' && bingoDates.has(slot.date))
       )
         continue;
@@ -981,6 +1215,32 @@ export function countdown(ms: number) {
   if (h) return `${h} giờ ${m} phút ${s % 60} giây`;
   return `${m} phút ${s % 60} giây`;
 }
+export function bingoBetText(b: BingoBet): string {
+  if (b.type === 'one') return `1 số: ${b.num}`;
+  if (b.type === 'two') return `2 số trùng: ${b.num}${b.num}`;
+  if (b.type === 'three') return `3 số trùng: ${b.num}${b.num}${b.num}`;
+  if (b.type === 'triple_any') return '3 số trùng bất kỳ';
+  if (b.type === 'sum') return `Cộng tổng: ${b.total}`;
+  return b.size === 'small'
+    ? 'Nhỏ (3–9)'
+    : b.size === 'draw'
+      ? 'Hòa (10–11)'
+      : 'Lớn (12–18)';
+}
+
+export function bingoBetSpoken(b: BingoBet): string {
+  if (b.type === 'one') return `cược 1 số, số ${b.num}`;
+  if (b.type === 'two') return `cược 2 số trùng, cặp ${b.num} ${b.num}`;
+  if (b.type === 'three') return `cược 3 số trùng, bộ ba ${b.num}`;
+  if (b.type === 'triple_any') return 'cược 3 số trùng bất kỳ';
+  if (b.type === 'sum') return `cược cộng tổng ${b.total}`;
+  return b.size === 'small'
+    ? 'cược Nhỏ, tổng 3 đến 9'
+    : b.size === 'draw'
+      ? 'cược Hòa, tổng 10 hoặc 11'
+      : 'cược Lớn, tổng 12 đến 18';
+}
+
 /** The pick read aloud the way it is typed in the Vietlott app: lotto numbers one by one, Max 3D digit by digit. */
 export function spoken(game: GameCode, pick: Pick): string {
   const name = GAMES[game].name.replace('/', ' trên ');
@@ -989,7 +1249,7 @@ export function spoken(game: GameCode, pick: Pick): string {
   if ('num' in pick) return `${name}: ${[...pick.num].join(' ')}.`;
   if ('a' in pick)
     return `${name}: ${[...pick.a].join(' ')}, rồi ${[...pick.b].join(' ')}.`;
-  return `${name}: cược 1 số, số ${pick.bet.num}.`;
+  return `${name}: ${bingoBetSpoken(pick.bet)}.`;
 }
 
 /** A draw's result read aloud: the game, the draw, then the numbers as on the results page (Max 3D prize by prize, digit
@@ -1105,7 +1365,7 @@ export function pickText(p: Pick) {
     );
   if ('num' in p) return p.num;
   if ('a' in p) return `${p.a} ${p.b}`;
-  return `1 số: ${p.bet.num}`;
+  return bingoBetText(p.bet);
 }
 export function pickToInputText(p: Pick): string {
   if ('nums' in p) {
@@ -1114,7 +1374,13 @@ export function pickToInputText(p: Pick): string {
   }
   if ('num' in p) return p.num;
   if ('a' in p) return `${p.a} ${p.b}`;
-  return String(p.bet.num);
+  const b = p.bet;
+  if (b.type === 'one') return String(b.num);
+  if (b.type === 'two') return `${b.num}${b.num}`;
+  if (b.type === 'three') return `${b.num}${b.num}${b.num}`;
+  if (b.type === 'triple_any') return '3 số bất kỳ';
+  if (b.type === 'sum') return `Tổng ${b.total}`;
+  return b.size === 'small' ? 'Nhỏ' : b.size === 'draw' ? 'Hòa' : 'Lớn';
 }
 
 /** "Thống kê của tôi" from the ledger: months in a row within budget (counting back from this month, a month with no tickets
@@ -1172,7 +1438,7 @@ export function myStats(
           : 'a' in p
             ? [p.a, p.b]
             : 'bet' in p
-              ? [String(p.bet.num)]
+              ? [pickToInputText(p)]
               : [];
     for (const num of new Set(nums)) {
       const k = `${g}:${num}`,
@@ -1559,13 +1825,73 @@ export function parseGridSelection(
   return { nums: valid, special: null };
 }
 
-/** Canonical numbers (same format as vietlott_draws.numbers) from typed text, or null if malformed. Port of ui.js parseResult. */
+function parseBingoPick(raw: string): Pick | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (
+    /^\s*(?:3\s*s[ốo]\s*(?:tr[ùu]ng\s*)?b[ấa]t\s*k[ỳy]|b[ộo]\s*ba\s*b[ấa]t\s*k[ỳy]|ba\s*s[ốo]\s*b[ấa]t\s*k[ỳy]|xxx|\*\*\*)\s*$/iu.test(
+      s,
+    )
+  )
+    return { bet: { type: 'triple_any' } };
+  if (
+    /^\s*(?:cược\s*)?(?:nh[ỏo]|x[ỉi]u)(?:\s*\(?3\s*[-–]\s*9\)?)?\s*$/i.test(s)
+  )
+    return { bet: { type: 'size', size: 'small' } };
+  if (/^\s*(?:cược\s*)?(?:h[òo]a|hoà)(?:\s*\(?10\s*[-–]\s*11\)?)?\s*$/i.test(s))
+    return { bet: { type: 'size', size: 'draw' } };
+  if (
+    /^\s*(?:cược\s*)?(?:l[ớo]n|t[àa]i)(?:\s*\(?12\s*[-–]\s*18\)?)?\s*$/i.test(s)
+  )
+    return { bet: { type: 'size', size: 'big' } };
+  const sumMatch = s.match(
+    /^\s*(?:c[ộo]ng\s*t[ổo]ng|t[ổo]ng|t)\s*[:=]?\s*(\d{1,2})\s*$/i,
+  );
+  if (sumMatch) {
+    const total = Number(sumMatch[1]);
+    return total >= 3 && total <= 18 ? { bet: { type: 'sum', total } } : null;
+  }
+  const threePrefix = s.match(
+    /^\s*3\s*s[ốo](?:\s*tr[ùu]ng)?\s*[:=]?\s*([1-6])\1{0,2}\s*$/i,
+  );
+  if (threePrefix)
+    return { bet: { type: 'three', num: Number(threePrefix[1]) } };
+  const twoPrefix = s.match(
+    /^\s*2\s*s[ốo](?:\s*tr[ùu]ng)?\s*[:=]?\s*([1-6])\1?\s*$/i,
+  );
+  if (twoPrefix) return { bet: { type: 'two', num: Number(twoPrefix[1]) } };
+  const onePrefix = s.match(
+    /^\s*1\s*s[ốo](?:\s*tr[ùu]ng)?\s*[:=]?\s*([1-6])\s*$/i,
+  );
+  if (onePrefix) return { bet: { type: 'one', num: Number(onePrefix[1]) } };
+  if (/^\s*([1-6])\1\1\s*$/.test(s))
+    return { bet: { type: 'three', num: Number(s.trim()[0]) } };
+  if (/^\s*([1-6])\1\s*$/.test(s))
+    return { bet: { type: 'two', num: Number(s.trim()[0]) } };
+  const t = s.match(/\d+/g) ?? [];
+  const v = t.map(Number);
+  if (v.length === 1 && v[0] >= 1 && v[0] <= 6)
+    return { bet: { type: 'one', num: v[0] } };
+  if (v.length === 2 && v[0] === v[1] && v[0] >= 1 && v[0] <= 6)
+    return { bet: { type: 'two', num: v[0] } };
+  if (
+    v.length === 3 &&
+    v[0] === v[1] &&
+    v[1] === v[2] &&
+    v[0] >= 1 &&
+    v[0] <= 6
+  )
+    return { bet: { type: 'three', num: v[0] } };
+  return null;
+}
+
 /** Numbers the player typed in for a ticket (their own instead of the suggestion), or null when they do not fit the game.
  *  Power/Mega: 6 different numbers; Lotto 5/35: 5 different numbers then the special number 1–12; Max 3D: one 3-digit number;
- *  Max 3D+/Pro: two; Bingo18: the "1 số" bet, a number 1–6. */
+ *  Max 3D+/Pro: two; Bingo18: all 6 official bet types (1 số, 2 số trùng, 3 số trùng, 3 số bất kỳ, cộng tổng, Lớn/Hòa/Nhỏ). */
 export function parsePick(g: GameCode, text: string): Pick | null {
+  if (g === 'bingo18') return parseBingoPick(text);
   const t = text.match(/\d+/g) ?? [];
-  const v = t.map(Number); // labels such as "ĐB" or "1 số:" are ignored
+  const v = t.map(Number); // labels such as "ĐB" are ignored
   const uniq = (a: number[]) => new Set(a).size === a.length;
   const inR = (a: number[], lo: number, hi: number) =>
     a.every((x) => Number.isInteger(x) && x >= lo && x <= hi);
@@ -1581,10 +1907,6 @@ export function parsePick(g: GameCode, text: string): Pick | null {
       inR(v.slice(0, 5), 1, 35) &&
       inR([v[5]], 1, 12)
       ? { nums: asc(v.slice(0, 5)), special: v[5] }
-      : null;
-  if (g === 'bingo18')
-    return v.length === 1 && inR(v, 1, 6)
-      ? { bet: { type: 'one', num: v[0] } }
       : null;
   if (g === 'max3d') return t.length === 1 && d3 ? { num: t[0] } : null;
   return t.length === 2 && d3 ? { a: t[0], b: t[1] } : null;
@@ -1607,6 +1929,71 @@ export function parseSmsGame(text: string): GameCode | null {
 export function parseSmsDrawId(text: string): number | null {
   const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
   return m ? Number(m[1]) : null;
+}
+/** Extract ticket stake in VND (multiple of 10.000 đ, e.g. "20.000đ", "50,000d", "20000d") from a pasted Vietlott SMS, or null. */
+export function parseSmsStake(text: string): number | null {
+  const vals: number[] = [];
+  for (const m of text.matchAll(
+    /\b(\d{1,3}(?:[.,]\d{3})+)\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])|\b(\d{5,7})\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
+  )) {
+    const raw = (m[1] ?? m[2]).replace(/[.,]/g, '');
+    const n = Number(raw);
+    if (
+      Number.isInteger(n) &&
+      n >= 10_000 &&
+      n <= 5_000_000 &&
+      n % 10_000 === 0
+    ) {
+      vals.push(n);
+    }
+  }
+  return vals.length > 0 ? vals[0] : null;
+}
+/** Extract draw date ('YYYY-MM-DD') and optional Lotto 5/35 session (0 = 13:00, 1 = 21:00) from a pasted SMS, or null. */
+export function parseSmsDate(
+  text: string,
+): { date: string; ti?: number } | null {
+  const m = text.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
+  if (!m) return null;
+  const d = Number(m[1]),
+    mo = Number(m[2]),
+    y = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d
+  )
+    return null;
+  const tiMatch = text.match(/\b(13|21)\s*(?:h|giờ|:00)(?![\p{L}\p{N}])/iu);
+  const ti = tiMatch ? (tiMatch[1] === '13' ? 0 : 1) : undefined;
+  return { date: `${y}-${pad(mo)}-${pad(d)}`, ...(ti != null ? { ti } : {}) };
+}
+/** Build a `sms:9969?body=...` URI for 1-tap Vietlott SMS ordering on mobile phones. */
+export function buildSms9969Href(
+  game: GameCode,
+  pick: Pick,
+  stake = 10000,
+): string {
+  const units = Math.max(1, Math.round(stake / 10000));
+  let body = '';
+  if (game === 'power655' && 'nums' in pick) {
+    body = `P655 K1 S ${pick.nums.map(pad).join(' ')}`;
+  } else if (game === 'mega645' && 'nums' in pick) {
+    body = `M645 K1 S ${pick.nums.map(pad).join(' ')}`;
+  } else if (game === 'lotto535' && 'nums' in pick) {
+    body = `L535 K1 S ${pick.nums.map(pad).join(' ')}${pick.special != null ? ` ${pad(pick.special)}` : ''}`;
+  } else if (game === 'max3d' && 'num' in pick) {
+    body = `M3D K1 S ${pick.num} ${units * 10}`;
+  } else if (game === 'max3dplus' && 'a' in pick) {
+    body = `M3D+ K1 S ${pick.a} ${pick.b} ${units * 10}`;
+  } else if (game === 'max3dpro' && 'a' in pick) {
+    body = `M3DPRO K1 S ${pick.a} ${pick.b} ${units * 10}`;
+  } else if (game === 'bingo18' && 'bet' in pick) {
+    body = `B18 K1 ${pickToInputText(pick)} ${units * 10}`;
+  }
+  return `sms:9969?body=${encodeURIComponent(body)}`;
 }
 export type DrawQueryResult = {
   draw_id: number;
@@ -1675,12 +2062,13 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
     .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ')
     .replace(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)\d{3,6}\b/gi, ' ')
     .replace(
-      /\b\d{1,3}(?:[.,]\d{3})+\s*(?:đ|d|vnđ|vnd)?\b|\b\d{4,6}\s*[dđ]\b/gi,
+      /\b\d{1,3}(?:[.,]\d{3})+\s*(?:vnđ|vnd|đ|d)?(?![\p{L}\p{N}])|\b\d{4,6}\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
       ' ',
     );
   const singleCleaned = parsePick(g, cleaned);
   if (singleCleaned) return [singleCleaned];
-  const lineRe = /(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*(?=\d)/gi;
+  const lineRe =
+    /(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*(?=\d|nh[ỏo]|h[òo]a|hoà|l[ớo]n|t[àa]i|x[ỉi]u|t[ổo]ng|c[ộo]ng|b[ộo]|ba\s|xxx|\*\*\*)/gi;
   const matches = [...cleaned.matchAll(lineRe)];
   const parts =
     matches.length >= 1
@@ -1710,7 +2098,8 @@ export const PICK_HINT: Record<GameCode, string> = {
   max3d: 'một số 3 chữ số, ví dụ 516',
   max3dplus: 'hai số 3 chữ số, ví dụ 156 036',
   max3dpro: 'hai số 3 chữ số, ví dụ 156 036',
-  bingo18: 'một số từ 1 đến 6 (cược “1 số”)',
+  bingo18:
+    '1–6 (1 số), 44 (2 số trùng), 444 (3 số trùng), 3 số bất kỳ, Tổng 3–18, hoặc Nhỏ/Hòa/Lớn',
 };
 export const MANUAL_SOURCES = [
   'official:vietlott.vn',
@@ -1880,7 +2269,7 @@ export function icsFeed(c: CalendarRow, now: number, days = 14): string {
     const list = d
       .map(({ g, sl }) => {
         const p = pickFor(g, sl, settings, c.signal).pick;
-        return `${GAMES[g].name}, kỳ ${fmtTime(sl.drawAt)} (mua trước ${fmtTime(sl.closeAt)}): ${'bet' in p ? `cược 1 số, số ${p.bet.num}` : pickText(p)}`;
+        return `${GAMES[g].name}, kỳ ${fmtTime(sl.drawAt)} (mua trước ${fmtTime(sl.closeAt)}): ${'bet' in p ? bingoBetSpoken(p.bet) : pickText(p)}`;
       })
       .join('\n');
     lines.push(
@@ -2028,10 +2417,16 @@ export function howToSteps({
   pick: Pick;
 }): HowToStep[] {
   const nums = 'nums' in pick ? pick.nums.map(pad).join(' ') : '';
+  const bingoStep =
+    'bet' in pick
+      ? pick.bet.type === 'one'
+        ? `Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`
+        : `Chọn Bingo18 → mục “${bingoBetText(pick.bet)}”.`
+      : '';
   const mid: string[] =
     'bet' in pick
       ? [
-          `Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`,
+          bingoStep,
           `Chỉ mua khi ứng dụng đang bán kỳ ${fmtId(game, slot.expectedId)} (mỗi kỳ 6 phút).`,
         ]
       : 'num' in pick

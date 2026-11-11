@@ -41,5 +41,5 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:20px 0 8px}p{margin:4p
 li{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
 .top span{opacity:.75}em{margin-left:auto;font-style:normal;font-weight:600}.num{font-size:26px;font-weight:700;letter-spacing:.04em;margin-top:2px}button{margin-top:16px;font:inherit;padding:10px 18px;border-radius:999px;border:1px solid}</style></head>
 <body><h1>Bạn đang không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
-    : '<p>Máy này chưa lưu vé nào. Mở Lịch chơi một lần khi có mạng để ứng dụng nhớ vé hôm nay.</p>'}<button onclick="location.reload()">Thử lại</button></body></html>`;
+    : '<p>Máy này chưa lưu vé nào. Mở trang Hôm nay một lần khi có mạng để ứng dụng nhớ vé hôm nay.</p>'}<button onclick="location.reload()">Thử lại</button></body></html>`;
 }

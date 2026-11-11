@@ -1,18 +1,19 @@
 name: vietlott-crawl
 on:
   schedule:
-    - cron: '23 6 * * *'    # 13:23 ICT — after Lotto 5/35 13:00 and midday Bingo18 draws (web sources)
-    - cron: '23 11 * * *'   # 18:23 ICT — after the 18:00 draws reach the web sources (xskt, kqdt, minhngoc, minhchinh)
-    - cron: '17 12 * * *'   # 19:17 ICT — second evening pass for the 18:00 draws and Bingo18
-    - cron: '47 14 * * *'   # 21:47 ICT — Lotto 5/35 21:00 and evening Bingo18 draws
-    - cron: '23 0 * * *'    # 07:23 ICT — morning catch-up
+    - cron: '2 6 * * *'     # 13:02 ICT — right after Lotto 5/35 13:00 & midday Bingo18 (--watch polls until verified)
+    - cron: '2 11 * * *'    # 18:02 ICT — right after 18:00 Power/Mega/Max3D/Pro draws (--watch polls until verified)
+    - cron: '2 14 * * *'    # 21:02 ICT — right after Lotto 5/35 21:00 (--watch polls until verified)
+    - cron: '55 14 * * *'   # 21:55 ICT — right after final 21:54 Bingo18 draw of the day
+    - cron: '15 19 * * *'   # 02:15 ICT — overnight telemetry refresh so jackpot age never exceeds 12 h
+    - cron: '23 0 * * *'    # 07:23 ICT — morning catch-up before daily buying hours
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   crawl:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
@@ -22,7 +23,7 @@ jobs:
         with: { python-version: '3.12', cache: pip, cache-dependency-path: crawler/requirements.txt }
       - run: pip install -r crawler/requirements.txt
       - run: python crawler/crawl.py --selftest 2>&1 | tee "$RUNNER_TEMP/crawl.log"   # parsers, settlement and alerts on fixtures: no data is written if this fails
-      - run: python crawler/crawl.py 2>&1 | tee -a "$RUNNER_TEMP/crawl.log"   # bash -eo pipefail: a crawl error still fails the step
+      - run: python crawler/crawl.py --watch --max-wait 1200 --interval 25 2>&1 | tee -a "$RUNNER_TEMP/crawl.log"   # bash -eo pipefail: polls due draws until verified
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

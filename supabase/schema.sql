@@ -541,3 +541,59 @@ create or replace function vietlott_feed(p_limit int) returns jsonb language sql
     'mine', exists (select 1 from public.vietlott_reactions r where r.key = i.key and r.owner = auth.uid())) order by i.at desc), '[]')
   from items i
 $$;
+
+-- ==== Sửa/xóa vé ghi bù & Realtime kết quả (applied 2026-11-11) ====
+-- Tickets confirmed before cutoff remain immutable after close_at (except actual_won/note).
+-- Tickets recorded retroactively after cutoff (confirmed_at >= close_at) may be edited or deleted if entered with a typo.
+drop policy if exists "vietlott tickets undo" on public.vietlott_tickets;
+create policy "vietlott tickets undo" on public.vietlott_tickets for delete to authenticated
+  using (
+    owner = (select auth.uid())
+    and (now() < public.vietlott_close_at(game, draw_at) or confirmed_at >= public.vietlott_close_at(game, draw_at))
+  );
+
+grant update (actual_won, note, pick, stake, fee, method, draw_id, draw_date, draw_ti, draw_key, draw_at) on public.vietlott_tickets to authenticated;
+
+create or replace function public.vietlott_ticket_edit_guard() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.owner := old.owner;
+  new.confirmed_at := old.confirmed_at;
+  if old.confirmed_at < public.vietlott_close_at(old.game, old.draw_at)
+     and now() >= public.vietlott_close_at(old.game, old.draw_at) then
+    if new.pick is distinct from old.pick
+       or new.stake is distinct from old.stake
+       or new.fee is distinct from old.fee
+       or new.method is distinct from old.method
+       or new.draw_id is distinct from old.draw_id
+       or new.draw_date is distinct from old.draw_date
+       or new.draw_ti is distinct from old.draw_ti
+       or new.draw_key is distinct from old.draw_key
+       or new.draw_at is distinct from old.draw_at then
+      raise exception 'Vé xác nhận trước giờ đóng sổ đã khóa; chỉ có thể cập nhật tiền thực nhận hoặc ghi chú.';
+    end if;
+  end if;
+  if new.pick is distinct from old.pick
+     or new.stake is distinct from old.stake
+     or new.draw_id is distinct from old.draw_id
+     or new.draw_date is distinct from old.draw_date
+     or new.draw_ti is distinct from old.draw_ti then
+    delete from public.vietlott_settlements where ticket_id = old.id;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists vietlott_ticket_edit_guard on public.vietlott_tickets;
+create trigger vietlott_ticket_edit_guard before update on public.vietlott_tickets
+  for each row execute function public.vietlott_ticket_edit_guard();
+
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin
+      alter publication supabase_realtime add table public.vietlott_draws;
+    exception when duplicate_object then null; end;
+    begin
+      alter publication supabase_realtime add table public.vietlott_settlements;
+    exception when duplicate_object then null; end;
+  end if;
+end $$;
+

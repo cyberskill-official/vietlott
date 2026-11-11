@@ -4,10 +4,14 @@ import Link from 'next/link';
 // backed by the shared TicketSheet modal for custom picks, SMS paste, and late ticket recording.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  baseSlotKey,
+  buildSms9969Href,
   buy,
   buyMany,
   type Claim,
   type Ctx,
+  canDeleteTicket,
+  canEditTicketCore,
   claims,
   copyText,
   fmtId,
@@ -26,6 +30,7 @@ import {
   momoFee,
   monthRows,
   pickText,
+  pickToInputText,
   type Row,
   remainingBudget,
   resultOf,
@@ -34,6 +39,7 @@ import {
   spoken,
   supabase,
   type Ticket,
+  ticketsForSlot,
   todayRows,
   undo,
   undoMany,
@@ -65,6 +71,15 @@ import { Icon } from './icons';
 import { per10k, ReturnBars } from './returns';
 import { SpeakButton } from './speak';
 import { TicketSheet, type TicketSheetTarget } from './ticket-sheet';
+
+type PendingHandoff = {
+  game: GameCode;
+  slotKey: string;
+  pickLabel: string;
+  appName: string;
+  at: number;
+};
+const HANDOFF_STORAGE_KEY = 'vf-pending-handoff';
 
 const dayVN = new Intl.DateTimeFormat('vi-VN', {
   weekday: 'long',
@@ -145,7 +160,7 @@ function Pay({
 function PickTools({ row }: { row: Row }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
-    if (await copyText(pickText(row.pick))) {
+    if (await copyText(pickToInputText(row.pick))) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     }
@@ -169,7 +184,7 @@ function PickTools({ row }: { row: Row }) {
   );
 }
 
-/** Clean 1-tap purchase action row: default 1-tap "Tôi đã mua", app handoff ("Mở MoMo" / "Mở Vietlott SMS"), and "Đổi số" opening TicketSheet. */
+/** Clean 1-tap purchase action row: default 1-tap "Tôi đã mua", app handoff ("Mở MoMo" / "Mở Vietlott SMS") with auto-copy, SMS 9969, and "Đổi số". */
 function QuickBuyBar({
   ctx,
   row,
@@ -179,6 +194,7 @@ function QuickBuyBar({
   primary,
   setActiveSlot,
   onOpenSheet,
+  onStartHandoff,
 }: {
   ctx: Ctx;
   row: Row;
@@ -188,6 +204,7 @@ function QuickBuyBar({
   primary?: boolean;
   setActiveSlot?: (slotId: string) => void;
   onOpenSheet: (target: TicketSheetTarget) => void;
+  onStartHandoff?: (h: PendingHandoff) => void;
 }) {
   const { game, slot, pick, method } = row;
   const momo = lastPaidByMomo(ctx);
@@ -202,8 +219,8 @@ function QuickBuyBar({
     : '';
   const handoff = getAppHandoff(game, momo);
 
-  function submitDefault() {
-    if (disabled || budgetExceeded || !ctx.user) return;
+  function submitDefault(allowOver = false) {
+    if (disabled || (budgetExceeded && !allowOver) || !ctx.user) return;
     const slotId = `${game}_${slot.key}`;
     if (setActiveSlot) setActiveSlot(slotId);
     const newTicket: Ticket = {
@@ -248,7 +265,7 @@ function QuickBuyBar({
           className={primary ? 'btn' : 'btn ghost'}
           type="button"
           disabled={busy || budgetExceeded || disabled}
-          onClick={submitDefault}
+          onClick={() => submitDefault(false)}
         >
           Tôi đã mua
         </button>
@@ -272,15 +289,41 @@ function QuickBuyBar({
             data-fallback={handoff.fallbackUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={(e) =>
-              handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl)
-            }
+            onClick={(e) => {
+              void copyText(pickToInputText(pick));
+              onStartHandoff?.({
+                game,
+                slotKey: slot.key,
+                pickLabel: pickText(pick),
+                appName: handoff.appName,
+                at: Date.now(),
+              });
+              handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
+            }}
             aria-label={`Mở ứng dụng ${handoff.appName}`}
           >
             <Icon name="external" />
             <span>
               {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
             </span>
+          </a>
+        )}
+        {!disabled && (
+          <a
+            className="btn ghost sm"
+            href={buildSms9969Href(game, pick, stake)}
+            aria-label="Soạn tin nhắn SMS 9969"
+            onClick={() => {
+              onStartHandoff?.({
+                game,
+                slotKey: slot.key,
+                pickLabel: pickText(pick),
+                appName: 'SMS 9969',
+                at: Date.now(),
+              });
+            }}
+          >
+            <span>SMS 9969</span>
           </a>
         )}
         <button
@@ -308,7 +351,19 @@ function QuickBuyBar({
       {budgetMsg && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
-          <span>{budgetMsg}</span>
+          <span>
+            {budgetMsg}{' '}
+            {!disabled && (
+              <button
+                className="linkish"
+                type="button"
+                disabled={busy}
+                onClick={() => submitDefault(true)}
+              >
+                Vẫn ghi vé này (vượt hạn mức)
+              </button>
+            )}
+          </span>
         </p>
       )}
     </div>
@@ -331,13 +386,58 @@ export default function Plan() {
   const [optimisticTickets, setOptimisticTickets] = useState<Ticket[] | null>(
     null,
   );
+  const [pendingHandoff, setPendingHandoff] = useState<PendingHandoff | null>(
+    null,
+  );
+  const [handoffReturned, setHandoffReturned] = useState(false);
   const pendingFocusRef = useRef<FocusTarget | null>(null);
 
   useEffect(() => {
     try {
       if (localStorage.getItem('vf-hide-steps') === '1') setHideSteps(true);
+      const raw = sessionStorage.getItem(HANDOFF_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as PendingHandoff;
+        if (parsed?.at && Date.now() - parsed.at < 2 * 3600_000) {
+          setPendingHandoff(parsed);
+          setHandoffReturned(true);
+        } else {
+          sessionStorage.removeItem(HANDOFF_STORAGE_KEY);
+        }
+      }
     } catch {}
   }, []);
+
+  const startHandoff = (h: PendingHandoff) => {
+    setPendingHandoff(h);
+    setHandoffReturned(false);
+    try {
+      sessionStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify(h));
+    } catch {}
+  };
+
+  const clearHandoff = () => {
+    setPendingHandoff(null);
+    setHandoffReturned(false);
+    try {
+      sessionStorage.removeItem(HANDOFF_STORAGE_KEY);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!pendingHandoff) return;
+    const onReturn = () => {
+      if (document.hidden) return;
+      if (Date.now() - pendingHandoff.at > 800) setHandoffReturned(true);
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [pendingHandoff]);
+
   const dismissSteps = () => {
     setHideSteps(true);
     try {
@@ -541,6 +641,16 @@ export default function Plan() {
     sel === today && next && !paused
       ? `${next.game}_${next.slot.key}`
       : undefined;
+  const handoffRow =
+    pendingHandoff && handoffReturned
+      ? [...rows, ...all].find(
+          (r) =>
+            r.game === pendingHandoff.game &&
+            r.slot.key === pendingHandoff.slotKey &&
+            !r.ticket &&
+            now < r.slot.closeAt,
+        )
+      : undefined;
 
   return (
     <>
@@ -565,7 +675,62 @@ export default function Plan() {
         </button>
       </div>
 
-      <BudgetStatusBar ctx={effectiveCtx} rows={thisMonth} m={p.m} />
+      <BudgetStatusBar
+        ctx={effectiveCtx}
+        rows={thisMonth}
+        m={p.m}
+        ym={`${p.y}-${pad(p.m)}`}
+      />
+
+      {handoffRow && pendingHandoff && (
+        <div
+          className="handoff-banner"
+          role="region"
+          aria-label="Xác nhận mua vé sau khi mở ứng dụng"
+        >
+          <span>
+            Bạn vừa mở <b>{pendingHandoff.appName}</b> cho{' '}
+            <b>{GAMES[handoffRow.game].name}</b> ({pendingHandoff.pickLabel}, đã
+            chép số) — xác nhận đã mua?
+          </span>
+          <span className="handoff-banner__act">
+            <button
+              className="btn sm"
+              type="button"
+              disabled={!!busy}
+              onClick={() => {
+                const momo = lastPaidByMomo(effectiveCtx);
+                const stake = GAMES[handoffRow.game].stake;
+                const fee = momo ? momoFee(stake) : 0;
+                const slotId = `${handoffRow.game}_${handoffRow.slot.key}`;
+                clearHandoff();
+                act(slotId, async () => {
+                  await buy(
+                    effectiveCtx.user!.id,
+                    {
+                      game: handoffRow.game,
+                      slot: handoffRow.slot,
+                      pick: handoffRow.pick,
+                      method: handoffRow.method,
+                      stake,
+                    },
+                    () => fee,
+                  );
+                });
+              }}
+            >
+              Xác nhận đã mua
+            </button>
+            <button
+              className="btn ghost sm"
+              type="button"
+              onClick={clearHandoff}
+            >
+              Đóng
+            </button>
+          </span>
+        </div>
+      )}
 
       {stale && (
         <p className="notice is-error" role="alert">
@@ -742,7 +907,16 @@ export default function Plan() {
                   <span>
                     {nextConflict
                       ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
-                      : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}
+                      : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}{' '}
+                    <button
+                      className="linkish"
+                      type="button"
+                      onClick={() =>
+                        setSheetTarget({ kind: 'free', defaultGame: next.game })
+                      }
+                    >
+                      Đã mua ngoài đại lý / SMS? Ghi vé vào sổ →
+                    </button>
                   </span>
                 </p>
               )}
@@ -755,6 +929,7 @@ export default function Plan() {
                 primary
                 setActiveSlot={setActiveSlot}
                 onOpenSheet={setSheetTarget}
+                onStartHandoff={startHandoff}
               />
             </div>
             <div className="next__clock">
@@ -817,6 +992,7 @@ export default function Plan() {
         pausedUntil={paused ? pausedUntil : null}
         setActiveSlot={setActiveSlot}
         onOpenSheet={setSheetTarget}
+        onStartHandoff={startHandoff}
       />
 
       <TicketSheet
@@ -1268,10 +1444,12 @@ function BudgetStatusBar({
   ctx,
   rows,
   m,
+  ym,
 }: {
   ctx: Ctx;
   rows: Row[];
   m: number;
+  ym: string;
 }) {
   const live = rows.filter((r) => r.ticket || !r.slot.released),
     bought = live.filter((r) => r.ticket);
@@ -1281,6 +1459,11 @@ function BudgetStatusBar({
   );
   const left = Math.max(0, ctx.settings.budget - spent);
   const over = spent > ctx.settings.budget;
+  const midMonthStart =
+    ctx.settings.startDate?.startsWith(ym) &&
+    ctx.settings.startDate.slice(8) > '01'
+      ? ctx.settings.startDate
+      : null;
 
   return (
     <div className="budget-pill-wrap">
@@ -1298,6 +1481,12 @@ function BudgetStatusBar({
         </span>
         <span className="budget-pill__go">Sổ vé →</span>
       </Link>
+      {midMonthStart && (
+        <p className="meta">
+          Đang tính lịch từ ngày {midMonthStart.split('-').reverse().join('/')}{' '}
+          (<Link href="/thiet-lap">đổi ngày bắt đầu</Link>).
+        </p>
+      )}
       {over && (
         <p className="notice is-error summary__over" role="status">
           <Icon name="alert" />
@@ -1441,6 +1630,7 @@ function Day({
   pausedUntil,
   setActiveSlot,
   onOpenSheet,
+  onStartHandoff,
 }: {
   ctx: Ctx;
   rows: Row[];
@@ -1453,6 +1643,7 @@ function Day({
   pausedUntil: string | null;
   setActiveSlot?: (slotId: string) => void;
   onOpenSheet: (target: TicketSheetTarget) => void;
+  onStartHandoff?: (h: PendingHandoff) => void;
 }) {
   const skipped = rows.filter((r) => r.slot.released && !r.ticket),
     splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
@@ -1555,6 +1746,10 @@ function Day({
             closed = now >= r.slot.closeAt,
             t = r.ticket;
           const slotId = `${r.game}_${r.slot.key}`;
+          const slotCount = t
+            ? ticketsForSlot(ctx.tickets, r.game, baseSlotKey(r.slot.key))
+                .length
+            : 0;
           const s = t ? ctx.settlements[t.id] : undefined;
           const res = t
             ? resultOf(
@@ -1644,7 +1839,9 @@ function Day({
                     ) : (
                       <span className="status ok">
                         <Icon name="check" />
-                        Đã mua{t.method === 'Tự chọn' ? ', số tự chọn' : ''}
+                        Đã mua
+                        {slotCount > 1 ? ` (${slotCount} vé)` : ''}
+                        {t.method === 'Tự chọn' ? ', số tự chọn' : ''}
                       </span>
                     )}
                     {!won && res && res.stage !== 'waiting' && (
@@ -1656,6 +1853,49 @@ function Day({
                     )}
                     {t.note && <span className="meta">{t.note}</span>}
                     {!closed && (
+                      <>
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onOpenSheet({ kind: 'slot', row: r })}
+                        >
+                          Mua thêm vé
+                        </button>
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (setActiveSlot) setActiveSlot(slotId);
+                            act(t.id, () => undo(t.id), {
+                              apply: (tickets) =>
+                                tickets.filter(
+                                  (x) =>
+                                    x.id !== t.id && x.draw_key !== r.slot.key,
+                                ),
+                              slotId,
+                              source: 'row',
+                              action: 'undo',
+                              announcement: `Đã hoàn tác vé ${GAMES[r.game].name}`,
+                            });
+                          }}
+                        >
+                          Hoàn tác
+                        </button>
+                      </>
+                    )}
+                    {closed && canEditTicketCore(t, now) && (
+                      <button
+                        className="btn ghost sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onOpenSheet({ kind: 'edit', ticket: t })}
+                      >
+                        Sửa vé
+                      </button>
+                    )}
+                    {closed && canDeleteTicket(t, now) && (
                       <button
                         className="btn ghost sm"
                         type="button"
@@ -1664,18 +1904,15 @@ function Day({
                           if (setActiveSlot) setActiveSlot(slotId);
                           act(t.id, () => undo(t.id), {
                             apply: (tickets) =>
-                              tickets.filter(
-                                (x) =>
-                                  x.id !== t.id && x.draw_key !== r.slot.key,
-                              ),
+                              tickets.filter((x) => x.id !== t.id),
                             slotId,
                             source: 'row',
                             action: 'undo',
-                            announcement: `Đã hoàn tác vé ${GAMES[r.game].name}`,
+                            announcement: `Đã xóa vé ghi bù ${GAMES[r.game].name}`,
                           });
                         }}
                       >
-                        Hoàn tác
+                        Xóa vé
                       </button>
                     )}
                   </>
@@ -1713,6 +1950,7 @@ function Day({
                       disabled={heroSlotId === slotId ? nextBlocked : false}
                       setActiveSlot={setActiveSlot}
                       onOpenSheet={onOpenSheet}
+                      onStartHandoff={onStartHandoff}
                     />
                     <HowTo row={r} />
                   </>
@@ -1725,6 +1963,7 @@ function Day({
                       busy={busy}
                       setActiveSlot={setActiveSlot}
                       onOpenSheet={onOpenSheet}
+                      onStartHandoff={onStartHandoff}
                     />
                   </Later>
                 )}

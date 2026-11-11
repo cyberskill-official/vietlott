@@ -1,8 +1,51 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type Ctx, loadCtx, supabase } from '../lib/app.ts';
+import { vnParts } from '../lib/schedule.ts';
 
 export const EVENT_COOLDOWN_MS = 2_000;
+export const FAST_POLL_MS = 15_000;
+export const IDLE_POLL_MS = 60_000;
+
+let lastSyncEndpointMs = 0;
+
+/** Triggers on-demand multi-source verification on the server (20s server cooldown) and resolves whether HTTP succeeded. */
+export async function triggerSyncLatest(force = false): Promise<boolean> {
+  const now = Date.now();
+  if (!force && now - lastSyncEndpointMs < 22_000) return false;
+  lastSyncEndpointMs = now;
+  try {
+    const res = await fetch('/api/sync-latest', { method: 'POST' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** True right after scheduled draws (13:00, 18:00, 21:00 ICT) or when the user holds an unsettled ticket drawn within 45 min. */
+export function isPostDrawWatchWindow(ctx: Ctx | null, now: number): boolean {
+  if (ctx) {
+    for (const t of ctx.tickets) {
+      const drawAt = Date.parse(t.draw_at);
+      const st = ctx.settlements[t.id]?.status;
+      if (
+        drawAt <= now &&
+        now - drawAt <= 45 * 60_000 &&
+        st !== 'settled' &&
+        st !== 'conflict'
+      ) {
+        return true;
+      }
+    }
+  }
+  const p = vnParts(now);
+  const hm = p.h * 60 + p.mi;
+  return (
+    (hm >= 13 * 60 && hm <= 13 * 60 + 22) ||
+    (hm >= 18 * 60 && hm <= 18 * 60 + 22) ||
+    (hm >= 21 * 60 && hm <= 21 * 60 + 22)
+  );
+}
 
 /** Loads the context and loads it again whenever someone signs in or out (the auth modal closes on its own). */
 export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
@@ -11,12 +54,14 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   const inflightRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(true);
   const lastTriggerRef = useRef(0);
+  const ctxRef = useRef<Ctx | null>(null);
 
   const reload = useCallback(() => {
     if (inflightRef.current) return inflightRef.current;
     const p = fetchCtx()
       .then(
         (c) => {
+          ctxRef.current = c;
           if (mountedRef.current) {
             setCtx(c);
             setErr('');
@@ -38,6 +83,10 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   useEffect(() => {
     mountedRef.current = true;
     lastTriggerRef.current = Date.now();
+    const isLiveBrowser =
+      fetchCtx === loadCtx &&
+      typeof window !== 'undefined' &&
+      'location' in window;
     reload();
 
     // No supabase calls inside the callback itself (supabase-js holds a lock there): defer the reload.
@@ -54,15 +103,26 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
     let id: ReturnType<typeof setInterval> | null = null;
     const scheduleInterval = () => {
       if (id) clearInterval(id);
+      const pollMs =
+        isLiveBrowser && isPostDrawWatchWindow(ctxRef.current, Date.now())
+          ? FAST_POLL_MS
+          : IDLE_POLL_MS;
       id = setInterval(() => {
         if (
           typeof document !== 'undefined' &&
           document.visibilityState !== 'visible'
         )
           return;
-        lastTriggerRef.current = Date.now();
-        reload();
-      }, 60_000);
+        const now = Date.now();
+        lastTriggerRef.current = now;
+        if (isLiveBrowser && isPostDrawWatchWindow(ctxRef.current, now)) {
+          void triggerSyncLatest().finally(() => {
+            if (mountedRef.current) void reload();
+          });
+        } else {
+          void reload();
+        }
+      }, pollMs);
     };
 
     const onEvent = () => {
@@ -78,6 +138,22 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
       reload();
     };
 
+    const realtimeChannel = isLiveBrowser
+      ? supabase
+          .channel('vf-live-results')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'vietlott_draws' },
+            () => onEvent(),
+          )
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'vietlott_settlements' },
+            () => onEvent(),
+          )
+          .subscribe()
+      : null;
+
     scheduleInterval();
     if (typeof window !== 'undefined')
       window.addEventListener('focus', onEvent);
@@ -87,13 +163,16 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
     return () => {
       mountedRef.current = false;
       data.subscription.unsubscribe();
+      if (realtimeChannel) {
+        void supabase.removeChannel(realtimeChannel);
+      }
       if (id) clearInterval(id);
       if (typeof window !== 'undefined')
         window.removeEventListener('focus', onEvent);
       if (typeof document !== 'undefined')
         document.removeEventListener('visibilitychange', onEvent);
     };
-  }, [reload]);
+  }, [reload, fetchCtx]);
 
   return { ctx, err, reload };
 }

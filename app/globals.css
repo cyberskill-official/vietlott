@@ -964,3 +964,7 @@ html[data-text="lg"] { font-size: 112.5%; }
 .account-sec__body { display: grid; gap: var(--space-md); margin-top: var(--space-sm); }
 .account-block { display: grid; gap: var(--space-xs); padding-bottom: var(--space-sm); border-bottom: 1px solid var(--color-rule); }
 .account-block h3 { margin: 0; font-size: var(--text-md); }
+/* ---- Post-draw live sync, Bingo18 6-bet picker, handoff return banner & ticket edit actions */
+.handoff-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm); margin-bottom: var(--space-sm); border: 1.5px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-accent-soft); }
+.handoff-banner__act, .mine-head__act, .tk__edit-act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.bingo-bets { margin-bottom: var(--space-xs); }

@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  baseSlotKey,
+  buildSms9969Href,
   buy,
   buyMany,
   type Ctx,
@@ -11,11 +13,14 @@ import {
   lastPaidByMomo,
   MAX_FAVORITES_PER_GAME,
   momoFee,
+  nextAvailableSlotKey,
   PICK_HINT,
   parsePick,
   parsePicks,
+  parseSmsDate,
   parseSmsDrawId,
   parseSmsGame,
+  parseSmsStake,
   pickFor,
   pickText,
   pickToInputText,
@@ -24,6 +29,8 @@ import {
   saveFavorite,
   supabase,
   type Ticket,
+  ticketsForSlot,
+  updateTicket,
 } from '@/lib/app';
 import {
   type FocusActionType,
@@ -71,6 +78,10 @@ export type TicketSheetTarget =
   | {
       kind: 'free';
       defaultGame?: GameCode;
+    }
+  | {
+      kind: 'edit';
+      ticket: Ticket;
     };
 
 const TICKET_GAMES: GameCode[] = [
@@ -92,6 +103,9 @@ const DAY_NAMES = [
   'Thứ 6',
   'Thứ 7',
 ];
+
+const isMultiStakeGame = (g: GameCode) =>
+  g === 'max3d' || g === 'max3dplus' || g === 'max3dpro' || g === 'bingo18';
 
 export function TicketSheet({
   ctx,
@@ -127,6 +141,7 @@ export function TicketSheet({
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [note, setNote] = useState('');
+  const [allowOverBudget, setAllowOverBudget] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
   const [favSaving, setFavSaving] = useState(false);
@@ -143,18 +158,37 @@ export function TicketSheet({
     const active = document.activeElement as HTMLElement | null;
     triggerRef.current = active && active !== document.body ? active : null;
 
-    setK(1);
-    setMomo(lastPaidByMomo(ctx));
-    setFee('0');
-    setOwn('');
     setSmsText('');
     setMultiPicks(null);
-    setNote('');
     setBad('');
+    setAllowOverBudget(false);
     setFavSavedMsg('');
     setFavLabel('');
 
-    if (target.kind === 'slot') {
+    if (target.kind === 'edit') {
+      const t = target.ticket;
+      setGame(t.game);
+      setDrawDate(t.draw_date);
+      setTi(t.draw_ti);
+      setBingoId(
+        t.game === 'bingo18' && t.draw_id != null
+          ? String(t.draw_id)
+          : t.game === 'bingo18'
+            ? baseSlotKey(t.draw_key)
+            : '',
+      );
+      setOwn(pickToInputText(t.pick));
+      setK(Math.max(1, Math.round(t.stake / GAMES[t.game].stake)));
+      const paidMomo = (t.fee ?? 0) === momoFee(t.stake) && (t.fee ?? 0) > 0;
+      setMomo(paidMomo);
+      setFee(String(t.fee ?? 0));
+      setNote(t.note ?? '');
+    } else if (target.kind === 'slot') {
+      setK(1);
+      setMomo(lastPaidByMomo(ctx));
+      setFee('0');
+      setOwn('');
+      setNote('');
       setGame(target.row.game);
       setDrawDate(target.row.slot.date);
       setTi(target.row.slot.ti);
@@ -164,6 +198,11 @@ export function TicketSheet({
           : '',
       );
     } else {
+      setK(1);
+      setMomo(lastPaidByMomo(ctx));
+      setFee('0');
+      setOwn('');
+      setNote('');
       const defG = target.defaultGame ?? 'bingo18';
       setGame(defG);
       setDrawDate(today);
@@ -189,13 +228,17 @@ export function TicketSheet({
     }, 0);
   }
 
-  const activeGame = target?.kind === 'slot' ? target.row.game : game;
-  const multi =
-    activeGame === 'max3d' ||
-    activeGame === 'max3dplus' ||
-    activeGame === 'max3dpro' ||
-    activeGame === 'bingo18';
-  const lineCount = multiPicks && multiPicks.length > 1 ? multiPicks.length : 1;
+  const activeGame =
+    target?.kind === 'slot'
+      ? target.row.game
+      : target?.kind === 'edit'
+        ? target.ticket.game
+        : game;
+  const multi = isMultiStakeGame(activeGame);
+  const lineCount =
+    target?.kind !== 'edit' && multiPicks && multiPicks.length > 1
+      ? multiPicks.length
+      : 1;
   const stakePerLine = GAMES[activeGame].stake * (multi ? k : 1);
   const feePerLine = momo ? momoFee(stakePerLine) : Number(fee) || 0;
   const totalCost = (stakePerLine + feePerLine) * lineCount;
@@ -239,7 +282,7 @@ export function TicketSheet({
   }, [target, activeGame, bingoId, drawDate, ti, ctx.last]);
 
   const suggested = useMemo(() => {
-    if (!target) return null;
+    if (!target || target.kind === 'edit') return null;
     if (target.kind === 'slot')
       return { pick: target.row.pick, method: target.row.method };
     if (!resolvedSlot) return null;
@@ -249,10 +292,29 @@ export function TicketSheet({
 
   const ym = (resolvedSlot?.date ?? today).slice(0, 7);
   const remaining = remainingBudget(ctx, ym);
-  const budgetExceeded = totalCost > remaining;
+  const existingCost =
+    target?.kind === 'edit' && target.ticket.draw_date.startsWith(ym)
+      ? target.ticket.stake + (target.ticket.fee ?? 0)
+      : 0;
+  const netAddedCost = Math.max(0, totalCost - existingCost);
+  const budgetExceeded = netAddedCost > remaining;
   const budgetMsg = budgetExceeded
-    ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
+    ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần thêm ${fmtMoney(netAddedCost)}.`
     : '';
+
+  const existingSlotCount = useMemo(() => {
+    if (!resolvedSlot || target?.kind === 'edit') return 0;
+    return ticketsForSlot(
+      ctx.tickets,
+      activeGame,
+      baseSlotKey(resolvedSlot.key),
+    ).length;
+  }, [ctx.tickets, activeGame, resolvedSlot, target]);
+
+  const activeSinglePick = useMemo(() => {
+    if (own.trim()) return parsePick(activeGame, own);
+    return suggested?.pick ?? null;
+  }, [activeGame, own, suggested]);
 
   const gameFavorites =
     ctx.favorites?.filter((f) => f.game === activeGame) ?? [];
@@ -276,6 +338,25 @@ export function TicketSheet({
     }
   }
 
+  function applySmsMetadata(raw: string, effG: GameCode) {
+    const smsStake = parseSmsStake(raw);
+    if (smsStake && isMultiStakeGame(effG)) {
+      const units = Math.round(smsStake / GAMES[effG].stake);
+      if (units >= 1 && units <= 50) setK(units);
+    }
+    if (target?.kind === 'free') {
+      const smsDate = parseSmsDate(raw);
+      if (smsDate) {
+        setDrawDate(smsDate.date);
+        if (effG === 'lotto535' && smsDate.ti != null) setTi(smsDate.ti);
+      }
+    }
+    const smsDraw = parseSmsDrawId(raw);
+    if (smsDraw && (target?.kind === 'free' || effG === 'bingo18')) {
+      void syncDrawFromSmsId(effG, smsDraw);
+    }
+  }
+
   function applyOwnInput(raw: string) {
     setFavSavedMsg('');
     setBad('');
@@ -286,13 +367,10 @@ export function TicketSheet({
       if (smsG && target?.kind === 'free' && smsG !== game) {
         setGame(smsG);
       }
-      const smsDraw = parseSmsDrawId(raw);
-      if (smsDraw) {
-        void syncDrawFromSmsId(effG, smsDraw);
-      }
+      applySmsMetadata(raw, effG);
       const parsedMany = parsePicks(effG, raw);
       if (parsedMany && parsedMany.length > 0) {
-        if (parsedMany.length > 1 && target?.kind === 'free') {
+        if (parsedMany.length > 1 && target?.kind !== 'edit') {
           setMultiPicks(parsedMany);
         }
         setOwn(pickToInputText(parsedMany[0]));
@@ -310,18 +388,17 @@ export function TicketSheet({
       return;
     }
     const smsG = parseSmsGame(raw);
-    const effG = smsG ?? activeGame;
+    const effG = target?.kind === 'free' && smsG ? smsG : activeGame;
     if (smsG && target?.kind === 'free' && smsG !== game) {
       setGame(smsG);
     }
-    const smsDraw = parseSmsDrawId(raw);
-    if (smsDraw) {
-      void syncDrawFromSmsId(effG, smsDraw);
-    }
+    applySmsMetadata(raw, effG);
     const parsedMany = parsePicks(effG, raw);
     if (parsedMany && parsedMany.length > 0) {
       setOwn(pickToInputText(parsedMany[0]));
-      setMultiPicks(parsedMany.length > 1 ? parsedMany : null);
+      setMultiPicks(
+        parsedMany.length > 1 && target?.kind !== 'edit' ? parsedMany : null,
+      );
     }
   }
 
@@ -369,7 +446,7 @@ export function TicketSheet({
     e.preventDefault();
     if (!target || !ctx.user || busy) return;
     if (target.kind === 'slot' && target.disabled) return;
-    if (budgetExceeded) {
+    if (budgetExceeded && !allowOverBudget) {
       setBad(budgetMsg);
       return;
     }
@@ -389,36 +466,70 @@ export function TicketSheet({
 
     const nowMs = Date.now();
     if (
-      resolvedSlot.drawAt <= nowMs - 30 * 86400_000 ||
-      resolvedSlot.drawAt >= nowMs + 45 * 86400_000
+      target.kind !== 'edit' &&
+      (resolvedSlot.drawAt <= nowMs - 30 * 86400_000 ||
+        resolvedSlot.drawAt >= nowMs + 45 * 86400_000)
     ) {
       setBad('Chỉ lưu được vé trong vòng 30 ngày gần đây.');
       return;
     }
 
-    if (
-      target.kind === 'free' &&
-      (!multiPicks || multiPicks.length <= 1) &&
-      ctx.tickets.some(
-        (t) => t.game === activeGame && t.draw_key === resolvedSlot.key,
-      )
-    ) {
-      setBad('Kỳ quay này đã có vé trong Sổ vé của bạn.');
+    if (target.kind === 'edit') {
+      const parsed = parsePick(activeGame, own);
+      if (!parsed) {
+        setBad(`Số chưa đúng: cần ${PICK_HINT[activeGame]}.`);
+        return;
+      }
+      const old = target.ticket;
+      const baseChanged =
+        baseSlotKey(old.draw_key) !== baseSlotKey(resolvedSlot.key);
+      const otherTickets = ctx.tickets.filter((x) => x.id !== old.id);
+      const nextKey = baseChanged
+        ? nextAvailableSlotKey(otherTickets, activeGame, resolvedSlot.key)
+        : old.draw_key;
+      setBusy(true);
+      setBad('');
+      try {
+        await updateTicket(old.id, {
+          pick: parsed,
+          method: 'Tự chọn',
+          stake: stakePerLine,
+          fee: feePerLine,
+          note: note.trim() || null,
+          draw_id: resolvedSlot.expectedId ?? null,
+          draw_date: resolvedSlot.date,
+          draw_ti: resolvedSlot.ti,
+          draw_key: nextKey,
+          draw_at: new Date(resolvedSlot.drawAt).toISOString(),
+        });
+        onSaved();
+        closeAndRestore();
+      } catch (err: any) {
+        setBad(err.message ?? 'Không cập nhật được vé.');
+      } finally {
+        setBusy(false);
+      }
       return;
     }
 
     const picksToSave: { pick: Pick; method: string; key: string }[] = [];
-    if (target.kind === 'free' && multiPicks && multiPicks.length > 1) {
-      multiPicks.forEach((p, idx) => {
-        const key =
-          idx === 0 &&
-          !ctx.tickets.some(
-            (t) => t.game === activeGame && t.draw_key === resolvedSlot.key,
-          )
-            ? resolvedSlot.key
-            : `${resolvedSlot.key}_m${idx + 1}_${nowMs % 10000}`;
-        picksToSave.push({ pick: p, method: 'Tự chọn', key });
-      });
+    const workingTickets: { game: GameCode; draw_key: string }[] = [
+      ...ctx.tickets.map((t) => ({ game: t.game, draw_key: t.draw_key })),
+    ];
+    const allocKey = () => {
+      const key = nextAvailableSlotKey(
+        workingTickets,
+        activeGame,
+        resolvedSlot.key,
+      );
+      workingTickets.push({ game: activeGame, draw_key: key });
+      return key;
+    };
+
+    if (multiPicks && multiPicks.length > 1) {
+      for (const p of multiPicks) {
+        picksToSave.push({ pick: p, method: 'Tự chọn', key: allocKey() });
+      }
     } else if (own.trim()) {
       const parsed = parsePick(activeGame, own);
       if (!parsed) {
@@ -428,13 +539,13 @@ export function TicketSheet({
       picksToSave.push({
         pick: parsed,
         method: 'Tự chọn',
-        key: resolvedSlot.key,
+        key: allocKey(),
       });
     } else if (suggested) {
       picksToSave.push({
         pick: suggested.pick,
         method: suggested.method,
-        key: resolvedSlot.key,
+        key: allocKey(),
       });
     } else {
       setBad('Vui lòng nhập bộ số trên vé.');
@@ -445,12 +556,13 @@ export function TicketSheet({
 
     if (target.kind === 'slot' && act && picksToSave.length === 1) {
       const item = picksToSave[0];
+      const targetSlot = { ...resolvedSlot, key: item.key };
       const slotId = `${activeGame}_${resolvedSlot.key}`;
       if (setActiveSlot) setActiveSlot(slotId);
       const newTicket: Ticket = {
-        id: `${slotId}_${ctx.user.id}`,
+        id: `${activeGame}_${item.key}_${ctx.user.id}`,
         game: activeGame,
-        draw_key: resolvedSlot.key,
+        draw_key: item.key,
         draw_date: resolvedSlot.date,
         draw_ti: resolvedSlot.ti,
         draw_id: resolvedSlot.expectedId ?? null,
@@ -471,7 +583,7 @@ export function TicketSheet({
             ctx.user!.id,
             {
               game: activeGame,
-              slot: resolvedSlot,
+              slot: targetSlot,
               pick: item.pick,
               method: item.method,
               stake: stakePerLine,
@@ -515,11 +627,13 @@ export function TicketSheet({
   }
 
   const title =
-    target?.kind === 'free'
-      ? 'Ghi vé đã mua / Dán SMS'
-      : target?.late
-        ? 'Ghi bù vé đã mua'
-        : 'Đổi số & Chi tiết vé';
+    target?.kind === 'edit'
+      ? 'Sửa thông tin vé đã ghi'
+      : target?.kind === 'free'
+        ? 'Ghi vé đã mua / Dán SMS'
+        : target?.late
+          ? 'Ghi bù vé đã mua'
+          : 'Đổi số & Chi tiết vé';
 
   return (
     <dialog
@@ -553,7 +667,7 @@ export function TicketSheet({
                   className="input num ticket-sheet__sms"
                   rows={2}
                   value={smsText}
-                  placeholder="Dán tin nhắn SMS để tự điền trò chơi, kỳ quay và các dãy số…"
+                  placeholder="Dán tin nhắn SMS để tự điền trò chơi, kỳ quay, mệnh giá và các dãy số…"
                   onChange={(e) => handleSmsPasteBox(e.target.value)}
                 />
               </label>
@@ -634,6 +748,69 @@ export function TicketSheet({
                 )}
               </div>
             </>
+          ) : target.kind === 'edit' ? (
+            <div className="ticket-sheet__slot">
+              <span className="game" data-game={activeGame}>
+                {GAMES[activeGame].name}
+              </span>
+              <div
+                className="ticket-sheet__row"
+                style={{ marginTop: 'var(--space-2xs)' }}
+              >
+                {activeGame === 'bingo18' ? (
+                  <label className="field">
+                    <span>Mã kỳ trên vé / SMS</span>
+                    <input
+                      className="input num"
+                      inputMode="numeric"
+                      value={bingoId}
+                      onChange={(e) => {
+                        setBingoId(e.target.value.replace(/\D/g, ''));
+                        setBad('');
+                      }}
+                    />
+                  </label>
+                ) : (
+                  <label className="field">
+                    <span>Ngày quay trên vé</span>
+                    <input
+                      className="input"
+                      type="date"
+                      value={drawDate}
+                      onChange={(e) => {
+                        setDrawDate(e.target.value);
+                        setBad('');
+                      }}
+                    />
+                  </label>
+                )}
+                {activeGame === 'lotto535' && (
+                  <div className="field">
+                    <span>Giờ quay</span>
+                    <div
+                      className="seg"
+                      role="group"
+                      aria-label="Giờ quay Lotto 5/35"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={ti === 0}
+                        onClick={() => setTi(0)}
+                      >
+                        13:00
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={ti === 1}
+                        onClick={() => setTi(1)}
+                      >
+                        21:00
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="ticket-sheet__slot">
               <span className="game" data-game={activeGame}>
@@ -683,6 +860,13 @@ export function TicketSheet({
                   <b>{pickText(suggested.pick)}</b>
                 </>
               ) : null}
+            </p>
+          )}
+
+          {existingSlotCount > 0 && (
+            <p className="meta ok" role="status">
+              <Icon name="check" /> Đã có {existingSlotCount} vé ở kỳ này — vé
+              mới sẽ được lưu thêm (#{existingSlotCount + 1}).
             </p>
           )}
 
@@ -747,29 +931,24 @@ export function TicketSheet({
                   game={activeGame}
                   value={own}
                   onChange={applyOwnInput}
-                  placeholder={
-                    suggested
-                      ? 'bet' in suggested.pick
-                        ? String(suggested.pick.bet.num)
-                        : pickText(suggested.pick)
-                      : ''
-                  }
+                  placeholder={suggested ? pickToInputText(suggested.pick) : ''}
                   hintId="sheet_pick_hint"
                 />
               ) : (
                 <label className="field">
                   <span>
-                    Bộ số tự chọn (để trống nếu dùng số gợi ý
-                    {suggested ? ` ${pickText(suggested.pick)}` : ''})
+                    Bộ số tự chọn (
+                    {suggested
+                      ? `để trống nếu dùng số gợi ý ${pickText(suggested.pick)}`
+                      : 'nhập bộ số trên vé'}
+                    )
                   </span>
                   <input
                     className="input num"
                     value={own}
                     placeholder={
                       suggested
-                        ? 'bet' in suggested.pick
-                          ? String(suggested.pick.bet.num)
-                          : pickText(suggested.pick)
+                        ? pickToInputText(suggested.pick)
                         : PICK_HINT[activeGame]
                     }
                     onChange={(e) => applyOwnInput(e.target.value)}
@@ -808,6 +987,24 @@ export function TicketSheet({
                   )}
                 </div>
               ) : null}
+
+              {activeSinglePick &&
+                resolvedSlot &&
+                resolvedSlot.closeAt > now &&
+                target.kind !== 'edit' && (
+                  <p className="meta">
+                    <a
+                      className="linkish"
+                      href={buildSms9969Href(
+                        activeGame,
+                        activeSinglePick,
+                        stakePerLine,
+                      )}
+                    >
+                      Soạn nhanh tin nhắn SMS 9969 cho bộ số này →
+                    </a>
+                  </p>
+                )}
             </>
           )}
 
@@ -867,11 +1064,25 @@ export function TicketSheet({
             />
           </label>
 
-          {(bad || budgetMsg) && (
+          {(bad || (budgetMsg && !allowOverBudget)) && (
             <p className="notice is-error" role="alert">
               <Icon name="alert" />
               <span>{bad || budgetMsg}</span>
             </p>
+          )}
+
+          {budgetExceeded && (
+            <label className="check meta">
+              <input
+                type="checkbox"
+                checked={allowOverBudget}
+                onChange={(e) => {
+                  setAllowOverBudget(e.target.checked);
+                  if (e.target.checked && bad === budgetMsg) setBad('');
+                }}
+              />
+              <span>Vẫn ghi vé này dù vượt hạn mức tháng ({budgetMsg})</span>
+            </label>
           )}
 
           <div className="done ticket-sheet__actions">
@@ -880,21 +1091,25 @@ export function TicketSheet({
               type="submit"
               disabled={
                 busy ||
-                budgetExceeded ||
+                (budgetExceeded && !allowOverBudget) ||
                 (target.kind === 'slot' && Boolean(target.disabled))
               }
             >
               {busy
                 ? 'Đang lưu…'
-                : `${
-                    target.kind === 'free'
-                      ? lineCount > 1
-                        ? `Lưu ${lineCount} vé`
-                        : 'Lưu vào Sổ vé'
-                      : target.late
-                        ? 'Lưu vé đã mua'
-                        : 'Tôi đã mua'
-                  } (${fmtMoney(totalCost)})`}
+                : target.kind === 'edit'
+                  ? `Cập nhật vé (${fmtMoney(totalCost)})`
+                  : `${
+                      target.kind === 'free'
+                        ? lineCount > 1
+                          ? `Lưu ${lineCount} vé`
+                          : 'Lưu vào Sổ vé'
+                        : target.late
+                          ? 'Lưu vé đã mua'
+                          : lineCount > 1
+                            ? `Tôi đã mua ${lineCount} vé`
+                            : 'Tôi đã mua'
+                    } (${fmtMoney(totalCost)})`}
             </button>
             <button
               className="btn ghost"

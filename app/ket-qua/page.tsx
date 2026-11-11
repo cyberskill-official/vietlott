@@ -15,7 +15,7 @@ import { mainJackpot } from '@/lib/planner';
 import { GAME_START_DATES, GAMES, vnDate } from '@/lib/schedule';
 import { ResultBalls } from '../balls';
 import { Wins } from '../community';
-import { useCtx, useNow } from '../hooks';
+import { triggerSyncLatest, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { SpeakButton } from '../speak';
 import { Check } from './check';
@@ -40,6 +40,8 @@ export default function Results() {
   const [overview, setOverview] = useState<Partial<Record<DataGame, Draw>>>({});
   const [end, setEnd] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [searchErr, setSearchErr] = useState<string | null>(null);
 
   const [drawIdInput, setDrawIdInput] = useState('');
@@ -114,7 +116,18 @@ export default function Results() {
     return () => {
       live = false;
     };
-  }, [ctx?.lastSync]);
+  }, [ctx?.lastSync, refreshNonce]);
+
+  async function handleSyncNow() {
+    setSyncing(true);
+    try {
+      await triggerSyncLatest(true);
+      await reload();
+      setRefreshNonce((n) => n + 1);
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   async function handleLoadMore() {
     if (!draws || draws.length === 0 || busy) return;
@@ -222,7 +235,7 @@ export default function Results() {
     return () => {
       live = false;
     };
-  }, [game, debouncedDrawId, debouncedDate]);
+  }, [game, debouncedDrawId, debouncedDate, refreshNonce]);
 
   useEffect(() => {
     if (!ctx?.lastSync) return;
@@ -284,7 +297,15 @@ export default function Results() {
       <section className="section overview-sec" aria-labelledby="overview-h">
         <div className="start-head">
           <h2 id="overview-h">Tổng hợp kỳ mới nhất</h2>
-          <span className="meta">6 trò chơi trên 1 màn hình</span>
+          <button
+            className="btn ghost sm sync-btn"
+            type="button"
+            disabled={syncing}
+            onClick={handleSyncNow}
+          >
+            <Icon name="clock" />
+            {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+          </button>
         </div>
         <div className="overview-grid">
           {DATA_GAMES.map((g) => {
@@ -347,9 +368,21 @@ export default function Results() {
       </section>
 
       <section className="section" aria-labelledby="draws-h">
-        <h2 id="draws-h">Kết quả các kỳ quay</h2>
+        <div className="start-head">
+          <h2 id="draws-h">Kết quả các kỳ quay</h2>
+          <button
+            className="btn ghost sm sync-btn"
+            type="button"
+            disabled={syncing}
+            onClick={handleSyncNow}
+          >
+            <Icon name="clock" />
+            {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+          </button>
+        </div>
         <p className="meta">
-          Tự động cập nhật mỗi 30 phút sau giờ quay
+          Tự động cập nhật ngay sau giờ quay và đối chiếu từ ít nhất 2 nguồn độc
+          lập
           {ctx?.lastSync
             ? `, lần gần nhất: ${fmtVN(Date.parse(ctx.lastSync))}`
             : ''}
