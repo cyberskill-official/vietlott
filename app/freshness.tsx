@@ -1,8 +1,11 @@
 'use client';
 
-import React from 'react';
+import {
+  formatRelativeAge,
+  formatSourceNames,
+  isJackpotStale,
+} from '@/lib/freshness';
 import type { JackpotTelemetry } from '@/lib/planner';
-import { formatRelativeAge, formatSourceNames, isJackpotStale } from '@/lib/freshness';
 
 export { formatRelativeAge, formatSourceNames, isJackpotStale };
 
@@ -15,7 +18,7 @@ export function FreshnessBadge({
   now?: number;
   className?: string;
 }) {
-  if (!telemetry || !telemetry.fetched_at) return null;
+  if (!telemetry?.fetched_at) return null;
 
   const fetchedAtMs = Date.parse(telemetry.fetched_at);
   if (Number.isNaN(fetchedAtMs)) return null;
@@ -37,8 +40,13 @@ export function FreshnessBadge({
     absoluteTime = telemetry.fetched_at;
   }
 
+  const isStaleOrConflict = ageHours > 12 || telemetry.status === 'conflict';
+
   return (
-    <span className={`tag ${ageHours > 24 ? 'wait' : 'ok'} ${className}`.trim()} title={`Cập nhật lúc ${absoluteTime}`}>
+    <span
+      className={`tag ${isStaleOrConflict ? 'wait' : 'ok'} ${className}`.trim()}
+      title={`Cập nhật lúc ${absoluteTime}`}
+    >
       cập nhật {relAge}
     </span>
   );

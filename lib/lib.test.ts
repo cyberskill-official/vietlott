@@ -845,17 +845,34 @@ test('telemetry provenance: schema, age calculation, and freshness helpers', asy
   // Power: 2 hours old
   assert.equal(Math.round(telemetryAgeHours(pw, now) ?? 0), 2);
   assert.equal(isTelemetryStale(pw, 12, now), false);
+  assert.equal(isTelemetryStale(pw, undefined, now), false);
 
   // Mega: 18 hours old (> 12h, <= 24h)
   const mg = gameJackpotEntry('mega645', jk);
   assert.equal(Math.round(telemetryAgeHours(mg, now) ?? 0), 18);
   assert.equal(isTelemetryStale(mg, 12, now), true);
+  assert.equal(isTelemetryStale(mg, undefined, now), true);
   assert.equal(isTelemetryStale(mg, 24, now), false);
+  assert.equal(mg?.status, 'single_source');
+
+  // Single-source telemetry within 12 hours remains active
+  const mgFresh = { ...mg, fetched_at: '2026-11-10T08:00:00+07:00' };
+  assert.equal(isTelemetryStale(mgFresh, 12, now), false);
 
   // Lotto: > 24 hours old (> 24h)
   const lt = gameJackpotEntry('lotto535', jk);
+  assert.equal(isTelemetryStale(lt, 12, now), true);
   assert.equal(isTelemetryStale(lt, 24, now), true);
   assert.equal(lt?.status, 'conflict');
+
+  // Edge cases: missing or invalid fetch timestamps evaluate as stale
+  assert.equal(isTelemetryStale({ fetched_at: null }, 12, now), true);
+  assert.equal(isTelemetryStale({ fetched_at: undefined }, 12, now), true);
+  assert.equal(isTelemetryStale({}, 12, now), true);
+  assert.equal(isTelemetryStale({ fetched_at: 'invalid-date' }, 12, now), true);
+  // Null or undefined entry (e.g. fixed prize games without jackpot) returns false
+  assert.equal(isTelemetryStale(null, 12, now), false);
+  assert.equal(isTelemetryStale(undefined, 12, now), false);
 
   // freshness helper functions
   const { formatRelativeAge, formatSourceNames, isJackpotStale } = await import(
@@ -869,4 +886,70 @@ test('telemetry provenance: schema, age calculation, and freshness helpers', asy
   assert.equal(formatSourceNames(null), '');
   assert.equal(isJackpotStale(pw, 12, now), false);
   assert.equal(isJackpotStale(mg, 12, now), true);
+  assert.equal(isJackpotStale(lt, 12, now), true);
+  assert.equal(isJackpotStale({ fetched_at: null }, 12, now), true);
+  assert.equal(isJackpotStale({ fetched_at: 'invalid-date' }, 12, now), true);
+  assert.equal(isJackpotStale(null), false);
+  assert.equal(isJackpotStale(undefined), false);
+});
+
+test('telemetry staleness and conflict recommendation guardrails contracts', () => {
+  const freshnessCode = readFileSync(
+    new URL('../app/freshness.tsx', import.meta.url),
+    'utf8',
+  );
+  // Freshness badge must use 12 hours threshold and conflict status
+  assert.ok(
+    freshnessCode.includes('ageHours > 12'),
+    'FreshnessBadge must evaluate age against 12 hours',
+  );
+  assert.ok(
+    freshnessCode.includes("telemetry.status === 'conflict'"),
+    'FreshnessBadge must check conflict telemetry status',
+  );
+  assert.ok(
+    freshnessCode.includes("'wait' : 'ok'"),
+    "FreshnessBadge must assign 'wait' class on stale or conflict",
+  );
+
+  const pageCode = readFileSync(
+    new URL('../app/page.tsx', import.meta.url),
+    'utf8',
+  );
+  // Dashboard must check staleness at 12 hours instead of 36 hours
+  assert.ok(
+    pageCode.includes('isTelemetryStale(entry, 12, now)'),
+    'Dashboard must check jackpot staleness with 12 hours threshold',
+  );
+  assert.ok(
+    !pageCode.includes('isTelemetryStale(entry, 36, now)'),
+    'Dashboard must not check jackpot staleness with 36 hours',
+  );
+
+  // Dashboard must track conflictJackpots
+  assert.ok(
+    pageCode.includes("entry?.status === 'conflict'"),
+    "Dashboard must filter entries with status === 'conflict'",
+  );
+
+  // Dashboard must alert for conflict jackpots and stale jackpots
+  assert.ok(
+    pageCode.includes('conflictJackpots.length > 0'),
+    'Dashboard must render alert when conflicting jackpots exist',
+  );
+  assert.ok(
+    pageCode.includes('staleJackpots.length > 0'),
+    'Dashboard must render banner when stale jackpots exist',
+  );
+
+  // Next ticket guardrails: disable purchase button and render warning notice
+  assert.ok(
+    pageCode.includes('nextBlocked') &&
+      pageCode.includes('disabled={nextBlocked}'),
+    'Next ticket must pass disabled prop when telemetry is blocked',
+  );
+  assert.ok(
+    pageCode.includes('nextConflict') && pageCode.includes('nextStale'),
+    'Next ticket must identify both conflict and stale states',
+  );
 });
