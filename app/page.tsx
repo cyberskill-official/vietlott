@@ -13,6 +13,7 @@ import {
   type Ctx,
   canDeleteTicket,
   canEditTicketCore,
+  canSendSms9969,
   claims,
   copyText,
   fmtId,
@@ -38,6 +39,7 @@ import {
   resultOf,
   type SlotState,
   slotState,
+  slotTimingNotice,
   spoken,
   supabase,
   type Ticket,
@@ -65,7 +67,7 @@ import {
   suggestPlan,
 } from '@/lib/planner';
 import { afterTax } from '@/lib/prizes';
-import { addDays, GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
+import { addDays, GAMES, msFromVN, pad, vnDate, vnParts } from '@/lib/schedule';
 import { Balls } from './balls';
 import { Clock } from './clock';
 import { Upcoming, upcoming } from './community';
@@ -331,9 +333,7 @@ function QuickBuyBar({
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
   const handoff = getAppHandoff(game, momo);
-  const smsPrematureLottoEvening =
-    game === 'lotto535' &&
-    lotto535EveningGuard(slot, now, ctx.last.lotto535).phase === 'before_13h';
+  const allowSms9969 = canSendSms9969(game, pick, slot, now);
 
   function submitDefault(allowOver = false) {
     if (disabled || (budgetExceeded && !allowOver) || !ctx.user) return;
@@ -424,7 +424,7 @@ function QuickBuyBar({
             </span>
           </a>
         )}
-        {!disabled && !smsPrematureLottoEvening && (
+        {!disabled && allowSms9969 && (
           <a
             className="btn ghost sm"
             href={buildSms9969Href(game, pick, stake)}
@@ -1067,22 +1067,19 @@ export default function Plan() {
                     </p>
                   )}
                   {!nextBlocked &&
-                    next.game === 'lotto535' &&
-                    lotto535EveningGuard(
-                      next.slot,
-                      now,
-                      effectiveCtx.last.lotto535,
-                    ).phase === 'before_13h' && (
-                      <p className="notice" role="status">
-                        <Icon name="clock" />
-                        <span>
-                          Trước 13:00, ứng dụng Vietlott SMS / MoMo mặc định mở
-                          bán <b>kỳ 13:00 trưa nay</b>. Nếu đặt vé cho kỳ 21:00,
-                          hãy kiểm tra chọn đúng giờ quay <b>21:00</b> hoặc đợi
-                          sau 13:05.
-                        </span>
-                      </p>
-                    )}
+                    (() => {
+                      const timingMsg = slotTimingNotice(
+                        next.game,
+                        next.slot,
+                        now,
+                      );
+                      return timingMsg ? (
+                        <p className="notice" role="status">
+                          <Icon name="clock" />
+                          <span>{timingMsg}</span>
+                        </p>
+                      ) : null;
+                    })()}
                   <QuickBuyBar
                     ctx={effectiveCtx}
                     row={activeNext}
@@ -1850,10 +1847,8 @@ function Day({
 
   const pendingAll = allRegular.filter(
     (r) =>
-      !r.ticket &&
-      !r.slot.released &&
-      now < r.slot.closeAt &&
-      (!pausedUntil || r.slot.date >= pausedUntil),
+      slotState(r, now, pausedUntil) === 'open' &&
+      !(r.game === 'bingo18' && now < msFromVN(r.slot.date, 6, 0)),
   );
   const eligibleUndo = allRegular.filter(
     (r) => r.ticket && now < r.slot.closeAt,
@@ -2148,18 +2143,15 @@ function Day({
                   </span>
                 ) : st === 'open' ? (
                   <>
-                    {r.game === 'lotto535' &&
-                      lotto535EveningGuard(r.slot, now, ctx.last.lotto535)
-                        .phase === 'before_13h' && (
+                    {(() => {
+                      const timingMsg = slotTimingNotice(r.game, r.slot, now);
+                      return timingMsg ? (
                         <p className="notice" role="status">
                           <Icon name="clock" />
-                          <span>
-                            Trước 13:00 ứng dụng mặc định bán <b>kỳ 13:00</b> —
-                            nhớ chọn đúng giờ quay <b>21:00</b> hoặc đợi sau
-                            13:05.
-                          </span>
+                          <span>{timingMsg}</span>
                         </p>
-                      )}
+                      ) : null;
+                    })()}
                     <QuickBuyBar
                       ctx={ctx}
                       row={activeRow}
@@ -2174,8 +2166,19 @@ function Day({
                     />
                     <HowTo row={activeRow} />
                   </>
+                ) : r.game === 'bingo18' ? (
+                  <span className="meta">Mở bán trong ngày (06:00–21:53)</span>
                 ) : (
                   <Later>
+                    {(() => {
+                      const timingMsg = slotTimingNotice(r.game, r.slot, now);
+                      return timingMsg ? (
+                        <p className="notice" role="status">
+                          <Icon name="clock" />
+                          <span>{timingMsg}</span>
+                        </p>
+                      ) : null;
+                    })()}
                     <QuickBuyBar
                       ctx={ctx}
                       row={activeRow}

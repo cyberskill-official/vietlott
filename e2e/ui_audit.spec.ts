@@ -663,6 +663,11 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(splitSection).toContainText('Chưa đặt vội trước 13:00!');
     await expect(splitSection).toContainText('Chờ qua kỳ 13:00, còn');
 
+    // Verify Hero Next card for Bingo18 shows the LIVE 6-minute draw (10:06 #195779), not 17:36
+    const nextSection = page.locator('section.next').first();
+    await expect(nextSection).toContainText('quay 10:06 hôm nay, kỳ #195779');
+    await expect(nextSection).toContainText('Hạn mua 10:05');
+
     // 3. Full DOM & SVG audit in Light Mode
     await auditDomAndIcons(page, `Hôm nay Light (${testInfo.project.name})`);
     await page.evaluate(() => {

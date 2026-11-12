@@ -7,13 +7,13 @@ import {
   buy,
   buyMany,
   type Ctx,
+  canSendSms9969,
   copyText,
   fmtId,
   fmtMoney,
   fmtTime,
   isMatrixGame,
   lastPaidByMomo,
-  lotto535EveningGuard,
   MAX_FAVORITES_PER_GAME,
   momoFee,
   nextAvailableSlotKey,
@@ -30,6 +30,7 @@ import {
   type Row,
   remainingBudget,
   saveFavorite,
+  slotTimingNotice,
   supabase,
   type Ticket,
   ticketsForSlot,
@@ -237,8 +238,11 @@ export function TicketSheet({
       setGame(defG);
       setDrawDate(today);
       setTi(1);
-      const nextB = bingoSlotAt(now)?.expectedId ?? ctx.last.bingo18?.draw_id;
-      setBingoId(nextB ? String(Math.max(1, nextB - 1)) : '');
+      const liveB = bingoSlotAt(now)?.expectedId;
+      const lastB = ctx.last.bingo18?.draw_id;
+      setBingoId(
+        liveB != null ? String(liveB) : lastB != null ? String(lastB) : '',
+      );
     }
 
     if (!dlg.open) {
@@ -956,23 +960,21 @@ export function TicketSheet({
               </p>
             )}
 
-          {activeGame === 'lotto535' &&
-            resolvedSlot &&
-            resolvedSlot.closeAt > now &&
-            target.kind !== 'edit' &&
-            !(target.kind === 'slot' && target.late) &&
-            lotto535EveningGuard(resolvedSlot, now, ctx.last.lotto535).phase ===
-              'before_13h' && (
+          {(() => {
+            const timingMsg =
+              resolvedSlot &&
+              resolvedSlot.closeAt > now &&
+              target.kind !== 'edit' &&
+              !(target.kind === 'slot' && target.late)
+                ? slotTimingNotice(activeGame, resolvedSlot, now)
+                : null;
+            return timingMsg ? (
               <p className="notice" role="status">
                 <Icon name="clock" />
-                <span>
-                  Lưu ý: Trước 13:00, Vietlott SMS / MoMo mặc định mở bán{' '}
-                  <b>kỳ 13:00 trưa nay</b> (tin nhắn 9969 <code>K1</code> cũng
-                  sẽ đặt vào kỳ 13:00). Nếu mua cho <b>kỳ 21:00</b>, hãy chọn
-                  đúng giờ quay 21:00 trong ứng dụng hoặc đợi sau 13:05.
-                </span>
+                <span>{timingMsg}</span>
               </p>
-            )}
+            ) : null;
+          })()}
 
           {resolvedSlot && target.kind === 'free' && (
             <p className="meta">
@@ -1209,12 +1211,13 @@ export function TicketSheet({
 
               {activeSinglePick &&
                 resolvedSlot &&
-                resolvedSlot.closeAt > now &&
                 target.kind !== 'edit' &&
-                !(
-                  activeGame === 'lotto535' &&
-                  lotto535EveningGuard(resolvedSlot, now, ctx.last.lotto535)
-                    .phase === 'before_13h'
+                !(target.kind === 'slot' && target.late) &&
+                canSendSms9969(
+                  activeGame,
+                  activeSinglePick,
+                  resolvedSlot,
+                  now,
                 ) && (
                   <p className="meta">
                     <a

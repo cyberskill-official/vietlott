@@ -41,7 +41,7 @@ import {
   suggestCustomPlan,
   suggestPlan,
 } from '@/lib/planner';
-import { GAMES, pad, vnDate, vnParts } from '@/lib/schedule';
+import { GAMES, minutesOf, pad, vnDate, vnParts } from '@/lib/schedule';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
 import { FreshnessBadge } from '../freshness';
 import { openAuth, useCtx } from '../hooks';
@@ -74,7 +74,7 @@ const STRATEGIES: { st: Strategy; name: string; text: string }[] = [
   {
     st: 'steady',
     name: 'Trúng nhỏ đều',
-    text: 'Chỉ Bingo18 và Max 3D: hay trúng giải nhỏ. Không mua Power, Mega.',
+    text: 'Bingo18, Max 3D (hay trúng giải nhỏ) và đón ngày Lotto 5/35 chia giải. Không mua Power, Mega.',
   },
   {
     st: 'jackpot',
@@ -818,17 +818,24 @@ export default function SettingsPage() {
         {PLAN_ORDER.map((g) => {
           const ps = d.plan[g] ?? { on: false, target: null };
           const n = sched.filter((x) => x.g === g).length;
+          const eligCount = freeMode
+            ? freeSlots(g, p.y, p.m, d.buyTime).length
+            : eligibleSlots(g, p.y, p.m, d.buyTime).length;
           const r = expectedReturn(g, cur);
           const filteredJackpot = freeMode ? smartFilter : floorNow > 0;
           const countLabel = !ps.on
             ? 'không chơi'
-            : n === 0 &&
-                filteredJackpot &&
-                (g === 'power655' || g === 'mega645')
-              ? 'chờ jackpot'
-              : n === 0 && filteredJackpot && g === 'lotto535'
-                ? 'chờ chia giải'
-                : `${n} vé`;
+            : !freeMode && eligCount === 0
+              ? g === 'lotto535'
+                ? 'trễ hạn 20:30'
+                : 'trễ hạn 17:45'
+              : n === 0 &&
+                  filteredJackpot &&
+                  (g === 'power655' || g === 'mega645')
+                ? 'chờ jackpot'
+                : n === 0 && filteredJackpot && g === 'lotto535'
+                  ? 'chờ chia giải'
+                  : `${n} vé`;
           return (
             <li
               key={g}
@@ -1021,6 +1028,18 @@ export default function SettingsPage() {
           </span>
         ))}
       </div>
+      {!freeMode && minutesOf(d.buyTime) > 17 * 60 + 43 && (
+        <p className="notice" role="status">
+          <Icon name="clock" />
+          <span>
+            Giờ mua <b>{d.buyTime}</b> muộn hơn hạn đóng sổ <b>17:45</b> của
+            Power 6/55, Mega 6/45 và dòng Max 3D (quay 18:00), nên kế hoạch
+            tháng chỉ lên lịch Bingo18 và Lotto 5/35 (21:00). Chọn{' '}
+            <b>Chiều (17:30)</b>, <b>Trưa (12:00)</b> hoặc chế độ{' '}
+            <b>Tự do theo trò</b> nếu muốn chơi các trò quay 18:00.
+          </span>
+        </p>
+      )}
     </>
   );
 

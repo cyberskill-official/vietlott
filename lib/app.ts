@@ -37,11 +37,13 @@ import { afterTax, type Prize, settle } from './prizes.ts';
 import {
   addDays,
   bingoSlotAt,
+  bingoSlotById,
   dataGameOf,
   expectedIdForSlot,
   GAME_ORDER,
   GAME_START_DATES,
   GAMES,
+  msFromVN,
   pad,
   type Slot,
   setBingoRefs,
@@ -733,22 +735,59 @@ export function todayRows(ctx: Ctx, now: number) {
       planFor(ctx),
       jk,
     );
+    if (g === 'bingo18') {
+      const plannedToday = all.some((s) => s.date === today && !s.released);
+      const boughtToday = ctx.tickets.find(
+        (t) => t.game === 'bingo18' && t.draw_date === today,
+      );
+      if (boughtToday) {
+        const drawAt = Date.parse(boughtToday.draw_at);
+        if (drawAt > now) {
+          const idNum =
+            boughtToday.draw_id ?? Number(baseSlotKey(boughtToday.draw_key));
+          const slot =
+            Number.isInteger(idNum) && idNum > 0
+              ? bingoSlotById(idNum)
+              : {
+                  game: 'bingo18' as const,
+                  date: boughtToday.draw_date,
+                  ti: 0,
+                  drawAt,
+                  closeAt: drawAt - GAMES.bingo18.cutoffMin * 60_000,
+                  key: baseSlotKey(boughtToday.draw_key),
+                  expectedId: boughtToday.draw_id,
+                  estimated: true,
+                };
+          const fp = vnParts(slot.drawAt);
+          rows.push(
+            rowOf(ctx, g, slot, jk, undefined, planFor(ctx)(fp.y, fp.m)),
+          );
+          continue;
+        }
+        const nextFuture = all.find((s) => s.date > today && s.closeAt > now);
+        if (nextFuture) {
+          const fp = vnParts(nextFuture.drawAt);
+          rows.push(
+            rowOf(ctx, g, nextFuture, jk, undefined, planFor(ctx)(fp.y, fp.m)),
+          );
+        }
+        continue;
+      }
+      if (plannedToday) {
+        const live = bingoSlotAt(now);
+        if (live) {
+          const fp = vnParts(live.drawAt);
+          rows.push(
+            rowOf(ctx, g, live, jk, undefined, planFor(ctx)(fp.y, fp.m)),
+          );
+          continue;
+        }
+      }
+    }
     // Keep a slot bought today on screen until its draw, so the purchase (and Hoàn tác before close) stays visible.
     const first = all.find(
       (s) => s.drawAt > now && (s.closeAt > now || ticketFor(ctx, g, s.key)),
     );
-    if (
-      g === 'bingo18' &&
-      (!first || first.date > today) &&
-      all.some((s) => s.date === today && !s.released) &&
-      !ctx.tickets.some((t) => t.game === 'bingo18' && t.draw_date === today)
-    ) {
-      const roll = bingoSlotAt(now);
-      if (roll) {
-        rows.push(rowOf(ctx, g, roll, jk));
-        continue;
-      }
-    }
     if (!first) continue;
     const fp = vnParts(first.drawAt);
     const ps = planFor(ctx)(fp.y, fp.m);
@@ -1232,7 +1271,9 @@ export function ledger(ctx: Ctx, now: number) {
         slot.released ||
         ticketsByKey.has(`${g}|${slot.key}`) ||
         boughtBaseKeys.has(`${g}|${slot.key}`) ||
-        (g === 'bingo18' && bingoDates.has(slot.date))
+        (g === 'bingo18' &&
+          (bingoDates.has(slot.date) ||
+            (slot.date === vnDate(now) && bingoSlotAt(now) != null)))
       )
         continue;
       if (g !== 'bingo18')
@@ -1971,13 +2012,21 @@ function parseBingoPick(raw: string): Pick | null {
   )
     return { bet: { type: 'triple_any' } };
   if (
-    /^\s*(?:cược\s*)?(?:nh[ỏo]|x[ỉi]u)(?:\s*\(?3\s*[-–]\s*9\)?)?\s*$/i.test(s)
+    /^\s*(?:cược\s*)?(?:nh[ỏo]|nho|x[ỉi]u|xiu)(?:\s*\(?3\s*[-–]\s*9\)?)?\s*$/i.test(
+      s,
+    )
   )
     return { bet: { type: 'size', size: 'small' } };
-  if (/^\s*(?:cược\s*)?(?:h[òo]a|hoà)(?:\s*\(?10\s*[-–]\s*11\)?)?\s*$/i.test(s))
+  if (
+    /^\s*(?:cược\s*)?(?:h[òo]a|hoà|hoa)(?:\s*\(?10\s*[-–]\s*11\)?)?\s*$/i.test(
+      s,
+    )
+  )
     return { bet: { type: 'size', size: 'draw' } };
   if (
-    /^\s*(?:cược\s*)?(?:l[ớo]n|t[àa]i)(?:\s*\(?12\s*[-–]\s*18\)?)?\s*$/i.test(s)
+    /^\s*(?:cược\s*)?(?:l[ớo]n|lon|t[àa]i|tai)(?:\s*\(?12\s*[-–]\s*18\)?)?\s*$/i.test(
+      s,
+    )
   )
     return { bet: { type: 'size', size: 'big' } };
   const dCode = s.match(/^\s*d0?([1-6])\s*$/i);
@@ -2123,7 +2172,8 @@ export function parseSmsDate(
   const ti = tiMatch ? (tiMatch[1] === '13' ? 0 : 1) : undefined;
   return { date: `${y}-${pad(mo)}-${pad(d)}`, ...(ti != null ? { ti } : {}) };
 }
-/** Build the official 9969 direct SMS command body for a Vietlott ticket (for Hạn mức dự thưởng / default Vietlott SMS payment). */
+/** Build the official 9969 direct SMS command body for a Vietlott ticket (for Hạn mức dự thưởng / default Vietlott SMS payment).
+ *  Returns '' if a custom bet type (e.g. Bingo18 table bets other than D01–D06) has no verified plain-text 9969 code. */
 export function buildSms9969Body(
   game: GameCode,
   pick: Pick,
@@ -2149,9 +2199,8 @@ export function buildSms9969Body(
     return `3DP K1 S ${pick.a} ${pick.b} T ${amount}`;
   }
   if (game === 'bingo18' && 'bet' in pick) {
-    const betCode =
-      pick.bet.type === 'one' ? `D${pad(pick.bet.num)}` : pickToInputText(pick);
-    return `BINGO18 S ${betCode} T ${amount}`;
+    if (pick.bet.type !== 'one') return '';
+    return `BINGO18 S D${pad(pick.bet.num)} T ${amount}`;
   }
   return '';
 }
@@ -2703,6 +2752,70 @@ export function lotto535EveningGuard(
     middayCloseAt: midday.closeAt,
     middayDrawAt: midday.drawAt,
   };
+}
+
+/** Earliest scheduled draw of a non-Bingo game that has not drawn yet (drawAt > now).
+ *  This is the exact draw targeted by `K1` in Vietlott SMS / MoMo / 9969 once any prior draw has completed. */
+export function activeOpenSlot(
+  game: Exclude<GameCode, 'bingo18'>,
+  now: number,
+): Slot | null {
+  const today = vnDate(now);
+  const slots = slotsBetween(game, addDays(today, -1), addDays(today, 7));
+  return slots.find((s) => s.drawAt > now) ?? null;
+}
+
+/** True only when direct 9969 SMS (`K1` / `BINGO18`) has a verified syntax for `pick` AND will buy `slot` (never an earlier open draw). */
+export function canSendSms9969(
+  game: GameCode,
+  pick: Pick,
+  slot: Slot,
+  now: number,
+): boolean {
+  if (now >= slot.closeAt) return false;
+  if (!buildSms9969Body(game, pick)) return false;
+  if (game === 'bingo18') {
+    if (now < msFromVN(slot.date, 6, 0)) return false;
+    const live = bingoSlotAt(now);
+    return live != null && live.expectedId === slot.expectedId;
+  }
+  const active = activeOpenSlot(game, now);
+  return active != null && active.date === slot.date && active.ti === slot.ti;
+}
+
+/** Concise guardrail notice when `slot` is open in the UI while Vietlott SMS / MoMo defaults to an earlier open draw or has not opened Bingo18 yet. */
+export function slotTimingNotice(
+  game: GameCode,
+  slot: Slot,
+  now: number,
+): string | null {
+  if (now >= slot.closeAt) return null;
+  const today = vnDate(now);
+  if (game === 'bingo18') {
+    if (slot.date > today) {
+      return 'Bingo18 chỉ mở bán từng kỳ 6 phút trong ngày (06:00–21:53) — không thể đặt trước sang ngày hôm sau.';
+    }
+    if (now < msFromVN(slot.date, 6, 0)) {
+      return 'Bingo18 mở bán từ 06:00 đến 21:53 hàng ngày — vui lòng đặt vé từ 06:00 sáng.';
+    }
+    return null;
+  }
+  const active = activeOpenSlot(game, now);
+  if (!active || (active.date === slot.date && active.ti === slot.ti)) {
+    return null;
+  }
+  if (slot.date === active.date) {
+    if (now < active.closeAt) {
+      return 'Trước 12:30, ứng dụng Vietlott SMS / MoMo mặc định mở bán kỳ 13:00 trưa nay (tin nhắn 9969 K1 cũng đặt vào kỳ 13:00). Nếu mua cho kỳ 21:00, hãy kiểm tra chọn đúng giờ quay 21:00 hoặc đợi sau 13:05.';
+    }
+    return 'Kỳ 13:00 trưa nay vừa đóng sổ và đang chờ quay thưởng — hãy đợi sau 13:05 để hệ thống mở bán kỳ 21:00 tối nay.';
+  }
+  const activeDay =
+    active.date === today
+      ? 'hôm nay'
+      : `ngày ${active.date.split('-').reverse().slice(0, 2).join('/')}`;
+  const targetDay = slot.date.split('-').reverse().slice(0, 2).join('/');
+  return `Hiện tại ứng dụng mặc định mở bán kỳ ${fmtTime(active.drawAt)} ${activeDay} (tin nhắn 9969 K1 sẽ đặt vào kỳ đó) — nếu mua trước cho kỳ ${fmtTime(slot.drawAt)} ngày ${targetDay}, hãy chọn đúng kỳ quay trên vé.`;
 }
 
 export function howToSteps({

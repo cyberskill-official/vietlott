@@ -3318,3 +3318,219 @@ test('Real MoMo/9969 SMS parsing, iOS vs Android sms:9969 URIs, and Lotto 5/35 1
     'ready',
   );
 });
+
+test('Cross-game audit: live 6-min Bingo18 draw in todayRows/ledger, custom Bingo18 SMS safety, and K1 active-draw guardrails across all games', async () => {
+  const {
+    activeOpenSlot,
+    buildSms9969Body,
+    canSendSms9969,
+    parsePick,
+    slotTimingNotice,
+  } = await import('./app.ts');
+  const { bingoSlotAt, bingoSlotById, slotOf } = await import('./schedule.ts');
+
+  // 1. At 10:00 AM VN (before buyTime 17:30), todayRows offers the LIVE 6-minute Bingo18 draw (10:06, #195779), NOT 17:36 (#195854)
+  const now1000 = msFromVN('2026-11-12', 10, 0);
+  const live1000 = bingoSlotAt(now1000)!;
+  assert.equal(live1000.expectedId, 195779);
+  const rowsMorning = todayRows({ ...base, tickets: [] } as any, now1000);
+  const bingoMorning = rowsMorning.find((r) => r.game === 'bingo18')!;
+  assert.equal(bingoMorning.slot.expectedId, 195779);
+  assert.equal(bingoMorning.slot.drawAt, msFromVN('2026-11-12', 10, 6));
+  assert.equal(bingoMorning.slot.closeAt, msFromVN('2026-11-12', 10, 5));
+
+  // Once #195779 is bought at 10:00 AM, it stays visible as bought until 10:06, then advances to tomorrow at 14:00 without asking twice
+  const t1006 = {
+    id: 'b_195779',
+    game: 'bingo18' as const,
+    draw_key: '195779',
+    draw_date: '2026-11-12',
+    draw_ti: 0,
+    draw_id: 195779,
+    draw_at: new Date(live1000.drawAt).toISOString(),
+    pick: { bet: { type: 'one' as const, num: 4 } },
+    method: 'Gợi ý của hệ thống',
+    stake: 10_000,
+    fee: 300,
+    confirmed_at: new Date(now1000).toISOString(),
+    actual_won: null,
+  };
+  const rowsAt1002 = todayRows(
+    { ...base, tickets: [t1006] } as any,
+    msFromVN('2026-11-12', 10, 2),
+  );
+  const bingo1002 = rowsAt1002.find((r) => r.game === 'bingo18')!;
+  assert.equal(bingo1002.ticket?.id, 'b_195779');
+  assert.equal(bingo1002.slot.expectedId, 195779);
+
+  const rowsAt1400 = todayRows(
+    { ...base, tickets: [t1006] } as any,
+    msFromVN('2026-11-12', 14, 0),
+  );
+  const bingo1400 = rowsAt1400.find((r) => r.game === 'bingo18')!;
+  assert.equal(bingo1400.slot.date, '2026-11-13');
+  assert.equal(bingo1400.ticket, null);
+
+  // ledger() does not mark unbought Bingo18 skipped at 19:00 while live draws are still open (until 21:53), only after 21:53
+  const ctxStartToday = {
+    ...base,
+    settings: { ...base.settings, startDate: '2026-11-12' },
+    tickets: [],
+  } as any;
+  const led1900 = ledger(ctxStartToday, msFromVN('2026-11-12', 19, 0));
+  assert.equal(
+    led1900.rows.some(
+      (r) =>
+        r.kind === 'skipped' &&
+        r.game === 'bingo18' &&
+        r.slot.date === '2026-11-12',
+    ),
+    false,
+  );
+  const led2200 = ledger(ctxStartToday, msFromVN('2026-11-12', 22, 0));
+  assert.equal(
+    led2200.rows.some(
+      (r) =>
+        r.kind === 'skipped' &&
+        r.game === 'bingo18' &&
+        r.slot.date === '2026-11-12',
+    ),
+    true,
+  );
+
+  // 2. Bingo18 custom bets return '' for 9969 SMS body (never Vietnamese UI prose) and parse ASCII LON/HOA/NHO
+  assert.equal(
+    buildSms9969Body('bingo18', { bet: { type: 'size', size: 'big' } }),
+    '',
+  );
+  assert.equal(
+    buildSms9969Body('bingo18', { bet: { type: 'sum', total: 10 } }),
+    '',
+  );
+  assert.equal(
+    buildSms9969Body('bingo18', { bet: { type: 'triple_any' } }),
+    '',
+  );
+  assert.deepEqual(parsePick('bingo18', 'LON'), {
+    bet: { type: 'size', size: 'big' },
+  });
+  assert.deepEqual(parsePick('bingo18', 'HOA'), {
+    bet: { type: 'size', size: 'draw' },
+  });
+  assert.deepEqual(parsePick('bingo18', 'NHO'), {
+    bet: { type: 'size', size: 'small' },
+  });
+
+  // 3. Cross-game K1 guardrails (Power 6/55, Max 3D, Lotto 5/35, Bingo18)
+  const pPick = { nums: [1, 9, 18, 24, 39, 52] };
+  const tuePower = slotOf('power655', '2026-11-10', 0);
+  const thuPower = slotOf('power655', '2026-11-12', 0);
+  const tue1000 = msFromVN('2026-11-10', 10, 0);
+  const tue1805 = msFromVN('2026-11-10', 18, 5);
+
+  assert.equal(activeOpenSlot('power655', tue1000)?.date, '2026-11-10');
+  assert.equal(canSendSms9969('power655', pPick, tuePower, tue1000), true);
+  assert.equal(slotTimingNotice('power655', tuePower, tue1000), null);
+  assert.equal(canSendSms9969('power655', pPick, thuPower, tue1000), false);
+  assert.match(
+    slotTimingNotice('power655', thuPower, tue1000) ?? '',
+    /18:00 hôm nay/,
+  );
+  assert.equal(canSendSms9969('power655', pPick, thuPower, tue1805), true);
+  assert.equal(slotTimingNotice('power655', thuPower, tue1805), null);
+
+  // Max 3D between 17:45 cutoff and 18:00 draw on Wednesday still blocks Friday K1 SMS
+  const fri3d = slotOf('max3d', '2026-11-13', 0);
+  assert.equal(
+    canSendSms9969(
+      'max3d',
+      { num: '890' },
+      fri3d,
+      msFromVN('2026-11-11', 17, 50),
+    ),
+    false,
+  );
+  assert.equal(
+    canSendSms9969(
+      'max3d',
+      { num: '890' },
+      fri3d,
+      msFromVN('2026-11-11', 18, 5),
+    ),
+    true,
+  );
+
+  // Lotto 5/35 tomorrow 13:00 viewed at 14:00 today is blocked because K1 buys tonight's 21:00 draw
+  const lottoPick = { nums: [3, 21, 27, 29, 30], special: 8 };
+  const tomMiddayLotto = slotOf('lotto535', '2026-11-13', 0);
+  assert.equal(
+    canSendSms9969(
+      'lotto535',
+      lottoPick,
+      tomMiddayLotto,
+      msFromVN('2026-11-12', 14, 0),
+    ),
+    false,
+  );
+  assert.match(
+    slotTimingNotice(
+      'lotto535',
+      tomMiddayLotto,
+      msFromVN('2026-11-12', 14, 0),
+    ) ?? '',
+    /21:00 hôm nay/,
+  );
+  assert.equal(
+    canSendSms9969(
+      'lotto535',
+      lottoPick,
+      tomMiddayLotto,
+      msFromVN('2026-11-12', 21, 5),
+    ),
+    true,
+  );
+
+  // Bingo18 pre-06:00 and future-day guardrails
+  const firstToday = bingoSlotById(195739); // 2026-11-12 06:06
+  assert.equal(
+    canSendSms9969(
+      'bingo18',
+      { bet: { type: 'one', num: 4 } },
+      firstToday,
+      msFromVN('2026-11-12', 5, 30),
+    ),
+    false,
+  );
+  assert.match(
+    slotTimingNotice('bingo18', firstToday, msFromVN('2026-11-12', 5, 30)) ??
+      '',
+    /06:00 đến 21:53/,
+  );
+  assert.equal(
+    canSendSms9969(
+      'bingo18',
+      { bet: { type: 'one', num: 4 } },
+      live1000,
+      now1000,
+    ),
+    true,
+  );
+  assert.equal(
+    canSendSms9969(
+      'bingo18',
+      { bet: { type: 'size', size: 'big' } },
+      live1000,
+      now1000,
+    ),
+    false,
+  );
+  assert.equal(
+    canSendSms9969(
+      'bingo18',
+      { bet: { type: 'one', num: 4 } },
+      bingo1400.slot,
+      msFromVN('2026-11-12', 14, 0),
+    ),
+    false,
+  );
+});
