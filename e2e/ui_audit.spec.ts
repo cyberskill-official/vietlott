@@ -210,8 +210,12 @@ async function auditDomAndIcons(page: Page, label: string) {
   ).toEqual([]);
 }
 
-async function installSignedInMocks(page: Page, signedIn = true) {
-  const fixedNowIso = '2026-11-12T10:00:00+07:00'; // Thursday 10:00 VN
+async function installSignedInMocks(
+  page: Page,
+  signedIn = true,
+  opts?: { nowIso?: string; extraSettlements?: Record<string, unknown>[] },
+) {
+  const fixedNowIso = opts?.nowIso ?? '2026-11-12T10:00:00+07:00'; // Thursday 10:00 VN
   const fixedNowMs = Date.parse(fixedNowIso);
   const freshIso = new Date(fixedNowMs - 15 * 60_000).toISOString();
 
@@ -359,6 +363,7 @@ async function installSignedInMocks(page: Page, signedIn = true) {
       prize_rule: 100_000,
       prize_after_tax: 100_000,
     },
+    ...(opts?.extraSettlements ?? []),
   ];
 
   const mockDrawsByGame: Record<string, Record<string, unknown>[]> = {
@@ -870,6 +875,120 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       page,
       `Guest /ket-qua Dò vé (${testInfo.project.name})`,
     );
+
+    expect(errs).toEqual([]);
+  });
+
+  test('Post-draw Chia giải settlement on Hôm nay, SMS wrong-draw 1-tap switch, and Bingo18 dual-draw handoff banner', async ({
+    page,
+  }, testInfo) => {
+    const errs: string[] = [];
+    page.on('pageerror', (x) => errs.push(x.message));
+
+    await installSignedInMocks(page, true, {
+      nowIso: '2026-11-12T23:55:00+07:00',
+      extraSettlements: [
+        {
+          ticket_id: 'lotto535_2026-11-12T21_usr_ui_audit',
+          status: 'settled',
+          prize_label: 'Giải Năm',
+          prize_rule: 30_000,
+          prize_after_tax: 30_000,
+        },
+        {
+          ticket_id: 'lotto535_2026-11-12T21#2_usr_ui_audit',
+          status: 'settled',
+          prize_label: 'Không trúng',
+          prize_rule: 0,
+          prize_after_tax: 0,
+        },
+        {
+          ticket_id: 'lotto535_2026-11-12T21#3_usr_ui_audit',
+          status: 'settled',
+          prize_label: 'Không trúng',
+          prize_rule: 0,
+          prize_after_tax: 0,
+        },
+      ],
+    });
+
+    // Inject a Bingo18 pending handoff from 5 minutes earlier (#195895, 21:42) to verify cross-boundary dual-draw confirmation banner
+    await page.addInitScript(() => {
+      window.sessionStorage.setItem(
+        'vf-pending-handoff',
+        JSON.stringify({
+          game: 'bingo18',
+          slotKey: '195895',
+          pickLabel: '1 số trùng · 4',
+          appName: 'MoMo',
+          at: Date.parse('2026-11-12T23:50:00+07:00'),
+          expectedId: 195895,
+          drawAt: Date.parse('2026-11-12T21:42:00+07:00'),
+          pick: { bet: { type: 'one', num: 4 } },
+          method: 'Tối ưu hoàn trả',
+        }),
+      );
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Hôm nay',
+      { timeout: 15_000 },
+    );
+
+    // 1. Verify Chia giải summary row on Hôm nay shows draw ID #01004, Giải Năm (+30.000 đ), and link to /so-ve
+    const splitDayRow = page
+      .locator('.dayrow[data-game="lotto535"]')
+      .filter({ hasText: 'Chia giải:' });
+    await expect(splitDayRow).toBeVisible();
+    await expect(splitDayRow).toContainText('21:00, kỳ #01004');
+    await expect(splitDayRow).toContainText('Trúng 1/3 vé · Giải Năm');
+    await expect(splitDayRow).toContainText('+30.000');
+    await expect(
+      splitDayRow.getByRole('link', { name: /Xem vé trúng/i }),
+    ).toBeVisible();
+
+    // 2. Verify Bingo18 dual-draw post-handoff banner offers both #195895 (21:42) and #195896 (21:48)
+    const handoffBanner = page.locator('.handoff-banner');
+    await expect(handoffBanner).toBeVisible();
+    await expect(handoffBanner).toContainText('Đã mua kỳ #195895 (21:42)');
+    await expect(handoffBanner).toContainText('Lệch sang kỳ #195896 (21:48)');
+
+    await auditDomAndIcons(
+      page,
+      `Post-draw Chia giải win + Bingo18 handoff (${testInfo.project.name})`,
+    );
+
+    // 3. Click "Mã kỳ khác / Dán SMS" on handoff banner -> opens slot-mode TicketSheet with SMS box open -> paste #01003 SMS -> verify 1-tap switch
+    await handoffBanner
+      .getByRole('button', { name: /Mã kỳ khác \/ Dán SMS/i })
+      .click();
+    const sheetDlg = page.locator('dialog[open]');
+    await expect(sheetDlg).toBeVisible();
+    await expect(sheetDlg).toContainText('kỳ #195895');
+
+    const smsBox = sheetDlg.locator('textarea.ticket-sheet__sms');
+    await expect(smsBox).toBeVisible();
+    await smsBox.fill(
+      'Vietlott SMS: LOTTO 5/35 Ky #01003 Ngay 12/11/2026 13:00 A: 02 08 12 19 31 + 05',
+    );
+    await expect(sheetDlg).toContainText(
+      'Tin nhắn SMS là của Lotto 5/35 kỳ #01003 · 13:00',
+    );
+    await auditDomAndIcons(
+      page,
+      `TicketSheet SMS wrong-draw alert (${testInfo.project.name})`,
+    );
+
+    await sheetDlg
+      .getByRole('button', {
+        name: /Chuyển sang lưu đúng Lotto 5\/35 kỳ #01003/i,
+      })
+      .click();
+    await expect(sheetDlg).toContainText('13:00');
+    await expect(sheetDlg).toContainText('kỳ #01003');
+    await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
+    await expect(sheetDlg).toHaveCount(0);
 
     expect(errs).toEqual([]);
   });

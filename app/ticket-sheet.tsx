@@ -1,11 +1,13 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BINGO_SAFE_LEAD_MS,
   baseSlotKey,
   buy,
   buyMany,
   type Ctx,
   copyText,
+  detectSmsSlotMismatch,
   fmtId,
   fmtMoney,
   fmtTime,
@@ -46,6 +48,7 @@ import {
   dataGameOf,
   expectedIdForSlot,
   GAMES,
+  type Slot,
   slotOf,
   vnDate,
   weekday,
@@ -73,6 +76,7 @@ export type TicketSheetTarget =
       kind: 'slot';
       row: Row;
       late?: boolean;
+      openSms?: boolean;
       primary?: boolean;
       disabled?: boolean;
       initialPick?: Pick;
@@ -137,6 +141,10 @@ export function TicketSheet({
   const [drawDate, setDrawDate] = useState(today);
   const [ti, setTi] = useState(1);
   const [bingoId, setBingoId] = useState('');
+  const [slotOverride, setSlotOverride] = useState<{
+    game: GameCode;
+    slot: Slot;
+  } | null>(null);
   const [smsText, setSmsText] = useState('');
   const [multiPicks, setMultiPicks] = useState<Pick[] | null>(null);
   const [checkedCands, setCheckedCands] = useState<number[]>([]);
@@ -163,6 +171,7 @@ export function TicketSheet({
     const active = document.activeElement as HTMLElement | null;
     triggerRef.current = active && active !== document.body ? active : null;
 
+    setSlotOverride(null);
     setSmsText('');
     setMultiPicks(null);
     setCheckedCands([]);
@@ -235,7 +244,9 @@ export function TicketSheet({
       setGame(defG);
       setDrawDate(today);
       setTi(1);
-      const liveB = bingoSlotAt(now)?.expectedId;
+      const liveB =
+        bingoSlotAt(now, BINGO_SAFE_LEAD_MS)?.expectedId ??
+        bingoSlotAt(now)?.expectedId;
       const lastB = ctx.last.bingo18?.draw_id;
       setBingoId(
         liveB != null ? String(liveB) : lastB != null ? String(lastB) : '',
@@ -259,8 +270,9 @@ export function TicketSheet({
     }, 0);
   }
 
-  const activeGame =
-    target?.kind === 'slot'
+  const activeGame = slotOverride
+    ? slotOverride.game
+    : target?.kind === 'slot'
       ? target.row.game
       : target?.kind === 'edit'
         ? target.ticket.game
@@ -276,6 +288,7 @@ export function TicketSheet({
 
   const resolvedSlot = useMemo(() => {
     if (!target) return null;
+    if (slotOverride) return slotOverride.slot;
     if (target.kind === 'slot') {
       const baseSlot = target.row.slot;
       if (target.row.game === 'bingo18') {
@@ -310,16 +323,31 @@ export function TicketSheet({
       last ? { id: last.draw_id, date: last.draw_date } : null,
     );
     return s;
-  }, [target, activeGame, bingoId, drawDate, ti, ctx.last]);
+  }, [target, slotOverride, activeGame, bingoId, drawDate, ti, ctx.last]);
+
+  const smsMismatch = useMemo(
+    () =>
+      target && target.kind !== 'free' && smsText.trim()
+        ? detectSmsSlotMismatch(smsText, activeGame, resolvedSlot, ctx.last)
+        : null,
+    [target, smsText, activeGame, resolvedSlot, ctx.last],
+  );
 
   const suggested = useMemo(() => {
     if (!target || target.kind === 'edit') return null;
-    if (target.kind === 'slot')
+    if (target.kind === 'slot' && !slotOverride)
       return { pick: target.row.pick, method: target.row.method };
     if (!resolvedSlot) return null;
     const p = pickFor(activeGame, resolvedSlot, ctx.settings, ctx.signal);
     return { pick: p.pick, method: 'Ngẫu nhiên' };
-  }, [target, activeGame, resolvedSlot, ctx.settings, ctx.signal]);
+  }, [
+    target,
+    slotOverride,
+    activeGame,
+    resolvedSlot,
+    ctx.settings,
+    ctx.signal,
+  ]);
 
   const ym = (resolvedSlot?.date ?? today).slice(0, 7);
   const remaining = remainingBudget(ctx, ym);
@@ -381,15 +409,55 @@ export function TicketSheet({
         setDrawDate(smsDate.date);
         if (effG === 'lotto535' && smsDate.ti != null) setTi(smsDate.ti);
       }
-    }
-    const smsDraw = parseSmsDrawId(raw);
-    if (smsDraw && (target?.kind === 'free' || effG === 'bingo18')) {
-      void syncDrawFromSmsId(effG, smsDraw);
+      const smsDraw = parseSmsDrawId(raw);
+      if (smsDraw) {
+        void syncDrawFromSmsId(effG, smsDraw);
+      }
     }
   }
 
+  function applySmsSlotSwitch() {
+    if (!smsMismatch || !target) return;
+    if (target.kind === 'edit') {
+      if (smsMismatch.game === activeGame) {
+        if (activeGame === 'bingo18' && smsMismatch.slot.expectedId != null) {
+          setBingoId(String(smsMismatch.slot.expectedId));
+        } else {
+          setDrawDate(smsMismatch.slot.date);
+          setTi(smsMismatch.slot.ti);
+        }
+      } else {
+        setSlotOverride({
+          game: smsMismatch.game,
+          slot: smsMismatch.slot,
+        });
+      }
+    } else {
+      setSlotOverride({
+        game: smsMismatch.game,
+        slot: smsMismatch.slot,
+      });
+      if (
+        smsMismatch.game === 'bingo18' &&
+        smsMismatch.slot.expectedId != null
+      ) {
+        setBingoId(String(smsMismatch.slot.expectedId));
+      }
+    }
+    if (smsText.trim()) {
+      const parsedMany = parsePicks(smsMismatch.game, smsText);
+      if (parsedMany && parsedMany.length > 0) {
+        setOwn(pickToInputText(parsedMany[0]));
+        setMultiPicks(
+          parsedMany.length > 1 && target.kind !== 'edit' ? parsedMany : null,
+        );
+      }
+    }
+    setBad('');
+  }
+
   const slotCandidates =
-    target?.kind === 'slot' && !target.late
+    target?.kind === 'slot' && !target.late && !slotOverride
       ? (target.row.candidates ?? [])
       : [];
 
@@ -452,6 +520,12 @@ export function TicketSheet({
       if (smsG && target?.kind === 'free' && smsG !== game) {
         setGame(smsG);
       }
+      if (
+        target?.kind !== 'free' &&
+        (parseSmsGame(raw) || parseSmsDrawId(raw) != null || parseSmsDate(raw))
+      ) {
+        setSmsText(raw);
+      }
       applySmsMetadata(raw, effG);
       const parsedMany = parsePicks(effG, raw);
       if (parsedMany && parsedMany.length > 0) {
@@ -479,7 +553,8 @@ export function TicketSheet({
       setGame(smsG);
     }
     applySmsMetadata(raw, effG);
-    const parsedMany = parsePicks(effG, raw);
+    const parsedMany =
+      parsePicks(effG, raw) ?? (smsG ? parsePicks(smsG, raw) : null);
     if (parsedMany && parsedMany.length > 0) {
       setOwn(pickToInputText(parsedMany[0]));
       setMultiPicks(
@@ -649,7 +724,12 @@ export function TicketSheet({
 
     setBad('');
 
-    if (target.kind === 'slot' && act && picksToSave.length === 1) {
+    if (
+      target.kind === 'slot' &&
+      !slotOverride &&
+      act &&
+      picksToSave.length === 1
+    ) {
       const item = picksToSave[0];
       const targetSlot = { ...resolvedSlot, key: item.key };
       const slotId = `${activeGame}_${resolvedSlot.key}`;
@@ -848,6 +928,15 @@ export function TicketSheet({
               <span className="game" data-game={activeGame}>
                 {GAMES[activeGame].name}
               </span>
+              {resolvedSlot && (
+                <span className="meta num">
+                  quay {fmtTime(resolvedSlot.drawAt)} ngày{' '}
+                  {resolvedSlot.date.split('-').reverse().join('/')}
+                  {resolvedSlot.expectedId != null
+                    ? `, kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}`
+                    : ''}
+                </span>
+              )}
               <div
                 className="ticket-sheet__row"
                 style={{ marginTop: 'var(--space-2xs)' }}
@@ -920,6 +1009,14 @@ export function TicketSheet({
                     : ''}
                 </span>
               )}
+              {slotOverride && (
+                <span
+                  className="tag ok"
+                  style={{ marginTop: 'var(--space-2xs)' }}
+                >
+                  Đã chuyển sang lưu đúng kỳ trên SMS
+                </span>
+              )}
               {activeGame === 'bingo18' && (
                 <label
                   className="field"
@@ -941,10 +1038,48 @@ export function TicketSheet({
                   />
                 </label>
               )}
+              <details
+                className="more"
+                open={Boolean(target.late || target.openSms || smsText)}
+                style={{ marginTop: 'var(--space-2xs)' }}
+              >
+                <summary>
+                  Dán SMS Vietlott đã mua để tự điền số & kiểm tra kỳ
+                </summary>
+                <textarea
+                  className="input num ticket-sheet__sms"
+                  rows={2}
+                  value={smsText}
+                  placeholder="Dán tin nhắn SMS (9969 / MoMo) để tự điền bộ số và kiểm tra đúng kỳ quay…"
+                  onChange={(e) => handleSmsPasteBox(e.target.value)}
+                />
+              </details>
             </div>
           )}
 
+          {smsMismatch && (
+            <p className="notice is-error" role="alert">
+              <Icon name="alert" />
+              <span>
+                <b>Khác kỳ quay!</b> Tin nhắn SMS là của{' '}
+                <b>{smsMismatch.label}</b>, khác với kỳ đang chọn
+                {resolvedSlot
+                  ? ` (${GAMES[activeGame].name}${resolvedSlot.expectedId != null ? ` kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}` : ''} · ${fmtTime(resolvedSlot.drawAt)} ngày ${resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')})`
+                  : ''}
+                .{' '}
+                <button
+                  className="linkish"
+                  type="button"
+                  onClick={applySmsSlotSwitch}
+                >
+                  Chuyển sang lưu đúng {smsMismatch.label} →
+                </button>
+              </span>
+            </p>
+          )}
+
           {target.kind === 'slot' &&
+            !slotOverride &&
             target.row.slot.released &&
             !target.late && (
               <p className="notice" role="status">
