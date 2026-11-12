@@ -2673,9 +2673,22 @@ test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0
     'power655',
     { nums: [5, 14, 27, 28, 33, 36] },
     10_000,
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8)',
   );
   assert.ok(href.startsWith('sms:9969?body='));
-  assert.ok(decodeURIComponent(href).includes('P655 K1 S 05 14 27 28 33 36'));
+  assert.ok(decodeURIComponent(href).includes('655 K1 S 05 14 27 28 33 36'));
+
+  const iosHref = buildSms9969Href(
+    'max3dpro',
+    { a: '480', b: '229' },
+    10_000,
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)',
+  );
+  assert.ok(iosHref.startsWith('sms:9969&body='));
+  assert.equal(
+    decodeURIComponent(iosHref.replace('sms:9969&body=', '')),
+    '3DP K1 S 480 229 T 10000',
+  );
 
   assert.equal(baseSlotKey('2026-11-10#2'), '2026-11-10');
   const existing = [
@@ -3184,4 +3197,124 @@ test('CI RLS & UI SVG sizing contracts: policy_test.sql, rls.yml, icons.tsx, and
   assert.match(cssSrc, /\.split__group li svg\s*\{\s*width:\s*16px/);
   assert.match(cssSrc, /\.claim h2 svg\s*\{\s*width:\s*20px/);
   assert.match(cssSrc, /\.back-link svg\s*\{\s*width:\s*16px/);
+  assert.match(
+    cssSrc,
+    /\.modal\.ticket-sheet[\s\S]*?background:\s*var\(--color-card\)/,
+  );
+});
+
+test('Real MoMo/9969 SMS parsing, iOS vs Android sms:9969 URIs, and Lotto 5/35 13:00 vs 21:00 guardrails', async () => {
+  const {
+    parseSmsGame,
+    parseSmsStake,
+    parsePicks,
+    buildSms9969Body,
+    buildSms9969Href,
+    lotto535EveningGuard,
+  } = await import('./app.ts');
+  const { slotOf } = await import('./schedule.ts');
+
+  // 1. All 4 real outgoing MoMo -> 9969 SMS messages reported by user
+  const s1 = 'MOMO BINGO18 S D04 T 10000 MVHZZc';
+  assert.equal(parseSmsGame(s1), 'bingo18');
+  assert.equal(parseSmsStake(s1), 10_000);
+  assert.deepEqual(parsePicks('bingo18', s1), [
+    { bet: { type: 'one', num: 4 } },
+  ]);
+
+  const s2 = 'MOMO 3D K1 S 890 T 10000 M0c5Rs';
+  assert.equal(parseSmsGame(s2), 'max3d');
+  assert.equal(parseSmsStake(s2), 10_000);
+  assert.deepEqual(parsePicks('max3d', s2), [{ num: '890' }]);
+
+  const s3 = 'MOMO 3DC K1 S 024 872 T 10000 MUPmb4';
+  assert.equal(parseSmsGame(s3), 'max3dplus');
+  assert.equal(parseSmsStake(s3), 10_000);
+  assert.deepEqual(parsePicks('max3dplus', s3), [{ a: '024', b: '872' }]);
+
+  const s4 = 'MOMO 3DP K1 S 480 229 T 10000 MqGy6e';
+  assert.equal(parseSmsGame(s4), 'max3dpro');
+  assert.equal(parseSmsStake(s4), 10_000);
+  assert.deepEqual(parsePicks('max3dpro', s4), [{ a: '480', b: '229' }]);
+
+  // Multi-S outgoing SMS and MoMo matrix SMS with mixed letter+digit token
+  const s5 = 'MOMO 655 K1 S 05 14 27 28 33 36 S 01 09 18 24 39 52 M0c5Rs';
+  assert.equal(parseSmsGame(s5), 'power655');
+  assert.deepEqual(parsePicks('power655', s5), [
+    { nums: [5, 14, 27, 28, 33, 36] },
+    { nums: [1, 9, 18, 24, 39, 52] },
+  ]);
+
+  const s6 = '535 K1 S 03 21 27 29 30 08';
+  assert.equal(parseSmsGame(s6), 'lotto535');
+  assert.deepEqual(parsePicks('lotto535', s6), [
+    { nums: [3, 21, 27, 29, 30], special: 8 },
+  ]);
+
+  // Ensure Bingo18 Vietnamese phrases starting with B or C are never corrupted by A-F prefix stripping
+  assert.deepEqual(parsePicks('bingo18', 'Ba số bất kỳ ; Cộng tổng 10'), [
+    { bet: { type: 'triple_any' } },
+    { bet: { type: 'sum', total: 10 } },
+  ]);
+
+  // 2. Official 9969 SMS bodies and iOS (&body=) vs Android (?body=) URI formatting
+  assert.equal(
+    buildSms9969Body('bingo18', { bet: { type: 'one', num: 4 } }, 10_000),
+    'BINGO18 S D04 T 10000',
+  );
+  assert.equal(
+    buildSms9969Body('max3d', { num: '890' }, 20_000),
+    '3D K1 S 890 T 20000',
+  );
+  assert.equal(
+    buildSms9969Body('max3dplus', { a: '024', b: '872' }, 10_000),
+    '3DC K1 S 024 872 T 10000',
+  );
+  assert.ok(
+    buildSms9969Href(
+      'bingo18',
+      { bet: { type: 'one', num: 4 } },
+      10_000,
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+    ).startsWith('sms:9969&body='),
+  );
+  assert.ok(
+    buildSms9969Href(
+      'bingo18',
+      { bet: { type: 'one', num: 4 } },
+      10_000,
+      'Mozilla/5.0 (Linux; Android 15)',
+    ).startsWith('sms:9969?body='),
+  );
+
+  // 3. Lotto 5/35 13:00 vs 21:00 evening guardrail phases
+  const eveningSlot = slotOf('lotto535', '2026-11-12', 1);
+  // Draw #212 = 2026-11-11 21:00 (previous evening); Draw #213 = 2026-11-12 13:00 (today midday)
+  const prevEvening = { draw_id: 212, draw_date: '2026-11-11' };
+  const todayMidday = { draw_id: 213, draw_date: '2026-11-12' };
+
+  assert.equal(
+    lotto535EveningGuard(
+      eveningSlot,
+      Date.parse('2026-11-12T10:00:00+07:00'),
+      prevEvening,
+    ).phase,
+    'before_13h',
+  );
+  assert.equal(
+    lotto535EveningGuard(
+      eveningSlot,
+      Date.parse('2026-11-12T13:15:00+07:00'),
+      prevEvening,
+    ).phase,
+    'awaiting_13h_result',
+  );
+  assert.equal(
+    lotto535EveningGuard(
+      eveningSlot,
+      Date.parse('2026-11-12T13:15:00+07:00'),
+      todayMidday,
+    ).phase,
+    'ready',
+  );
 });

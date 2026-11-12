@@ -2,15 +2,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   baseSlotKey,
+  buildSms9969Body,
   buildSms9969Href,
   buy,
   buyMany,
   type Ctx,
+  copyText,
   fmtId,
   fmtMoney,
   fmtTime,
   isMatrixGame,
   lastPaidByMomo,
+  lotto535EveningGuard,
   MAX_FAVORITES_PER_GAME,
   momoFee,
   nextAvailableSlotKey,
@@ -953,6 +956,24 @@ export function TicketSheet({
               </p>
             )}
 
+          {activeGame === 'lotto535' &&
+            resolvedSlot &&
+            resolvedSlot.closeAt > now &&
+            target.kind !== 'edit' &&
+            !(target.kind === 'slot' && target.late) &&
+            lotto535EveningGuard(resolvedSlot, now, ctx.last.lotto535).phase ===
+              'before_13h' && (
+              <p className="notice" role="status">
+                <Icon name="clock" />
+                <span>
+                  Lưu ý: Trước 13:00, Vietlott SMS / MoMo mặc định mở bán{' '}
+                  <b>kỳ 13:00 trưa nay</b> (tin nhắn 9969 <code>K1</code> cũng
+                  sẽ đặt vào kỳ 13:00). Nếu mua cho <b>kỳ 21:00</b>, hãy chọn
+                  đúng giờ quay 21:00 trong ứng dụng hoặc đợi sau 13:05.
+                </span>
+              </p>
+            )}
+
           {resolvedSlot && target.kind === 'free' && (
             <p className="meta">
               Kỳ {fmtId(activeGame, resolvedSlot.expectedId)}, quay{' '}
@@ -1189,7 +1210,12 @@ export function TicketSheet({
               {activeSinglePick &&
                 resolvedSlot &&
                 resolvedSlot.closeAt > now &&
-                target.kind !== 'edit' && (
+                target.kind !== 'edit' &&
+                !(
+                  activeGame === 'lotto535' &&
+                  lotto535EveningGuard(resolvedSlot, now, ctx.last.lotto535)
+                    .phase === 'before_13h'
+                ) && (
                   <p className="meta">
                     <a
                       className="linkish"
@@ -1198,6 +1224,15 @@ export function TicketSheet({
                         activeSinglePick,
                         stakePerLine,
                       )}
+                      onClick={() => {
+                        void copyText(
+                          buildSms9969Body(
+                            activeGame,
+                            activeSinglePick,
+                            stakePerLine,
+                          ),
+                        );
+                      }}
                     >
                       Soạn nhanh tin nhắn SMS 9969 cho bộ số này →
                     </a>

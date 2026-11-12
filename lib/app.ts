@@ -1980,6 +1980,8 @@ function parseBingoPick(raw: string): Pick | null {
     /^\s*(?:cược\s*)?(?:l[ớo]n|t[àa]i)(?:\s*\(?12\s*[-–]\s*18\)?)?\s*$/i.test(s)
   )
     return { bet: { type: 'size', size: 'big' } };
+  const dCode = s.match(/^\s*d0?([1-6])\s*$/i);
+  if (dCode) return { bet: { type: 'one', num: Number(dCode[1]) } };
   const sumMatch = s.match(
     /^\s*(?:c[ộo]ng\s*t[ổo]ng|t[ổo]ng|t)\s*[:=]?\s*(\d{1,2})\s*$/i,
   );
@@ -2047,18 +2049,33 @@ export function parsePick(g: GameCode, text: string): Pick | null {
   if (g === 'max3d') return t.length === 1 && d3 ? { num: t[0] } : null;
   return t.length === 2 && d3 ? { a: t[0], b: t[1] } : null;
 }
-/** Detect a Vietlott game name in a pasted SMS or ticket text (e.g. "Power 6/55", "Mega 6/45", "Max 3D Pro"), or null. */
+/** Detect a Vietlott game name or 9969/MoMo SMS command code (e.g. "Power 6/55", "655 K1 S", "3DC K1 S", "3DP K1 S", "BINGO18 S"), or null. */
 export function parseSmsGame(text: string): GameCode | null {
-  if (/max\s*3d\s*pro\b/i.test(text)) return 'max3dpro';
-  if (/max\s*3d\s*(?:\+|plus\b)/i.test(text)) return 'max3dplus';
-  if (/max\s*3d\b/i.test(text)) return 'max3d';
-  if (/power\s*(?:6\s*[/\\-]?\s*55)?\b|\b6\s*\/\s*55\b/i.test(text))
+  if (/max\s*3d\s*pro\b|\b(?:m3dpro|3dp)\b/i.test(text)) return 'max3dpro';
+  if (/max\s*3d\s*(?:\+|plus\b|c[ộo]ng\b)|\bm3d\+|\b(?:m3dc|3dc)\b/i.test(text))
+    return 'max3dplus';
+  if (/max\s*3d\b|\b(?:m3d|3d)(?=\s+(?:k\d+\b|s\b))/i.test(text))
+    return 'max3d';
+  if (
+    /power\s*(?:6\s*[/\\-]?\s*55)?\b|\b6\s*\/\s*55\b|\b(?:p655|655)(?=\s+(?:k\d+\b|s\b|stc\b|[a-f]\b))/i.test(
+      text,
+    )
+  )
     return 'power655';
-  if (/mega\s*(?:6\s*[/\\-]?\s*45)?\b|\b6\s*\/\s*45\b/i.test(text))
+  if (
+    /mega\s*(?:6\s*[/\\-]?\s*45)?\b|\b6\s*\/\s*45\b|\b(?:m645|645)(?=\s+(?:k\d+\b|s\b|stc\b|[a-f]\b))/i.test(
+      text,
+    )
+  )
     return 'mega645';
-  if (/lotto\s*(?:5\s*[/\\-]?\s*35)?\b|\b5\s*\/\s*35\b/i.test(text))
+  if (
+    /lotto\s*(?:5\s*[/\\-]?\s*35)?\b|\b5\s*\/\s*35\b|\b(?:l535|535)(?=\s+(?:k\d+\b|s\b|stc\b|[a-f]\b))/i.test(
+      text,
+    )
+  )
     return 'lotto535';
-  if (/bingo\s*18?\b/i.test(text)) return 'bingo18';
+  if (/bingo\s*18?\b|\bb18(?=\s+(?:k\d+\b|s\b|\d))/i.test(text))
+    return 'bingo18';
   return null;
 }
 /** Extract a draw id from a pasted Vietlott SMS or ticket text (e.g. "Ky #01421", "Kỳ 1421", "#01421"), or null. */
@@ -2066,13 +2083,13 @@ export function parseSmsDrawId(text: string): number | null {
   const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
   return m ? Number(m[1]) : null;
 }
-/** Extract ticket stake in VND (multiple of 10.000 đ, e.g. "20.000đ", "50,000d", "20000d") from a pasted Vietlott SMS, or null. */
+/** Extract ticket stake in VND (multiple of 10.000 đ, e.g. "20.000đ", "50,000d", "20000d", or 9969/MoMo "T 10000") from a pasted Vietlott SMS, or null. */
 export function parseSmsStake(text: string): number | null {
   const vals: number[] = [];
   for (const m of text.matchAll(
-    /\b(\d{1,3}(?:[.,]\d{3})+)\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])|\b(\d{5,7})\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
+    /\b(\d{1,3}(?:[.,]\d{3})+)\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])|\b(\d{5,7})\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])|\bT\s*(\d{5,7})\b/giu,
   )) {
-    const raw = (m[1] ?? m[2]).replace(/[.,]/g, '');
+    const raw = (m[1] ?? m[2] ?? m[3]).replace(/[.,]/g, '');
     const n = Number(raw);
     if (
       Number.isInteger(n) &&
@@ -2106,30 +2123,55 @@ export function parseSmsDate(
   const ti = tiMatch ? (tiMatch[1] === '13' ? 0 : 1) : undefined;
   return { date: `${y}-${pad(mo)}-${pad(d)}`, ...(ti != null ? { ti } : {}) };
 }
-/** Build a `sms:9969?body=...` URI for 1-tap Vietlott SMS ordering on mobile phones. */
-export function buildSms9969Href(
+/** Build the official 9969 direct SMS command body for a Vietlott ticket (for Hạn mức dự thưởng / default Vietlott SMS payment). */
+export function buildSms9969Body(
   game: GameCode,
   pick: Pick,
   stake = 10000,
 ): string {
-  const units = Math.max(1, Math.round(stake / 10000));
-  let body = '';
+  const amount = Math.max(10_000, Math.round(stake / 10_000) * 10_000);
   if (game === 'power655' && 'nums' in pick) {
-    body = `P655 K1 S ${pick.nums.map(pad).join(' ')}`;
-  } else if (game === 'mega645' && 'nums' in pick) {
-    body = `M645 K1 S ${pick.nums.map(pad).join(' ')}`;
-  } else if (game === 'lotto535' && 'nums' in pick) {
-    body = `L535 K1 S ${pick.nums.map(pad).join(' ')}${pick.special != null ? ` ${pad(pick.special)}` : ''}`;
-  } else if (game === 'max3d' && 'num' in pick) {
-    body = `M3D K1 S ${pick.num} ${units * 10}`;
-  } else if (game === 'max3dplus' && 'a' in pick) {
-    body = `M3D+ K1 S ${pick.a} ${pick.b} ${units * 10}`;
-  } else if (game === 'max3dpro' && 'a' in pick) {
-    body = `M3DPRO K1 S ${pick.a} ${pick.b} ${units * 10}`;
-  } else if (game === 'bingo18' && 'bet' in pick) {
-    body = `B18 K1 ${pickToInputText(pick)} ${units * 10}`;
+    return `655 K1 S ${pick.nums.map(pad).join(' ')}`;
   }
-  return `sms:9969?body=${encodeURIComponent(body)}`;
+  if (game === 'mega645' && 'nums' in pick) {
+    return `645 K1 S ${pick.nums.map(pad).join(' ')}`;
+  }
+  if (game === 'lotto535' && 'nums' in pick) {
+    return `535 K1 S ${pick.nums.map(pad).join(' ')}${pick.special != null ? ` ${pad(pick.special)}` : ''}`;
+  }
+  if (game === 'max3d' && 'num' in pick) {
+    return `3D K1 S ${pick.num} T ${amount}`;
+  }
+  if (game === 'max3dplus' && 'a' in pick) {
+    return `3DC K1 S ${pick.a} ${pick.b} T ${amount}`;
+  }
+  if (game === 'max3dpro' && 'a' in pick) {
+    return `3DP K1 S ${pick.a} ${pick.b} T ${amount}`;
+  }
+  if (game === 'bingo18' && 'bet' in pick) {
+    const betCode =
+      pick.bet.type === 'one' ? `D${pad(pick.bet.num)}` : pickToInputText(pick);
+    return `BINGO18 S ${betCode} T ${amount}`;
+  }
+  return '';
+}
+/** Build a cross-platform `sms:9969` URI (`&body=` on Apple iOS/iPadOS where `?body=` drops the draft text; `?body=` on Android/RFC 5724). */
+export function buildSms9969Href(
+  game: GameCode,
+  pick: Pick,
+  stake = 10000,
+  userAgent?: string,
+): string {
+  const body = buildSms9969Body(game, pick, stake);
+  const ua =
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  const isAppleMobile =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) &&
+      typeof navigator !== 'undefined' &&
+      navigator.maxTouchPoints > 1);
+  const sep = isAppleMobile ? '&' : '?';
+  return `sms:9969${sep}body=${encodeURIComponent(body)}`;
 }
 export type DrawQueryResult = {
   draw_id: number;
@@ -2199,25 +2241,66 @@ export function resolveTargetDraw<T extends { draw_id: number }>(
   if (selected) return { source: 'cache', draw: selected };
   return { source: 'none', err: 'Không tìm thấy kỳ quay để dò số.' };
 }
-/** One or more ticket lines (A–F from a pasted Vietlott SMS, or separated by ; / | / newline), or null when malformed. */
+/** One or more ticket lines (A–F or S segments from a pasted Vietlott/MoMo/9969 SMS, or separated by ; / | / newline), or null when malformed. */
 export function parsePicks(g: GameCode, text: string): Pick[] | null {
   const single = parsePick(g, text);
   if (single) return [single];
   const cleaned = text
     .replace(
-      /\b(?:power\s*6\s*[/\\-]?\s*55|mega\s*6\s*[/\\-]?\s*45|lotto\s*5\s*[/\\-]?\s*35|max\s*3d\s*(?:pro|\+|plus)?|bingo\s*18?)\b/gi,
+      /\b(?:power\s*6\s*[/\\-]?\s*55|mega\s*6\s*[/\\-]?\s*45|lotto\s*5\s*[/\\-]?\s*35|max\s*3d\s*(?:pro|\+|plus|c[ộo]ng)?|bingo\s*18?)\b/giu,
       ' ',
     )
+    .replace(
+      /\b(?:momo|vnpay|viettelpay|vtp|zalopay|zlp|vnpt|mobifone|vinaphone)\b/gi,
+      ' ',
+    )
+    .replace(/\bm3d\+/gi, ' ')
+    .replace(
+      /\b(?:m3dpro|3dp|m3dc|3dc|m3d|3d|p655|655|m645|645|l535|535|b18)(?=\s+(?:k\d+\b|s\b|stc\b|[a-f]\b))/gi,
+      ' ',
+    )
+    .replace(/\bk\d{1,6}\b/gi, ' ')
     .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ')
     .replace(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)\d{3,6}\b/gi, ' ')
+    .replace(/\bT\s*\d{5,7}(?:\s+[A-Za-z0-9]{4,16})?\b/gi, ' ')
     .replace(
-      /\b\d{1,3}(?:[.,]\d{3})+\s*(?:vnđ|vnd|đ|d)?(?![\p{L}\p{N}])|\b\d{4,6}\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
+      /\b\d{1,3}(?:[.,]\d{3})+\s*(?:vnđ|vnd|đ|d)?(?![\p{L}\p{N}])|\b\d{4,7}\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
+      ' ',
+    )
+    .replace(
+      /(?<![\p{L}\p{N}])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{5,16}(?![\p{L}\p{N}])/gu,
       ' ',
     );
   const singleCleaned = parsePick(g, cleaned);
   if (singleCleaned) return [singleCleaned];
+  const sMatches = [
+    ...cleaned.matchAll(/(?<![\p{L}\p{N}])S\s+(?=\d|d0?[1-6]\b)/giu),
+  ];
+  if (sMatches.length >= 1) {
+    const sParts = sMatches
+      .map((m, i) =>
+        cleaned
+          .slice(
+            m.index! + m[0].length,
+            sMatches[i + 1]?.index ?? cleaned.length,
+          )
+          .trim(),
+      )
+      .filter(Boolean);
+    const sOut: Pick[] = [];
+    let allValid = sParts.length > 0;
+    for (const p of sParts) {
+      const pick = parsePick(g, p);
+      if (!pick) {
+        allValid = false;
+        break;
+      }
+      sOut.push(pick);
+    }
+    if (allValid) return sOut;
+  }
   const lineRe =
-    /(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*(?=\d|nh[ỏo]|h[òo]a|hoà|l[ớo]n|t[àa]i|x[ỉi]u|t[ổo]ng|c[ộo]ng|b[ộo]|ba\s|xxx|\*\*\*)/gi;
+    /(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*(?=\d|nh[ỏo]|h[òo]a|hoà|l[ớo]n|t[àa]i|x[ỉi]u|t[ổo]ng|c[ộo]ng|b[ộo]|ba\s|xxx|\*\*\*|d0?[1-6]\b)/gi;
   const matches = [...cleaned.matchAll(lineRe)];
   const parts =
     matches.length >= 1
@@ -2229,7 +2312,11 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
         )
       : cleaned
           .split(/[\r\n;|]+/)
-          .map((s) => s.replace(/^\s*[A-F]\s*[:.-]?\s*/i, '').trim())
+          .map((s) =>
+            s
+              .replace(/^\s*(?:[A-F](?:\s*[:.-]\s*|\s+(?=\d))|S\s+)/i, '')
+              .trim(),
+          )
           .filter(Boolean);
   if (!parts.length) return null;
   const out: Pick[] = [];
@@ -2422,7 +2509,13 @@ export function icsFeed(c: CalendarRow, now: number, days = 14): string {
     const list = d
       .map(({ g, sl }) => {
         const p = pickFor(g, sl, settings, c.signal).pick;
-        return `${GAMES[g].name}, kỳ ${fmtTime(sl.drawAt)} (mua trước ${fmtTime(sl.closeAt)}): ${'bet' in p ? bingoBetSpoken(p.bet) : pickText(p)}`;
+        const splitNote =
+          g === 'lotto535' && sl.ti === 1
+            ? sl.split
+              ? ' — lưu ý: chỉ đặt sau 13:05 khi kỳ 13:00 không ai trúng Độc đắc'
+              : ' — lưu ý chọn đúng kỳ 21:00'
+            : '';
+        return `${GAMES[g].name}, kỳ ${fmtTime(sl.drawAt)} (mua trước ${fmtTime(sl.closeAt)}${splitNote}): ${'bet' in p ? bingoBetSpoken(p.bet) : pickText(p)}`;
       })
       .join('\n');
     lines.push(
@@ -2560,6 +2653,58 @@ export interface HowToStep {
   links?: HowToStepLink[];
 }
 
+export type LottoEveningPhase = 'before_13h' | 'awaiting_13h_result' | 'ready';
+
+/** Guard for Lotto 5/35 21:00 evening draws (especially Split Draws):
+ *  - Before 13:00 (`before_13h`), Vietlott SMS / MoMo / SMS 9969 (`K1`) defaults to the 13:00 midday draw (not 21:00),
+ *    AND tonight's 21:00 Split Draw is canceled if someone wins Jackpot at 13:00.
+ *  - Between 13:00 and the crawler syncing the 13:00 result (`awaiting_13h_result`, up to 15:00), remind the user
+ *    to verify that 13:00 had no Jackpot winner (Jackpot still > 12 tỷ) and that the app is selling the 21:00 draw. */
+export function lotto535EveningGuard(
+  slot: Slot,
+  now: number,
+  lastLotto?: LastDraw,
+): {
+  phase: LottoEveningPhase;
+  middayCloseAt: number;
+  middayDrawAt: number;
+} {
+  const midday = slotOf('lotto535', slot.date, 0);
+  if (slot.ti !== 1 || now >= slot.closeAt) {
+    return {
+      phase: 'ready',
+      middayCloseAt: midday.closeAt,
+      middayDrawAt: midday.drawAt,
+    };
+  }
+  if (now < midday.drawAt) {
+    return {
+      phase: 'before_13h',
+      middayCloseAt: midday.closeAt,
+      middayDrawAt: midday.drawAt,
+    };
+  }
+  const lastDrawAt = lastLotto
+    ? slotOf(
+        'lotto535',
+        lastLotto.draw_date,
+        slotIndexOfDraw('lotto535', lastLotto.draw_id),
+      ).drawAt
+    : 0;
+  if (lastDrawAt < midday.drawAt && now < midday.drawAt + 2 * 3600_000) {
+    return {
+      phase: 'awaiting_13h_result',
+      middayCloseAt: midday.closeAt,
+      middayDrawAt: midday.drawAt,
+    };
+  }
+  return {
+    phase: 'ready',
+    middayCloseAt: midday.closeAt,
+    middayDrawAt: midday.drawAt,
+  };
+}
+
 export function howToSteps({
   game,
   slot,
@@ -2591,7 +2736,9 @@ export function howToSteps({
           : pick.special != null
             ? [
                 `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
-                `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`,
+                slot.ti === 1
+                  ? `Chọn đúng kỳ quay 21:00 (trước 13:00 ứng dụng mặc định bán kỳ 13:00${slot.split ? '; kỳ Chia giải chỉ nên đặt sau 13:05 khi kỳ 13:00 không ai trúng Độc đắc' : ''}).`
+                  : `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`,
               ]
             : [`Chọn ${GAMES[game].name} → chọn 6 số ${nums}.`];
 

@@ -106,6 +106,67 @@ async function auditDomAndIcons(page: Page, label: string) {
       }
     }
 
+    const transparentDialogs: string[] = [];
+    const distortedBallChips: string[] = [];
+    const isTransparentBg = (bg: string) => {
+      if (!bg || bg === 'transparent') return true;
+      const rgba = bg.match(
+        /rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+(?:\s*[,/]\s*([\d.]+))?\s*\)/i,
+      );
+      if (rgba) return rgba[1] !== undefined && Number(rgba[1]) < 0.9;
+      const oklchAlpha = bg.match(/\/\s*([\d.]+)\s*\)$/);
+      if (oklchAlpha) return Number(oklchAlpha[1]) < 0.9;
+      return false;
+    };
+
+    for (const dlg of Array.from(document.querySelectorAll('dialog[open]'))) {
+      const dlgStyle = window.getComputedStyle(dlg);
+      if (dlgStyle.display === 'none' || dlgStyle.visibility === 'hidden')
+        continue;
+      const authCard = dlg.querySelector('.auth');
+      const surfaceEl =
+        !isTransparentBg(dlgStyle.backgroundColor) || !authCard
+          ? dlg
+          : authCard;
+      const surfaceBg = window.getComputedStyle(surfaceEl).backgroundColor;
+      if (isTransparentBg(surfaceBg)) {
+        transparentDialogs.push(
+          `<dialog class="${(dlg as HTMLElement).className}"> has transparent surface background="${surfaceBg}"`,
+        );
+      }
+      const closeBtn = dlg.querySelector('.modal__x');
+      const heading = dlg.querySelector('h1, h2');
+      if (closeBtn && heading) {
+        const cr = closeBtn.getBoundingClientRect();
+        const hr = heading.getBoundingClientRect();
+        // Close button sits inside padded heading box only if padding-right reserves space; check actual text range via Range
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        const textRect = range.getBoundingClientRect();
+        const ox =
+          Math.min(cr.right, textRect.right) - Math.max(cr.left, textRect.left);
+        const oy =
+          Math.min(cr.bottom, textRect.bottom) - Math.max(cr.top, textRect.top);
+        if (ox > 2 && oy > 2) {
+          siblingOverlaps.push(
+            `dialog close button overlaps heading text (${Math.round(ox)}x${Math.round(oy)}px) in .${(dlg as HTMLElement).className}`,
+          );
+        }
+      }
+    }
+
+    for (const chip of Array.from(
+      document.querySelectorAll('.ball-chip:not(.special)'),
+    )) {
+      const r = chip.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.width > 48 || Math.abs(r.width - r.height) > 10) {
+        distortedBallChips.push(
+          `ball-chip (${Math.round(r.width)}x${Math.round(r.height)}px)`,
+        );
+      }
+    }
+
     return {
       docOverflow,
       bodyOverflow,
@@ -113,9 +174,19 @@ async function auditDomAndIcons(page: Page, label: string) {
       clippedControls,
       overflowElements: overflowElements.slice(0, 10),
       siblingOverlaps,
+      transparentDialogs,
+      distortedBallChips: distortedBallChips.slice(0, 5),
     };
   });
 
+  expect(
+    report.transparentDialogs,
+    `${label}: dialog[open] must have an opaque card surface`,
+  ).toEqual([]);
+  expect(
+    report.distortedBallChips,
+    `${label}: .ball-chip geometry must stay compact and circular`,
+  ).toEqual([]);
   expect(
     report.overflowElements,
     `${label}: elements overflowing viewport (docOverflow=${report.docOverflow}, bodyOverflow=${report.bodyOverflow})`,
@@ -588,6 +659,10 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     expect(trophyBox.width).toBeLessThanOrEqual(26);
     expect(trophyBox.height).toBeLessThanOrEqual(26);
 
+    // Verify SplitCard pre-13:00 guardrail banner & midday countdown at 10:00 AM ICT
+    await expect(splitSection).toContainText('Chưa đặt vội trước 13:00!');
+    await expect(splitSection).toContainText('Chờ qua kỳ 13:00, còn');
+
     // 3. Full DOM & SVG audit in Light Mode
     await auditDomAndIcons(page, `Hôm nay Light (${testInfo.project.name})`);
     await page.evaluate(() => {
@@ -598,13 +673,53 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       fullPage: true,
     });
 
-    // 4. Open TicketSheet modal ("Ghi vé / Dán SMS") and audit modal geometry
+    // 4. Open TicketSheet modal ("Ghi vé / Dán SMS"), verify opaque surface, test all 4 real MoMo SMS strings + NumberGrid
     await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
     await auditDomAndIcons(
       page,
-      `TicketSheet Modal (${testInfo.project.name})`,
+      `TicketSheet Free Modal (${testInfo.project.name})`,
+    );
+    await page.screenshot({
+      path: `/tmp/ui_audit_sheet_${testInfo.project.name}.png`,
+    });
+
+    const smsBox = sheetDlg.locator('textarea.ticket-sheet__sms');
+    await smsBox.fill('MOMO BINGO18 S D04 T 10000 MVHZZc');
+    await expect(sheetDlg.locator('select').first()).toHaveValue('bingo18');
+
+    await smsBox.fill('MOMO 3D K1 S 890 T 10000 M0c5Rs');
+    await expect(sheetDlg.locator('select').first()).toHaveValue('max3d');
+
+    await smsBox.fill('MOMO 3DC K1 S 024 872 T 10000 MUPmb4');
+    await expect(sheetDlg.locator('select').first()).toHaveValue('max3dplus');
+
+    await smsBox.fill('MOMO 3DP K1 S 480 229 T 10000 MqGy6e');
+    await expect(sheetDlg.locator('select').first()).toHaveValue('max3dpro');
+
+    // Switch to Lotto 5/35 inside TicketSheet at 10:00 AM to audit NumberGrid .ball-chip + pre-13:00 warning
+    await smsBox.fill('');
+    await sheetDlg.locator('select').first().selectOption('lotto535');
+    await expect(sheetDlg.locator('.number-grid')).toBeVisible();
+    await expect(sheetDlg).toContainText('kỳ 13:00 trưa nay');
+    await auditDomAndIcons(
+      page,
+      `TicketSheet Lotto 5/35 NumberGrid (${testInfo.project.name})`,
+    );
+    await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
+    await expect(sheetDlg).toHaveCount(0);
+
+    // Also audit "Đổi số" slot-mode TicketSheet (candidate list + checkboxes)
+    await page
+      .locator('section.next')
+      .first()
+      .getByRole('button', { name: /Đổi số/i })
+      .click();
+    await expect(sheetDlg).toBeVisible();
+    await auditDomAndIcons(
+      page,
+      `TicketSheet Slot Modal (${testInfo.project.name})`,
     );
     await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(sheetDlg).toHaveCount(0);
@@ -619,10 +734,13 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       `Hôm nay Dark + Chữ to (${testInfo.project.name})`,
     );
 
-    // 6. Extra-compact 360px phone viewport check for mini ball wrapping inside SplitCard
+    // 6. Extra-compact 360px phone & 820px tablet viewport checks
     if (testInfo.project.name === 'phone') {
       await page.setViewportSize({ width: 360, height: 740 });
       await auditDomAndIcons(page, 'Hôm nay 360px Compact Phone');
+    } else {
+      await page.setViewportSize({ width: 820, height: 1180 });
+      await auditDomAndIcons(page, 'Hôm nay 820px Tablet');
     }
 
     expect(errs).toEqual([]);

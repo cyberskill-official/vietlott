@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   baseSlotKey,
+  buildSms9969Body,
   buildSms9969Href,
   buy,
   buyMany,
@@ -27,6 +28,7 @@ import {
   jackpotsAt,
   jackpotText,
   lastPaidByMomo,
+  lotto535EveningGuard,
   momoFee,
   monthRows,
   pickText,
@@ -296,6 +298,7 @@ function QuickBuyBar({
   ctx,
   row,
   baseRow,
+  now,
   act,
   busy,
   disabled = false,
@@ -307,6 +310,7 @@ function QuickBuyBar({
   ctx: Ctx;
   row: Row;
   baseRow?: Row;
+  now: number;
   act: Act;
   busy: boolean;
   disabled?: boolean;
@@ -327,6 +331,9 @@ function QuickBuyBar({
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
   const handoff = getAppHandoff(game, momo);
+  const smsPrematureLottoEvening =
+    game === 'lotto535' &&
+    lotto535EveningGuard(slot, now, ctx.last.lotto535).phase === 'before_13h';
 
   function submitDefault(allowOver = false) {
     if (disabled || (budgetExceeded && !allowOver) || !ctx.user) return;
@@ -417,12 +424,14 @@ function QuickBuyBar({
             </span>
           </a>
         )}
-        {!disabled && (
+        {!disabled && !smsPrematureLottoEvening && (
           <a
             className="btn ghost sm"
             href={buildSms9969Href(game, pick, stake)}
             aria-label="Soạn tin nhắn SMS 9969"
+            title="Mở tin nhắn gửi 9969 (đồng thời chép sẵn cú pháp vào bộ nhớ tạm)"
             onClick={() => {
+              void copyText(buildSms9969Body(game, pick, stake));
               onStartHandoff?.({
                 game,
                 slotKey: slot.key,
@@ -1057,10 +1066,28 @@ export default function Plan() {
                       </span>
                     </p>
                   )}
+                  {!nextBlocked &&
+                    next.game === 'lotto535' &&
+                    lotto535EveningGuard(
+                      next.slot,
+                      now,
+                      effectiveCtx.last.lotto535,
+                    ).phase === 'before_13h' && (
+                      <p className="notice" role="status">
+                        <Icon name="clock" />
+                        <span>
+                          Trước 13:00, ứng dụng Vietlott SMS / MoMo mặc định mở
+                          bán <b>kỳ 13:00 trưa nay</b>. Nếu đặt vé cho kỳ 21:00,
+                          hãy kiểm tra chọn đúng giờ quay <b>21:00</b> hoặc đợi
+                          sau 13:05.
+                        </span>
+                      </p>
+                    )}
                   <QuickBuyBar
                     ctx={effectiveCtx}
                     row={activeNext}
                     baseRow={next}
+                    now={now}
                     act={act}
                     busy={!!busy}
                     disabled={nextBlocked}
@@ -1497,9 +1524,9 @@ function SplitSoon({ ctx, now }: { ctx: Ctx; now: number }) {
       <Icon name="star" />
       <span>
         <b>Lotto 5/35 sắp có ngày chia giải.</b> Jackpot đang {fmtTy(L.jackpot)}
-        , mốc là 12 tỷ. Nếu vượt mốc mà không ai trúng, kỳ 21:00 hôm sau là ngày
-        đáng mua nhất. Kế hoạch của bạn mua {n} vé hôm đó: nên để dành khoảng{' '}
-        {fmtMoney(n * 10000)}.
+        , mốc là 12 tỷ. Nếu vượt mốc mà kỳ 13:00 hôm sau vẫn không ai trúng Độc
+        đắc, kỳ 21:00 tối hôm đó sẽ chia giải (chỉ đặt sau 13:05). Kế hoạch của
+        bạn mua {n} vé: nên để dành khoảng {fmtMoney(n * 10000)}.
       </span>
     </p>
   );
@@ -2121,10 +2148,23 @@ function Day({
                   </span>
                 ) : st === 'open' ? (
                   <>
+                    {r.game === 'lotto535' &&
+                      lotto535EveningGuard(r.slot, now, ctx.last.lotto535)
+                        .phase === 'before_13h' && (
+                        <p className="notice" role="status">
+                          <Icon name="clock" />
+                          <span>
+                            Trước 13:00 ứng dụng mặc định bán <b>kỳ 13:00</b> —
+                            nhớ chọn đúng giờ quay <b>21:00</b> hoặc đợi sau
+                            13:05.
+                          </span>
+                        </p>
+                      )}
                     <QuickBuyBar
                       ctx={ctx}
                       row={activeRow}
                       baseRow={r}
+                      now={now}
                       act={act}
                       busy={busy}
                       disabled={rowDisabled}
@@ -2140,6 +2180,7 @@ function Day({
                       ctx={ctx}
                       row={activeRow}
                       baseRow={r}
+                      now={now}
                       act={act}
                       busy={busy}
                       setActiveSlot={setActiveSlot}
@@ -2408,6 +2449,87 @@ function SplitCard({
       announcement: 'Đã hoàn tác các vé Lotto 5/35',
     });
   }
+  const guard = lotto535EveningGuard(s, now, ctx.last.lotto535);
+  const deferPreview = !closed && guard.phase === 'before_13h' && done === 0;
+  const splitBody = (
+    <>
+      <div className="split__groups">
+        {groups.map((g, i) => (
+          <div key={i} className="split__group">
+            <span className="cap">Lần đặt {i + 1}</span>
+            <ol>
+              {g.map((r, j) => (
+                <li key={r.slot.key} className={r.ticket ? 'is-done' : ''}>
+                  <span className="split__l">{'ABCDEF'[j]}</span>
+                  <Balls pick={r.pick} mini />
+                  {r.ticket && <Icon name="check" />}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+      <div className="act done">
+        {todo.length > 0 && !closed && (
+          <>
+            <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} each />
+            <label className="buy__k">
+              <span className="meta">Số vé đã mua</span>
+              <input
+                className="input num w-s"
+                type="number"
+                min={1}
+                max={todo.length}
+                value={k}
+                onChange={(e) => setN(Number(e.target.value) || 1)}
+                aria-label="Số vé đã mua"
+              />
+              <span className="meta">/ {todo.length}</span>
+            </label>
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || budgetExceeded}
+              onClick={buySplit}
+            >
+              {k === todo.length
+                ? `Tôi đã mua cả ${k} vé`
+                : `Tôi đã mua ${k} vé đầu`}
+            </button>
+            <span className="buy__sum num">{fmtMoney(totalCost)}</span>
+            {(bad || budgetMsg) && (
+              <p className="notice is-error" role="alert">
+                <Icon name="alert" />
+                <span>{bad || budgetMsg}</span>
+              </p>
+            )}
+          </>
+        )}
+        {done > 0 && (
+          <span className="status ok">
+            <Icon name="check" />
+            Đã mua {done}/{rows.length}
+          </span>
+        )}
+        {done > 0 && !closed && (
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick={undoSplit}
+          >
+            Hoàn tác
+          </button>
+        )}
+        {closed && todo.length > 0 && (
+          <span className="status off">
+            <Icon name="clock" />
+            Đã hết hạn mua: {todo.length} vé chưa mua
+          </span>
+        )}
+      </div>
+    </>
+  );
   return (
     <section
       className="next split"
@@ -2426,97 +2548,61 @@ function SplitCard({
             {dayLabel(vnDate(s.drawAt), now).toLowerCase()}: {rows.length} vé
           </span>
         </div>
+        {!closed && guard.phase === 'before_13h' && (
+          <p className="notice" role="status">
+            <Icon name="clock" />
+            <span>
+              <b>Chưa đặt vội trước 13:00!</b> Hiện ứng dụng Vietlott SMS / MoMo
+              mặc định mở bán <b>kỳ 13:00 trưa nay (chưa chia giải)</b>, và{' '}
+              <b>kỳ 21:00 tối nay</b> chỉ chia giải nếu kỳ 13:00 không có người
+              trúng Độc đắc. Hãy đợi <b>sau 13:05</b> rồi mới đặt {rows.length}{' '}
+              vé này.
+            </span>
+          </p>
+        )}
+        {!closed && guard.phase === 'awaiting_13h_result' && (
+          <p className="notice" role="status">
+            <Icon name="clock" />
+            <span>
+              <b>Đang chờ kết quả kỳ 13:00 cập nhật.</b> Trước khi đặt{' '}
+              {rows.length} vé dưới đây, hãy kiểm tra trên Vietlott SMS chắc
+              chắn kỳ 13:00 không ai trúng Độc đắc (Jackpot vẫn trên 12 tỷ) và
+              ứng dụng đang chọn <b>kỳ quay 21:00</b>.
+            </span>
+          </p>
+        )}
         <p className="meta">
           Ngày này mỗi 10.000 đ nhận lại khoảng {per10k(rows[0].rtp)}, tốt nhất
           trong mọi trò. Trong ứng dụng Vietlott, mỗi lần đặt nhập được 6 dãy
-          (A–F): nhập lần lượt từng nhóm dưới đây.
+          (A–F): nhập lần lượt từng nhóm dưới đây (chọn đúng kỳ quay 21:00).
         </p>
-        <div className="split__groups">
-          {groups.map((g, i) => (
-            <div key={i} className="split__group">
-              <span className="cap">Lần đặt {i + 1}</span>
-              <ol>
-                {g.map((r, j) => (
-                  <li key={r.slot.key} className={r.ticket ? 'is-done' : ''}>
-                    <span className="split__l">{'ABCDEF'[j]}</span>
-                    <Balls pick={r.pick} mini />
-                    {r.ticket && <Icon name="check" />}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
-        </div>
-        <div className="act done">
-          {todo.length > 0 && !closed && (
-            <>
-              <Pay
-                momo={momo}
-                setMomo={setMomo}
-                fee={fee}
-                setFee={setFee}
-                each
-              />
-              <label className="buy__k">
-                <span className="meta">Số vé đã mua</span>
-                <input
-                  className="input num w-s"
-                  type="number"
-                  min={1}
-                  max={todo.length}
-                  value={k}
-                  onChange={(e) => setN(Number(e.target.value) || 1)}
-                  aria-label="Số vé đã mua"
-                />
-                <span className="meta">/ {todo.length}</span>
-              </label>
-              <button
-                className="btn ghost"
-                type="button"
-                disabled={busy || budgetExceeded}
-                onClick={buySplit}
-              >
-                {k === todo.length
-                  ? `Tôi đã mua cả ${k} vé`
-                  : `Tôi đã mua ${k} vé đầu`}
-              </button>
-              <span className="buy__sum num">{fmtMoney(totalCost)}</span>
-              {(bad || budgetMsg) && (
-                <p className="notice is-error" role="alert">
-                  <Icon name="alert" />
-                  <span>{bad || budgetMsg}</span>
-                </p>
-              )}
-            </>
-          )}
-          {done > 0 && (
-            <span className="status ok">
-              <Icon name="check" />
-              Đã mua {done}/{rows.length}
-            </span>
-          )}
-          {done > 0 && !closed && (
-            <button
-              className="btn ghost sm"
-              type="button"
-              disabled={busy}
-              onClick={undoSplit}
-            >
-              Hoàn tác
-            </button>
-          )}
-          {closed && todo.length > 0 && (
-            <span className="status off">
-              <Icon name="clock" />
-              Đã hết hạn mua: {todo.length} vé chưa mua
-            </span>
-          )}
-        </div>
+        {deferPreview ? (
+          <details className="more split__defer">
+            <summary>
+              Xem trước {rows.length} bộ số dự kiến kỳ 21:00 (chỉ đặt sau 13:05)
+            </summary>
+            <div className="split__defer-body">{splitBody}</div>
+          </details>
+        ) : (
+          splitBody
+        )}
       </div>
       {!closed && (
         <div className="next__clock">
-          <span className="next__l">Hạn mua {fmtTime(s.closeAt)}, còn</span>
-          <Clock target={s.closeAt} big onExpire={reload} />
+          {guard.phase === 'before_13h' ? (
+            <>
+              <span className="next__l">Chờ qua kỳ 13:00, còn</span>
+              <Clock target={guard.middayDrawAt} big onExpire={reload} />
+              <span className="next__s">
+                Chỉ đặt vé kỳ 21:00 sau 13:05 (hạn {fmtTime(s.closeAt)})
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="next__l">Hạn mua {fmtTime(s.closeAt)}, còn</span>
+              <Clock target={s.closeAt} big onExpire={reload} />
+            </>
+          )}
         </div>
       )}
     </section>

@@ -168,13 +168,13 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .number-grid__badge { display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
 .number-grid__badge b { display: inline-flex; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--game-soft, var(--color-accent-soft)); color: var(--game-text, var(--color-accent)); font-variant-numeric: tabular-nums; font-weight: 700; }
 .number-grid__badge.is-full b { background: var(--game-fill, var(--color-accent)); color: var(--game-on, #fff); }
-.number-grid__balls { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 6px; }
-.number-grid__balls.is-special { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
-.ball-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1.5px solid var(--color-rule); background: var(--color-card); color: var(--color-ink-2); font-family: var(--font-display); font-weight: 700; font-size: var(--text-sm); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform var(--dur-micro), background-color var(--dur-micro), border-color var(--dur-micro), color var(--dur-micro); user-select: none; -webkit-tap-highlight-color: transparent; }
+.number-grid__balls { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; }
+.number-grid__balls.is-special { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
+.ball-chip { display: inline-flex; align-items: center; justify-content: center; width: 100%; max-width: 44px; min-width: 36px; height: 38px; justify-self: center; padding: 0 4px; border-radius: var(--radius-pill); border: 1.5px solid var(--color-rule); background: var(--color-card); color: var(--color-ink-2); font-family: var(--font-display); font-weight: 700; font-size: var(--text-sm); font-variant-numeric: tabular-nums; cursor: pointer; transition: transform var(--dur-micro), background-color var(--dur-micro), border-color var(--dur-micro), color var(--dur-micro); user-select: none; -webkit-tap-highlight-color: transparent; }
 .ball-chip:hover:not(:disabled) { background: var(--color-paper-2); border-color: var(--game-line, var(--color-rule)); transform: scale(1.05); }
 .ball-chip:active:not(:disabled) { transform: scale(0.95); }
 .ball-chip.is-selected { background: var(--game-fill, var(--color-accent)); color: var(--game-on, #fff); border-color: transparent; box-shadow: inset -2px -2px 0 oklch(0% 0 0 / 0.18), inset 1.5px 1.5px 0 oklch(100% 0 0 / 0.22); }
-.ball-chip.special { border-radius: var(--radius-pill); min-width: 44px; padding: 0 4px; }
+.ball-chip.special { border-radius: var(--radius-pill); max-width: none; min-width: 46px; padding: 0 6px; }
 .ball-chip.special small { font-size: 10px; font-weight: 600; margin-right: 2px; }
 .ball-chip.special.is-selected { background: var(--color-card); color: var(--game-text, var(--color-accent)); border: 2px solid var(--game-fill, var(--color-accent)); box-shadow: 0 0 0 1px var(--game-fill, var(--color-accent)); }
 .ball-chip:disabled { opacity: 0.32; cursor: not-allowed; border-style: dashed; }
@@ -246,6 +246,8 @@ label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
 .chips button { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 40px; padding: 0 var(--space-sm) 0 var(--space-xs); border: 1.5px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-card); color: var(--color-ink-2); font-weight: 600; font-size: var(--text-sm); transition: background-color var(--dur-micro), border-color var(--dur-micro); }
 .chips button::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--game-fill, var(--color-muted)); }
+.chips button:not([data-game])::before { content: none; }
+.chips button:not([data-game]) { padding-inline: var(--space-sm); }
 .chips button:hover { background: var(--color-paper-2); }
 .chips button[aria-pressed="true"] { background: var(--game-soft, var(--color-accent-soft)); border-color: var(--game-fill, var(--color-accent)); color: var(--game-text, var(--color-accent)); }
 
@@ -287,7 +289,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 
 /* ---- auth modal: native <dialog> (focus trap, Esc, ::backdrop); the .auth form sits inside unchanged */
 .modal { width: min(420px, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - 2 * var(--space-md)); padding: 0; border: 0; border-radius: var(--radius-card); background: transparent; color: var(--color-ink); overflow: auto; }
-.modal::backdrop { background: oklch(15% 0.02 268 / 0.45); }
+.modal::backdrop { background: oklch(15% 0.02 268 / 0.58); backdrop-filter: blur(2px); }
 .modal .auth { margin: 0; max-width: none; }
 .modal__x { position: absolute; top: var(--space-sm); right: var(--space-sm); z-index: 1; }
 .modal .auth > .balls, .modal .auth > h1 { padding-right: 44px; }
@@ -930,10 +932,10 @@ html[data-text="lg"] { font-size: 112.5%; }
 .date-bar__quick .seg button { padding-inline: 10px; font-size: var(--text-sm); white-space: nowrap; }
 .date-bar__cal { width: auto; }
 @media (max-width: 26rem) { .date-bar__quick { width: 100%; justify-content: space-between; } .date-bar__quick .seg { flex: 1; justify-content: center; } .date-bar__quick .seg button { flex: 1; padding-inline: 6px; font-size: var(--text-xs); } }
-.ticket-sheet { width: min(36rem, calc(100vw - 1.25rem)); max-height: 90dvh; overflow-y: auto; padding: var(--space-md); }
+.modal.ticket-sheet, .ticket-sheet { width: min(36rem, calc(100vw - 1.25rem)); max-height: min(90dvh, calc(100dvh - 1.25rem)); overflow-y: auto; padding: var(--space-md); background: var(--color-card); color: var(--color-ink); border: 1px solid var(--color-rule); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .ticket-sheet__form { display: grid; gap: var(--space-sm); }
-.ticket-sheet__form h2 { margin: 0 2rem 0 0; font-size: var(--text-lg); }
-.ticket-sheet__sms { width: 100%; resize: vertical; min-height: 3.4rem; font-size: var(--text-sm); }
+.ticket-sheet__form h2 { margin: 0; padding-right: 2.75rem; font-size: var(--text-lg); }
+.ticket-sheet__sms, textarea.input.ticket-sheet__sms { width: 100%; resize: vertical; min-height: 3.6rem; font-size: var(--text-sm); }
 .ticket-sheet__row { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); align-items: end; }
 .ticket-sheet__row > .field { flex: 1 1 9.5rem; min-width: 0; }
 .ticket-sheet__slot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-inner); background: var(--color-paper-2); }
@@ -1049,7 +1051,20 @@ html[data-text="lg"] { font-size: 112.5%; }
 @media (max-width: 30rem) { .next .buy__row .btn.sm { flex: 1 1 auto; } }
 .claim__done .input.w-s { width: 8.5em; }
 .dayrow .tag { max-width: 100%; white-space: normal; }
-@media (max-width: 48rem) { .dayrow > .tag { grid-column: 1 / -1; justify-self: start; } }
+.dayrow > .tag { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+.tag svg { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
+@media (max-width: 48rem) { .dayrow > .tag { grid-column: 1 / -1; justify-self: start; } .chips button:not([data-game]) { padding-inline: 10px; } }
 @media (max-width: 26rem) { .balls.mini { flex-wrap: wrap; } }
 @media (min-width: 48.01rem) { .dayrow:has(.buy) > .pickrow, .dayrow:has(.buy) > .balls { grid-column: 3 / -1; } .dayrow:has(.buy) .dayrow__act { grid-column: 1 / -1; justify-content: flex-start; } }
 @media (min-width: 48.01rem) and (max-width: 62rem) { .dayrow:has(.dayrow__act button) > .pickrow, .dayrow:has(.dayrow__act button) > .balls { grid-column: 3 / -1; } .dayrow:has(.dayrow__act button) .dayrow__act { grid-column: 1 / -1; justify-content: flex-start; } }
+.notice .linkish, .ticket-sheet .linkish, .meta > .linkish, .cand-sheet__foot .linkish { white-space: normal; text-align: left; min-height: 0; line-height: 1.4; }
+label.check, .check-line { display: inline-flex; align-items: flex-start; gap: var(--space-xs); cursor: pointer; }
+label.check input[type="checkbox"], .check-line input[type="checkbox"] { flex: none; margin-top: 1px; }
+ul.cand-list, ul.ticket-sheet__lines { list-style: none; padding-left: 0; margin: 0; }
+ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
+.next.split { align-items: start; }
+.next.split .notice { margin-top: 0; width: 100%; }
+.split__defer { width: 100%; margin-top: var(--space-2xs); }
+.split__defer > summary { font-weight: 600; color: var(--color-accent); white-space: normal; }
+.split__defer-body { display: grid; gap: var(--space-sm); margin-top: var(--space-sm); width: 100%; }
+@media (max-width: 64rem) { .next.split { grid-template-columns: 1fr; } .next.split > .next__clock { order: -1; justify-items: start; text-align: left; } }
