@@ -1036,6 +1036,8 @@ function invertMatrix(mat: number[][]): number[][] | null {
   return aug.map((row) => row.slice(K));
 }
 
+const deltaFeatureCache = new Map<string, number[]>();
+
 function coupledDeltaFeatures(
   nums: number[],
   N: number,
@@ -1043,6 +1045,9 @@ function coupledDeltaFeatures(
   drawId: number,
   samples = 36,
 ): number[] {
+  const cacheKey = `${N}:${drawId}:${samples}:${nums.join(',')}`;
+  const cached = deltaFeatureCache.get(cacheKey);
+  if (cached) return cached;
   const winSet = new Set(nums);
   const comp: number[] = [];
   for (let v = 1; v <= N; v++) if (!winSet.has(v)) comp.push(v);
@@ -1088,6 +1093,7 @@ function coupledDeltaFeatures(
     }
   }
   for (let j = 0; j < K; j++) delta[j] /= samples;
+  deltaFeatureCache.set(cacheKey, delta);
   return delta;
 }
 

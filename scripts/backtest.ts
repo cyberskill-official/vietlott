@@ -103,7 +103,7 @@ for (const [s, x] of Object.entries(r.results))
     `${x.tickets} vé, chi ${x.spent.toLocaleString('vi-VN')}, trung vị ${x.median.toLocaleString('vi-VN')} (${((x.median / x.spent) * 100).toFixed(1)}%, P5–P95 ${((x.p5 / x.spent) * 100).toFixed(1)}%–${((x.p95 / x.spent) * 100).toFixed(1)}%, kỳ vọng ${((x.expected / x.spent) * 100).toFixed(1)}%), lớn nhất ${x.best ? `${x.best.label} ${x.best.game} ${x.best.date} ${x.best.amount.toLocaleString('vi-VN')}` : '—'}`,
   );
 
-if (!process.argv.includes('--dry-run')) {
+if (!process.argv.includes('--dry-run') && last) {
   const res = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, {
     method: 'PATCH',
     headers: { ...h, Prefer: 'return=minimal' },

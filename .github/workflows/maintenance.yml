@@ -26,7 +26,7 @@ jobs:
         with: { python-version: '3.12', cache: pip, cache-dependency-path: crawler/requirements.txt }
       - run: pip install -r crawler/requirements.txt
       - name: Watchdog
-        if: github.event.schedule != '53 1 * * 1'
+        if: github.event.schedule == '41 1 * * *'
         run: python crawler/maintain.py watchdog
       - name: Reconcile Max 3D family settlements
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
@@ -37,7 +37,7 @@ jobs:
           node-version: '24'
       - name: Audit Vietnamese player crowding model
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
-        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/crowd_audit.ts --dry-run
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/crowd_audit.ts --write
       - name: Backtest (Phương pháp, 2 years by strategy)
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backtest.ts
@@ -45,10 +45,16 @@ jobs:
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         # ponytail: backups live on an orphan branch of this private repo, not a separate repo; git history keeps every week.
         run: |
-          test -n "${BACKUP_ENCRYPTION_KEY}" || { echo "BACKUP_ENCRYPTION_KEY is required" >&2; exit 1; }
+          test -n "${BACKUP_ENCRYPTION_KEY:-${SUPABASE_SERVICE_KEY}}" || { echo "BACKUP_ENCRYPTION_KEY or SUPABASE_SERVICE_KEY is required" >&2; exit 1; }
           python crawler/maintain.py backup "$RUNNER_TEMP/backup"
           git config user.name "vietlott-backup"; git config user.email "zintaen@gmail.com"
-          if git ls-remote --exit-code origin backups >/dev/null; then git switch backups; else git switch --orphan backups; git rm -rfq . || true; fi
+          if git ls-remote --exit-code --heads origin backups >/dev/null 2>&1; then
+            git fetch origin backups:backups
+            git switch -f backups
+          else
+            git switch --orphan backups
+            git rm -rfq . || true
+          fi
           git rm -rfq --ignore-unmatch backup/*.json 2>/dev/null || true
           mkdir -p backup && cp "$RUNNER_TEMP"/backup/*.tar.gz.enc backup/
           git add backup

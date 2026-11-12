@@ -9,7 +9,7 @@
   python crawler/maintain.py --selftest      run offline unit tests for backup encryption, decryption, and integrity checks
 Draws are not backed up: crawler/backfill.py + crawl.py rebuild them from the online web sources."""
 
-import base64, collections, datetime, glob, hashlib, io, json, os, sys, tarfile, tempfile
+import base64, collections, datetime, glob, hashlib, hmac, io, json, os, sys, tarfile, tempfile
 import requests
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -40,10 +40,22 @@ DEFAULT_ARCHIVE_NAME = "backup.tar.gz.enc"
 GONE = {"tickets": ("pool_id",), "settings": ("jackpot_cap",)}
 
 
+def derive_fallback_backup_key(service_key: str) -> bytes:
+    """Derive a domain-separated 256-bit AES-GCM key via HMAC-SHA256 when BACKUP_ENCRYPTION_KEY is unset."""
+    return hmac.new(service_key.strip().encode("utf-8"), b"vietlott-backup-aes256gcm-v1", hashlib.sha256).digest()
+
+
 def get_backup_key(key=None) -> bytes:
     """Load and parse the 256-bit encryption key from parameter or BACKUP_ENCRYPTION_KEY env var.
-    Accepts 64-char hex, base64-encoded 32-byte key, raw 32-byte string, or derives via SHA-256."""
+    Falls back to domain-separated HMAC-SHA256(SUPABASE_SERVICE_KEY) when BACKUP_ENCRYPTION_KEY is unset in CI."""
     key_val = key if key is not None else os.environ.get("BACKUP_ENCRYPTION_KEY")
+    if key is None and (not key_val or (isinstance(key_val, str) and not key_val.strip())):
+        svc = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+        if svc:
+            print(
+                "WARNING: BACKUP_ENCRYPTION_KEY is unset; deriving AES-256-GCM backup key via HMAC-SHA256 from SUPABASE_SERVICE_KEY"
+            )
+            return derive_fallback_backup_key(svc)
     if not key_val:
         raise ValueError("BACKUP_ENCRYPTION_KEY is required but unset")
     if isinstance(key_val, bytes):
@@ -255,7 +267,14 @@ def restore(db, src, key=None):
         key_bytes = get_backup_key(key)
         with open(archive_path, "rb") as f:
             blob = f.read()
-        tar_gz = decrypt_archive(blob, key_bytes)
+        try:
+            tar_gz = decrypt_archive(blob, key_bytes)
+        except ValueError:
+            svc = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+            if key is None and os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip() and svc:
+                tar_gz = decrypt_archive(blob, derive_fallback_backup_key(svc))
+            else:
+                raise
         tables_data = extract_archive(tar_gz)
         for name, (table, _, _, conflict) in TABLES.items():
             if name not in tables_data:
@@ -328,7 +347,14 @@ def resettle_max3d(db):
             continue
         d = rows[0]
         if d.get("status") == "conflict":
-            row = {"ticket_id": t["id"], "status": "conflict", "draw_status": "conflict"}
+            row = {
+                "ticket_id": t["id"],
+                "status": "conflict",
+                "prize_label": None,
+                "prize_rule": None,
+                "prize_after_tax": None,
+                "draw_status": "conflict",
+            }
         else:
             label, amt = settle(game, t["pick"], d["numbers"], t.get("stake", 10000))
             row = {
@@ -471,8 +497,10 @@ def selftest():
         assert failed_tamper, "Restore with altered ciphertext did not raise ValueError"
         assert len(db_tampered.upserted) == 0, "Rows upserted despite corrupted ciphertext"
 
-        # Test missing key fails immediately
+        # Test missing key (both BACKUP_ENCRYPTION_KEY and SUPABASE_SERVICE_KEY unset) fails immediately,
+        # while SUPABASE_SERVICE_KEY derives a valid AES-256-GCM fallback key that restores even if BACKUP_ENCRYPTION_KEY is later added
         old_env = os.environ.pop("BACKUP_ENCRYPTION_KEY", None)
+        old_svc = os.environ.pop("SUPABASE_SERVICE_KEY", None)
         try:
             failed_missing_backup = False
             try:
@@ -487,9 +515,30 @@ def selftest():
             except ValueError:
                 failed_missing_restore = True
             assert failed_missing_restore, "Restore without key did not raise ValueError"
+
+            os.environ["SUPABASE_SERVICE_KEY"] = "test-supabase-service-role-secret"
+            fb_file = os.path.join(tmpdir, "fallback.tar.gz.enc")
+            backup(db_source, fb_file, key=None)
+            db_fb1 = FakeDB({})
+            restore(db_fb1, fb_file, key=None)
+            assert len(db_fb1.upserted["tickets"]) == 1, "Fallback-keyed archive did not restore"
+
+            # Even if a dedicated BACKUP_ENCRYPTION_KEY is configured later, older fallback-keyed archives still decrypt
+            os.environ["BACKUP_ENCRYPTION_KEY"] = test_key
+            db_fb2 = FakeDB({})
+            restore(db_fb2, fb_file, key=None)
+            assert len(db_fb2.upserted["tickets"]) == 1, (
+                "Fallback archive did not restore after BACKUP_ENCRYPTION_KEY was added"
+            )
         finally:
             if old_env is not None:
                 os.environ["BACKUP_ENCRYPTION_KEY"] = old_env
+            else:
+                os.environ.pop("BACKUP_ENCRYPTION_KEY", None)
+            if old_svc is not None:
+                os.environ["SUPABASE_SERVICE_KEY"] = old_svc
+            else:
+                os.environ.pop("SUPABASE_SERVICE_KEY", None)
 
     # Test resettle_max3d on historical (>14 days old) multi-hit max3d* tickets
     db_resettle = FakeDB(

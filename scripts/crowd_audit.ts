@@ -81,19 +81,24 @@ if (shouldWrite) {
   const [last] = await get(
     'vietlott_sync_runs?select=id,summary&order=id.desc&limit=1',
   );
-  const nextSummary = {
-    ...last.summary,
-    methods: { ...(last.summary?.methods ?? {}), crowd: report },
-    signal: {
-      ...(last.summary?.signal ?? {}),
-      ...(report.calibrated ? { crowdWeights: report.weights } : {}),
-    },
-  };
-  const r = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, {
-    method: 'PATCH',
-    headers: { ...headers, Prefer: 'return=minimal' },
-    body: JSON.stringify({ summary: nextSummary }),
-  });
-  if (!r.ok) throw new Error(`sync_runs patch: ${r.status} ${await r.text()}`);
-  console.log(`merged crowd audit into sync_runs #${last.id}`);
+  if (last) {
+    const nextSummary = {
+      ...last.summary,
+      methods: { ...(last.summary?.methods ?? {}), crowd: report },
+      signal: {
+        ...(last.summary?.signal ?? {}),
+        ...(report.calibrated ? { crowdWeights: report.weights } : {}),
+      },
+    };
+    const r = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, {
+      method: 'PATCH',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify({ summary: nextSummary }),
+    });
+    if (!r.ok)
+      throw new Error(`sync_runs patch: ${r.status} ${await r.text()}`);
+    console.log(`merged crowd audit into sync_runs #${last.id}`);
+  } else {
+    console.log('no sync_runs row yet; skipping patch');
+  }
 }
