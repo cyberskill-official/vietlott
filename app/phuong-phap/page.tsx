@@ -91,12 +91,18 @@ type BacktestData = {
   budget: number;
   buyTime: string;
   splitDays: number;
+  salts?: number;
   results: Record<
     'return' | 'steady' | 'jackpot',
     {
       tickets: number;
       spent: number;
       got: number;
+      median?: number;
+      p5?: number;
+      p95?: number;
+      mean?: number;
+      salts?: number;
       expected: number;
       best: {
         amount: number;
@@ -113,26 +119,33 @@ const NAMES = {
   jackpot: 'Săn jackpot',
 } as const;
 const trieu = (v: number) => `${(v / 1e6).toFixed(1).replace('.', ',')} triệu`;
-/** Each strategy replayed on the real draws: spent, money back (bar, % of spent) and what it was expected to bring back
- *  (the tick), contrasting historical realized returns with theoretical expectations. */
+/** Each strategy replayed on the real draws: spent, median money back (bar, % of spent), [P5, P95] range across salts,
+ *  and theoretical expectation (tick), contrasting historical realized distributions with theoretical expectations. */
 function Backtest({ bt }: { bt: BacktestData }) {
   const m = (ym: string) => `${Number(ym.slice(5, 7))}/${ym.slice(0, 4)}`;
+  const saltsN = bt.salts ?? bt.results.return?.salts ?? 0;
   return (
     <section className="section" aria-labelledby="bt-h">
       <h2 id="bt-h">
         Nếu {bt.months} tháng qua chơi theo từng kiểu (tái hiện lịch sử)
       </h2>
       <p className="meta">
-        Tái hiện thực nghiệm từ {m(bt.from)} đến {m(bt.to)}: ngân sách{' '}
-        {fmtMoney(bt.budget)} mỗi tháng, mua lúc {bt.buyTime}, bộ số như ứng
-        dụng chọn, đối chiếu với kết quả mở thưởng thực tế (có {bt.splitDays}{' '}
-        ngày Lotto chia giải). Chưa tính phí MoMo.
+        Tái hiện thực nghiệm nhân quả (không nhìn trước tương lai) từ{' '}
+        {m(bt.from)} đến {m(bt.to)}: ngân sách {fmtMoney(bt.budget)} mỗi tháng,
+        mua lúc {bt.buyTime}, đối chiếu với kết quả mở thưởng thực tế (có{' '}
+        {bt.splitDays} ngày Lotto chia giải
+        {saltsN > 1 ? `, kiểm định trên ${saltsN} dãy ngẫu nhiên độc lập` : ''}
+        ). Chưa tính phí MoMo.
       </p>
       <ul className="bt">
         {(['return', 'steady', 'jackpot'] as const).map((k) => {
           const r = bt.results[k],
-            pct = r.got / r.spent,
-            exp = r.expected / r.spent;
+            mainGot = r.median ?? r.got,
+            hasBand = r.p5 != null && r.p95 != null,
+            pctVal = mainGot / r.spent,
+            exp = r.expected / r.spent,
+            p5Pct = hasBand ? Math.min(100, (r.p5! / r.spent) * 100) : 0,
+            p95Pct = hasBand ? Math.min(100, (r.p95! / r.spent) * 100) : 0;
           return (
             <li key={k}>
               <div className="bt__head">
@@ -145,21 +158,39 @@ function Backtest({ bt }: { bt: BacktestData }) {
               <div
                 className="bt__bar"
                 role="img"
-                aria-label={`Thực nhận lịch sử ${trieu(r.got)} (${Math.round(pct * 100)}% tiền vé); kỳ vọng lý thuyết ${Math.round(exp * 100)}%`}
+                aria-label={
+                  hasBand
+                    ? `Trung vị tái hiện ${trieu(mainGot)} (${Math.round(pctVal * 100)}% tiền vé, khoảng 90% rơi vào ${Math.round(p5Pct)}%–${Math.round(p95Pct)}%); kỳ vọng lý thuyết ${Math.round(exp * 100)}%`
+                    : `Thực nhận lịch sử ${trieu(mainGot)} (${Math.round(pctVal * 100)}% tiền vé); kỳ vọng lý thuyết ${Math.round(exp * 100)}%`
+                }
               >
-                <i style={{ width: `${Math.min(100, pct * 100)}%` }} />
+                <i style={{ width: `${Math.min(100, pctVal * 100)}%` }} />
+                {hasBand && (
+                  <span
+                    className="bt__band"
+                    style={{
+                      left: `${p5Pct}%`,
+                      width: `${Math.max(0, p95Pct - p5Pct)}%`,
+                    }}
+                  />
+                )}
                 <span
                   className="bt__exp"
                   style={{ left: `${Math.min(100, exp * 100)}%` }}
                 />
               </div>
               <p className="meta">
-                Thực nhận lịch sử <b className="num">{trieu(r.got)}</b> (
-                {Math.round(pct * 100)}% tiền vé), lỗ thực tế{' '}
-                {trieu(r.spent - r.got)}. Kỳ vọng lý thuyết{' '}
+                {r.median != null ? 'Trung vị tái hiện' : 'Thực nhận lịch sử'}{' '}
+                <b className="num">{trieu(mainGot)}</b> (
+                {Math.round(pctVal * 100)}% tiền vé
+                {hasBand
+                  ? `, dải P5–P95: ${trieu(r.p5!)} đến ${trieu(r.p95!)}`
+                  : ''}
+                ), lỗ {r.median != null ? 'trung vị' : 'thực tế'}{' '}
+                {trieu(r.spent - mainGot)}. Kỳ vọng lý thuyết{' '}
                 {Math.round(exp * 100)}% ({trieu(r.expected)}).
                 {r.best
-                  ? ` Giải lớn nhất ghi nhận: ${r.best.label}, ${GAMES[r.best.game].name}, ${fmtMoney(r.best.amount)}.`
+                  ? ` Giải lớn nhất mẫu gốc: ${r.best.label}, ${GAMES[r.best.game].name}, ${fmtMoney(r.best.amount)}.`
                   : ''}
               </p>
             </li>
@@ -167,11 +198,10 @@ function Backtest({ bt }: { bt: BacktestData }) {
         })}
       </ul>
       <p className="meta">
-        Chú thích: Thanh màu là kết quả thực tế tái hiện lịch sử (thực nghiệm),
-        vạch đen là kỳ vọng toán học lý thuyết. Kết quả thực nghiệm của một
-        khoảng thời gian có tính may rủi; mức kỳ vọng lý thuyết mới phản ánh giá
-        trị toán học dài hạn của kiểu chơi. Cả hai đều cho thấy mọi kiểu chơi
-        đều lỗ.
+        Chú thích: Thanh đậm là trung vị thực nhận lịch sử (dải mờ là khoảng
+        phân vị 5%–95% khi thay đổi dãy số ngẫu nhiên của người chơi), vạch đen
+        là kỳ vọng toán học lý thuyết. Cả hai đều cho thấy mọi kiểu chơi đều lỗ
+        trong dài hạn.
       </p>
     </section>
   );
@@ -402,10 +432,10 @@ export default function MethodsPage() {
             <p className="meta">
               kỳ vọng nhận lại trên mỗi 10.000 đ. Khi jackpot Lotto 5/35 lên quá
               12 tỷ mà chưa ai trúng, tối hôm sau (kỳ 21:00) toàn bộ tiền
-              jackpot được chia cho người trúng các giải nhỏ. Hôm đó vé đáng giá
-              nhất
+              jackpot được chia cho người trúng các giải nhỏ. Hôm đó ứng dụng
+              dùng dàn phủ tổ hợp để giảm trùng lặp giữa các vé mua cùng kỳ
               {special
-                ? `; ứng dụng chọn số đặc biệt ${String(special.special).padStart(2, '0')} vì ít người chọn, trúng thì được chia nhiều hơn`
+                ? ` và ưu tiên nhóm số đặc biệt ít người chọn (đứng đầu là ${String(special.special).padStart(2, '0')}) để trúng được chia nhiều hơn`
                 : ''}
               .
             </p>
@@ -421,9 +451,10 @@ export default function MethodsPage() {
           </li>
         </ul>
         <p className="meta">
-          Ngoài ra, với Power và Mega ứng dụng tránh các bộ số nhiều người hay
-          chọn (như ngày sinh, dãy số liên tiếp), để nếu trúng jackpot thì ít
-          phải chia với người khác.
+          Ngoài ra, với Power 6/55, Mega 6/45 và Lotto 5/35 ứng dụng tránh các
+          bộ số đám đông hay chọn (tập trung ngày sinh/tháng, dãy liên tiếp, cấp
+          số cộng, cụm cùng hàng đơn vị hoặc cụm hẹp), để nếu trúng giải chia
+          thì ít phải chia với người khác.
         </p>
       </section>
 

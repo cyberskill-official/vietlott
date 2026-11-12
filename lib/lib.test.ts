@@ -797,16 +797,16 @@ test('backtest: split days as the crawler finds them; tickets settle on the real
     null,
     null,
   ).results.steady;
-  const plus = plan.games.max3dplus!.slots.filter(
-    (s) => !s.released && m3.some((x) => x.drawAt === s.drawAt),
-  ).length;
-  assert.equal(r.tickets, m3.length + plus);
+  assert.equal(plan.games.max3dplus, undefined);
+  assert.equal(r.tickets, m3.length);
   assert.equal(r.spent, r.tickets * 10000); // games with no draw data are left out
   assert.ok(
     r.got >= m3.length * 1_000_000,
     `every Max 3D ticket wins the special prize: ${r.got}`,
   );
-  assert.equal(r.best?.game === 'max3d' || r.best?.game === 'max3dplus', true);
+  assert.equal(r.best?.game, 'max3d');
+  assert.equal(r.salts, 200);
+  assert.ok(r.p5 <= r.median && r.median <= r.p95);
   // Empirical backtest outcome (got) and theoretical mathematical expectation (expected) are distinct
   assert.ok(
     r.got !== r.expected,
@@ -1045,4 +1045,523 @@ test('bingoSlotById & bingoSlotAt: exact Bingo18 draw lookup and same-day open r
 
   // After 21:54 VN (all 159 draws closed), bingoSlotAt returns null
   assert.equal(bingoSlotAt(msFromVN('2026-11-08', 21, 55)), null);
+});
+
+test('OPT-01: cumulative Max 3D / 3D+ / Pro settlement, identical pairs (a === b), and date-aware PIT tax', async () => {
+  const { settle, afterTax } = await import('./prizes.ts');
+  const drawMulti = [
+    '123',
+    '456', // DB
+    '999',
+    '999',
+    '999',
+    '999', // G1
+    '999',
+    '999',
+    '999',
+    '999',
+    '999',
+    '999', // G2
+    '123',
+    '999',
+    '999',
+    '999',
+    '999',
+    '999',
+    '999',
+    '999', // G3
+  ];
+  // Max 3D cumulative across DB + G3
+  assert.deepEqual(settle('max3d', { num: '123' }, drawMulti), {
+    label: 'Giải Đặc biệt (+1 giải)',
+    amount: 1_100_000,
+  });
+  // Max 3D repeated in same tier (G3 twice)
+  const drawSameTier = Array(20).fill('999');
+  drawSameTier[12] = '777';
+  drawSameTier[13] = '777';
+  assert.deepEqual(settle('max3d', { num: '777' }, drawSameTier), {
+    label: 'Giải Ba (x2)',
+    amount: 200_000,
+  });
+  // Max 3D+ identical pair a === b: single DB appearance yields 2 × Giải Năm (0 pairHits), double DB yields 2 × ĐB + 2 × Tư + 4 × Năm
+  const drawSingleDb = ['555', ...Array(19).fill('999')];
+  assert.deepEqual(settle('max3dplus', { a: '555', b: '555' }, drawSingleDb), {
+    label: 'Giải Năm (x2)',
+    amount: 300_000,
+  });
+  // Max 3D Pro ordered DB + Giải Tư + 2 × Giải Năm
+  const drawProDb = ['123', '456', ...Array(18).fill('999')];
+  assert.deepEqual(settle('max3dpro', { a: '123', b: '456' }, drawProDb), {
+    label: 'Giải Đặc biệt (+3 giải)',
+    amount: 2_001_200_000,
+  });
+  assert.deepEqual(settle('max3dpro', { a: '456', b: '123' }, drawProDb), {
+    label: 'Giải Phụ Đặc biệt (+3 giải)',
+    amount: 401_200_000,
+  });
+  // Date-aware PIT threshold: 10,000,000 đ before 2026-07-01 vs 20,000,000 đ from 2026-07-01 (Law 109/2025/QH15)
+  assert.equal(afterTax(15_000_000, true, '2026-06-30'), 14_500_000);
+  assert.equal(afterTax(15_000_000, true, '2026-07-01'), 15_000_000);
+  assert.equal(afterTax(30_000_000, true, '2026-06-30'), 28_000_000);
+  assert.equal(afterTax(30_000_000, true, '2026-07-01'), 29_000_000);
+});
+
+test('OPT-03: Lotto 5/35 algebraic TD(5, 7) covering wheel and Smooth Weighted Round-Robin specials', () => {
+  const specials = [
+    { special: 2, ratio: 0.5 },
+    { special: 11, ratio: 0.75 },
+    { special: 4, ratio: 0.88 },
+  ];
+  const overlap = (a: number[], b: number[]) =>
+    a.filter((x) => b.includes(x)).length;
+
+  // 49 split tickets (#1..#49) on the same base key: 0 overlap inside each 7-ticket parallel class, ≤ 1 across all 49
+  const picks49 = Array.from({ length: 49 }, (_, i) =>
+    lotto535Pick(S, `2026-11-09T21#${i + 1}`, 2, {
+      avoidPopular: true,
+      specials,
+      splitCount: 49,
+    }),
+  );
+  for (let block = 0; block < 7; block++) {
+    const seen = new Set<number>();
+    for (let s = 0; s < 7; s++) {
+      const p = picks49[block * 7 + s];
+      for (const x of p.nums) seen.add(x);
+      for (let s2 = s + 1; s2 < 7; s2++) {
+        assert.equal(
+          overlap(p.nums, picks49[block * 7 + s2].nums),
+          0,
+          `parallel class ${block} tickets must be disjoint`,
+        );
+      }
+    }
+    assert.equal(
+      seen.size,
+      35,
+      `7-ticket block ${block} covers all 35 numbers`,
+    );
+  }
+  for (let i = 0; i < 49; i++) {
+    for (let j = i + 1; j < 49; j++) {
+      assert.ok(
+        overlap(picks49[i].nums, picks49[j].nums) <= 1,
+        `tickets #${i + 1} and #${j + 1} share at most 1 ball`,
+      );
+    }
+  }
+
+  // Adaptive SWRR: < 6 tickets stick to Top-1 least-picked special; ≥ 6 distribute across Top-3 inversely to ratio
+  const small5 = Array.from(
+    { length: 5 },
+    (_, i) =>
+      lotto535Pick(S, `2026-11-09T21#${i + 1}`, 2, {
+        avoidPopular: true,
+        specials,
+        splitCount: 5,
+      }).special,
+  );
+  assert.deepEqual(small5, [2, 2, 2, 2, 2]);
+
+  const counts = new Map<number, number>();
+  for (let i = 0; i < 30; i++) {
+    const sp = lotto535Pick(S, `2026-11-09T21#${i + 1}`, 2, {
+      avoidPopular: true,
+      specials,
+      splitCount: 30,
+    }).special;
+    counts.set(sp, (counts.get(sp) ?? 0) + 1);
+  }
+  assert.equal(counts.size, 3);
+  assert.ok((counts.get(2) ?? 0) > (counts.get(11) ?? 0));
+  assert.ok((counts.get(11) ?? 0) >= (counts.get(4) ?? 0));
+});
+
+test('OPT-04: parametric isPopular across 6/55, 6/45, and 5/35', async () => {
+  const { isPopular } = await import('./picks.ts');
+  // Birthday/calendar concentration
+  assert.equal(isPopular([2, 7, 14, 19, 25, 31], 55), true);
+  assert.equal(isPopular([2, 7, 14, 19, 24], 35), true);
+  assert.equal(isPopular([2, 9, 17, 26, 34], 35), false);
+  // Runs of ≥ 3 consecutive numbers
+  assert.equal(isPopular([3, 14, 15, 16, 29, 44], 45), true);
+  // ≥ 4 numbers with the same tail digit
+  assert.equal(isPopular([4, 14, 24, 34, 41, 52], 55), true);
+  // Superstitious {6, 8, 9} tail concentration or multiples of 5
+  assert.equal(isPopular([6, 16, 28, 39, 48, 53], 55), true);
+  assert.equal(isPopular([5, 15, 25, 35, 33], 35), true);
+  // Tight span (≤ 9 on 5/35, ≤ 12 on 6/45 & 6/55)
+  assert.equal(isPopular([25, 27, 29, 32, 34], 35), true);
+  assert.equal(isPopular([1, 8, 19, 27, 35], 35), false);
+  assert.equal(isPopular([3, 14, 23, 35, 42, 53], 55), false);
+});
+
+test('OPT-05: Duan-smeared market sales fit, sharedAfterTax per-winner exemption, and Power 6/55 >300 tỷ overflow', async () => {
+  const { evalMarket } = await import('./methods.ts');
+  const { sharedAfterTax } = await import('./planner.ts');
+  const { afterTax } = await import('./prizes.ts');
+
+  // Per-winner tax exemption: when shared among co-winners, each winner deducts their own 20M exemption
+  const pot = 30_000_000_000;
+  const oldApprox = afterTax(pot, false) * ((1 - Math.exp(-2)) / 2);
+  assert.ok(
+    sharedAfterTax(pot, 2) > oldApprox,
+    'per-winner exemption yields strictly higher after-tax EV than post-tax pot sharing',
+  );
+
+  // Power 6/55 unwon JP1 > 300 tỷ overflow boosts JP2 expected return
+  const mk = {
+    sales: { power655: [0.127, 0.655] as [number, number] },
+    splitReturn: 1.0,
+  };
+  const r300 = expectedReturn('power655', {
+    market: mk,
+    power655: { jackpot1: 300e9, jackpot2: 5e9 },
+  });
+  const r360 = expectedReturn('power655', {
+    market: mk,
+    power655: { jackpot1: 360e9, jackpot2: 5e9 },
+  });
+  // Without overflow, JP1 only adds (60e9 after tax)/28,989,675; with overflow, unwon JP1 spills 60e9 onto JP2 (odds 3.22M)
+  const naiveGain = (60e9 * 0.9) / 28_989_675 / 10_000;
+  assert.ok(
+    r360 - r300 > naiveGain * 2,
+    `overflow onto JP2 substantially boosts EV (${r360 - r300} vs ${naiveGain})`,
+  );
+
+  // Lotto 5/35 ordinary sales fit + Top-3 specials in evalMarket
+  const lottoDraws = Array.from({ length: 60 }, (_, i) => {
+    const j = (6 + (i % 10) * 0.6) * 1e9;
+    const g5 = Math.round(1500 * (j / 6e9) ** 0.7 * (i % 2 === 0 ? 1.2 : 0.85));
+    const sp = (i % 3) + 1; // 20 draws each? Need ≥ 30 per special for specials!
+    return {
+      id: i + 1,
+      date: '2026-03-01',
+      time: '13:00:00',
+      res: [1, 2, 3, 4, 5, sp],
+      prizes: [
+        { tier: 'J.pot', winners: 0, value: j },
+        { tier: 'G.5', winners: g5, value: 30_000 },
+        {
+          tier: 'KK',
+          winners: sp === 1 ? 6000 : sp === 2 ? 7500 : 12000,
+          value: 10_000,
+        },
+      ],
+    };
+  });
+  // Duplicate to ≥ 30 per special
+  const allLotto = [
+    ...lottoDraws,
+    ...lottoDraws.map((d, k) => ({ ...d, id: 100 + k })),
+  ];
+  const em = evalMarket({ power655: [], mega645: [], lotto535: allLotto });
+  assert.ok(em.market.sales.lotto535, 'fits Lotto 5/35 ordinary sales curve');
+  assert.ok(
+    em.market.sales.lotto535![1] > 0.5 && em.market.sales.lotto535![1] < 0.9,
+  );
+  assert.ok(em.specials.length >= 2 && em.specials[0].special === 1);
+});
+
+test('OPT-06: steady skewness-aware allocation, 1Y median retention, and unscaled Lotto split Khuyến khích', async () => {
+  const { suggestPlan, FIXED, returnFloor } = await import('./planner.ts');
+  const { TYPICAL_1Y_MEDIAN, simulateYear } = await import('./simulate.ts');
+
+  // Steady enables only low-skew games: bingo18, max3d, lotto535
+  const steady = suggestPlan('steady', 1_000_000);
+  assert.equal(steady.bingo18?.on, true);
+  assert.equal(steady.max3d?.on, true);
+  assert.equal(steady.lotto535?.on, true);
+  assert.equal(steady.max3dplus?.on, false);
+  assert.equal(steady.max3dpro?.on, false);
+
+  // FIXED orders max3d ahead of max3dplus/max3dpro, while returnFloor remains pure mathematical expectedReturn
+  assert.deepEqual(FIXED, ['bingo18', 'max3d', 'max3dplus', 'max3dpro']);
+  const floorProOnly = returnFloor(
+    {
+      budget: 100_000,
+      buyTime: '17:30',
+      plan: { max3d: { on: true }, max3dpro: { on: true } },
+    },
+    null,
+  );
+  assert.equal(floorProOnly, expectedReturn('max3dpro', null));
+  assert.ok(TYPICAL_1Y_MEDIAN.max3d > TYPICAL_1Y_MEDIAN.max3dpro * 2);
+
+  // Tight 32-ticket budget (320.000 đ) fills 30 Bingo18 slots and allocates remaining 2 to Max 3D ahead of Max 3D Pro
+  const tight = monthPlan(2026, 11, {
+    budget: 320_000,
+    buyTime: '17:30',
+    plan: {
+      bingo18: { on: true, target: null },
+      max3d: { on: true, target: null },
+      max3dpro: { on: true, target: null },
+    },
+  });
+  assert.equal(tight.games.bingo18?.n, 30);
+  assert.equal(tight.games.max3d?.n, 2);
+  assert.equal(tight.games.max3dpro?.n, 0);
+
+  // Split-day Lotto simulation keeps Khuyến khích fixed at 10,000 đ while scaling G1..G5
+  const sim1 = simulateYear(
+    { lotto535: { n: 1, split: 1 } },
+    { market: { sales: {}, splitReturn: 1.5 } },
+    800,
+    11,
+  );
+  const nonZero = sim1.got.filter((v) => v > 0);
+  assert.ok(
+    nonZero.includes(10_000),
+    'Khuyến khích remains unscaled at 10,000 đ on split days',
+  );
+  assert.ok(
+    nonZero.every((v) => v === 10_000 || v > 150_000),
+    'all non-KK split-day prizes (G5+) are scaled above 150,000 đ when splitReturn = 1.5',
+  );
+});
+
+test('OPT-02 & OPT-07: causal pre-month market calibration, Jpot2 lookup, and audit chi-square / batch L2-logistic', async () => {
+  const { causalMarketAt, jackpotsAt } = await import('./backtest.ts');
+  const { evalLotto } = await import('./methods.ts');
+
+  // causalMarketAt strictly ignores draws on or after YYYY-MM-01 (zero look-ahead)
+  const makeDraw = (
+    id: number,
+    date: string,
+    sp: number,
+    kkWinners: number,
+  ) => ({
+    draw_id: id,
+    draw_date: date,
+    draw_at: Date.parse(`${date}T06:00:00Z`),
+    numbers: [1, 2, 3, 4, 5, sp],
+    prizes: [
+      { tier: 'J.pot', winners: 0, value: 7e9 },
+      { tier: 'G.5', winners: 3000, value: 30_000 },
+      { tier: 'KK', winners: kkWinners, value: 10_000 },
+    ],
+  });
+  const preOct = Array.from({ length: 35 }, (_, i) =>
+    makeDraw(i + 1, '2026-09-15', 3, 5000),
+  ).concat(
+    Array.from({ length: 35 }, (_, i) =>
+      makeDraw(40 + i, '2026-09-16', 8, 20000),
+    ),
+  );
+  // Future November draws try to make special 8 look rare — October causal market must NOT see them
+  const futureNov = Array.from({ length: 80 }, (_, i) =>
+    makeDraw(100 + i, '2026-11-10', 8, 1000),
+  );
+  const cm = causalMarketAt({ lotto535: [...preOct, ...futureNov] });
+  assert.equal(cm.forMonth('2026-10').special, 3);
+  assert.equal(cm.forMonth('2026-12').special, 8);
+
+  // jackpotsAt extracts Power 6/55 jackpot2 from Jpot2 prize tier
+  const jkFn = jackpotsAt(
+    {
+      power655: [
+        {
+          draw_id: 1,
+          draw_date: '2026-10-01',
+          draw_at: Date.parse('2026-10-01T11:00:00Z'),
+          numbers: [1, 2, 3, 4, 5, 6, 7],
+          jackpot: 45e9,
+          prizes: [
+            { tier: 'J.pot', winners: 0, value: 45e9 },
+            { tier: 'Jpot2', winners: 0, value: 4.2e9 },
+          ],
+        },
+      ],
+    },
+    new Set(),
+    null,
+  );
+  const snap = jkFn(Date.parse('2026-10-01T09:00:00Z'));
+  assert.equal(snap?.power655?.jackpot1, 45e9);
+  assert.equal(snap?.power655?.jackpot2, 4.2e9);
+
+  // OPT-07: evalLotto on 250 pseudo-random 6/45 draws reports chi-square uniformity and does not false-trigger ml
+  const rnd = ref.mulberry32(42);
+  const synth45 = Array.from({ length: 250 }, (_, i) => ({
+    id: i + 1,
+    res: ref.sampleK(45, 6, rnd),
+  }));
+  const res45 = evalLotto('mega645', synth45);
+  assert.equal(res45.active, null);
+  assert.equal(
+    res45.table.find((x) => x.key === 'ml')?.pass,
+    false,
+    'standardized L2 batch logistic does not false-trigger on uniform draws',
+  );
+  assert.equal(res45.uniformity?.df, 44);
+  assert.ok(
+    (res45.uniformity?.pApprox ?? 0) > 0.01 &&
+      (res45.uniformity?.pApprox ?? 0) < 1,
+  );
+});
+
+test('Wave 2 (#7 & #8): crowdScore optimization and 0-overlap disjoint multi-ticket wheels on Mega 6/45 and Power 6/55', async () => {
+  const { crowdScore, isPopular } = await import('./picks.ts');
+
+  // Salient human pattern (consecutive calendar birthday balls + lucky tails) scores much higher than dispersed high set
+  assert.ok(
+    crowdScore([6, 7, 8, 16, 18, 28], 55) >
+      crowdScore([3, 14, 23, 37, 43, 52], 55) + 40,
+  );
+
+  // Average crowdScore with avoidPopular=true must be substantially lower than avoidPopular=false across 200 draws
+  let sumAvoid = 0,
+    sumRaw = 0;
+  for (let i = 0; i < 200; i++) {
+    const k = `2026-12-${String((i % 28) + 1).padStart(2, '0')}-${i}`;
+    sumAvoid += crowdScore(lottoPick(S, 'power655', k, true), 55);
+    sumRaw += crowdScore(lottoPick(S, 'power655', k, false), 55);
+  }
+  assert.ok(
+    sumAvoid / 200 + 8 < sumRaw / 200,
+    `Expected avoidPopular crowdScore (${sumAvoid / 200}) << raw (${sumRaw / 200})`,
+  );
+
+  // Mega 6/45: #1..#7 form 7 completely disjoint 6-ball lines covering 42/45 distinct balls (0 overlap)
+  const megaBlock = Array.from({ length: 7 }, (_, i) =>
+    lottoPick(S, 'mega645', i === 0 ? '2026-11-15' : `2026-11-15#${i + 1}`),
+  );
+  const megaUnion = new Set(megaBlock.flat());
+  assert.equal(megaUnion.size, 42);
+  for (const line of megaBlock) {
+    assert.equal(line.length, 6);
+    assert.equal(isPopular(line, 45), false);
+    assert.deepEqual(
+      line,
+      ref.lottoPick(
+        S,
+        'mega645',
+        megaBlock.indexOf(line) === 0
+          ? '2026-11-15'
+          : `2026-11-15#${megaBlock.indexOf(line) + 1}`,
+        45,
+      ),
+    );
+  }
+
+  // Power 6/55: #1..#9 form 9 completely disjoint 6-ball lines covering 54/55 distinct balls (0 overlap)
+  const powerBlock = Array.from({ length: 9 }, (_, i) =>
+    lottoPick(S, 'power655', i === 0 ? '2026-11-17' : `2026-11-17#${i + 1}`),
+  );
+  const powerUnion = new Set(powerBlock.flat());
+  assert.equal(powerUnion.size, 54);
+  for (let i = 0; i < powerBlock.length; i++) {
+    assert.equal(powerBlock[i].length, 6);
+    assert.equal(isPopular(powerBlock[i], 55), false);
+    assert.deepEqual(
+      powerBlock[i],
+      ref.lottoPick(
+        S,
+        'power655',
+        i === 0 ? '2026-11-17' : `2026-11-17#${i + 1}`,
+        55,
+      ),
+    );
+  }
+});
+
+test('Wave 2 (#5 & #6): EWLS sales recency + dowFactor, Empirical Bayes splitReturn shrinkage, and dynamic split pool scaling', async () => {
+  const { evalMarket } = await import('./methods.ts');
+  const { isSplitDraw } = await import('./planner.ts');
+
+  // 1. Empirical Bayes shrinkage: 1 extreme split draw (raw 1.8) shrinks toward prior 1.0 by n/(n+3) = 1/4 -> 1.2
+  const oneSplit = [
+    {
+      id: 1,
+      date: '2026-10-01',
+      time: '13:00:00',
+      res: [1, 2, 3, 4, 5, 1],
+      prizes: [
+        { tier: 'J.pot', winners: 0, value: 13_000_000_000 },
+        { tier: 'G.5', winners: 3000, value: 30_000 },
+        { tier: 'KK', winners: 10_000, value: 10_000 },
+      ],
+    },
+    {
+      id: 2,
+      date: '2026-10-02',
+      time: '21:00:00',
+      res: [1, 2, 3, 4, 5, 2],
+      prizes: [
+        { tier: 'J.pot', winners: 0, value: 14_000_000_000 },
+        { tier: 'G.1', winners: 1, value: 2_655_157_280 },
+        { tier: 'G.5', winners: 3000, value: 90_000 },
+        { tier: 'KK', winners: 10_000, value: 10_000 },
+      ],
+    },
+  ];
+  const { market: mkShrink } = evalMarket({
+    power655: [],
+    mega645: [],
+    lotto535: oneSplit as any,
+  });
+  assert.ok(
+    mkShrink.splitReturn > 1.0 && mkShrink.splitReturn < 1.35,
+    `Expected shrunk splitReturn in (1.0, 1.35), got ${mkShrink.splitReturn}`,
+  );
+  assert.equal(mkShrink.splitJackpot, 14_000_000_000);
+
+  // 2. Dynamic split pool scaling: a 22 tỷ split pool yields higher expectedReturn than a 13 tỷ split pool
+  const r13 = expectedReturn(
+    'lotto535',
+    {
+      lotto535: { jackpot: 13_000_000_000, split_next: true },
+      market: mkShrink,
+    },
+    true,
+    '2026-11-10',
+  );
+  const r22 = expectedReturn(
+    'lotto535',
+    {
+      lotto535: { jackpot: 22_000_000_000, split_next: true },
+      market: mkShrink,
+    },
+    true,
+    '2026-11-10',
+  );
+  assert.ok(r22 > r13, `Expected r22 (${r22}) > r13 (${r13})`);
+
+  // 3. Weekday elasticity (dowFactor): higher weekend sales increase co-winner crowding and slightly lower net jackpot EV
+  const mkDow = {
+    ...mkShrink,
+    sales: { mega645: [2.597, 0.536] as [number, number] },
+    dowFactor: { mega645: { 0: 1.25, 3: 0.85, 5: 1.0 } },
+  };
+  const rWed = expectedReturn(
+    'mega645',
+    { mega645: { jackpot: 80_000_000_000 }, market: mkDow },
+    false,
+    '2026-11-11', // Wednesday (UTC day 3)
+  );
+  const rSun = expectedReturn(
+    'mega645',
+    { mega645: { jackpot: 80_000_000_000 }, market: mkDow },
+    false,
+    '2026-11-15', // Sunday (UTC day 0)
+  );
+  assert.ok(
+    rWed > rSun,
+    `Expected lower-crowding Wednesday (${rWed}) > Sunday (${rSun})`,
+  );
+
+  // 4. isSplitDraw checks split_date / split_next on 21:00 Lotto 5/35 draws only
+  assert.equal(
+    isSplitDraw('lotto535', '2026-11-12', 1, msFromVN('2026-11-12', 20, 30), {
+      lotto535: { jackpot: 14e9, split_next: true, split_date: '2026-11-12' },
+    }),
+    true,
+  );
+  assert.equal(
+    isSplitDraw('lotto535', '2026-11-12', 0, msFromVN('2026-11-12', 12, 30), {
+      lotto535: { jackpot: 14e9, split_next: true, split_date: '2026-11-12' },
+    }),
+    false,
+  );
 });

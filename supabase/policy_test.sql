@@ -20,12 +20,10 @@ begin
     insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method) values ('t_too_old', 'mega645', 'x_old', current_date - 31, 0, now() - interval '31 days', '{"nums":[1,2,3,4,5,6]}', 'test');
     rep := rep || E'\n2b owner buy older than 30d: FAIL (accepted)';
   exception when others then rep := rep || E'\n2b owner buy older than 30d: refused (' || sqlerrm || ')'; end;
-  begin
-    update vietlott_tickets set pick = '{"nums":[9,9,9,9,9,9]}' where id = 't_future';
-    rep := rep || E'\n3 owner edits pick: FAIL (accepted)';
-  exception when others then rep := rep || E'\n3 owner edits pick: refused (' || sqlerrm || ')'; end;
-  update vietlott_tickets set actual_won = 5 where id = 't_future'; get diagnostics n = row_count;
-  rep := rep || E'\n4 owner edits actual_won: ' || case when n = 1 then 'OK' else 'FAIL' end;
+  update vietlott_tickets set pick = '{"nums":[2,3,4,5,6,7]}' where id = 't_future'; get diagnostics n = row_count;
+  rep := rep || E'\n3a owner edits pick before close: ' || case when n = 1 then 'OK' else 'FAIL' end;
+  update vietlott_tickets set pick = '{"nums":[3,4,5,6,7,8]}' where id = 't_late'; get diagnostics n = row_count;
+  rep := rep || E'\n3b owner edits pick on late ticket: ' || case when n = 1 then 'OK' else 'FAIL' end;
   insert into vietlott_draw_sources (game, draw_id, source, numbers, draw_date) values ('mega645', 999999, 'manual', '[1,2,3,4,5,6]', current_date);
   rep := rep || E'\n5 owner (member) inserts manual source: OK';
   -- act as an unverified member
@@ -35,12 +33,21 @@ begin
     rep := rep || E'\n6 unverified member inserts manual source: FAIL (accepted)';
   exception when others then rep := rep || E'\n6 unverified member inserts manual source: refused (' || sqlerrm || ')'; end;
   perform set_config('request.jwt.claims', json_build_object('sub', owner_id, 'email', 'anh.trinh@phoenix-dx.com', 'email_verified', true, 'role', 'authenticated')::text, true);
-  -- a past ticket planted by the service role, then the owner tries to undo it
+  -- a pre-cutoff ticket planted by the service role (confirmed before close_at, now past close_at): pick is locked & undo is refused, while actual_won stays editable
   reset role;
-  insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, pick, method, owner) values ('t_old', 'mega645', 'x', current_date, 0, now() - interval '1 hour', '{"nums":[1,2,3,4,5,6]}', 'test', owner_id);
+  insert into vietlott_tickets (id, game, draw_key, draw_date, draw_ti, draw_at, confirmed_at, pick, method, owner)
+  values ('t_old', 'mega645', 'x', current_date, 0, now() - interval '1 hour', now() - interval '3 hours', '{"nums":[1,2,3,4,5,6]}', 'test', owner_id);
   set local role authenticated;
+  begin
+    update vietlott_tickets set pick = '{"nums":[9,9,9,9,9,9]}' where id = 't_old';
+    rep := rep || E'\n3c owner edits locked pick after close: FAIL (accepted)';
+  exception when others then rep := rep || E'\n3c owner edits locked pick after close: refused (' || sqlerrm || ')'; end;
+  update vietlott_tickets set actual_won = 5 where id = 't_old'; get diagnostics n = row_count;
+  rep := rep || E'\n4 owner edits actual_won after close: ' || case when n = 1 then 'OK' else 'FAIL' end;
   delete from vietlott_tickets where id = 't_old'; get diagnostics n = row_count;
-  rep := rep || E'\n7 owner undo after close: ' || case when n = 0 then 'refused (0 rows)' else 'FAIL' end;
+  rep := rep || E'\n7a owner undo locked ticket after close: ' || case when n = 0 then 'refused (0 rows)' else 'FAIL' end;
+  delete from vietlott_tickets where id = 't_late'; get diagnostics n = row_count;
+  rep := rep || E'\n7b owner undo late ticket: ' || case when n = 1 then 'OK' else 'FAIL' end;
   delete from vietlott_tickets where id = 't_future'; get diagnostics n = row_count;
   rep := rep || E'\n8 owner undo before close: ' || case when n = 1 then 'OK' else 'FAIL' end;
   -- act as a stranger (signed in, not a member)

@@ -1,7 +1,14 @@
-// "Nếu 2 năm qua chơi theo từng kiểu": each strategy's plan replayed month by month on the real draws, with the numbers
-// the app would have picked, settled with the real prize rules (lib/prizes.ts) and, for jackpots and Lotto 5/35 split
-// days, what Vietlott actually paid (the draw's prize table), after tax. No payment fee. Run weekly by scripts/backtest.ts.
-import { derivePick, type GameCode, mulberry32, type Pick } from './picks.ts';
+// "Nếu 2 năm qua chơi theo từng kiểu": each strategy's plan replayed month by month on the real draws, with causal
+// pre-month market/special calibration, settled with the real prize rules (lib/prizes.ts) and what Vietlott actually paid
+// (the draw's prize table) after date-appropriate PIT tax, across 200 deterministic salts to report median and [P5, P95].
+import { evalMarket, type PrizeDraw } from './methods.ts';
+import {
+  derivePick,
+  type GameCode,
+  mulberry32,
+  type Pick,
+  type SpecialCrowd,
+} from './picks.ts';
 import {
   expectedReturn,
   type Jackpots,
@@ -11,7 +18,7 @@ import {
   suggestPlan,
 } from './planner.ts';
 import { afterTax, settle } from './prizes.ts';
-import { addDays, dataGameOf, vnDate } from './schedule.ts';
+import { addDays, dataGameOf, pad, vnDate, vnParts } from './schedule.ts';
 
 export type BtDraw = {
   draw_id: number;
@@ -21,11 +28,17 @@ export type BtDraw = {
   jackpot?: number | null;
   prizes?: { tier: string; winners?: number; value?: number }[] | null;
 };
-/** expected: what the same tickets were expected to bring back (expectedReturn at each sale close), to tell luck from method. */
+/** expected: what the same tickets were expected to bring back (expectedReturn at each sale close), to tell luck from method.
+ *  median / p5 / p95 / mean: empirical payout distribution across `salts` independent deterministic user salts. */
 export type BtResult = {
   tickets: number;
   spent: number;
   got: number;
+  median: number;
+  p5: number;
+  p95: number;
+  mean: number;
+  salts: number;
   expected: number;
   best: { amount: number; label: string; game: GameCode; date: string } | null;
 };
@@ -72,13 +85,80 @@ export function splitDays(lotto: BtDraw[]): Set<string> {
   return out;
 }
 
-/** The jackpots as they stood at a moment: each game's next draw's pot, and the split day if it is that day. */
+/** Causal per-month market & special-number calibration using strictly draws before YYYY-MM-01 (zero look-ahead leakage). */
+export function causalMarketAt(
+  draws: Draws,
+  fallbackMarket: Market | null = null,
+  fallbackSpecial: number | null = null,
+) {
+  const cache = new Map<
+    string,
+    {
+      market: Market | null;
+      special: number | null;
+      specials: SpecialCrowd[] | null;
+    }
+  >();
+  const toMarketDraws = (list: BtDraw[] | undefined, cutoffDate: string) => {
+    if (!list?.length) return [] as PrizeDraw[];
+    const out: PrizeDraw[] = [];
+    for (const d of list) {
+      if (d.draw_date >= cutoffDate) break;
+      if (!d.prizes?.length) continue;
+      const vp = vnParts(d.draw_at);
+      out.push({
+        id: d.draw_id,
+        date: d.draw_date,
+        time: `${pad(vp.h)}:${pad(vp.mi)}:00`,
+        res: d.numbers,
+        prizes: d.prizes as PrizeDraw['prizes'],
+      });
+    }
+    return out.slice(-600);
+  };
+  const forMonth = (ym: string) => {
+    const hit = cache.get(ym);
+    if (hit) return hit;
+    const cutoff = `${ym}-01`;
+    const p655 = toMarketDraws(draws.power655, cutoff);
+    const m645 = toMarketDraws(draws.mega645, cutoff);
+    const l535 = toMarketDraws(draws.lotto535, cutoff);
+    if (!p655.length && !m645.length && !l535.length) {
+      const empty = {
+        market: fallbackMarket,
+        special: fallbackSpecial,
+        specials: null,
+      };
+      cache.set(ym, empty);
+      return empty;
+    }
+    const ev = evalMarket({ power655: p655, mega645: m645, lotto535: l535 });
+    const hasFit =
+      Object.keys(ev.market.sales).length > 0 || (ev.market.splitN ?? 0) > 0;
+    const res = {
+      market: hasFit ? ev.market : fallbackMarket,
+      special: ev.special?.special ?? fallbackSpecial,
+      specials: ev.specials.length > 0 ? ev.specials : null,
+    };
+    cache.set(ym, res);
+    return res;
+  };
+  return {
+    forMonth,
+    marketAt: (ms: number): Market | null => {
+      const vp = vnParts(ms);
+      return forMonth(`${vp.y}-${pad(vp.m)}`).market;
+    },
+  };
+}
+
+/** The jackpots as they stood at a moment: each game's next draw's pot (including Power Jackpot 2), and the split day if it is that day. */
 export function jackpotsAt(
   draws: Draws,
   splits: Set<string>,
-  market: Market | null,
+  market: Market | ((ms: number) => Market | null) | null,
 ) {
-  const next = (g: keyof Draws, t: number) => {
+  const nextDraw = (g: keyof Draws, t: number): BtDraw | null => {
     const list = draws[g];
     if (!list) return null;
     let lo = 0,
@@ -88,17 +168,36 @@ export function jackpotsAt(
       if (list[mid].draw_at <= t) lo = mid + 1;
       else hi = mid;
     }
-    return lo < list.length ? (list[lo].jackpot ?? null) : null;
+    return lo < list.length ? list[lo] : null;
   };
-  return (t: number): Jackpots => ({
-    market,
-    power655: { jackpot1: next('power655', t), jackpot2: null },
-    mega645: { jackpot: next('mega645', t) },
-    lotto535: {
-      jackpot: next('lotto535', t),
-      split_date: splits.has(vnDate(t)) ? vnDate(t) : null,
-    },
-  });
+  return (t: number): Jackpots => {
+    const pw = nextDraw('power655', t);
+    const mg = nextDraw('mega645', t);
+    const lt = nextDraw('lotto535', t);
+    const jp2 = pw?.prizes?.find((p) => p.tier === 'Jpot2')?.value ?? null;
+    return {
+      market: typeof market === 'function' ? market(t) : market,
+      power655: {
+        jackpot1: pw ? (pw.jackpot ?? null) : null,
+        jackpot2: pw ? jp2 : null,
+      },
+      mega645: { jackpot: mg ? (mg.jackpot ?? null) : null },
+      lotto535: {
+        jackpot: lt ? (lt.jackpot ?? null) : null,
+        split_date: splits.has(vnDate(t)) ? vnDate(t) : null,
+      },
+    };
+  };
+}
+
+function quantileSorted(sorted: number[], q: number): number {
+  if (!sorted.length) return 0;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos),
+    hi = Math.ceil(pos);
+  return lo === hi
+    ? sorted[lo]
+    : Math.round(sorted[lo] * (hi - pos) + sorted[hi] * (pos - lo));
 }
 
 export function backtest(
@@ -110,9 +209,15 @@ export function backtest(
   market: Market | null,
   specialOnSplit: number | null,
   feePct?: number,
+  opts?: { causal?: boolean; salts?: number },
 ) {
-  const splits = splitDays(draws.lotto535 ?? []),
-    jk = jackpotsAt(draws, splits, market);
+  const useCausal = opts?.causal ?? market == null;
+  const numSalts = Math.max(1, opts?.salts ?? 200);
+  const splits = splitDays(draws.lotto535 ?? []);
+  const causal = useCausal
+    ? causalMarketAt(draws, market, specialOnSplit)
+    : null;
+  const jk = jackpotsAt(draws, splits, causal ? causal.marketAt : market);
   const byTime = new Map<string, BtDraw>();
   for (const [g, list] of Object.entries(draws))
     for (const d of list!) byTime.set(`${g}|${d.draw_at}`, d);
@@ -133,19 +238,51 @@ export function backtest(
   };
   const out = {} as Record<Strategy, BtResult>;
   const ticketCost = 10000 + Math.round((10000 * (feePct ?? 0)) / 100);
+
+  type ResolvedTicket = {
+    g: GameCode;
+    key: string;
+    d: BtDraw;
+    isSplit: boolean;
+    special: number | null;
+    specials: SpecialCrowd[] | null;
+    splitCount: number;
+  };
+
+  const settleTicket = (t: ResolvedTicket, salt: string) => {
+    const pick = derivePick(t.g, t.key, {
+      salt,
+      avoidPopular: true,
+      hotUnit: null,
+      special: t.isSplit ? t.special : null,
+      specials: t.isSplit ? t.specials : null,
+      splitCount: t.isSplit ? t.splitCount : 0,
+    });
+    const p = settle(t.g, pick, t.d.numbers, 10000);
+    const tier = PAID[t.g]?.[p.label],
+      paidRow =
+        tier &&
+        (p.amount == null || (t.g === 'lotto535' && splits.has(t.d.draw_date)))
+          ? t.d.prizes?.find((x) => x.tier === tier && x.winners)
+          : null;
+    const won = afterTax(paidRow?.value ?? p.amount ?? 0, true, t.d.draw_date);
+    return { won, label: p.label };
+  };
+
   for (const st of strategies) {
-    const r: BtResult = {
-      tickets: 0,
-      spent: 0,
-      got: 0,
-      expected: 0,
-      best: null,
-    };
+    const resolved: ResolvedTicket[] = [];
+    let expected = 0;
     for (const [y, m] of months) {
+      const ym = `${y}-${pad(m)}`;
+      const stPlan = suggestPlan(st, budget);
+      const splitCount = stPlan.lotto535?.splitTickets ?? 10;
+      const cm = causal ? causal.forMonth(ym) : null;
+      const spNum = cm ? cm.special : specialOnSplit;
+      const spList = cm ? cm.specials : null;
       const plan = monthPlan(
         y,
         m,
-        { budget, buyTime, plan: suggestPlan(st, budget), feePct },
+        { budget, buyTime, plan: stPlan, feePct },
         jk,
         feePct,
       );
@@ -157,39 +294,62 @@ export function backtest(
           if (sl.released) continue;
           const d = drawFor(g, sl.drawAt);
           if (!d) continue; // a draw missing from the data is left out, not counted as a loss
-          const pick = derivePick(g, sl.key, {
-            salt: 'VF-BACKTEST',
-            avoidPopular: true,
-            hotUnit: null,
-            special: sl.split ? specialOnSplit : null,
-          });
-          const p = settle(g, pick, d.numbers, 10000);
-          const tier = PAID[g]?.[p.label],
-            paidRow =
-              tier &&
-              (p.amount == null ||
-                (g === 'lotto535' && splits.has(d.draw_date)))
-                ? d.prizes?.find((x) => x.tier === tier && x.winners)
-                : null;
-          const won = afterTax(paidRow?.value ?? p.amount ?? 0, true);
-          r.tickets++;
-          r.spent += ticketCost;
-          r.got += won;
-          r.expected += Math.round(
+          expected += Math.round(
             10000 * expectedReturn(g, jk(sl.closeAt), sl.split),
           );
-          if (won > (r.best?.amount ?? 0))
-            r.best = {
-              amount: won,
-              label: p.label,
-              game: g,
-              date: d.draw_date,
-            };
+          resolved.push({
+            g,
+            key: sl.key,
+            d,
+            isSplit: !!sl.split,
+            special: spNum,
+            specials: spList,
+            splitCount,
+          });
         }
     }
-    out[st] = r;
+
+    let gotRef = 0;
+    let best: BtResult['best'] = null;
+    for (const t of resolved) {
+      const { won, label } = settleTicket(t, 'VF-BACKTEST');
+      gotRef += won;
+      if (won > (best?.amount ?? 0)) {
+        best = {
+          amount: won,
+          label,
+          game: t.g,
+          date: t.d.draw_date,
+        };
+      }
+    }
+
+    const saltTotals: number[] = [gotRef];
+    for (let s = 1; s < numSalts; s++) {
+      const salt = `VF-BT-${s}`;
+      let total = 0;
+      for (const t of resolved) total += settleTicket(t, salt).won;
+      saltTotals.push(total);
+    }
+    saltTotals.sort((a, b) => a - b);
+    const mean = Math.round(
+      saltTotals.reduce((a, b) => a + b, 0) / saltTotals.length,
+    );
+
+    out[st] = {
+      tickets: resolved.length,
+      spent: resolved.length * ticketCost,
+      got: gotRef,
+      median: quantileSorted(saltTotals, 0.5),
+      p5: quantileSorted(saltTotals, 0.05),
+      p95: quantileSorted(saltTotals, 0.95),
+      mean,
+      salts: numSalts,
+      expected,
+      best,
+    };
   }
-  return { splitDays: splits.size, results: out };
+  return { splitDays: splits.size, salts: numSalts, results: out };
 }
 
 /** "Bộ số ruột" (Dò vé → "Dò với mọi kỳ"): one ticket bought on every draw given, against `others` random picks bought on
@@ -214,6 +374,7 @@ export function historyCheck(
           pz.amount ??
             (tier ? (d.prizes?.find((x) => x.tier === tier)?.value ?? 0) : 0),
           true,
+          d.draw_date,
         );
       got += amount;
       won[pz.label] = (won[pz.label] ?? 0) + 1;

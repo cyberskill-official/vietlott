@@ -6,11 +6,17 @@ import type { GameCode, Pick } from './picks.ts';
 export const TAX_FREE_THRESHOLD = 20_000_000;
 export const PIT_RATE = 0.1;
 
-/** Net payout after personal income tax deduction (10% on the part above 20 million VND).
+/** Net payout after personal income tax deduction (10% on the part above the statutory threshold:
+ *  10 million VND before 2026-07-01, 20 million VND from 2026-07-01 under Law 109/2025/QH15).
  *  When round is true, rounds the after-tax amount to the nearest integer VND. */
-export function afterTax(amount: number, round?: boolean): number {
-  if (amount <= TAX_FREE_THRESHOLD) return amount;
-  const net = amount - PIT_RATE * (amount - TAX_FREE_THRESHOLD);
+export function afterTax(
+  amount: number,
+  round?: boolean,
+  day?: string | null,
+): number {
+  const free = day && day < '2026-07-01' ? 10_000_000 : TAX_FREE_THRESHOLD;
+  if (amount <= free) return amount;
+  const net = amount - PIT_RATE * (amount - free);
   return round ? Math.round(net) : net;
 }
 
@@ -138,6 +144,23 @@ export function settle(
   };
 }
 
+function formatMultiPrize(won: [string, number, number][]): Prize {
+  if (!won.length) return { label: 'Không trúng', amount: 0 };
+  const totalCount = won.reduce((s, [, c]) => s + c, 0);
+  const totalAmt = won.reduce((s, [, , a]) => s + a, 0);
+  const top = won[0][0];
+  if (totalCount === 1) return { label: top, amount: totalAmt };
+  if (won.length === 1)
+    return { label: `${top} (x${totalCount})`, amount: totalAmt };
+  return { label: `${top} (+${totalCount - 1} giải)`, amount: totalAmt };
+}
+
+function cnt(g: any[], x: string): number {
+  let c = 0;
+  for (let i = 0; i < g.length; i++) if (g[i] === x) c++;
+  return c;
+}
+
 function base(game: GameCode, pick: Pick, r: any[]): Prize {
   if ((game === 'power655' || game === 'mega645') && 'nums' in pick) {
     const main = r.slice(0, 6),
@@ -178,44 +201,51 @@ function base(game: GameCode, pick: Pick, r: any[]): Prize {
     G3 = r.slice(12, 20);
   if (game === 'max3d' && 'num' in pick) {
     const P = PRIZES.max3d;
-    for (const [g, label, amount] of [
+    const won: [string, number, number][] = [];
+    for (const [g, label, unit] of [
       [DB, 'Giải Đặc biệt', P.DB],
       [G1, 'Giải Nhất', P.G1],
       [G2, 'Giải Nhì', P.G2],
       [G3, 'Giải Ba', P.G3],
-    ] as const)
-      if (g.includes(pick.num)) return { label, amount };
-    return { label: 'Không trúng', amount: 0 };
+    ] as const) {
+      const c = cnt(g, pick.num);
+      if (c > 0) won.push([label, c, c * unit]);
+    }
+    return formatMultiPrize(won);
   }
   if ((game === 'max3dplus' || game === 'max3dpro') && 'a' in pick) {
     const { a, b } = pick,
-      P = game === 'max3dpro' ? PRIZES.max3dpro : PRIZES.max3dplus;
-    const both = (g: string[]) =>
-      g.includes(a) &&
-      g.includes(b) &&
-      (a !== b || g.filter((x) => x === a).length >= 2);
+      P = game === 'max3dpro' ? PRIZES.max3dpro : PRIZES.max3dplus,
+      ALL = r.slice(0, 20),
+      G123 = r.slice(2, 20);
+    const pairHits = (g: any[]) => {
+      const ca = cnt(g, a);
+      return a === b ? ca * (ca - 1) : ca * cnt(g, b);
+    };
+    const won: [string, number, number][] = [];
     if (game === 'max3dpro') {
-      if (a === DB[0] && b === DB[1])
-        return { label: 'Giải Đặc biệt', amount: P.DB };
-      if (a === DB[1] && b === DB[0])
-        return { label: 'Giải Phụ Đặc biệt', amount: PRIZES.max3dpro.PDB };
-    } else if (both(DB)) return { label: 'Giải Đặc biệt', amount: P.DB };
-    for (const [g, label, amount] of [
+      if (DB.length >= 2 && a === DB[0] && b === DB[1])
+        won.push(['Giải Đặc biệt', 1, PRIZES.max3dpro.DB]);
+      if (DB.length >= 2 && a === DB[1] && b === DB[0])
+        won.push(['Giải Phụ Đặc biệt', 1, PRIZES.max3dpro.PDB]);
+    } else {
+      const c = pairHits(DB);
+      if (c > 0) won.push(['Giải Đặc biệt', c, c * P.DB]);
+    }
+    for (const [g, label, unit] of [
       [G1, 'Giải Nhất', P.G1],
       [G2, 'Giải Nhì', P.G2],
       [G3, 'Giải Ba', P.G3],
-    ] as const)
-      if (both(g)) return { label, amount };
-    if (both([...DB, ...G1, ...G2, ...G3]))
-      return { label: 'Giải Tư', amount: P.G4 };
-    let amount = 0;
-    for (const x of [a, b])
-      amount += DB.includes(x)
-        ? P.G5
-        : [...G1, ...G2, ...G3].includes(x)
-          ? P.G6
-          : 0;
-    return { label: amount ? 'Giải Năm/Sáu' : 'Không trúng', amount };
+      [ALL, 'Giải Tư', P.G4],
+    ] as const) {
+      const c = pairHits(g);
+      if (c > 0) won.push([label, c, c * unit]);
+    }
+    const c5 = cnt(DB, a) + cnt(DB, b);
+    if (c5 > 0) won.push(['Giải Năm', c5, c5 * P.G5]);
+    const c6 = cnt(G123, a) + cnt(G123, b);
+    if (c6 > 0) won.push(['Giải Sáu', c6, c6 * P.G6]);
+    return formatMultiPrize(won);
   }
   return { label: 'Không trúng', amount: 0 };
 }

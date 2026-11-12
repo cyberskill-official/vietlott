@@ -41,8 +41,9 @@ export const isFreeMode = (
 export const isSmartFilter = (
   s: Pick<PlanSettings, 'smartFilter' | 'plan'> | null | undefined,
 ): boolean => !!(s?.smartFilter ?? s?.plan?._smartFilter);
-/** Fixed-prize games: their return does not depend on jackpots. The best of them is the floor a jackpot draw must beat. */
-export const FIXED: GameCode[] = ['bingo18', 'max3d', 'max3dpro', 'max3dplus'];
+/** Fixed-prize games ordered by steady 1-year median retention (bingo18 > max3d > max3dplus > max3dpro);
+ *  their mathematical expectedReturn sets the floor a jackpot draw must beat. */
+export const FIXED: GameCode[] = ['bingo18', 'max3d', 'max3dplus', 'max3dpro'];
 /** Jackpot games, in base-plan order only: whether a draw is actually bought depends on its expected return (see monthPlan). */
 export const JACKPOT: GameCode[] = ['power655', 'mega645', 'lotto535'];
 export const DEFAULT_PLAN: PlanSettings['plan'] = {
@@ -69,8 +70,9 @@ const PLAN_GAMES: GameCode[] = [
 /** Split-draw tickets for a budget: ~30 per 1 tr (a split day returns ≈ 100%), at least 5, at most 30. */
 export const splitFor = (budget: number) =>
   Math.max(5, Math.min(30, Math.round(budget / 33_000)));
-/** return: every game, jackpot draws only when they beat fixed prizes, split days funded. steady: fixed prizes and split days,
- *  never Power/Mega. jackpot: Power, Mega and Lotto every draw (no fixed-prize game, so no return floor). */
+/** return: every game, jackpot draws only when they beat fixed prizes, split days funded.
+ *  steady: low-variance fixed prizes (Bingo18, Max 3D) and Lotto 5/35 split days, skipping high-skew 3D+/Pro and Power/Mega.
+ *  jackpot: Power, Mega and Lotto every draw (no fixed-prize game, so no return floor). */
 export function suggestPlan(
   st: Strategy,
   budget: number,
@@ -79,7 +81,7 @@ export function suggestPlan(
     st === 'jackpot'
       ? ['lotto535', 'power655', 'mega645']
       : st === 'steady'
-        ? ['bingo18', 'max3d', 'max3dplus', 'max3dpro', 'lotto535']
+        ? ['bingo18', 'max3d', 'lotto535']
         : PLAN_GAMES;
   return Object.fromEntries(
     PLAN_GAMES.map((g) => [
@@ -113,10 +115,21 @@ export function strategyOf(
   );
 }
 
+/** Skewness-aware tie-breaker for fixed-prize games when allocating capped custom-plan slots:
+ *  ranks Bingo18 > Max 3D > Max 3D+ > Max 3D Pro while keeping jackpot games on exact expectedReturn. */
+const allocationPriority = (g: GameCode, cur?: Jackpots | null) =>
+  g === 'max3d'
+    ? 0.553
+    : g === 'max3dplus'
+      ? 0.548
+      : g === 'max3dpro'
+        ? 0.547
+        : expectedReturn(g, cur);
+
 /** Re-suggests per-game targets and Lotto splitTickets when a player manually toggles games or changes budget in custom mode:
  *  - Syncs lotto535.splitTickets with splitFor(budget) unless manually pinned (keepSplit).
  *  - When total eligible draws of active games exceed budget capacity, distributes capacity proportionally across enabled
- *    games (preserving at least 1 ticket per enabled game where possible, ties broken by higher expected return) instead of
+ *    games (preserving at least 1 ticket per enabled game where possible, ties broken by skewness-adjusted return) instead of
  *    letting Bingo18 consume 100% of a small budget and leaving Max 3D / Pro at 0 tickets.
  *  - Clears auto-derived targets back to null once budget covers all eligible draws. */
 export function suggestCustomPlan(
@@ -184,7 +197,7 @@ export function suggestCustomPlan(
         remainders.push({
           g,
           frac: exact - Math.floor(exact),
-          rtp: expectedReturn(g, cur),
+          rtp: allocationPriority(g, cur),
         });
       }
       // Adjust if minOne pushed used slightly above remCap, or distribute leftover slots
@@ -251,16 +264,24 @@ const lastDay = (y: number, m: number) =>
 
 // ---- jackpots and market (from vietlott_sync_runs.summary; absent = no jackpot rules)
 /** Published by scripts/methods.ts after each crawl (summary.market), fitted on vietlott_draws.prizes.
- *  sales: tickets sold ≈ a·J^b for a draw whose main jackpot is J (from 3-match winners ÷ their odds).
+ *  sales: tickets sold ≈ a·J^b (Duan smearing-corrected) for a draw whose main jackpot is J.
  *  splitReturn: mean realised return after tax of the last 6 Lotto 5/35 split-day draws (all prizes paid ÷ tickets sold). */
 export type Market = {
-  sales: Partial<Record<'power655' | 'mega645', [number, number]>>;
+  sales: Partial<Record<'power655' | 'mega645' | 'lotto535', [number, number]>>;
   splitReturn: number;
   splitN?: number;
+  splitJackpot?: number;
+  dowFactor?: Partial<
+    Record<'power655' | 'mega645' | 'lotto535', Record<number, number>>
+  >;
 };
-/** Fit of 2026-11-09 (600 recent draws each; 6 split-day draws #806–#988); used until a crawl publishes its own. */
+/** Duan-smeared log-log sales fit across Power 6/55, Mega 6/45, and ordinary Lotto 5/35 draws; used until a crawl publishes its own. */
 export const DEFAULT_MARKET: Market = {
-  sales: { power655: [0.1234, 0.655], mega645: [2.523, 0.536] },
+  sales: {
+    power655: [0.127, 0.655],
+    mega645: [2.597, 0.536],
+    lotto535: [0.075, 0.71],
+  },
   splitReturn: 1.0,
 };
 export type TelemetryStatus = 'verified' | 'single_source' | 'conflict';
@@ -353,21 +374,76 @@ export const JACKPOT_ODDS = {
   lotto535: { jackpot: 324_632 * 12 },
 } as const;
 
-/** Share of a jackpot one winning ticket keeps when the other winners are Poisson(λ): E[1 / (1 + K)] = (1 − e^−λ) / λ. */
-const keptShare = (lambda: number) =>
-  lambda < 1e-9 ? 1 : (1 - Math.exp(-lambda)) / lambda;
+/** Expected after-tax payout of one winning ticket when co-winners K ~ Poisson(λ):
+ *  each co-winner receives pot / (1 + K) and pays 10% PIT only on their own share above the tax-free threshold. */
+export function sharedAfterTax(
+  pot: number,
+  lambda: number,
+  day?: string | null,
+): number {
+  if (!(pot > 0)) return 0;
+  if (lambda < 1e-9) return afterTax(pot, false, day);
+  if (lambda > 80) return afterTax(pot / (1 + lambda), false, day);
+  let p = Math.exp(-lambda),
+    sum = 0,
+    mass = 0;
+  const maxK = Math.min(
+    120,
+    Math.max(25, Math.ceil(lambda + 8 * Math.sqrt(lambda))),
+  );
+  for (let k = 0; k <= maxK; k++) {
+    sum += p * afterTax(pot / (1 + k), false, day);
+    mass += p;
+    p = (p * lambda) / (k + 1);
+  }
+  if (mass < 1) sum += (1 - mass) * afterTax(pot / (1 + lambda), false, day);
+  return sum;
+}
+
+const POWER655_OVERFLOW_CAP = 300_000_000_000;
+
+/** True when a Lotto 5/35 21:00 draw (ti === 1) is an active split-day draw under the telemetry at sale close. */
+export function isSplitDraw(
+  game: GameCode,
+  date: string,
+  ti: number,
+  closeAt: number,
+  j: Jackpots | null | undefined,
+): boolean {
+  const L = j?.lotto535;
+  if (game !== 'lotto535' || ti !== 1 || !L) return false;
+  if (L.split_date !== undefined) return L.split_date === date;
+  return (
+    !!L.split_next &&
+    (j!.at == null ||
+      (j!.at > msFromVN(addDays(date, -1), 21) && j!.at <= closeAt))
+  );
+}
 
 /** Expected return of one ticket as a fraction of its price, before the payment fee (the same for every game).
- *  Fixed prizes: theoretical RTP. Jackpot tiers: jackpot after tax × the share kept when other tickets also win
- *  (sales from market.sales at that jackpot) ÷ odds. Lotto 5/35 split draw: the realised return of recent split days.
- *  An unknown jackpot adds 0. */
+ *  Fixed prizes: theoretical RTP. Jackpot tiers: Poisson co-winner shared after-tax payout
+ *  (sales from market.sales at that jackpot × weekday factor; Power 6/55 JP1 > 300 tỷ unwon overflow added to JP2) ÷ odds.
+ *  Lotto 5/35 split draw: Empirical-Bayes splitReturn dynamically scaled when current split pool exceeds reference pool. */
 export function expectedReturn(
   game: GameCode,
   jk: Jackpots | null | undefined,
   split = false,
+  drawDate?: string | null,
 ): number {
   const mk = jk?.market ?? DEFAULT_MARKET;
-  if (split && game === 'lotto535') return mk.splitReturn;
+  if (split && game === 'lotto535') {
+    const base = mk.splitReturn;
+    const pool = jk?.lotto535?.jackpot ?? null;
+    if (pool != null && pool > 12_000_000_000) {
+      const refPool = mk.splitJackpot ?? 14_000_000_000;
+      const b = mk.sales.lotto535?.[1] ?? 0.71;
+      const baseRtp = GAMES.lotto535.rtp;
+      const excess = Math.max(0, base - baseRtp);
+      const scale = (pool / refPool) ** Math.max(0.05, 1 - b);
+      return baseRtp + excess * scale;
+    }
+    return base;
+  }
   let r = GAMES[game].rtp;
   const tiers = JACKPOT_ODDS[game as keyof typeof JACKPOT_ODDS] as
     | Record<string, number>
@@ -378,12 +454,41 @@ export function expectedReturn(
     | undefined;
   if (tiers && j) {
     const fit = mk.sales[game as 'power655'];
-    const sales = fit ? fit[0] * (mainJackpot(game, jk) ?? 0) ** fit[1] : 0;
-    for (const t in tiers)
+    let dowMult = 1;
+    if (drawDate && mk.dowFactor?.[game as 'power655']) {
+      const ms = Date.parse(`${drawDate}T00:00:00Z`);
+      if (!Number.isNaN(ms)) {
+        dowMult =
+          mk.dowFactor[game as 'power655']?.[new Date(ms).getUTCDay()] ?? 1;
+      }
+    }
+    const sales = fit
+      ? fit[0] * (mainJackpot(game, jk) ?? 0) ** fit[1] * dowMult
+      : 0;
+    if (game === 'power655') {
+      const j1 = j.jackpot1 ?? 0,
+        j2 = j.jackpot2 ?? 0;
+      const lam1 = sales / tiers.jackpot1,
+        lam2 = sales / tiers.jackpot2;
       r +=
-        (afterTax(j[t] ?? 0) * keptShare(sales / tiers[t])) /
-        tiers[t] /
-        GAMES[game].stake;
+        sharedAfterTax(j1, lam1, drawDate) /
+        tiers.jackpot1 /
+        GAMES.power655.stake;
+      const pOver = j1 > POWER655_OVERFLOW_CAP ? Math.exp(-lam1) : 0;
+      const jp2Pay =
+        pOver > 0
+          ? (1 - pOver) * sharedAfterTax(j2, lam2, drawDate) +
+            pOver *
+              sharedAfterTax(j2 + (j1 - POWER655_OVERFLOW_CAP), lam2, drawDate)
+          : sharedAfterTax(j2, lam2, drawDate);
+      r += jp2Pay / tiers.jackpot2 / GAMES.power655.stake;
+    } else {
+      for (const t in tiers)
+        r +=
+          sharedAfterTax(j[t] ?? 0, sales / tiers[t], drawDate) /
+          tiers[t] /
+          GAMES[game].stake;
+    }
   }
   return r;
 }
@@ -486,9 +591,9 @@ export type MonthPlan = {
 };
 
 /** The month's tickets, by expected return (rules, not predictions).
- *  Base plan: fixed-prize games first, best return first, then the jackpot games; each spread evenly over its eligible draws
- *  within the budget. With jackpot data (jk) every decision uses what was in force at that
- *  draw's sale close, so a past decision never changes and ledger() never calls a released draw "không chơi":
+ *  Base plan: fixed-prize games first (in steady median retention order: Bingo18 > Max 3D > 3D+ > Pro), then jackpot games;
+ *  each spread evenly over its eligible draws within the budget. With jackpot data (jk) every decision uses what was in force
+ *  at that draw's sale close, so a past decision never changes and ledger() never calls a released draw "không chơi":
  *  1. a jackpot draw returning less than the best fixed-prize game is released; its budget can buy draws closing later;
  *  2. a Lotto 5/35 split draw that beats that floor gets splitTickets tickets;
  *  3. unplanned draws are then bought in time order: fixed-prize ones with free or released budget; jackpot ones only when
@@ -509,25 +614,12 @@ export function monthPlan(
     : Math.max(0, Math.floor((s.budget || 0) / effectiveCost));
   const plan: MonthPlan = { y, m, total: 0, cost: 0, loss: 0, games: {} };
   const at = (ms: number) => jkAt(jk, ms);
-  const isSplit = (sl: Slot) => {
-    // Lotto 5/35 jackpot > 12 tỷ unclaimed: the next day's 21:00 draw shares the whole pool out
-    const L = at(sl.closeAt)?.lotto535,
-      j = at(sl.closeAt);
-    if (sl.game !== 'lotto535' || sl.ti !== 1 || !L) return false;
-    if (L.split_date !== undefined) return L.split_date === sl.date;
-    return (
-      !!L.split_next &&
-      (j!.at == null ||
-        (j!.at > msFromVN(addDays(sl.date, -1), 21) && j!.at <= sl.closeAt))
-    ); // older runs
-  };
+  const isSplit = (sl: Slot) =>
+    isSplitDraw(sl.game, sl.date, sl.ti, sl.closeAt, at(sl.closeAt));
   const ret = (g: GameCode, sl: Slot) =>
-    expectedReturn(g, at(sl.closeAt), sl.split || isSplit(sl));
-  const start = at(msFromVN(`${y}-${pad(m)}-01`, 0));
+    expectedReturn(g, at(sl.closeAt), sl.split || isSplit(sl), sl.date);
   const order = [
-    ...FIXED.filter((g) => s.plan[g]?.on).sort(
-      (a, b) => expectedReturn(b, start) - expectedReturn(a, start),
-    ),
+    ...FIXED.filter((g) => s.plan[g]?.on),
     ...JACKPOT.filter((g) => s.plan[g]?.on),
   ];
   const E: Partial<Record<GameCode, Slot[]>> = {};

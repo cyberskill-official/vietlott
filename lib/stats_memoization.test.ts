@@ -245,8 +245,8 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
 
   assert.ok(html.includes('Thống kê của tôi'), 'Renders summary heading');
   assert.ok(
-    html.includes('Con số may mắn &amp; hay xuất hiện của bạn'),
-    'Renders lucky numbers section',
+    html.includes('Các số xuất hiện nhiều nhất trong vé bạn đã mua'),
+    'Renders frequent numbers section',
   );
 
   // Assert lucky number bar scale matches the single hoisted maximum value

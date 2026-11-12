@@ -191,7 +191,7 @@ export const MyStats = memo(function MyStats({
       )}
       {s.lucky.length > 0 && (
         <div className="stats__lucky">
-          <h3>Con số may mắn & hay xuất hiện của bạn</h3>
+          <h3>Các số xuất hiện nhiều nhất trong vé bạn đã mua</h3>
           <ul className="lucky__grid">
             {s.lucky.map((x) => (
               <li

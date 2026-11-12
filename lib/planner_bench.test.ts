@@ -6,6 +6,7 @@ import type { Pick } from './picks.ts';
 import {
   DEFAULT_PLAN,
   expectedReturn,
+  isSplitDraw,
   plannedSlots,
   type SettingsHistory,
 } from './planner.ts';
@@ -61,8 +62,11 @@ function referenceMonthRows(ctx: Ctx, y: number, m: number) {
   const rows = GAME_ORDER.flatMap((g) =>
     plannedSlots(g, from, to, planFor(ctx), jk).map((slot) => {
       const ticket = ticketFor(ctx, g, slot.key);
-      const rtp = expectedReturn(g, jk(slot.closeAt), slot.split);
-      return { game: g, slot, rtp, ticket, jackpots: jk(slot.closeAt) };
+      const jAt = jk(slot.closeAt);
+      const split =
+        !!slot.split || isSplitDraw(g, slot.date, slot.ti, slot.closeAt, jAt);
+      const rtp = expectedReturn(g, jAt, split, slot.date);
+      return { game: g, slot, rtp, ticket, jackpots: jAt };
     }),
   );
   const seen = new Set(rows.map((r) => `${r.game}|${r.slot.key}`));
@@ -73,6 +77,11 @@ function referenceMonthRows(ctx: Ctx, y: number, m: number) {
       !seen.has(`${t.game}|${t.draw_key}`)
     ) {
       const drawAt = Date.parse(t.draw_at);
+      const closeAt = drawAt - GAMES[t.game].cutoffMin * 60_000;
+      const jAt = jk(closeAt) ?? jk(drawAt);
+      const split =
+        (t.game === 'lotto535' && t.draw_key.includes('T21#')) ||
+        isSplitDraw(t.game, t.draw_date, t.draw_ti, closeAt, jAt);
       rows.push({
         game: t.game,
         slot: {
@@ -80,13 +89,13 @@ function referenceMonthRows(ctx: Ctx, y: number, m: number) {
           date: t.draw_date,
           ti: t.draw_ti,
           drawAt,
-          closeAt: drawAt - GAMES[t.game].cutoffMin * 60_000,
+          closeAt,
           key: t.draw_key,
           expectedId: t.draw_id,
         },
-        rtp: expectedReturn(t.game, jk(drawAt)),
+        rtp: expectedReturn(t.game, jAt, split, t.draw_date),
         ticket: t,
-        jackpots: jk(drawAt),
+        jackpots: jAt,
       });
     }
   }

@@ -15,6 +15,7 @@ import {
   gameJackpotEntry,
   isFreeMode,
   isSmartFilter,
+  isSplitDraw,
   isTelemetryStale,
   type Jackpots,
   type JackpotTelemetry,
@@ -32,7 +33,7 @@ import {
   type TelemetryStatus,
   telemetryAgeHours,
 } from './planner.ts';
-import { afterTax, settle } from './prizes.ts';
+import { afterTax, type Prize, settle } from './prizes.ts';
 import {
   addDays,
   bingoSlotAt,
@@ -179,7 +180,12 @@ export type Signal = Record<
     mean?: number;
   } | null
 > & {
-  lotto535?: { special: number; ratio: number } | null;
+  lotto535?: {
+    special: number;
+    ratio: number;
+    n?: number;
+    specials?: { special: number; ratio: number; n?: number }[];
+  } | null;
   lotto535Specials?: { special: number; ratio: number }[] | null;
 }; // least-picked Lotto 5/35 special numbers, used on split-draw and multi-pick suggestions
 
@@ -496,6 +502,34 @@ const PAID_TIER_MAP: Partial<Record<GameCode, Record<string, string>>> = {
   },
 };
 
+/** Settle a ticket pick against a draw's numbers and override shared/split tier amounts from draw.prizes when available. */
+export function paidPrize(
+  game: GameCode,
+  pick: Pick,
+  draw: {
+    numbers: any[];
+    prizes?: { tier: string; winners?: number; value?: number }[] | null;
+  },
+  stake = GAMES[game].stake,
+): Prize {
+  const p = settle(game, pick, draw.numbers, stake);
+  let amt = p.amount;
+  const tierKey = PAID_TIER_MAP[game]?.[p.label];
+  if (tierKey && Array.isArray(draw.prizes)) {
+    const row = draw.prizes.find((x) => x.tier === tierKey);
+    if (
+      row &&
+      typeof row.value === 'number' &&
+      (tierKey !== 'J.pot' && tierKey !== 'Jpot2'
+        ? true
+        : (row.winners ?? 0) > 0)
+    ) {
+      amt = Math.floor((row.value * stake) / 10000);
+    }
+  }
+  return { label: p.label, amount: amt };
+}
+
 /** Pure instant settlement computation matching crawler/crawl.py settle_tickets() for late-recorded or not-yet-settled tickets. */
 export function computeInstantSettlement(
   t: Pick_<Ticket, 'id' | 'game' | 'pick' | 'stake' | 'draw_date'>,
@@ -514,29 +548,9 @@ export function computeInstantSettlement(
       prize_after_tax: null,
     };
   }
-  const p = settle(t.game, t.pick, draw.numbers, t.stake);
-  let amt = p.amount;
-  const tierKey = PAID_TIER_MAP[t.game]?.[p.label];
-  if (tierKey && Array.isArray(draw.prizes)) {
-    const row = draw.prizes.find((x) => x.tier === tierKey);
-    if (
-      row &&
-      typeof row.value === 'number' &&
-      (tierKey !== 'J.pot' && tierKey !== 'Jpot2'
-        ? true
-        : (row.winners ?? 0) > 0)
-    ) {
-      amt = Math.floor((row.value * t.stake) / 10000);
-    }
-  }
-  const afterTaxAmt =
-    amt == null
-      ? null
-      : t.draw_date && t.draw_date < '2026-07-01'
-        ? amt <= 10_000_000
-          ? amt
-          : Math.round(amt - 0.1 * (amt - 10_000_000))
-        : afterTax(amt, true);
+  const p = paidPrize(t.game, t.pick, draw, t.stake);
+  const amt = p.amount;
+  const afterTaxAmt = amt == null ? null : afterTax(amt, true, t.draw_date);
   return {
     ticket_id: t.id,
     status:
@@ -599,10 +613,11 @@ export async function saveHistory(s: PlanSettings, from: string) {
 export function pickFor(
   g: GameCode,
   slot: Slot,
-  s: { salt: string; avoidPopular: boolean },
+  s: { salt: string; avoidPopular: boolean; plan?: PlanSettings['plan'] },
   signal: Signal | null,
 ) {
-  const sp = slot.split ? (signal?.lotto535 ?? null) : null; // split draw: prizes are shared, so the least-picked special number
+  const sp = slot.split ? (signal?.lotto535 ?? null) : null; // split draw: prizes are shared, so the least-picked special number(s)
+  const splitCount = slot.split ? (s.plan?.lotto535?.splitTickets ?? 10) : 0;
   return {
     sg: null,
     sp,
@@ -610,6 +625,8 @@ export function pickFor(
       salt: s.salt,
       avoidPopular: s.avoidPopular,
       special: sp?.special ?? null,
+      specials: sp?.specials ?? null,
+      splitCount,
     }),
   };
 }
@@ -618,17 +635,22 @@ export function pickFor(
 export function candidatesFor(
   g: GameCode,
   slot: Slot,
-  s: { salt: string; avoidPopular: boolean },
+  s: { salt: string; avoidPopular: boolean; plan?: PlanSettings['plan'] },
   signal: Signal | null,
 ): CandidatePick[] {
   const sp = slot.split ? (signal?.lotto535 ?? null) : null;
+  const splitCount = slot.split ? (s.plan?.lotto535?.splitTickets ?? 10) : 0;
   const specials =
-    signal?.lotto535Specials ?? (signal?.lotto535 ? [signal.lotto535] : null);
+    signal?.lotto535Specials ??
+    sp?.specials ??
+    (signal?.lotto535 ? [signal.lotto535] : null);
   return derivePickCandidates(g, slot.key, {
     salt: s.salt,
     avoidPopular: s.avoidPopular,
     special: sp?.special ?? null,
     specials,
+    splitSpecials: sp?.specials ?? null,
+    splitCount,
   });
 }
 
@@ -658,18 +680,29 @@ function rowOf(
   slot: Slot,
   jk: (ms: number) => Jackpots | null,
   ticketsByKey?: Map<string, Ticket>,
+  ps?: PlanSettings,
 ): Row {
   if (g !== 'bingo18')
     slot.expectedId = expectedIdForSlot(g, slot.date, slot.ti, lastOf(ctx, g));
-  const { pick, sp } = pickFor(g, slot, ctx.settings, ctx.signal);
-  const candidates = candidatesFor(g, slot, ctx.settings, ctx.signal);
+  const pickOpts = {
+    salt: ctx.settings.salt,
+    avoidPopular: ctx.settings.avoidPopular,
+    plan: (ps ?? ctx.settings).plan,
+  };
+  const { pick, sp } = pickFor(g, slot, pickOpts, ctx.signal);
+  const candidates = candidatesFor(g, slot, pickOpts, ctx.signal);
+  const pickedSp =
+    'nums' in pick && pick.special != null ? pick.special : sp?.special;
   const method =
     g === 'bingo18'
       ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
-      : sp
-        ? `Ngày chia giải: số đặc biệt ${pad(sp.special)} ít người chọn nhất, nếu trúng thì được chia nhiều hơn`
+      : sp && pickedSp != null
+        ? pickedSp === sp.special
+          ? `Ngày chia giải: số đặc biệt ${pad(pickedSp)} ít người chọn nhất, nếu trúng thì được chia nhiều hơn`
+          : `Ngày chia giải: số đặc biệt ${pad(pickedSp)} thuộc nhóm ít người chọn, nếu trúng thì được chia nhiều hơn`
         : 'Chọn ngẫu nhiên' +
-          ((g === 'power655' || g === 'mega645') && ctx.settings.avoidPopular
+          ((g === 'power655' || g === 'mega645' || g === 'lotto535') &&
+          ctx.settings.avoidPopular
             ? ', tránh các bộ số nhiều người hay chọn'
             : '');
   const ticket = ticketsByKey
@@ -681,7 +714,7 @@ function rowOf(
     pick,
     candidates,
     method,
-    rtp: expectedReturn(g, jk(slot.closeAt), slot.split),
+    rtp: expectedReturn(g, jk(slot.closeAt), slot.split, slot.date),
     ticket,
     jackpots: jk(slot.closeAt),
   };
@@ -717,8 +750,10 @@ export function todayRows(ctx: Ctx, now: number) {
       }
     }
     if (!first) continue;
+    const fp = vnParts(first.drawAt);
+    const ps = planFor(ctx)(fp.y, fp.m);
     for (const slot of all.filter((s) => s.drawAt === first.drawAt))
-      rows.push(rowOf(ctx, g, slot, jk)); // a split draw has several
+      rows.push(rowOf(ctx, g, slot, jk, undefined, ps)); // a split draw has several
   }
   return rows.sort((a, b) => a.slot.closeAt - b.slot.closeAt);
 }
@@ -734,7 +769,7 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
   const ticketsByKey = ticketIndex(ctx.tickets ?? []);
   const rows = GAME_ORDER.flatMap((g) =>
     (plan.games[g]?.slots ?? []).map((slot) =>
-      rowOf(ctx, g, slot, jk, ticketsByKey),
+      rowOf(ctx, g, slot, jk, ticketsByKey, ps),
     ),
   );
   const seen = new Set(rows.map((r) => `${r.game}|${r.slot.key}`));
@@ -744,7 +779,12 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
       t.draw_date <= to &&
       !seen.has(`${t.game}|${t.draw_key}`)
     ) {
-      const drawAt = Date.parse(t.draw_at);
+      const drawAt = Date.parse(t.draw_at),
+        closeAt = drawAt - GAMES[t.game].cutoffMin * 60_000,
+        jAt = jk(closeAt) ?? jk(drawAt),
+        split =
+          (t.game === 'lotto535' && t.draw_key.includes('T21#')) ||
+          isSplitDraw(t.game, t.draw_date, t.draw_ti, closeAt, jAt);
       rows.push({
         game: t.game,
         slot: {
@@ -752,15 +792,16 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
           date: t.draw_date,
           ti: t.draw_ti,
           drawAt,
-          closeAt: drawAt - GAMES[t.game].cutoffMin * 60_000,
+          closeAt,
           key: t.draw_key,
           expectedId: t.draw_id,
+          ...(split ? { split: true } : {}),
         },
         pick: t.pick,
         method: t.method,
-        rtp: expectedReturn(t.game, jk(drawAt)),
+        rtp: expectedReturn(t.game, jAt, split, t.draw_date),
         ticket: t,
-        jackpots: jk(drawAt),
+        jackpots: jAt,
       });
     }
   return rows.sort(
@@ -827,8 +868,6 @@ export const MOMO_FEE_PCT = 3;
 // ---- Lĩnh thưởng (vietlott.vn → Trúng thưởng → Quy định lĩnh thưởng, read 11/2026)
 const VL_HQ =
   'Trụ sở chính Vietlott: tầng 15, tòa nhà CornerStone, 16 Phan Chu Trinh, Hà Nội (tổng đài 1900 55 88 89)';
-const tax20 = (v: number) =>
-  v <= 20_000_000 ? v : Math.round(v - 0.1 * (v - 20_000_000));
 export type Claim = {
   t: Ticket;
   label: string;
@@ -871,9 +910,12 @@ export function claims(
       amount == null
         ? /jackpot|độc đắc/i.test(s.prize_label)
         : amount >= 6_000_000_000;
+    const net = amount != null ? afterTax(amount, true, t.draw_date) : null;
+    const threshLabel =
+      (t.draw_date ?? '9999-12-31') < '2026-07-01' ? '10 triệu' : '20 triệu';
     const tax =
-      amount != null && amount > 20_000_000
-        ? `Thuế thu nhập 10% phần trên 20 triệu được trừ trước khi trả: bạn nhận khoảng ${fmtMoney(tax20(amount))}.`
+      amount != null && net != null && net < amount
+        ? `Thuế thu nhập 10% phần trên ${threshLabel} được trừ trước khi trả: bạn nhận khoảng ${fmtMoney(net)}.`
         : null;
     const steps = momo
       ? big
@@ -1598,10 +1640,19 @@ export function yearStats(
     wins: settled.filter((r) => r.got > 0).length,
     stake: settled.reduce((a, r) => a + r.t.stake, 0),
     expected: Math.round(
-      settled.reduce(
-        (a, r) => a + r.t.stake * expectedReturn(r.t.game, jk(r.at)),
-        0,
-      ),
+      settled.reduce((a, r) => {
+        const parsedClose = r.t.draw_at ? closeAtOf(r.t) : Number.NaN;
+        const closeAt = Number.isFinite(parsedClose)
+          ? parsedClose
+          : r.at - GAMES[r.t.game].cutoffMin * 60_000;
+        const jAt = jk(closeAt) ?? jk(r.at);
+        const split =
+          (r.t.game === 'lotto535' && (r.t.draw_key ?? '').includes('T21#')) ||
+          isSplitDraw(r.t.game, r.t.draw_date, r.t.draw_ti ?? 0, closeAt, jAt);
+        return (
+          a + r.t.stake * expectedReturn(r.t.game, jAt, split, r.t.draw_date)
+        );
+      }, 0),
     ),
     best: settled.reduce<(typeof settled)[number] | null>(
       (b, r) => (r.got > (b?.got ?? 0) ? r : b),
@@ -2083,7 +2134,9 @@ export function buildSms9969Href(
 export type DrawQueryResult = {
   draw_id: number;
   draw_at: string;
+  draw_date?: string;
   numbers: any[];
+  prizes?: { tier: string; winners?: number; value?: number }[] | null;
   status?: string;
 } | null;
 
@@ -2092,7 +2145,16 @@ export function resolveDrawResult(
   targetId: number,
   data: DrawQueryResult,
 ):
-  | { ok: true; draw: { draw_id: number; draw_at: string; numbers: any[] } }
+  | {
+      ok: true;
+      draw: {
+        draw_id: number;
+        draw_at: string;
+        draw_date?: string;
+        numbers: any[];
+        prizes?: { tier: string; winners?: number; value?: number }[] | null;
+      };
+    }
   | { ok: false; err: string } {
   if (!data) {
     return {
@@ -2111,7 +2173,9 @@ export function resolveDrawResult(
     draw: {
       draw_id: data.draw_id,
       draw_at: data.draw_at,
+      ...(data.draw_date !== undefined ? { draw_date: data.draw_date } : {}),
       numbers: data.numbers,
+      ...(data.prizes !== undefined ? { prizes: data.prizes } : {}),
     },
   };
 }
@@ -2329,7 +2393,11 @@ export function icsFeed(c: CalendarRow, now: number, days = 14): string {
       if (sl.released || (c.pause_until && sl.date < c.pause_until)) continue;
       byDay.set(sl.date, [...(byDay.get(sl.date) ?? []), { g, sl }]);
     }
-  const settings = { salt: c.salt, avoidPopular: c.avoid_popular };
+  const settings = {
+    salt: c.salt,
+    avoidPopular: c.avoid_popular,
+    plan: c.plan,
+  };
   const stamp =
     new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const lines = [

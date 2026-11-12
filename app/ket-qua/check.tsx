@@ -10,22 +10,30 @@ import {
   fmtMoney,
   fmtVN,
   PICK_HINT,
+  paidPrize,
   parsePicks,
   parseSmsDrawId,
   parseSmsGame,
+  parseSmsStake,
   resolveDrawResult,
   resolveTargetDraw,
   supabase,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
 import type { GameCode, Pick } from '@/lib/picks';
-import { afterTax, type Prize, settle } from '@/lib/prizes';
+import { afterTax, type Prize } from '@/lib/prizes';
 import { addDays, dataGameOf, GAME_ORDER, GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, ResultBalls } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
 
-type Draw = { draw_id: number; draw_at: string; numbers: any[] };
+type Draw = {
+  draw_id: number;
+  draw_date?: string;
+  draw_at: string;
+  numbers: any[];
+  prizes?: { tier: string; winners?: number; value?: number }[] | null;
+};
 
 export function Check() {
   const [game, setGame] = useState<GameCode>('power655');
@@ -56,7 +64,7 @@ export function Check() {
   async function fetchDraw(targetGame: GameCode, targetId: number) {
     const { data, error } = await supabase
       .from('vietlott_draws')
-      .select('draw_id,draw_at,numbers,status')
+      .select('draw_id,draw_date,draw_at,numbers,prizes,status')
       .eq('game', dataGameOf(targetGame))
       .eq('draw_id', targetId)
       .maybeSingle();
@@ -100,7 +108,7 @@ export function Check() {
     setShareMsg('');
     const { data, error } = await supabase
       .from('vietlott_draws')
-      .select('draw_id,draw_at,numbers')
+      .select('draw_id,draw_date,draw_at,numbers,prizes')
       .eq('game', dataGameOf(targetGame))
       .neq('status', 'conflict')
       .order('draw_id', { ascending: false })
@@ -130,7 +138,7 @@ export function Check() {
     setShareMsg('');
     supabase
       .from('vietlott_draws')
-      .select('draw_id,draw_at,numbers')
+      .select('draw_id,draw_date,draw_at,numbers,prizes')
       .eq('game', dataGameOf(game))
       .neq('status', 'conflict')
       .order('draw_id', { ascending: false })
@@ -177,7 +185,7 @@ export function Check() {
     try {
       const { data, error } = await supabase
         .from('vietlott_draws')
-        .select('draw_id,draw_at,numbers')
+        .select('draw_id,draw_date,draw_at,numbers,prizes')
         .eq('game', dataGameOf(game))
         .eq('draw_date', val)
         .neq('status', 'conflict')
@@ -307,15 +315,19 @@ export function Check() {
     setErr('');
     setShareMsg('');
     setFwKey((k) => k + 1);
+    const stake = parseSmsStake(checkText) ?? GAMES[gTarget].stake;
     setRes({
       d,
       picks: picks.map((pick) => ({
         pick,
-        prize: settle(gTarget, pick, d.numbers),
+        prize: paidPrize(gTarget, pick, d, stake),
       })),
     });
   }
   const g = dataGameOf(game),
+    drawDay =
+      res?.d.draw_date ??
+      (res?.d.draw_at ? vnDate(Date.parse(res.d.draw_at)) : undefined),
     wonPicks = res?.picks.filter((p) => p.prize.amount !== 0) ?? [],
     won = wonPicks.length > 0;
   const totalRule = wonPicks.reduce((a, p) => a + (p.prize.amount ?? 0), 0);
@@ -323,7 +335,7 @@ export function Check() {
     (a, p) =>
       a +
       (p.prize.amount != null && p.prize.amount > 0
-        ? afterTax(p.prize.amount, true)
+        ? afterTax(p.prize.amount, true, drawDay)
         : 0),
     0,
   );
@@ -475,7 +487,7 @@ export function Check() {
                     ? 'Không trúng.'
                     : res.picks[0].prize.amount == null
                       ? `${res.picks[0].prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
-                      : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${res.picks[0].prize.amount > 20_000_000 ? ` (sau thuế còn khoảng ${fmtMoney(afterTax(res.picks[0].prize.amount, true))})` : ''}.`
+                      : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${got < res.picks[0].prize.amount ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
                   : !won
                     ? `Cả ${res.picks.length} dãy đều không trúng.`
                     : hasJackpotSplit

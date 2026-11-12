@@ -1,6 +1,6 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GAMES, GAME_START_DATES, vnDate } from './schedule.ts';
+import test from 'node:test';
+import { GAME_START_DATES, GAMES, vnDate } from './schedule.ts';
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
@@ -13,7 +13,11 @@ test('draw search: operational history start dates are defined for all games', (
   for (const g of DATA_GAMES) {
     const startDate = GAME_START_DATES[g];
     assert.ok(startDate, `Start date defined for ${g}`);
-    assert.match(startDate, /^\d{4}-\d{2}-\d{2}$/, `Start date matches YYYY-MM-DD for ${g}`);
+    assert.match(
+      startDate,
+      /^\d{4}-\d{2}-\d{2}$/,
+      `Start date matches YYYY-MM-DD for ${g}`,
+    );
   }
 
   assert.equal(GAME_START_DATES.power655, '2017-08-01');
@@ -29,11 +33,18 @@ test('draw search: date picker restricts selection to game operational history a
   const today = vnDate(fixedNow);
   assert.equal(today, '2026-11-10');
 
-  function validateSearchDate(game: DataGame, date: string, currentDay: string): { valid: boolean; err?: string } {
+  function validateSearchDate(
+    game: DataGame,
+    date: string,
+    currentDay: string,
+  ): { valid: boolean; err?: string } {
     if (!date) return { valid: false };
     const minDate = GAME_START_DATES[game];
     if (date < minDate) {
-      return { valid: false, err: `Ngày chọn phải sau ngày bắt đầu phát hành của ${GAMES[game].name} (${minDate}).` };
+      return {
+        valid: false,
+        err: `Ngày chọn phải sau ngày bắt đầu phát hành của ${GAMES[game].name} (${minDate}).`,
+      };
     }
     if (date > currentDay) {
       return { valid: false, err: 'Ngày chọn không được ở tương lai.' };
@@ -56,7 +67,11 @@ test('draw search: date picker restricts selection to game operational history a
 });
 
 test('draw search: draw ID numeric parsing and validation', () => {
-  function parseSearchDrawId(raw: string): { valid: boolean; targetId?: number; err?: string } {
+  function parseSearchDrawId(raw: string): {
+    valid: boolean;
+    targetId?: number;
+    err?: string;
+  } {
     const trimmed = raw.trim();
     if (!trimmed) return { valid: false };
     const parsed = parseInt(trimmed, 10);
@@ -67,8 +82,14 @@ test('draw search: draw ID numeric parsing and validation', () => {
   }
 
   assert.deepEqual(parseSearchDrawId('01150'), { valid: true, targetId: 1150 });
-  assert.deepEqual(parseSearchDrawId('195219'), { valid: true, targetId: 195219 });
-  assert.deepEqual(parseSearchDrawId(' 1420 '), { valid: true, targetId: 1420 });
+  assert.deepEqual(parseSearchDrawId('195219'), {
+    valid: true,
+    targetId: 195219,
+  });
+  assert.deepEqual(parseSearchDrawId(' 1420 '), {
+    valid: true,
+    targetId: 1420,
+  });
 
   assert.equal(parseSearchDrawId('').valid, false);
   assert.equal(parseSearchDrawId('abc').valid, false);
@@ -82,7 +103,10 @@ test('draw search: empty state message formatting with ticket verification instr
   }
 
   const msg = buildNotFoundMessage('Power 6/55', 999999);
-  assert.equal(msg, 'Không tìm thấy kỳ quay #999999 của Power 6/55. Vui lòng kiểm tra lại số kỳ trên vé.');
+  assert.equal(
+    msg,
+    'Không tìm thấy kỳ quay #999999 của Power 6/55. Vui lòng kiểm tra lại số kỳ trên vé.',
+  );
   assert.match(msg, /#999999/);
   assert.match(msg, /kiểm tra lại số kỳ trên vé/);
 });
@@ -127,7 +151,9 @@ test('draw search: date search result sorting orders by draw time descending', (
     { draw_id: 159, draw_date: '2026-11-10', draw_time: '21:54:00' },
   ];
 
-  const sorted = [...sampleDraws].sort((a, b) => b.draw_time.localeCompare(a.draw_time));
+  const sorted = [...sampleDraws].sort((a, b) =>
+    b.draw_time.localeCompare(a.draw_time),
+  );
   assert.equal(sorted[0].draw_id, 159);
   assert.equal(sorted[0].draw_time, '21:54:00');
   assert.equal(sorted[sorted.length - 1].draw_id, 101);
@@ -136,12 +162,21 @@ test('draw search: date search result sorting orders by draw time descending', (
 
 test('draw pagination: load more deduplicates by draw_id to prevent duplicate rows', () => {
   type MockDraw = { draw_id: number };
-  const initial: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({ draw_id: 1000 - i }));
-  const nextBatch: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({ draw_id: 970 - i }));
+  const initial: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({
+    draw_id: 1000 - i,
+  }));
+  const nextBatch: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({
+    draw_id: 970 - i,
+  }));
   // Simulate duplicate response (e.g. from overlapping fetch or race condition)
-  const duplicateBatch: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({ draw_id: 980 - i }));
+  const duplicateBatch: MockDraw[] = Array.from({ length: 30 }, (_, i) => ({
+    draw_id: 980 - i,
+  }));
 
-  function appendDraws(prev: MockDraw[] | null, incoming: MockDraw[]): MockDraw[] {
+  function appendDraws(
+    prev: MockDraw[] | null,
+    incoming: MockDraw[],
+  ): MockDraw[] {
     if (!prev) return incoming;
     const seen = new Set(prev.map((d) => d.draw_id));
     const fresh = incoming.filter((d) => !seen.has(d.draw_id));

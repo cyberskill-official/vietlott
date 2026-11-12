@@ -1399,7 +1399,8 @@ function Claims({
   const [err, setErr] = useState('');
   async function done(c: Claim) {
     const raw =
-      v[c.t.id] ?? (c.amount == null ? '' : String(afterTax(c.amount, true)));
+      v[c.t.id] ??
+      (c.amount == null ? '' : String(afterTax(c.amount, true, c.t.draw_date)));
     const n = Math.round(Number(raw.replace(/[.\s]/g, '')));
     if (!raw.trim() || Number.isNaN(n) || n < 0)
       return setErr('Nhập số tiền bạn đã nhận.');
@@ -1455,7 +1456,7 @@ function Claims({
               placeholder={
                 c.amount == null
                   ? 'số tiền đã nhận'
-                  : fmtMoney(afterTax(c.amount, true))
+                  : fmtMoney(afterTax(c.amount, true, c.t.draw_date))
               }
               value={v[c.t.id] ?? ''}
               onChange={(e) => setV({ ...v, [c.t.id]: e.target.value })}

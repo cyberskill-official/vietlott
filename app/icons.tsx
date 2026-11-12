@@ -46,7 +46,13 @@ export const PATHS = {
 /** Google's four-colour "G", only on the "Đăng nhập bằng Google" / "Liên kết Google" buttons. */
 export function GoogleG() {
   return (
-    <svg viewBox="0 0 48 48" aria-hidden="true" className="gg">
+    <svg
+      width={18}
+      height={18}
+      viewBox="0 0 48 48"
+      aria-hidden="true"
+      className="gg"
+    >
       <path
         fill="#EA4335"
         d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
@@ -67,9 +73,17 @@ export function GoogleG() {
   );
 }
 
-export function Icon({ name }: { name: keyof typeof PATHS }) {
+export function Icon({
+  name,
+  size = 18,
+}: {
+  name: keyof typeof PATHS;
+  size?: number;
+}) {
   return (
     <svg
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

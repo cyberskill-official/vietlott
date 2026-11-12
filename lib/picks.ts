@@ -119,18 +119,166 @@ export function sampleK(N: number, k: number, rnd: () => number): number[] {
   return pool.slice(0, k).sort((a, b) => a - b);
 }
 
-/** All ≤31 (birthdays), a run of ≥4 consecutive numbers, or an arithmetic progression. */
-export function isPopular(nums: number[]): boolean {
-  if (nums.every((x) => x <= 31)) return true;
-  let run = 1;
-  for (let i = 1; i < nums.length; i++) {
-    run = nums[i] === nums[i - 1] + 1 ? run + 1 : 1;
-    if (run >= 4) return true;
+export type SpecialCrowd = { special: number; ratio: number };
+
+/** Rejects human-crowded combinations: calendar/birthday concentration, runs of ≥3 consecutive balls,
+ *  arithmetic progressions, ≥4 balls sharing a mod-10 tail digit, superstitious {6,8,9}/multiple-of-5 heavy sets,
+ *  or tight cluster spans (≤9 on 5/35, ≤12 on 6/45 and 6/55). */
+export function isPopular(nums: number[], N = 55): boolean {
+  const k = nums.length;
+  if (N === 35 ? nums.every((x) => x <= 24) : nums.every((x) => x <= 31))
+    return true;
+  let c31 = 0,
+    c12 = 0,
+    run = 1,
+    maxRun = 1,
+    lucky = 0,
+    mult5 = 0;
+  const tails = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < k; i++) {
+    const x = nums[i];
+    if (x <= 31) c31++;
+    if (x <= 12) c12++;
+    if (i > 0) {
+      run = x === nums[i - 1] + 1 ? run + 1 : 1;
+      if (run > maxRun) maxRun = run;
+    }
+    const t = x % 10;
+    tails[t]++;
+    if (t === 6 || t === 8 || t === 9) lucky++;
+    if (x % 5 === 0) mult5++;
   }
+  if (c31 >= 5 && c12 >= 3) return true;
+  if (maxRun >= 3) return true;
   const step = nums[1] - nums[0];
-  return nums.every((x, i) => i === 0 || x - nums[i - 1] === step);
+  if (nums.every((x, i) => i === 0 || x - nums[i - 1] === step)) return true;
+  for (let t = 0; t < 10; t++) if (tails[t] >= 4) return true;
+  if (lucky >= k - 1 || mult5 >= k - 1) return true;
+  return nums[k - 1] - nums[0] <= (N === 35 ? 9 : 12);
 }
 
+/** Continuous integer penalty for human-salient lottery patterns (calendar/month concentration, lucky 7 / 6-8-9 / repdigit-11 /
+ *  multiple-of-5 / edge bias, adjacent or equal-step pairs, shared mod-10 tails, decade clusters, and compressed span).
+ *  Lower scores correspond to less crowded combinations with higher expected conditional payout on parimutuel tiers. */
+export function crowdScore(nums: number[], N = 55): number {
+  const k = nums.length;
+  const calCap = N === 35 ? 24 : 31;
+  let score = 0,
+    c12 = 0,
+    cCal = 0,
+    lucky = 0,
+    mult5 = 0,
+    rep11 = 0;
+  const tails = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const decades = [0, 0, 0, 0, 0, 0, 0];
+  const diffs: number[] = [];
+  for (let i = 0; i < k; i++) {
+    const x = nums[i];
+    if (x <= 12) {
+      c12++;
+      score += 5;
+    }
+    if (x <= calCap) {
+      cCal++;
+      score += 3;
+    }
+    if (x === 7) score += 6;
+    if (x === 1 || x === N) score += 3;
+    const t = x % 10;
+    tails[t]++;
+    if (t === 6 || t === 8 || t === 9) {
+      lucky++;
+      score += 3;
+    }
+    if (x % 5 === 0) {
+      mult5++;
+      score += 2;
+    }
+    if (x % 11 === 0) {
+      rep11++;
+      score += 4;
+    }
+    decades[Math.floor((x - 1) / 10)]++;
+    if (i > 0) {
+      const d = x - nums[i - 1];
+      if (d === 1) score += 14;
+      else if (d === 2) score += 5;
+      for (let j = 0; j < diffs.length; j++) if (diffs[j] === d) score += 6;
+      diffs.push(d);
+    }
+  }
+  if (c12 >= 3) score += (c12 - 2) * 10;
+  if (cCal >= k - 1) score += 15;
+  if (lucky >= 3) score += (lucky - 2) * 6;
+  if (mult5 >= 3) score += (mult5 - 2) * 6;
+  if (rep11 >= 2) score += (rep11 - 1) * 8;
+  for (let t = 0; t < 10; t++) if (tails[t] >= 2) score += (tails[t] - 1) * 8;
+  for (let d = 0; d < decades.length; d++)
+    if (decades[d] >= 3) score += (decades[d] - 2) * 10;
+  const span = nums[k - 1] - nums[0];
+  const targetSpan = Math.floor((N * (k - 1)) / (k + 1));
+  if (span < targetSpan) score += (targetSpan - span) * 2;
+  return score;
+}
+
+function shufflePool(pool: number[], rnd: () => number): number[] {
+  const arr = pool.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function shuffleRange(N: number, rnd: () => number): number[] {
+  const pool = Array.from({ length: N }, (_, i) => i + 1);
+  for (let i = N - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool;
+}
+
+function parseLottoKey(key: string): [string, number] {
+  const h = key.lastIndexOf('#');
+  if (h > 0) {
+    const n = Number(key.slice(h + 1));
+    if (Number.isInteger(n) && n >= 1) return [key.slice(0, h), n - 1];
+  }
+  return [key, 0];
+}
+
+function lottoBaseLine(
+  salt: string,
+  game: 'power655' | 'mega645',
+  ekey: string,
+  N: number,
+  avoidPopular: boolean,
+): number[] {
+  if (!avoidPopular)
+    return sampleK(N, 6, mulberry32(seedOf(salt, game, ekey, 0)));
+  let best: number[] | null = null,
+    bestScore = Infinity,
+    valid = 0;
+  for (let nonce = 0; ; nonce++) {
+    const nums = sampleK(N, 6, mulberry32(seedOf(salt, game, ekey, nonce)));
+    if (!isPopular(nums, N)) {
+      const sc = crowdScore(nums, N);
+      if (sc < bestScore) {
+        best = nums;
+        bestScore = sc;
+      }
+      if (++valid >= 6) return best!;
+    }
+    if (nonce >= 99) return best ?? nums; // reference gives up after 100 tries
+  }
+}
+
+let lottoWheelCacheKey = '';
+let lottoWheelCachePerm: number[] = [];
+
+/** Power 6/55 (N=55, block=9 disjoint lines = 54/55 balls) & Mega 6/45 (N=45, block=7 disjoint lines = 42/45 balls):
+ *  #1 picks the lowest-crowdScore valid 6-tuple; #2..#B partition the remaining N-6 balls into disjoint 6-ball lines. */
 export function lottoPick(
   salt: string,
   game: 'power655' | 'mega645',
@@ -138,22 +286,168 @@ export function lottoPick(
   avoidPopular = true,
 ): number[] {
   const N = game === 'power655' ? 55 : 45;
-  for (let nonce = 0; ; nonce++) {
-    const nums = sampleK(N, 6, mulberry32(seedOf(salt, game, key, nonce)));
-    if (!avoidPopular || !isPopular(nums) || nonce >= 99) return nums; // reference gives up after 100 tries
+  const B = Math.floor(N / 6);
+  const [baseKey, idx] = parseLottoKey(key);
+  const epoch = Math.floor(idx / B),
+    slot = idx % B;
+  const ekey = epoch ? `${baseKey}@${epoch}` : baseKey;
+  if (slot === 0) return lottoBaseLine(salt, game, ekey, N, avoidPopular);
+  const ck = `${salt}\0${game}\0${ekey}\0${avoidPopular ? 1 : 0}`;
+  let perm = lottoWheelCachePerm;
+  if (ck !== lottoWheelCacheKey) {
+    const first = lottoBaseLine(salt, game, ekey, N, avoidPopular);
+    const inFirst = new Set(first);
+    const remPool: number[] = [];
+    for (let x = 1; x <= N; x++) if (!inFirst.has(x)) remPool.push(x);
+    const rnd = mulberry32(seedOf(salt, `${game}-wheel`, ekey, 0));
+    perm = shufflePool(remPool, rnd);
+    if (avoidPopular) {
+      const scoreWheel = (cand: number[]) => {
+        let pop = 0,
+          cs = 0;
+        for (let s = 0; s < B - 1; s++) {
+          const sl = cand.slice(s * 6, s * 6 + 6).sort((a, b) => a - b);
+          if (isPopular(sl, N)) pop++;
+          cs += crowdScore(sl, N);
+        }
+        return pop * 10000 + cs;
+      };
+      let bestScore = scoreWheel(perm);
+      for (let t = 1; t < 24; t++) {
+        const cand = shufflePool(remPool, rnd);
+        const sc = scoreWheel(cand);
+        if (sc < bestScore) {
+          bestScore = sc;
+          perm = cand;
+        }
+      }
+    }
+    lottoWheelCacheKey = ck;
+    lottoWheelCachePerm = perm;
   }
+  return perm.slice((slot - 1) * 6, slot * 6).sort((a, b) => a - b);
 }
 
-/** special: force the special number (split draws: the least-picked one); the five numbers stay as derived. */
+let wheelCacheKey = '';
+let wheelCachePerm: number[] = [];
+
+function lotto535Matrix(
+  salt: string,
+  baseKey: string,
+  epoch: number,
+  avoidPopular: boolean,
+): number[] {
+  const ck = `${salt}\0${baseKey}\0${epoch}\0${avoidPopular ? 1 : 0}`;
+  if (ck === wheelCacheKey) return wheelCachePerm;
+  const rnd = mulberry32(
+    seedOf(salt, 'lotto535-wheel', epoch ? `${baseKey}@${epoch}` : baseKey, 0),
+  );
+  let best = shuffleRange(35, rnd);
+  if (avoidPopular) {
+    const scorePerm = (perm: number[]) => {
+      let bad0 = 0,
+        bad1 = 0,
+        cs = 0;
+      for (let s = 0; s < 7; s++) {
+        const r0 = [
+          perm[s * 5],
+          perm[s * 5 + 1],
+          perm[s * 5 + 2],
+          perm[s * 5 + 3],
+          perm[s * 5 + 4],
+        ].sort((a, b) => a - b);
+        if (isPopular(r0, 35)) bad0++;
+        cs += crowdScore(r0, 35);
+        const r1 = [
+          perm[s * 5],
+          perm[((s + 1) % 7) * 5 + 1],
+          perm[((s + 2) % 7) * 5 + 2],
+          perm[((s + 3) % 7) * 5 + 3],
+          perm[((s + 4) % 7) * 5 + 4],
+        ].sort((a, b) => a - b);
+        if (isPopular(r1, 35)) bad1++;
+        cs += crowdScore(r1, 35);
+      }
+      return bad0 * 100000 + bad1 * 10000 + cs;
+    };
+    let bestScore = scorePerm(best);
+    for (let t = 1; t < 24; t++) {
+      const cand = shuffleRange(35, rnd);
+      const sc = scorePerm(cand);
+      if (sc < bestScore) {
+        bestScore = sc;
+        best = cand;
+      }
+    }
+  }
+  wheelCacheKey = ck;
+  wheelCachePerm = best;
+  return best;
+}
+
+function swrrSpecial(specials: SpecialCrowd[], idx: number): number {
+  const K = specials.length;
+  const w = specials.map((s) => 1 / Math.max(0.25, s.ratio));
+  const total = w.reduce((a, b) => a + b, 0);
+  const cur = new Array<number>(K).fill(0);
+  let chosen = 0;
+  for (let step = 0; step <= idx; step++) {
+    let best = 0;
+    for (let j = 0; j < K; j++) {
+      cur[j] += w[j];
+      if (cur[j] > cur[best]) best = j;
+    }
+    chosen = best;
+    cur[best] -= total;
+  }
+  return specials[chosen].special;
+}
+
+/** Lotto 5/35 deterministic pick using an F_7 Transversal Design TD(5,7) covering wheel (disjoint 7-ticket blocks covering
+ *  all 35 balls with ≤1 pairwise overlap across up to 49 tickets) and adaptive Smooth Weighted Round-Robin special allocation. */
 export function lotto535Pick(
   salt: string,
   key: string,
   special: number | null = null,
+  opts?: {
+    avoidPopular?: boolean;
+    specials?: SpecialCrowd[] | null;
+    splitCount?: number | null;
+  },
 ) {
-  const rnd = mulberry32(seedOf(salt, 'lotto535', key, 0));
-  const nums = sampleK(35, 5, rnd);
-  const sp = 1 + Math.floor(rnd() * 12);
-  return { nums, special: special ?? sp };
+  const [baseKey, idx] = parseLottoKey(key);
+  const avoidPopular = opts?.avoidPopular ?? true;
+  const perm = lotto535Matrix(
+    salt,
+    baseKey,
+    Math.floor(idx / 49),
+    avoidPopular,
+  );
+  const rem = idx % 49,
+    b = Math.floor(rem / 7),
+    s = rem % 7;
+  const nums = [0, 1, 2, 3, 4]
+    .map((c) => perm[((s + b * c) % 7) * 5 + c])
+    .sort((x, y) => x - y);
+  let sp: number;
+  if (
+    opts?.specials &&
+    opts.specials.length > 1 &&
+    (opts.splitCount ?? 0) >= 6
+  ) {
+    sp = swrrSpecial(opts.specials, idx);
+  } else if (special != null) {
+    sp = special;
+  } else if (opts?.specials && opts.specials.length > 0) {
+    sp = opts.specials[0].special;
+  } else {
+    const perm12 = shuffleRange(
+      12,
+      mulberry32(seedOf(salt, 'lotto535-sp', baseKey, 0)),
+    );
+    sp = perm12[idx % 12];
+  }
+  return { nums, special: sp };
 }
 
 /** Max 3D family: generates all three digits randomly from 0 through 9. */
@@ -187,12 +481,19 @@ export function derivePick(
     avoidPopular: boolean;
     hotUnit?: number | null;
     special?: number | null;
+    specials?: SpecialCrowd[] | null;
+    splitCount?: number | null;
   },
 ): Pick {
   const { salt } = opts;
   if (game === 'power655' || game === 'mega645')
     return { nums: lottoPick(salt, game, key, opts.avoidPopular) };
-  if (game === 'lotto535') return lotto535Pick(salt, key, opts.special ?? null);
+  if (game === 'lotto535')
+    return lotto535Pick(salt, key, opts.special ?? null, {
+      avoidPopular: opts.avoidPopular,
+      specials: opts.specials ?? null,
+      splitCount: opts.splitCount ?? null,
+    });
   if (game === 'bingo18')
     return { bet: { type: 'one', num: bingoNum(salt, key) } };
   const p = pick3d(salt, game, key);
@@ -245,9 +546,14 @@ export function derivePickCandidates(
     hotUnit?: number | null;
     special?: number | null;
     specials?: { special: number; ratio: number }[] | null;
+    splitSpecials?: { special: number; ratio: number }[] | null;
+    splitCount?: number | null;
   },
 ): CandidatePick[] {
-  const primary = derivePick(game, key, opts);
+  const primary = derivePick(game, key, {
+    ...opts,
+    specials: opts.splitSpecials ?? opts.specials ?? null,
+  });
   const { salt } = opts;
 
   if (game === 'max3d' || game === 'max3dplus' || game === 'max3dpro') {

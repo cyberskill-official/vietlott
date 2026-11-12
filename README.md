@@ -151,13 +151,15 @@ Each has one function or type that answers "what state is this in now?". Change 
   (`scripts/methods.ts`). Each decision uses the latest crawl at or before that draw's sale close (`jackpotsAt`), so past
   draws never change.
 - **`expectedReturn(game, jk, split)`**, before the payment fee (equal for all games):
-  - fixed prizes: theoretical RTP;
-  - jackpot tiers: after the 10% tax above 20 tr, times the share kept when other tickets win too ((1 − e^−λ)/λ,
-    λ = tickets sold ÷ odds, sales ≈ a·J^b fitted on 3-match winners);
+  - fixed prizes: theoretical RTP (and `ReturnBars` also displays standardized 1-year median retention to surface skewness);
+  - jackpot tiers: Poisson co-winner sharing `sharedAfterTax(pot, λ)` where each co-winner pays 10% PIT above 20 tr on
+    their own share `pot / (1 + K)` (`λ = tickets sold ÷ odds`, `sales ≈ a·J^b` fitted with Duan smearing on Power,
+    Mega, and ordinary Lotto 5/35; Power 6/55 `JP1 > 300 tỷ` unwon overflow added to `JP2`);
   - a Lotto 5/35 split draw: the realised after-tax return of the last 6 split days (`market.splitReturn`, ≈ 100% in
     11/2026).
 - **Order by return** (`monthPlan`):
-  - Fixed-prize games (Bingo18, Max 3D family) come first, best return first.
+  - Fixed-prize games come first in skewness-adjusted steady retention order (`Bingo18 > Max 3D > Max 3D+ > Max 3D Pro`),
+    while `returnFloor` uses exact mathematical `expectedReturn`.
   - A Power, Mega or Lotto draw is bought only when its return beats the best enabled fixed-prize game (`returnFloor`).
     Otherwise it is released and its budget can buy later draws.
   - Unplanned draws that beat the floor are bought in time order, if needed by dropping the lowest-return later ticket.
@@ -165,11 +167,12 @@ Each has one function or type that answers "what state is this in now?". Change 
   - One ticket per draw, so the budget is a ceiling: what is not scheduled is kept for split days or left unused
     (Thiết lập shows the breakdown).
 - **The threshold stays automatic**: there is no user setting for "how big a jackpot". `breakEven` finds the smallest
-  main jackpot at which a ticket reaches the floor (11/2026: Power ≈ 129 tỷ, Mega ≈ 46 tỷ). "Ít lỗ nhất" in Thiết lập and
+  main jackpot at which a ticket reaches the floor. "Ít lỗ nhất" in Thiết lập and
   the greyed "Không mua" cards on Lịch chơi show it.
 - **Plan wizard** (Thiết lập): budget, buying time, then a strategy (`suggestPlan`: Ít lỗ nhất, Trúng nhỏ đều, Săn
   jackpot) shown as a live plan for the month that can be adjusted before "Áp dụng kế hoạch"; `strategyOf` recognises an
-  unchanged suggestion. Split tickets scale with the budget (`splitFor`: ~30 per 1 tr, 5 to 30).
+  unchanged suggestion. "Trúng nhỏ đều" (`steady`) enables only low-variance `Bingo18`, `Max 3D`, and `Lotto 5/35` split
+  days. Split tickets scale with the budget (`splitFor`: ~30 per 1 tr, 5 to 30).
 - **Buying** (Lịch chơi): "Tôi đã mua" records the ticket with the defaults in one tap. The options button opens:
   - the price (Max 3D family, Bingo18);
   - the payment: MoMo +3%, or another way with any fee in đ, 0 by default; the first choice repeats the latest purchase's;
@@ -178,7 +181,9 @@ Each has one function or type that answers "what state is this in now?". Change 
 
   The fee is stored on the ticket, and plans count tickets at their price.
 - **Settlement uses what Vietlott paid**: for a won jackpot (share per winner) and every Lotto 5/35 tier, the amount
-  comes from the draw's prize table (`paid()`), so split-day and jackpot wins need no typing. Kết quả shows Nhận as text,
+  comes from the draw's prize table (`paid()`), so split-day and jackpot wins need no typing. Max 3D, Max 3D+, and
+  Max 3D Pro sum cumulative multi-tier hits (including `a == b` identical pairs) per official Vietlott rules; historical
+  Max 3D tickets can be resettled via `python crawler/maintain.py resettle-max3d`. Kết quả shows Nhận as text,
   with "Sửa" on winning tickets only.
 - **Bingo18 ids**:
   - Ids are counted from the latest anchor (first id of a day) on or before each day.
@@ -188,12 +193,13 @@ Each has one function or type that answers "what state is this in now?". Change 
 - **Split days** (`splitTickets`, Lotto 5/35, default 10):
   - Tickets are bought on the split draw: the 21:00 draw of the day AFTER an unwon jackpot passed 12 tỷ (`split_date`;
     passing it at 13:00 leaves that evening an ordinary draw).
-  - Extra tickets are keyed `${date}T21#n` and use the least-picked special number (`signal.lotto535`), so shared
-    prizes split among fewer winners.
+  - Extra tickets are keyed `${date}T21#n`, generated from an algebraic $\mathbb{F}_7$ Transversal Design `TD(5, 7)`
+    covering wheel (`overlap = 0` inside every 7-ticket block, `≤ 1` across 49 tickets), and allocate specials via
+    Smooth Weighted Round-Robin across up to Top-3 least-picked specials when `splitTickets ≥ 6` (Top-1 when `< 6`).
   - Lịch chơi shows them on one card, lines grouped by 6 (one Vietlott order each), with one "Tôi đã mua cả N vé"
     button (or the first n) and one Hoàn tác (`buyMany` / `undoMany`).
-- **Methods** (Phương pháp): CI recomputes the strategy table after each crawl and stores `summary.methods` and
-  `summary.signal`. Max 3D picks follow the signal only while it passes the pre-registered threshold.
+- **Methods** (Phương pháp): CI recomputes the historical audit table after each crawl and stores `summary.methods` and
+  `summary.signal`. Because every draw is independent, all Max 3D/3D+/Pro picks are always uniform random (`active: null`).
 
 ## Shared wins
 - Community numbers leave the database only through `security definer` functions that return aggregates, never an
@@ -245,9 +251,11 @@ Each has one function or type that answers "what state is this in now?". Change 
   1 h old and the site still runs another commit (Vercel skipped two merges silently in 11/2026).
 - **Watchdog** (`.github/workflows/maintenance.yml`, daily): fails the job and emails `NOTIFY_EMAIL` when the last crawl
   is more than 36 h old. Players see a plain "Kết quả chưa được cập nhật" notice.
-- **Backtest** (`maintenance.yml`, with the backup): `scripts/backtest.ts` replays each strategy on the last 24 complete
-  months (from 1/2025) with 1.000.000 đ a month, buying at 17:30 and the app's own picks, settles with `lib/prizes.ts`
-  (and the paid prize table for jackpots and Lotto split days), and stores `summary.backtest` on the newest sync run.
+- **Backtest** (`maintenance.yml`, with the backup): `scripts/backtest.ts` replays each strategy causally (fitting
+  market/specials strictly prior to each month) on the last 24 complete months with 1.000.000 đ a month, buying at 17:30
+  across 200 deterministic salts, settles with `lib/prizes.ts` (and the paid prize table for jackpots and Lotto split
+  days, with date-aware PIT thresholds), and stores `summary.backtest` (`median`, `p5`, `p95`, `got`, `expected`) on the
+  newest sync run.
   `--dry-run` prints without writing.
 - **Backups** (weekly, Mon 08:53 ICT, to the `backups` branch):
   - They cover settings and their history, tickets, settlements, profiles, reactions and manual results.

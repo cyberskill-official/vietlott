@@ -1,0 +1,735 @@
+// Full-viewport UI & SVG geometry audit across Phone (Pixel 7 + 360px compact) and Desktop (1280x900)
+// for both Signed-In (SplitCard with bought checkmarks, Claims trophy banner, Next buy card, TicketSheet,
+// Sổ vé, Kết quả, Phương pháp, Thiết lập, Ủng hộ, Chính sách) and Dark / Chữ to modes.
+import { expect, type Page, test } from '@playwright/test';
+
+async function auditDomAndIcons(page: Page, label: string) {
+  const report = await page.evaluate(() => {
+    for (const a of document.getAnimations()) a.finish();
+    const docOverflow =
+      document.documentElement.scrollWidth - window.innerWidth;
+    const bodyOverflow = document.body.scrollWidth - window.innerWidth;
+    const badSvgs: string[] = [];
+    const clippedControls: string[] = [];
+    const overflowElements: string[] = [];
+    const siblingOverlaps: string[] = [];
+
+    for (const svg of Array.from(document.querySelectorAll('svg'))) {
+      const style = window.getComputedStyle(svg);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (svg.closest('.month__chart, .jchart')) continue;
+      const r = svg.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      // UI icons must never expand to the browser's 300x150 default SVG viewport
+      if (r.width > 64 || r.height > 64) {
+        const parentCls = svg.parentElement?.className ?? '';
+        badSvgs.push(
+          `oversized svg (${Math.round(r.width)}x${Math.round(r.height)}) in <${svg.parentElement?.tagName.toLowerCase()} class="${parentCls}">`,
+        );
+      }
+      if (r.right > window.innerWidth + 1 || r.left < -1) {
+        badSvgs.push(
+          `offscreen svg (left=${Math.round(r.left)}, right=${Math.round(r.right)}, vw=${window.innerWidth})`,
+        );
+      }
+    }
+
+    for (const el of Array.from(
+      document.querySelectorAll('button, a.btn, input, select'),
+    )) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (
+        el.closest(
+          '.tabs, .chips, .filter-bar, .strip__days, .scroll, [role="tablist"]',
+        )
+      )
+        continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.right > window.innerWidth + 2 || r.left < -2) {
+        clippedControls.push(
+          `<${el.tagName.toLowerCase()} class="${(el as HTMLElement).className}"> text="${(el.textContent ?? '').trim().slice(0, 24)}" (left=${Math.round(r.left)}, right=${Math.round(r.right)}, vw=${window.innerWidth})`,
+        );
+      }
+    }
+
+    if (docOverflow > 0 || bodyOverflow > 0) {
+      for (const el of Array.from(document.querySelectorAll('*'))) {
+        if (el.closest('.strip__days, .scroll')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.right > window.innerWidth + 1) {
+          overflowElements.push(
+            `<${el.tagName.toLowerCase()} class="${(el as HTMLElement).className}"> right=${Math.round(r.right)} width=${Math.round(r.width)} vw=${window.innerWidth}`,
+          );
+        }
+      }
+    }
+
+    for (const row of Array.from(
+      document.querySelectorAll(
+        '.dayrow, .topbar, .date-bar, .split__group li',
+      ),
+    )) {
+      const kids = Array.from(row.children).filter((c) => {
+        const s = window.getComputedStyle(c);
+        if (
+          s.display === 'none' ||
+          s.visibility === 'hidden' ||
+          s.position === 'absolute' ||
+          c.classList.contains('fw')
+        )
+          return false;
+        const r = c.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      for (let i = 0; i < kids.length; i++) {
+        for (let j = i + 1; j < kids.length; j++) {
+          const a = kids[i].getBoundingClientRect();
+          const b = kids[j].getBoundingClientRect();
+          // Include visible inner .ball / .stub descendants in case a flex wrapper shrinks while balls overflow
+          let rightA = a.right;
+          for (const inner of Array.from(
+            kids[i].querySelectorAll('.ball, .stub'),
+          )) {
+            rightA = Math.max(rightA, inner.getBoundingClientRect().right);
+          }
+          const overlapX = Math.min(rightA, b.right) - Math.max(a.left, b.left);
+          const overlapY =
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 3 && overlapY > 3) {
+            siblingOverlaps.push(
+              `overlap (${Math.round(overlapX)}x${Math.round(overlapY)}px) in <${row.tagName.toLowerCase()} class="${(row as HTMLElement).className}"> between .${(kids[i] as HTMLElement).className} and .${(kids[j] as HTMLElement).className}`,
+            );
+          }
+        }
+      }
+    }
+
+    return {
+      docOverflow,
+      bodyOverflow,
+      badSvgs,
+      clippedControls,
+      overflowElements: overflowElements.slice(0, 10),
+      siblingOverlaps,
+    };
+  });
+
+  expect(
+    report.overflowElements,
+    `${label}: elements overflowing viewport (docOverflow=${report.docOverflow}, bodyOverflow=${report.bodyOverflow})`,
+  ).toEqual([]);
+  expect(
+    report.docOverflow,
+    `${label}: html horizontal overflow`,
+  ).toBeLessThanOrEqual(0);
+  expect(
+    report.bodyOverflow,
+    `${label}: body horizontal overflow`,
+  ).toBeLessThanOrEqual(0);
+  expect(report.badSvgs, `${label}: oversized or offscreen SVGs`).toEqual([]);
+  expect(
+    report.clippedControls,
+    `${label}: clipped interactive controls`,
+  ).toEqual([]);
+  expect(
+    report.siblingOverlaps,
+    `${label}: overlapping sibling elements`,
+  ).toEqual([]);
+}
+
+async function installSignedInMocks(page: Page, signedIn = true) {
+  const fixedNowIso = '2026-11-12T10:00:00+07:00'; // Thursday 10:00 VN
+  const fixedNowMs = Date.parse(fixedNowIso);
+  const freshIso = new Date(fixedNowMs - 15 * 60_000).toISOString();
+
+  await page.clock.install({ time: new Date(fixedNowIso) });
+
+  const mockUser = {
+    id: 'usr_ui_audit',
+    email: 'audit@vietlott.test',
+    aud: 'authenticated',
+    role: 'authenticated',
+    created_at: '2026-11-01T00:00:00Z',
+    app_metadata: { provider: 'email' },
+    user_metadata: { app: 'vietlott' },
+  };
+
+  if (signedIn) {
+    await page.addInitScript((user) => {
+      const tokenPayload = JSON.stringify({
+        access_token: 'fake.access.token',
+        refresh_token: 'fake.refresh.token',
+        token_type: 'bearer',
+        expires_in: 86400,
+        expires_at: Math.floor(Date.now() / 1000) + 86400,
+        user,
+      });
+      window.localStorage.setItem('sb-localhost-auth-token', tokenPayload);
+      window.localStorage.setItem(
+        'sb-lvnzcwjxreamelewdwql-auth-token',
+        tokenPayload,
+      );
+    }, mockUser);
+
+    await page.route('**/auth/v1/user*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockUser),
+      });
+    });
+  }
+
+  const mockTickets = [
+    // 3 bought tickets on today's Lotto 5/35 21:00 Split Day (reproducing /home/antigravity/image.png!)
+    {
+      id: 'lotto535_2026-11-12T21_usr_ui_audit',
+      owner: mockUser.id,
+      game: 'lotto535',
+      draw_key: '2026-11-12T21',
+      draw_date: '2026-11-12',
+      draw_ti: 1,
+      draw_id: 1004,
+      draw_at: '2026-11-12T14:00:00.000Z',
+      pick: { nums: [2, 11, 19, 27, 34], special: 4 },
+      method: 'Ngày chia giải: số đặc biệt 04',
+      stake: 10_000,
+      fee: 300,
+      confirmed_at: '2026-11-12T02:30:00.000Z',
+      actual_won: null,
+      note: null,
+    },
+    {
+      id: 'lotto535_2026-11-12T21#2_usr_ui_audit',
+      owner: mockUser.id,
+      game: 'lotto535',
+      draw_key: '2026-11-12T21#2',
+      draw_date: '2026-11-12',
+      draw_ti: 1,
+      draw_id: 1004,
+      draw_at: '2026-11-12T14:00:00.000Z',
+      pick: { nums: [3, 13, 21, 28, 35], special: 7 },
+      method: 'Ngày chia giải: số đặc biệt 07',
+      stake: 10_000,
+      fee: 300,
+      confirmed_at: '2026-11-12T02:30:00.000Z',
+      actual_won: null,
+      note: null,
+    },
+    {
+      id: 'lotto535_2026-11-12T21#3_usr_ui_audit',
+      owner: mockUser.id,
+      game: 'lotto535',
+      draw_key: '2026-11-12T21#3',
+      draw_date: '2026-11-12',
+      draw_ti: 1,
+      draw_id: 1004,
+      draw_at: '2026-11-12T14:00:00.000Z',
+      pick: { nums: [5, 14, 22, 30, 33], special: 4 },
+      method: 'Ngày chia giải: số đặc biệt 04',
+      stake: 10_000,
+      fee: 300,
+      confirmed_at: '2026-11-12T02:30:00.000Z',
+      actual_won: null,
+      note: null,
+    },
+    // Unclaimed winning ticket to render Claims section with trophy SVG icon
+    {
+      id: 'mega645_2026-11-08_usr_ui_audit',
+      owner: mockUser.id,
+      game: 'mega645',
+      draw_key: '2026-11-08',
+      draw_date: '2026-11-08',
+      draw_ti: 0,
+      draw_id: 1585,
+      draw_at: '2026-11-08T11:00:00.000Z',
+      pick: { nums: [4, 12, 19, 25, 38, 44] },
+      method: 'Chọn sẵn theo kỳ',
+      stake: 10_000,
+      fee: 0,
+      confirmed_at: '2026-11-08T08:00:00.000Z',
+      actual_won: null,
+      note: 'Mua tại đại lý Quận 1',
+    },
+    // Settled ticket with actual_won recorded (renders .meta.ok check SVG in Sổ vé / Vé của tôi)
+    {
+      id: 'max3d_2026-11-09_usr_ui_audit',
+      owner: mockUser.id,
+      game: 'max3d',
+      draw_key: '2026-11-09',
+      draw_date: '2026-11-09',
+      draw_ti: 0,
+      draw_id: 1156,
+      draw_at: '2026-11-09T11:00:00.000Z',
+      pick: { num: '418' },
+      method: 'Chọn sẵn theo kỳ',
+      stake: 10_000,
+      fee: 300,
+      confirmed_at: '2026-11-09T08:00:00.000Z',
+      actual_won: 100_000,
+      note: null,
+    },
+  ];
+
+  const mockSettlements = [
+    {
+      ticket_id: 'mega645_2026-11-08_usr_ui_audit',
+      status: 'settled',
+      prize_label: 'Giải Nhất',
+      prize_rule: 40_000_000,
+      prize_after_tax: 38_000_000,
+    },
+    {
+      ticket_id: 'max3d_2026-11-09_usr_ui_audit',
+      status: 'settled',
+      prize_label: 'Giải Ba',
+      prize_rule: 100_000,
+      prize_after_tax: 100_000,
+    },
+  ];
+
+  const mockDrawsByGame: Record<string, Record<string, unknown>[]> = {
+    power655: [
+      {
+        game: 'power655',
+        draw_id: 1423,
+        draw_date: '2026-11-10',
+        draw_time: '18:00:00',
+        draw_at: '2026-11-10T11:00:00.000Z',
+        numbers: [3, 14, 22, 35, 44, 53, 19],
+        jackpot: 145_000_000_000,
+        status: 'verified',
+        prizes: [
+          { tier: 'J.pot', winners: 0, value: 145_000_000_000 },
+          { tier: 'Jpot2', winners: 0, value: 6_200_000_000 },
+          { tier: 'G.1', winners: 12, value: 40_000_000 },
+        ],
+      },
+    ],
+    mega645: [
+      {
+        game: 'mega645',
+        draw_id: 1586,
+        draw_date: '2026-11-11',
+        draw_time: '18:00:00',
+        draw_at: '2026-11-11T11:00:00.000Z',
+        numbers: [4, 12, 19, 25, 38, 41],
+        jackpot: 52_000_000_000,
+        status: 'verified',
+        prizes: [{ tier: 'J.pot', winners: 0, value: 52_000_000_000 }],
+      },
+    ],
+    lotto535: [
+      {
+        game: 'lotto535',
+        draw_id: 1002,
+        draw_date: '2026-11-11',
+        draw_time: '21:00:00',
+        draw_at: '2026-11-11T14:00:00.000Z',
+        numbers: [5, 11, 18, 27, 34, 4],
+        jackpot: 15_200_000_000,
+        status: 'verified',
+        prizes: [{ tier: 'J.pot', winners: 0, value: 15_200_000_000 }],
+      },
+    ],
+    max3d: [
+      {
+        game: 'max3d',
+        draw_id: 1157,
+        draw_date: '2026-11-11',
+        draw_time: '18:00:00',
+        draw_at: '2026-11-11T11:00:00.000Z',
+        numbers: Array.from({ length: 20 }, (_, i) =>
+          String(100 + i * 17).slice(0, 3),
+        ),
+        jackpot: null,
+        status: 'verified',
+        prizes: [],
+      },
+    ],
+    max3dpro: [
+      {
+        game: 'max3dpro',
+        draw_id: 803,
+        draw_date: '2026-11-10',
+        draw_time: '18:00:00',
+        draw_at: '2026-11-10T11:00:00.000Z',
+        numbers: Array.from({ length: 20 }, (_, i) =>
+          String(200 + i * 23).slice(0, 3),
+        ),
+        jackpot: null,
+        status: 'verified',
+        prizes: [],
+      },
+    ],
+    bingo18: [
+      {
+        game: 'bingo18',
+        draw_id: 195738,
+        draw_date: '2026-11-12',
+        draw_time: '09:54:00',
+        draw_at: '2026-11-12T02:54:00.000Z',
+        numbers: [2, 4, 6],
+        jackpot: null,
+        status: 'verified',
+        prizes: [],
+      },
+    ],
+  };
+
+  await page.route('**/rest/v1/**', async (route) => {
+    const url = route.request().url();
+    const accept = route.request().headers().accept ?? '';
+    const isSingle = accept.includes('application/vnd.pgrst.object+json');
+
+    if (url.includes('vietlott_settings_history')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: '[]',
+      });
+    }
+    if (url.includes('vietlott_settings')) {
+      const settingsObj = {
+        owner: mockUser.id,
+        email: mockUser.email,
+        salt: 'VF-AUDIT-2026',
+        budget: 1_500_000,
+        buy_time: '17:30',
+        avoid_popular: true,
+        start_date: '2026-11-01',
+        reminder_min: 15,
+        pause_until: null,
+        fee_pct: 3,
+        plan: {
+          bingo18: { on: true, target: 30 },
+          max3d: { on: true, target: 12 },
+          max3dplus: { on: false, target: null },
+          max3dpro: { on: true, target: 12 },
+          lotto535: { on: true, target: 0, splitTickets: 30 },
+          mega645: { on: true, target: 12 },
+          power655: { on: true, target: 12 },
+        },
+      };
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(isSingle ? settingsObj : [settingsObj]),
+      });
+    }
+    if (url.includes('vietlott_profiles')) {
+      const prof = { nickname: 'AuditTester', share_wins: true };
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(isSingle ? prof : [prof]),
+      });
+    }
+    if (url.includes('vietlott_favorite_picks')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: 'fav_1',
+            game: 'power655',
+            label: 'Bộ số kỷ niệm',
+            pick: { nums: [3, 14, 23, 37, 43, 52] },
+            created_at: '2026-11-01T00:00:00Z',
+          },
+        ]),
+      });
+    }
+    if (url.includes('vietlott_tickets')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockTickets),
+      });
+    }
+    if (url.includes('vietlott_settlements')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(mockSettlements),
+      });
+    }
+    if (url.includes('vietlott_sync_runs')) {
+      const syncRow = {
+        id: 500,
+        ran_at: freshIso,
+        jackpots: {
+          power655: {
+            jackpot1: 145_000_000_000,
+            jackpot2: 6_200_000_000,
+            fetched_at: freshIso,
+            sources: ['html:kqdt', 'html:xskt'],
+            status: 'verified',
+          },
+          mega645: {
+            jackpot: 52_000_000_000,
+            fetched_at: freshIso,
+            sources: ['html:kqdt', 'html:xskt'],
+            status: 'verified',
+          },
+          lotto535: {
+            jackpot: 15_200_000_000,
+            split_next: true,
+            split_date: '2026-11-12',
+            fetched_at: freshIso,
+            sources: ['html:kqdt', 'html:xskt'],
+            status: 'verified',
+          },
+        },
+        signal: {
+          lotto535: {
+            special: 4,
+            ratio: 0.62,
+            specials: [
+              { special: 4, ratio: 0.62 },
+              { special: 7, ratio: 0.71 },
+              { special: 11, ratio: 0.79 },
+            ],
+          },
+        },
+        market: {
+          sales: {
+            power655: [0.127, 0.655],
+            mega645: [2.597, 0.536],
+            lotto535: [0.075, 0.71],
+          },
+          splitReturn: 1.04,
+          splitJackpot: 14_500_000_000,
+          splitN: 8,
+        },
+        bingo: null,
+        summary: {
+          methods: null,
+        },
+      };
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(isSingle ? syncRow : [syncRow]),
+      });
+    }
+    if (url.includes('vietlott_draws')) {
+      const gameMatch = url.match(/game=eq\.([a-z0-9]+)/);
+      const rows = gameMatch
+        ? (mockDrawsByGame[gameMatch[1]] ?? [])
+        : Object.values(mockDrawsByGame).flat();
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(isSingle ? (rows[0] ?? null) : rows),
+      });
+    }
+    if (url.includes('vietlott_feed') || url.includes('vietlott_community')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          url.includes('vietlott_community')
+            ? {
+                players: 5,
+                tickets: 42,
+                spent_total: 420_000,
+                won_total: 150_000,
+              }
+            : [],
+        ),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: '[]',
+    });
+  });
+}
+
+test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
+  test('Signed-in Hôm nay: SplitCard checkmarks, Claims trophy, Next card, TicketSheet, Dark Mode, Chữ to, and 360px compact phone', async ({
+    page,
+  }, testInfo) => {
+    const errs: string[] = [];
+    page.on('pageerror', (x) => errs.push(x.message));
+
+    await installSignedInMocks(page);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Hôm nay',
+      { timeout: 15_000 },
+    );
+
+    // 1. Exact regression check for reported tester UI bug (/home/antigravity/image.png):
+    // SplitCard must render bought checkmarks at ~16x16px, never 300x150px!
+    const splitSection = page.locator('section.split');
+    await expect(splitSection).toBeVisible();
+    const boughtChecks = splitSection.locator('.split__group li.is-done svg');
+    await expect(boughtChecks.first()).toBeVisible();
+    expect(await boughtChecks.count()).toBe(3);
+    const checkBox = await boughtChecks.first().boundingBox();
+    expect(checkBox).not.toBeNull();
+    if (!checkBox) throw new Error('Missing checkBox');
+    expect(checkBox.width).toBeGreaterThanOrEqual(12);
+    expect(checkBox.width).toBeLessThanOrEqual(22);
+    expect(checkBox.height).toBeGreaterThanOrEqual(12);
+    expect(checkBox.height).toBeLessThanOrEqual(22);
+
+    // 2. Claims trophy icon must also be bounded cleanly (~20x20px)
+    const claimTrophy = page.locator('section.claim h2 svg');
+    await expect(claimTrophy).toBeVisible();
+    const trophyBox = await claimTrophy.boundingBox();
+    expect(trophyBox).not.toBeNull();
+    if (!trophyBox) throw new Error('Missing trophyBox');
+    expect(trophyBox.width).toBeLessThanOrEqual(26);
+    expect(trophyBox.height).toBeLessThanOrEqual(26);
+
+    // 3. Full DOM & SVG audit in Light Mode
+    await auditDomAndIcons(page, `Hôm nay Light (${testInfo.project.name})`);
+    await page.evaluate(() => {
+      for (const a of document.getAnimations()) a.finish();
+    });
+    await page.screenshot({
+      path: `/tmp/ui_audit_split_${testInfo.project.name}.png`,
+      fullPage: true,
+    });
+
+    // 4. Open TicketSheet modal ("Ghi vé / Dán SMS") and audit modal geometry
+    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    const sheetDlg = page.locator('dialog[open]');
+    await expect(sheetDlg).toBeVisible();
+    await auditDomAndIcons(
+      page,
+      `TicketSheet Modal (${testInfo.project.name})`,
+    );
+    await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
+    await expect(sheetDlg).toHaveCount(0);
+
+    // 5. Toggle Dark Mode + Chữ to (large text) and verify zero layout or SVG overflow
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      document.documentElement.setAttribute('data-text', 'lg');
+    });
+    await auditDomAndIcons(
+      page,
+      `Hôm nay Dark + Chữ to (${testInfo.project.name})`,
+    );
+
+    // 6. Extra-compact 360px phone viewport check for mini ball wrapping inside SplitCard
+    if (testInfo.project.name === 'phone') {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await auditDomAndIcons(page, 'Hôm nay 360px Compact Phone');
+    }
+
+    expect(errs).toEqual([]);
+  });
+
+  test('Signed-in multi-route sweep (/so-ve, /ket-qua, /phuong-phap, /thiet-lap, /ung-ho, /chinh-sach-rieng-tu)', async ({
+    page,
+  }, testInfo) => {
+    const errs: string[] = [];
+    page.on('pageerror', (x) => errs.push(x.message));
+
+    await installSignedInMocks(page, true);
+
+    for (const [routePath, marker] of [
+      ['/so-ve', 'Sổ vé'],
+      ['/ket-qua', 'Kết quả các kỳ quay'],
+      ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
+      ['/thiet-lap', 'Ngân sách'],
+      ['/ung-ho', 'Ủng hộ tác giả'],
+      ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
+    ] as const) {
+      await page.goto(routePath);
+      await expect(page.getByText(marker).first()).toBeVisible({
+        timeout: 15_000,
+      });
+      await auditDomAndIcons(page, `${routePath} (${testInfo.project.name})`);
+
+      // On /so-ve and /ket-qua, also switch internal sub-tabs and audit each sub-tab
+      if (routePath === '/so-ve') {
+        for (const tabLabel of ['Vé đã mua', 'Thống kê']) {
+          const tab = page.getByRole('tab', {
+            name: new RegExp(tabLabel, 'i'),
+          });
+          if ((await tab.count()) > 0) {
+            await tab.click();
+            await auditDomAndIcons(
+              page,
+              `/so-ve [${tabLabel}] (${testInfo.project.name})`,
+            );
+          }
+        }
+      }
+      if (routePath === '/ket-qua') {
+        const mineTab = page.getByRole('tab', { name: /Vé của tôi/i });
+        if ((await mineTab.count()) > 0) {
+          await mineTab.click();
+          await auditDomAndIcons(
+            page,
+            `/ket-qua [Vé của tôi] (${testInfo.project.name})`,
+          );
+        }
+      }
+    }
+
+    expect(errs).toEqual([]);
+  });
+
+  test('Guest multi-route sweep + Sign-In dialog GoogleG SVG + Dò vé multi-stake settlement', async ({
+    page,
+  }, testInfo) => {
+    const errs: string[] = [];
+    page.on('pageerror', (x) => errs.push(x.message));
+
+    await installSignedInMocks(page, false);
+
+    for (const [routePath, marker] of [
+      ['/', 'Chơi Vietlott có kế hoạch'],
+      ['/so-ve', 'Sổ vé của tôi'],
+      ['/ket-qua', 'Kết quả các kỳ quay'],
+      ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
+      ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
+      ['/ung-ho', 'Ủng hộ tác giả'],
+      ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
+    ] as const) {
+      await page.goto(routePath);
+      await expect(page.getByText(marker).first()).toBeVisible({
+        timeout: 15_000,
+      });
+      await auditDomAndIcons(
+        page,
+        `Guest ${routePath} (${testInfo.project.name})`,
+      );
+    }
+
+    // Open Sign-In dialog on '/' and verify GoogleG SVG icon + dialog geometry
+    await page.goto('/');
+    const signInBtn = page.getByRole('button', { name: /Đăng nhập/i }).first();
+    await signInBtn.click();
+    const authDlg = page.locator('dialog[open]');
+    await expect(authDlg).toBeVisible();
+    await auditDomAndIcons(
+      page,
+      `Guest Sign-In Dialog (${testInfo.project.name})`,
+    );
+    await authDlg.getByRole('button', { name: 'Đóng' }).click();
+    await expect(authDlg).toHaveCount(0);
+
+    // Verify Dò vé on /ket-qua with Power 6/55 5-number hit (Giải Nhất = 40.000.000 đ -> 38.000.000 đ sau thuế)
+    await page.goto('/ket-qua');
+    await page.locator('.check__nums input').fill('03 14 22 35 44 01');
+    await page.getByRole('button', { name: 'Dò', exact: true }).click();
+    await expect(page.locator('.check__verdict')).toContainText('38.000.000');
+    await auditDomAndIcons(
+      page,
+      `Guest /ket-qua Dò vé (${testInfo.project.name})`,
+    );
+
+    expect(errs).toEqual([]);
+  });
+});

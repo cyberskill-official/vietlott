@@ -33,18 +33,36 @@ export type Result = {
   metric: string;
   unitsHot?: number;
   pooled?: { z: number; mean: number; n: number };
-  recent?: { mean: number; n: number };
+  uniformity?: { chi2: number; df: number; pApprox: number };
 };
-export const RECENT_DRAWS = 150; // ≈ 1 year of Max 3D: long enough for ±0.4% (pooled), short enough to notice a fading bias
 
 export const Z_THRESHOLD = 3.3,
   MIN_N_LOTTO = 300,
   MIN_N_DIGIT = 3000,
   MIN_N_BINGO = 2000;
 const zStats = (sum: number, n: number, mu: number, varPer: number) => ({
-  mean: sum / n,
-  z: (sum / n - mu) / Math.sqrt(varPer / n),
+  mean: n ? sum / n : 0,
+  z: n && varPer > 0 ? (sum / n - mu) / Math.sqrt(varPer / n) : 0,
 });
+
+/** Wilson–Hilferty upper-tail p-value approximation for chi-square(df). */
+function chi2UpperP(chi2: number, df: number): number {
+  if (df <= 0 || chi2 <= 0) return 1;
+  const k = 2 / (9 * df);
+  const z = ((chi2 / df) ** (1 / 3) - (1 - k)) / Math.sqrt(k);
+  // Abramowitz & Stegun 7.1.26 normal upper tail 1 - Phi(z) = 0.5 * erfc(z / sqrt(2))
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erfc =
+    t *
+    (0.254829592 +
+      t *
+        (-0.284496736 +
+          t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) *
+    Math.exp(-x * x);
+  return z >= 0 ? 0.5 * erfc : 1 - 0.5 * erfc;
+}
+
 const LOTTO = {
   power655: { N: 55, k: 6, special: 0 },
   mega645: { N: 45, k: 6, special: 0 },
@@ -91,34 +109,52 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
     lastSeen = new Int32Array(N + 1).fill(-1);
   const pair = Array.from({ length: N + 1 }, () => new Float64Array(N + 1));
   const w = new Float64Array(7);
+  w[6] = Math.log(K / (N - K));
   const rnd = mulberry32(20261107);
-  const feats = (t: number) => {
-    const F: number[][] = [];
+  const tieRnd = mulberry32(20261108);
+  const stdFeats = (t: number) => {
+    const raw: number[][] = [];
     for (let x = 1; x <= N; x++)
-      F.push([
+      raw.push([
         cntAll[x] / Math.max(1, t),
         cnt10[x] / 10,
         cnt30[x] / 30,
         cnt100[x] / 100,
-        (t - lastSeen[x]) / 10,
-        mains[t - 1] && mains[t - 1].includes(x) ? 1 : 0,
+        (t - lastSeen[x]) / Math.max(1, t),
+        mains[t - 1]?.includes(x) ? 1 : 0,
       ]);
-    return F;
+    for (let j = 0; j < 6; j++) {
+      let m = 0;
+      for (let i = 0; i < N; i++) m += raw[i][j];
+      m /= N;
+      let v = 0;
+      for (let i = 0; i < N; i++) v += (raw[i][j] - m) ** 2;
+      const sd = Math.sqrt(v / N);
+      const scale = sd > 1e-8 ? sd : 1;
+      for (let i = 0; i < N; i++) raw[i][j] = (raw[i][j] - m) / scale;
+    }
+    return raw;
   };
   const top = (score: ArrayLike<number>) => {
+    const jit = new Float64Array(N + 1);
     const idx: number[] = [];
-    for (let x = 1; x <= N; x++) idx.push(x);
-    idx.sort((a, b) => score[b] - score[a] || a - b);
+    for (let x = 1; x <= N; x++) {
+      jit[x] = tieRnd();
+      idx.push(x);
+    }
+    idx.sort((a, b) => score[b] - score[a] || jit[b] - jit[a]);
     return idx.slice(0, K);
   };
   const spCnt = special ? new Float64Array(special + 1) : null;
+  const bonusCnt = game === 'power655' ? new Float64Array(N + 1) : null;
   let spHits = 0,
     spN = 0;
   const spHalf = [0, 0],
     spHn = [0, 0];
   for (let t = 0; t < T; t++) {
     const actual = new Set(mains[t]);
-    if (t >= start) {
+    const F = t >= 30 ? stdFeats(t) : null;
+    if (t >= start && F) {
       const picks: Record<string, number[]> = {};
       picks.random = sampleK(N, K, rnd);
       picks.hot_all = top(cntAll);
@@ -133,7 +169,6 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
       for (const a of mains[t - 1])
         for (let x = 1; x <= N; x++) ps[x] += pair[a][x];
       picks.pairs = top(ps);
-      const F = feats(t);
       const prob = new Float64Array(N + 1);
       for (let x = 1; x <= N; x++) {
         let z = w[6];
@@ -155,8 +190,18 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
         }
       }
       if (specials && spCnt) {
-        let hot = 1;
-        for (let v = 2; v <= special; v++) if (spCnt[v] > spCnt[hot]) hot = v;
+        let hot = 1,
+          hotJit = tieRnd();
+        for (let v = 2; v <= special; v++) {
+          const jv = tieRnd();
+          if (
+            spCnt[v] > spCnt[hot] ||
+            (spCnt[v] === spCnt[hot] && jv > hotJit)
+          ) {
+            hot = v;
+            hotJit = jv;
+          }
+        }
         const h = specials[t] === hot ? 1 : 0;
         spHits += h;
         spN++;
@@ -164,18 +209,21 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
         spHn[half]++;
       }
     }
-    if (t >= 30) {
-      // online logistic update with draw t (after predicting it)
-      const F = feats(t);
-      const lr = 0.02;
+    if (t >= 30 && F) {
+      // Simultaneous batch L2-regularized logistic update on standardized features (after predicting draw t)
+      const lr = 0.05,
+        l2 = 0.01;
+      const grad = new Float64Array(7);
       for (let x = 1; x <= N; x++) {
         let z = w[6];
         for (let j = 0; j < 6; j++) z += w[j] * F[x - 1][j];
         const p = 1 / (1 + Math.exp(-z));
         const err = (actual.has(x) ? 1 : 0) - p;
-        for (let j = 0; j < 6; j++) w[j] += lr * err * F[x - 1][j];
-        w[6] += lr * err;
+        for (let j = 0; j < 6; j++) grad[j] += err * F[x - 1][j];
+        grad[6] += err;
       }
+      for (let j = 0; j < 6; j++) w[j] += lr * (grad[j] / N - l2 * w[j]);
+      w[6] += lr * (grad[6] / N);
     }
     for (const x of mains[t]) {
       cntAll[x]++;
@@ -189,6 +237,7 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
     if (t >= 30) for (const x of mains[t - 30]) cnt30[x]--;
     if (t >= 100) for (const x of mains[t - 100]) cnt100[x]--;
     if (specials && spCnt) spCnt[specials[t]]++;
+    if (bonusCnt && rows[t].res[6] != null) bonusCnt[Number(rows[t].res[6])]++;
   }
   const table: Row[] = S.map((s) => {
     const o = out[s];
@@ -234,15 +283,44 @@ export function evalLotto(game: keyof typeof LOTTO, rows: Draw[]): Result {
         spHalf[1] / Math.max(1, spHn[1]) > mu2,
     });
   }
+  let uniformity: Result['uniformity'];
+  if (T >= 30) {
+    if (spCnt && special) {
+      const exp = T / special;
+      let chi2 = 0;
+      for (let v = 1; v <= special; v++) chi2 += (spCnt[v] - exp) ** 2 / exp;
+      uniformity = {
+        chi2,
+        df: special - 1,
+        pApprox: chi2UpperP(chi2, special - 1),
+      };
+    } else if (bonusCnt) {
+      let totalB = 0;
+      for (let v = 1; v <= N; v++) totalB += bonusCnt[v];
+      if (totalB >= 30) {
+        const exp = totalB / N;
+        let chi2 = 0;
+        for (let v = 1; v <= N; v++) chi2 += (bonusCnt[v] - exp) ** 2 / exp;
+        uniformity = { chi2, df: N - 1, pApprox: chi2UpperP(chi2, N - 1) };
+      }
+    } else {
+      const exp = (T * K) / N;
+      let chi2 = 0;
+      for (let v = 1; v <= N; v++)
+        chi2 += ((cntAll[v] - exp) ** 2 / exp) * ((N - 1) / (N - K));
+      uniformity = { chi2, df: N - 1, pApprox: chi2UpperP(chi2, N - 1) };
+    }
+  }
   return {
     game,
     kind: 'lotto',
     T,
-    tested: T - start,
+    tested: Math.max(0, T - start),
     table,
     active: table.find((r) => r.pass && !r.isSpecial) ?? null,
     baselineText: `trung bình trúng ${mu.toFixed(2).replace('.', ',')} số mỗi kỳ`,
     metric: `số trúng trung bình mỗi kỳ (${K} số)`,
+    ...(uniformity ? { uniformity } : {}),
   };
 }
 
@@ -251,7 +329,7 @@ export function evalMax3dFamily(rowsByGame: {
   max3dpro: Draw[];
 }): { max3d: Result; max3dpro: Result } {
   const res: Record<string, Result> = {};
-  const units: Record<string, { sum: number; n: number }> = {};
+  const units: Record<string, { sum: number; n: number; sumH2: number }> = {};
   for (const game of ['max3d', 'max3dpro'] as const) {
     const rows = rowsByGame[game];
     const T = rows.length;
@@ -278,14 +356,25 @@ export function evalMax3dFamily(rowsByGame: {
     const S = Object.keys(names);
     const out: Record<
       string,
-      { sum: number; n: number; half: number[]; hn: number[] }
+      { sum: number; n: number; sumH2: number; half: number[]; hn: number[] }
     > = {};
-    for (const s of S) out[s] = { sum: 0, n: 0, half: [0, 0], hn: [0, 0] };
+    for (const s of S)
+      out[s] = { sum: 0, n: 0, sumH2: 0, half: [0, 0], hn: [0, 0] };
     const rnd = mulberry32(20261107);
+    const tieRnd = mulberry32(20261109);
     const pHit = 1 - 0.999 ** 20;
     const argmax = (a: ArrayLike<number>, sign = 1) => {
-      let b = 0;
-      for (let i = 1; i < a.length; i++) if (sign * a[i] > sign * a[b]) b = i;
+      let b = 0,
+        bestJit = tieRnd();
+      for (let i = 1; i < a.length; i++) {
+        const j = tieRnd();
+        const si = sign * a[i],
+          sb = sign * a[b];
+        if (si > sb || (si === sb && j > bestJit)) {
+          b = i;
+          bestJit = j;
+        }
+      }
       return b;
     };
     for (let t = 0; t < T; t++) {
@@ -320,6 +409,7 @@ export function evalMax3dFamily(rowsByGame: {
           const o = out[s];
           o.sum += h;
           o.n += 20;
+          o.sumH2 += h * h;
           o.half[half] += h;
           o.hn[half] += 20;
         }
@@ -331,11 +421,19 @@ export function evalMax3dFamily(rowsByGame: {
         for (let p = 0; p < 3; p++) digit[p][Number(x[p])]++;
       }
     }
+    const digitClusterVar = (o: { sum: number; n: number; sumH2: number }) => {
+      const M = o.n / 20;
+      if (M <= 1) return 0.09;
+      const pBar = o.sum / o.n;
+      const drawVar = (o.sumH2 / 400 - M * pBar * pBar) / (M - 1);
+      return Math.max(0.09, 20 * drawVar);
+    };
     const table: Row[] = S.map((s) => {
       const o = out[s];
       const isDigit = s.endsWith('_hot') || s.endsWith('_cold');
       const mu = isDigit ? 0.1 : pHit;
-      const st = zStats(o.sum, o.n, mu, mu * (1 - mu));
+      const varPer = isDigit ? digitClusterVar(o) : mu * (1 - mu);
+      const st = zStats(o.sum, o.n, mu, varPer);
       const h0 = o.hn[0] ? o.half[0] / o.hn[0] - mu : 0,
         h1 = o.hn[1] ? o.half[1] / o.hn[1] - mu : 0;
       return {
@@ -360,7 +458,7 @@ export function evalMax3dFamily(rowsByGame: {
       game,
       kind: 'max3d',
       T,
-      tested: T - start,
+      tested: Math.max(0, T - start),
       table,
       active: null,
       unitsHot: argmax(digit[2]),
@@ -368,12 +466,22 @@ export function evalMax3dFamily(rowsByGame: {
       metric: 'tỷ lệ trúng (số) hoặc tỷ lệ chữ số xuất hiện (chữ số)',
     };
   }
-  // pre-registered pooling of the two products of the family: the units-digit signal
+  // Pre-registered pooling of the two products of the family with draw-level cluster-robust variance
   const pooled = {
     sum: units.max3d.sum + units.max3dpro.sum,
     n: units.max3d.n + units.max3dpro.n,
+    sumH2: units.max3d.sumH2 + units.max3dpro.sumH2,
   };
-  const ps = zStats(pooled.sum, pooled.n, 0.1, 0.09);
+  const Mpool = pooled.n / 20;
+  const pPool = pooled.n ? pooled.sum / pooled.n : 0.1;
+  const poolVarPer =
+    Mpool > 1
+      ? Math.max(
+          0.09,
+          20 * ((pooled.sumH2 / 400 - Mpool * pPool * pPool) / (Mpool - 1)),
+        )
+      : 0.09;
+  const ps = zStats(pooled.sum, pooled.n, 0.1, poolVarPer);
   for (const game of ['max3d', 'max3dpro']) {
     const r = res[game];
     const row = r.table.find((x) => x.key === 'units_hot')!;
@@ -389,21 +497,6 @@ export function evalMax3dFamily(rowsByGame: {
     row.weak = row.pass && own < Z_THRESHOLD;
     r.active = null;
     r.pooled = { z: ps.z, mean: ps.mean, n: pooled.n };
-  }
-  // How often the hot units digit came up lately, pooled over both products when they share it: what returns are computed
-  // from. The full walk-forward mean reacts in years (and spent its first years on other digits); this reacts in about one.
-  for (const game of ['max3d', 'max3dpro'] as const) {
-    const u = String(res[game].unitsHot);
-    let h = 0,
-      n = 0;
-    for (const g of ['max3d', 'max3dpro'] as const)
-      if (g === game || res[g].unitsHot === res[game].unitsHot)
-        for (const d of rowsByGame[g].slice(-RECENT_DRAWS))
-          for (const x of d.res as string[]) {
-            n++;
-            if (x[2] === u) h++;
-          }
-    res[game].recent = { mean: n ? h / n : 0.1, n };
   }
   return res as { max3d: Result; max3dpro: Result };
 }
@@ -467,6 +560,7 @@ export function evalBingo(rows: Draw[]): Result {
       hn: number[];
       ret: number;
       pExp: number;
+      varSum: number;
       rtpExp: number;
     }
   > = {};
@@ -478,9 +572,11 @@ export function evalBingo(rows: Draw[]): Result {
       hn: [0, 0],
       ret: 0,
       pExp: 0,
+      varSum: 0,
       rtpExp: 0,
     };
   const rnd = mulberry32(7);
+  const tieRnd = mulberry32(20261110);
   const sums = rows.map((d) => d.res[0] + d.res[1] + d.res[2]);
   const win200 = new Float64Array(19);
   const num200 = new Float64Array(7);
@@ -493,10 +589,17 @@ export function evalBingo(rows: Draw[]): Result {
       const half = t < start + (T - start) / 2 ? 0 : 1;
       const prevBig = sums[t - 1] >= 12,
         prevSmall = sums[t - 1] <= 9;
+      const drawFallback = tieRnd() < 0.5 ? 'big' : 'small';
       const picks: Record<string, string> = {
         ln_random: rnd() < 0.5 ? 'big' : 'small',
-        ln_follow: prevBig ? 'big' : prevSmall ? 'small' : 'big',
-        ln_reverse: prevBig ? 'small' : prevSmall ? 'big' : 'small',
+        ln_follow: prevBig ? 'big' : prevSmall ? 'small' : drawFallback,
+        ln_reverse: prevBig
+          ? 'small'
+          : prevSmall
+            ? 'big'
+            : drawFallback === 'big'
+              ? 'small'
+              : 'big',
       };
       for (const k in picks) {
         const hit =
@@ -511,27 +614,55 @@ export function evalBingo(rows: Draw[]): Result {
         o.ret += hit * 1.5;
       }
       let hs = 3,
-        cs = 3;
-      for (let v = 3; v <= 18; v++) {
-        if (win200[v] > win200[hs]) hs = v;
-        if (win200[v] < win200[cs]) cs = v;
+        hsJit = tieRnd(),
+        cs = 3,
+        csJit = tieRnd();
+      for (let v = 4; v <= 18; v++) {
+        const jh = tieRnd(),
+          jc = tieRnd();
+        if (
+          win200[v] > win200[hs] ||
+          (win200[v] === win200[hs] && jh > hsJit)
+        ) {
+          hs = v;
+          hsJit = jh;
+        }
+        if (
+          win200[v] < win200[cs] ||
+          (win200[v] === win200[cs] && jc > csJit)
+        ) {
+          cs = v;
+          csJit = jc;
+        }
       }
       for (const [k, sv] of [
         ['sum_hot', hs],
         ['sum_cold', cs],
       ] as const) {
         const hit = s === sv ? 1 : 0;
+        const pt = SUM_P[sv] / 216;
         const o = out[k];
         o.sum += hit;
         o.n++;
         o.half[half] += hit;
         o.hn[half]++;
         o.ret += hit * SUM_PAY[sv];
-        o.pExp += SUM_P[sv] / 216;
-        o.rtpExp += (SUM_P[sv] / 216) * SUM_PAY[sv];
+        o.pExp += pt;
+        o.varSum += pt * (1 - pt);
+        o.rtpExp += pt * SUM_PAY[sv];
       }
-      let hn = 1;
-      for (let v = 2; v <= 6; v++) if (num200[v] > num200[hn]) hn = v;
+      let hn = 1,
+        hnJit = tieRnd();
+      for (let v = 2; v <= 6; v++) {
+        const jn = tieRnd();
+        if (
+          num200[v] > num200[hn] ||
+          (num200[v] === num200[hn] && jn > hnJit)
+        ) {
+          hn = v;
+          hnJit = jn;
+        }
+      }
       const c = rows[t].res.filter((x: number) => x === hn).length;
       const o = out.one_hot;
       o.sum += c ? 1 : 0;
@@ -549,19 +680,21 @@ export function evalBingo(rows: Draw[]): Result {
   }
   const table: Row[] = S.map((s) => {
     const o = out[s];
+    const isSum = s.startsWith('sum');
     const mu = s.startsWith('ln')
       ? 81 / 216
-      : s.startsWith('sum')
+      : isSum
         ? o.n
           ? o.pExp / o.n
           : 0
         : 91 / 216;
-    const st = zStats(o.sum, o.n, mu, mu * (1 - mu));
+    const varPer = isSum ? (o.n ? o.varSum / o.n : 0) : mu * (1 - mu);
+    const st = zStats(o.sum, o.n, mu, varPer);
     const h0 = o.hn[0] ? o.half[0] / o.hn[0] - mu : 0,
       h1 = o.hn[1] ? o.half[1] / o.hn[1] - mu : 0;
     const rtpExp = s.startsWith('ln')
       ? 0.5625
-      : s.startsWith('sum')
+      : isSum
         ? o.n
           ? o.rtpExp / o.n
           : 0
@@ -623,39 +756,120 @@ const P3 = {
 const P_G5 = ((C(5, 3) * C(30, 2)) / C(35, 5)) * (11 / 12);
 const P_KK = (C(30, 5) + 5 * C(30, 4) + C(5, 2) * C(30, 3)) / C(35, 5) / 12; // special number, at most 2 of 5
 
-/** sales: log-log fit of tickets on the jackpot over the last 600 unwon draws. splitReturn: realised return after tax of the
- *  last 6 split-day draws (21:00 draws after an unwon jackpot above 12 tỷ). special: the least-picked Lotto special number,
- *  from Khuyến khích winners ÷ expected (median per number; only split draws use it, where prizes are shared). */
+/** Exponentially weighted log-log regression (EWLS, half-life = 180 draws) with Duan (1983) smearing E[S|J] = exp(a0) * mean_w(exp(e_i)) * J^b. */
+function fitLogSales(
+  pts: [number, number][],
+  halfLife = 180,
+): [number, number] | null {
+  const n = pts.length;
+  if (n < 50) return null;
+  const w = new Float64Array(n);
+  let sw = 0;
+  for (let i = 0; i < n; i++) {
+    const wi = halfLife > 0 ? 2 ** ((i - (n - 1)) / halfLife) : 1;
+    w[i] = wi;
+    sw += wi;
+  }
+  let mx = 0,
+    my = 0;
+  for (let i = 0; i < n; i++) {
+    mx += w[i] * pts[i][0];
+    my += w[i] * pts[i][1];
+  }
+  mx /= sw;
+  my /= sw;
+  let sxx = 0,
+    sxy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = pts[i][0] - mx;
+    sxx += w[i] * dx * dx;
+    sxy += w[i] * dx * (pts[i][1] - my);
+  }
+  if (sxx <= 1e-4) return null;
+  const b = sxy / sxx;
+  if (!Number.isFinite(b) || b <= 1e-3) return null;
+  const a0 = my - b * mx;
+  let smear = 0;
+  for (let i = 0; i < n; i++) {
+    smear += w[i] * Math.exp(pts[i][1] - (a0 + b * pts[i][0]));
+  }
+  return [Math.exp(a0) * (smear / sw), b];
+}
+
+function fitDowFactor(
+  obs: { j: number; s: number; date?: string }[],
+  fit: [number, number],
+): Record<number, number> | null {
+  const byDow: Record<number, number[]> = {};
+  for (const o of obs) {
+    if (!o.date) continue;
+    const ms = Date.parse(`${o.date}T00:00:00Z`);
+    if (Number.isNaN(ms)) continue;
+    const pred = fit[0] * o.j ** fit[1];
+    if (!(pred > 0)) continue;
+    const dow = new Date(ms).getUTCDay();
+    (byDow[dow] ??= []).push(o.s / pred);
+  }
+  const active = Object.entries(byDow).filter(([, v]) => v.length >= 10);
+  if (active.length < 2) return null;
+  const raw: Record<number, number> = {};
+  let sum = 0;
+  for (const [dStr, vals] of active) {
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const clamped = Math.min(1.4, Math.max(0.7, mean));
+    raw[Number(dStr)] = clamped;
+    sum += clamped;
+  }
+  const norm = sum / active.length;
+  if (!(norm > 0)) return null;
+  const out: Record<number, number> = {};
+  let spread = 0;
+  for (const [dStr, v] of Object.entries(raw)) {
+    const f = Math.round((v / norm) * 1000) / 1000;
+    out[Number(dStr)] = f;
+    spread = Math.max(spread, Math.abs(f - 1));
+  }
+  return spread >= 0.01 ? out : null;
+}
+
+/** sales: EWLS Duan-smeared log-log fit of tickets on the jackpot over the last 600 unwon draws (Power, Mega, non-split Lotto 5/35).
+ *  splitReturn: Empirical-Bayes shrunk realised return after tax of the last 6 split-day draws (prior 1.0 with pseudo-count 3).
+ *  special / specials: least-picked Lotto special numbers from Khuyến khích winners ÷ expected (up to Top-3 with ratio ≤ 0.90). */
 export function evalMarket(d: {
   power655: PrizeDraw[];
   mega645: PrizeDraw[];
   lotto535: PrizeDraw[];
 }) {
   const sales: Record<string, [number, number]> = {};
+  const dowFactor: Partial<
+    Record<'power655' | 'mega645' | 'lotto535', Record<number, number>>
+  > = {};
   for (const g of ['power655', 'mega645'] as const) {
-    const pts = d[g]
+    const obs = d[g]
       .flatMap((x) => {
         const j = tierOf(x, 'J.pot'),
           t3 = tierOf(x, 'G.3');
         return j && t3 && j.winners === 0 && j.value > 0 && t3.winners > 0
-          ? [[Math.log(j.value), Math.log(t3.winners / P3[g])]]
+          ? [{ j: j.value, s: t3.winners / P3[g], date: x.date }]
           : [];
       })
       .slice(-600);
-    const mx = pts.reduce((a, p) => a + p[0], 0) / pts.length,
-      my = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-    const b =
-      pts.reduce((a, p) => a + (p[0] - mx) * (p[1] - my), 0) /
-      pts.reduce((a, p) => a + (p[0] - mx) ** 2, 0);
-    if (pts.length >= 50 && Number.isFinite(b))
-      sales[g] = [Math.exp(my - b * mx), b];
+    const fit = fitLogSales(obs.map((o) => [Math.log(o.j), Math.log(o.s)]));
+    if (fit) {
+      sales[g] = fit;
+      const df = fitDowFactor(obs, fit);
+      if (df) dowFactor[g] = df;
+    }
   }
   // Split day: the 21:00 draw of the day after an unwon jackpot passed 12 tỷ (same rule as crawler split_date).
   const rets: number[] = [];
+  const splitJ: number[] = [];
+  const lottoObs: { j: number; s: number; date?: string }[] = [];
   const kk: Record<number, number[]> = {};
   let cross: string | null = null;
-  const nextDay = (d: string) =>
-    new Date(Date.parse(d + 'T00:00:00Z') + 86400_000)
+  let carryPool = 0;
+  const nextDay = (day: string) =>
+    new Date(Date.parse(day + 'T00:00:00Z') + 86400_000)
       .toISOString()
       .slice(0, 10);
   for (const x of d.lotto535) {
@@ -666,36 +880,71 @@ export function evalMarket(d: {
     if (S && k) (kk[x.res[5]] ??= []).push(k.winners / (S * P_KK));
     const splitDay: boolean =
       cross != null && x.date === nextDay(cross) && !!x.time?.startsWith('21');
-    if (S && splitDay)
+    if (S && !splitDay && j && j.winners === 0 && j.value > 0)
+      lottoObs.push({ j: j.value, s: S, date: x.date });
+    if (S && splitDay) {
       rets.push(
         x.prizes!.reduce(
-          (a, t) => a + (t.winners || 0) * afterTax(t.value || 0),
+          (a, t) =>
+            a + (t.winners || 0) * afterTax(t.value || 0, false, x.date),
           0,
         ) /
           S /
           10000,
       );
-    if (j)
-      cross =
-        j.winners || j.value <= 12e9 || splitDay
-          ? null
-          : (cross ?? x.date ?? null);
+      const pool = j && j.value > 12e9 ? j.value : carryPool;
+      if (pool > 12e9) splitJ.push(pool);
+    }
+    if (j) {
+      if (j.winners || j.value <= 12e9 || splitDay) {
+        cross = null;
+        carryPool = 0;
+      } else {
+        cross = cross ?? x.date ?? null;
+        carryPool = j.value;
+      }
+    }
+  }
+  const lottoWin = lottoObs.slice(-600);
+  const fit535 = fitLogSales(
+    lottoWin.map((o) => [Math.log(o.j), Math.log(o.s)]),
+  );
+  if (fit535) {
+    sales.lotto535 = fit535;
+    const df535 = fitDowFactor(lottoWin, fit535);
+    if (df535) dowFactor.lotto535 = df535;
   }
   const med = (v: number[]) => v.slice().sort((a, b) => a - b)[v.length >> 1];
   const pop = Object.entries(kk)
     .filter(([, v]) => v.length >= 30)
     .map(([n, v]) => ({ special: Number(n), ratio: med(v) }))
     .sort((a, b) => a.ratio - b.ratio);
+  const under90 = pop.filter((s) => s.ratio <= 0.9).slice(0, 3);
+  const splitSpecials = under90.length ? under90 : pop.slice(0, 1);
   const specials = pop.filter((x) => x.ratio < 1).slice(0, 5);
   const last = rets.slice(-6);
+  const lastJ = splitJ.slice(-6);
+  const ebWeight = last.length / (last.length + 3);
+  const rawMean = last.length
+    ? last.reduce((a, b) => a + b, 0) / last.length
+    : 1.0;
   return {
     market: {
       sales,
-      splitReturn:
-        last.length >= 3 ? last.reduce((a, b) => a + b, 0) / last.length : 1.0,
+      splitReturn: last.length
+        ? ebWeight * rawMean + (1 - ebWeight) * 1.0
+        : 1.0,
       splitN: last.length,
+      ...(lastJ.length
+        ? {
+            splitJackpot: Math.round(
+              lastJ.reduce((a, b) => a + b, 0) / lastJ.length,
+            ),
+          }
+        : {}),
+      ...(Object.keys(dowFactor).length ? { dowFactor } : {}),
     },
-    special: pop[0] ?? null,
+    special: pop[0] ? { ...pop[0], specials: splitSpecials } : null,
     specials,
   };
 }

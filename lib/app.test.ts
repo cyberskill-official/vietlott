@@ -3012,3 +3012,176 @@ test('Single-player privacy, personal "Tên", and "Chưa đáng mua" override co
   assert.ok(home.includes('mốc chia giải'));
   assert.ok(home.includes('vượt mốc 12 tỷ'));
 });
+
+test('Wave 2 (#1, #2, #3): paidPrize split/jackpot lookup, parseSmsStake, date-aware claims PIT, and split-aware yearStats', async () => {
+  const { paidPrize, parseSmsStake, resolveDrawResult, claims, yearStats } =
+    await import('./app.ts');
+  const { DEFAULT_PLAN } = await import('./planner.ts');
+
+  // #1a: paidPrize returns Vietlott per-winner payout scaled by stake when winners > 0, and null when unwon (pot only)
+  const splitPrizes = [
+    { tier: 'J.pot', winners: 0, value: 14_200_000_000 },
+    { tier: 'G.5', winners: 1200, value: 48_500 },
+  ];
+  assert.deepEqual(
+    paidPrize(
+      'lotto535',
+      { nums: [1, 2, 3, 4, 5], special: 6 },
+      { numbers: [1, 2, 3, 4, 5, 6], prizes: splitPrizes },
+      10_000,
+    ),
+    { label: 'Độc đắc', amount: null },
+  );
+  assert.deepEqual(
+    paidPrize(
+      'lotto535',
+      { nums: [1, 2, 3, 10, 11], special: 9 },
+      { numbers: [1, 2, 3, 4, 5, 6], prizes: splitPrizes },
+      20_000,
+    ),
+    { label: 'Giải Năm', amount: 97_000 },
+  );
+
+  // #1b: parseSmsStake extracts stake in VND from Vietlott SMS lines (e.g. "20.000đ", "30000d") or null when absent
+  assert.equal(parseSmsStake('M3D K1 S 123 Giá: 20.000đ'), 20_000);
+  assert.equal(parseSmsStake('L535 K00994 A 04 12 19 25 33 05 30000d'), 30_000);
+  assert.equal(parseSmsStake('04 12 19 25 33 41'), null);
+
+  // #1c: resolveDrawResult preserves draw_date and prizes when provided without mutating legacy shapes
+  const resPlain = resolveDrawResult('Mega 6/45', 100, {
+    draw_id: 100,
+    draw_at: '2026-11-10T11:00:00Z',
+    numbers: [1, 2, 3, 4, 5, 6],
+  });
+  assert.equal(resPlain.ok, true);
+  if (resPlain.ok) assert.equal('prizes' in resPlain.draw, false);
+
+  const resRich = resolveDrawResult('Lotto 5/35', 995, {
+    draw_id: 995,
+    draw_at: '2026-11-10T14:00:00Z',
+    draw_date: '2026-11-10',
+    numbers: [1, 2, 3, 4, 5, 6],
+    prizes: splitPrizes,
+  });
+  assert.equal(resRich.ok, true);
+  if (resRich.ok) {
+    assert.equal(resRich.draw.draw_date, '2026-11-10');
+    assert.deepEqual(resRich.draw.prizes, splitPrizes);
+  }
+
+  // #3: claims() applies 10 triệu PIT threshold before 2026-07-01 and 20 triệu threshold from 2026-07-01
+  const mkClaimCtx = (id: string, drawDate: string) => ({
+    tickets: [
+      {
+        id,
+        game: 'mega645' as const,
+        draw_key: drawDate,
+        draw_date: drawDate,
+        draw_ti: 0,
+        draw_id: 1,
+        draw_at: `${drawDate}T11:00:00Z`,
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        method: '',
+        stake: 10_000,
+        fee: 300,
+        confirmed_at: `${drawDate}T08:00:00Z`,
+        actual_won: null,
+      },
+    ],
+    settlements: {
+      [id]: {
+        ticket_id: id,
+        status: 'settled' as const,
+        prize_label: 'Giải Nhất',
+        prize_rule: 15_000_000,
+        prize_after_tax: null,
+      },
+    },
+  });
+  const preLaw = claims(
+    mkClaimCtx('pre', '2026-06-15'),
+    Date.parse('2026-06-20T00:00:00Z'),
+  );
+  assert.match(preLaw[0].steps.join(' '), /10 triệu.*14\.500\.000/);
+  const postLaw = claims(
+    mkClaimCtx('post', '2026-07-15'),
+    Date.parse('2026-07-20T00:00:00Z'),
+  );
+  assert.ok(!postLaw[0].steps.join(' ').includes('Thuế thu nhập 10%'));
+
+  // #2: yearStats credits Lotto 5/35 split-day tickets (#2) at splitReturn (~100%) instead of 17.35% base RTP
+  const ys = yearStats(
+    {
+      history: [],
+      settings: {
+        budget: 500_000,
+        buyTime: '17:30',
+        plan: DEFAULT_PLAN,
+      } as any,
+      jackpotRuns: [],
+    },
+    [
+      {
+        kind: 'ticket',
+        at: Date.parse('2026-11-12T14:00:00Z'),
+        status: 'settled',
+        label: 'Không trúng',
+        got: 0,
+        t: {
+          id: 'lt_split',
+          game: 'lotto535',
+          draw_key: '2026-11-12T21#2',
+          draw_date: '2026-11-12',
+          draw_ti: 1,
+          draw_id: 999,
+          draw_at: '2026-11-12T14:00:00Z',
+          pick: { nums: [1, 2, 3, 4, 5], special: 1 },
+          method: '',
+          stake: 10_000,
+          fee: 0,
+          confirmed_at: '2026-11-12T10:00:00Z',
+          actual_won: null,
+        },
+      },
+    ],
+    2026,
+  );
+  assert.equal(ys.expected, 10_000);
+});
+
+test('CI RLS & UI SVG sizing contracts: policy_test.sql, rls.yml, icons.tsx, and globals.css', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const policySql = fs.readFileSync(
+    path.join(root, 'supabase/policy_test.sql'),
+    'utf8',
+  );
+  assert.ok(policySql.includes('3a owner edits pick before close'));
+  assert.ok(policySql.includes('3c owner edits locked pick after close'));
+  assert.ok(policySql.includes('7a owner undo locked ticket after close'));
+  assert.ok(policySql.includes('7b owner undo late ticket'));
+
+  const rlsWf = fs.readFileSync(
+    path.join(root, '.github/workflows/rls.yml'),
+    'utf8',
+  );
+  assert.ok(rlsWf.includes('api.supabase.com/v1/projects/'));
+  assert.ok(rlsWf.includes('re.S'));
+
+  const checksWf = fs.readFileSync(
+    path.join(root, '.github/workflows/checks.yml'),
+    'utf8',
+  );
+  assert.ok(checksWf.includes('npm run check:ts'));
+
+  const iconsSrc = fs.readFileSync(path.join(root, 'app/icons.tsx'), 'utf8');
+  assert.ok(iconsSrc.includes('width={size}'));
+  assert.ok(iconsSrc.includes('height={size}'));
+
+  const cssSrc = fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8');
+  assert.match(cssSrc, /\.split__group li svg\s*\{\s*width:\s*16px/);
+  assert.match(cssSrc, /\.claim h2 svg\s*\{\s*width:\s*20px/);
+  assert.match(cssSrc, /\.back-link svg\s*\{\s*width:\s*16px/);
+});

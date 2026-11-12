@@ -16,7 +16,7 @@ Run `python crawl.py --selftest` for an offline test of validation, consensus an
 """
 
 import concurrent.futures
-import os, sys, json, time, datetime, hashlib, collections, argparse, re, urllib.parse
+import os, sys, json, time, datetime, hashlib, collections, argparse, re, math, urllib.parse
 import requests
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
@@ -607,12 +607,27 @@ def paid(game, label, prizes):
 
 def settle(game, pick, numbers, stake=10000):
     """-> (label, amount or None for jackpot-type prizes). PRIZES are per 10.000 đ; Max 3D family sells multiples, prizes scale."""
+    if game == "bingo18":
+        return settle_bingo(pick["bet"], numbers, stake)
     label, amt = _settle(game, pick, numbers)
     return label, (amt * stake // 10000 if amt else amt)
 
 
+def _format_multi_prize(won):
+    if not won:
+        return "Không trúng", 0
+    total_count = sum(c for _, c, _ in won)
+    total_amt = sum(a for _, _, a in won)
+    top = won[0][0]
+    if total_count == 1:
+        return top, total_amt
+    if len(won) == 1:
+        return f"{top} (x{total_count})", total_amt
+    return f"{top} (+{total_count - 1} giải)", total_amt
+
+
 def _settle(game, pick, numbers):
-    """Highest tier only, except Max 3D+/Pro single-number tiers which add per number."""
+    """Jackpot/Lotto games pay highest tier only; Max 3D family accumulates all matched tiers per Vietlott rules."""
     if game in ("power655", "mega645"):
         main = numbers[:6]
         m = len([x for x in pick["nums"] if x in main])
@@ -639,41 +654,50 @@ def _settle(game, pick, numbers):
         return ("Khuyến khích", P["kk"]) if sp else ("Không trúng", 0)
     DB, G1, G2, G3 = numbers[:2], numbers[2:6], numbers[6:12], numbers[12:20]
     if game == "max3d":
-        for grp, lab, key in (
-            (DB, "Giải Đặc biệt", "DB"),
-            (G1, "Giải Nhất", "G1"),
-            (G2, "Giải Nhì", "G2"),
-            (G3, "Giải Ba", "G3"),
-        ):
-            if pick["num"] in grp:
-                return lab, PRIZES[game][key]
-        return "Không trúng", 0
+        P = PRIZES[game]
+        x = pick["num"]
+        won = [
+            (lab, c, c * P[key])
+            for grp, lab, key in (
+                (DB, "Giải Đặc biệt", "DB"),
+                (G1, "Giải Nhất", "G1"),
+                (G2, "Giải Nhì", "G2"),
+                (G3, "Giải Ba", "G3"),
+            )
+            if (c := grp.count(x)) > 0
+        ]
+        return _format_multi_prize(won)
     a, b = pick["a"], pick["b"]
     P = PRIZES[game]
+    ALL = numbers[:20]
+    G123 = numbers[2:20]
 
-    def both(grp):
-        return a in grp and b in grp and (a != b or grp.count(a) >= 2)
+    def pair_hits(grp):
+        ca = grp.count(a)
+        return ca * (ca - 1) if a == b else ca * grp.count(b)
 
+    won = []
     if game == "max3dpro":
-        if a == DB[0] and b == DB[1]:
-            return "Giải Đặc biệt", P["DB"]
-        if a == DB[1] and b == DB[0]:
-            return "Giải Phụ Đặc biệt", P["PDB"]
+        if len(DB) >= 2 and a == DB[0] and b == DB[1]:
+            won.append(("Giải Đặc biệt", 1, P["DB"]))
+        if len(DB) >= 2 and a == DB[1] and b == DB[0]:
+            won.append(("Giải Phụ Đặc biệt", 1, P["PDB"]))
     else:
-        if both(DB):
-            return "Giải Đặc biệt", P["DB"]
-    for grp, lab, key in ((G1, "Giải Nhất", "G1"), (G2, "Giải Nhì", "G2"), (G3, "Giải Ba", "G3")):
-        if both(grp):
-            return lab, P[key]
-    if both(DB + G1 + G2 + G3):
-        return "Giải Tư", P["G4"]
-    amt = 0
-    for x in (a, b):
-        if x in DB:
-            amt += P["G5"]
-        elif x in G1 + G2 + G3:
-            amt += P["G6"]
-    return ("Giải Năm/Sáu" if amt else "Không trúng"), amt
+        if (c := pair_hits(DB)) > 0:
+            won.append(("Giải Đặc biệt", c, c * P["DB"]))
+    for grp, lab, key in (
+        (G1, "Giải Nhất", "G1"),
+        (G2, "Giải Nhì", "G2"),
+        (G3, "Giải Ba", "G3"),
+        (ALL, "Giải Tư", "G4"),
+    ):
+        if (c := pair_hits(grp)) > 0:
+            won.append((lab, c, c * P[key]))
+    if (c5 := DB.count(a) + DB.count(b)) > 0:
+        won.append(("Giải Năm", c5, c5 * P["G5"]))
+    if (c6 := G123.count(a) + G123.count(b)) > 0:
+        won.append(("Giải Sáu", c6, c6 * P["G6"]))
+    return _format_multi_prize(won)
 
 
 BINGO_SUM_MULT = {
@@ -1295,15 +1319,78 @@ def claim_alerts(tickets, today):
     return out
 
 
-def worth_alerts(jackpots, worth, settings, now=None):
-    """Pure: {owner: {'worth:game:jackpot': text}} when a Power/Mega jackpot is at or above the smallest jackpot worth buying
-    (summary.worth, from scripts/methods.ts), for players whose plan has that game and who are not on a break."""
+FIXED_RTP = {"bingo18": 0.5694, "max3dpro": 0.551, "max3dplus": 0.548, "max3d": 0.546}
+DEFAULT_SALES = {"power655": (0.127, 0.655), "mega645": (2.597, 0.536)}
+POWER655_OVERFLOW_CAP = 300_000_000_000
+
+
+def _shared_after_tax(pot, lam):
+    if not (pot and pot > 0):
+        return 0.0
+    if lam < 1e-9:
+        return float(after_tax(pot))
+    if lam > 80:
+        return float(after_tax(pot / (1.0 + lam)))
+    p, total, mass = math.exp(-lam), 0.0, 0.0
+    max_k = min(120, max(25, math.ceil(lam + 8.0 * math.sqrt(lam))))
+    for k in range(max_k + 1):
+        total += p * after_tax(pot / (1 + k))
+        mass += p
+        p = p * lam / (k + 1)
+    if mass < 1.0:
+        total += (1.0 - mass) * after_tax(pot / (1.0 + lam))
+    return total
+
+
+def _expected_return_jp(game, j_main, j2=0, market=None):
+    sales_map = (market or {}).get("sales") or DEFAULT_SALES
+    fit = sales_map.get(game) or DEFAULT_SALES[game]
+    sales = float(fit[0]) * (max(0.0, float(j_main)) ** float(fit[1])) if fit else 0.0
+    if game == "power655":
+        odds1, odds2 = 28_989_675.0, 28_989_675.0 / 6.0
+        lam1, lam2 = sales / odds1, sales / odds2
+        r = 0.1345 + _shared_after_tax(j_main, lam1) / odds1 / 10_000.0
+        j2_val = float(j2 or 0)
+        p_over = math.exp(-lam1) if j_main > POWER655_OVERFLOW_CAP else 0.0
+        jp2_pay = (
+            (1.0 - p_over) * _shared_after_tax(j2_val, lam2)
+            + p_over * _shared_after_tax(j2_val + (j_main - POWER655_OVERFLOW_CAP), lam2)
+            if p_over > 0
+            else _shared_after_tax(j2_val, lam2)
+        )
+        return r + jp2_pay / odds2 / 10_000.0
+    odds = 8_145_060.0
+    return 0.137 + _shared_after_tax(j_main, sales / odds) / odds / 10_000.0
+
+
+def _break_even_jp(game, jackpots, market, floor):
+    j2 = ((jackpots.get("power655") or {}).get("jackpot2") or 0) if game == "power655" else 0
+    lo, hi = 0.0, 1e12
+    if _expected_return_jp(game, hi, j2, market) < floor:
+        return None
+    for _ in range(50):
+        mid = (lo + hi) / 2.0
+        if _expected_return_jp(game, mid, j2, market) >= floor:
+            hi = mid
+        else:
+            lo = mid
+    return int(math.ceil(hi / 1e9) * 1_000_000_000)
+
+
+def worth_alerts(jackpots, worth, settings, now=None, market=None):
+    """Pure: {owner: {'worth:game:jackpot': text}} when a Power/Mega jackpot reaches each player's personal break-even
+    threshold (computed from their enabled fixed-game floor, live Power 6/55 Jackpot 2 / >300 tỷ overflow, and market.sales;
+    falling back to summary.worth when neither market nor fixed-game plan entries are present)."""
     out = {}
     now_dt = now or datetime.datetime.now(VN)
+    ty = lambda v: f"{v / 1e9:.1f}".replace(".", ",") + " tỷ"
+    need_cache = {}
     for g, cur in (
         ("power655", (jackpots.get("power655") or {}).get("jackpot1")),
         ("mega645", (jackpots.get("mega645") or {}).get("jackpot")),
     ):
+        if not cur:
+            continue
         entry = jackpots.get(g) or {}
         if entry.get("status") == "conflict":
             continue
@@ -1314,12 +1401,28 @@ def worth_alerts(jackpots, worth, settings, now=None):
                     continue
             except Exception:
                 pass
-        need = (worth or {}).get(g)
-        if not (cur and need and cur >= need):
-            continue
-        ty = lambda v: f"{v / 1e9:.1f}".replace(".", ",") + " tỷ"
         for r in settings:
-            if ((r.get("plan") or {}).get(g) or {}).get("on"):
+            plan = r.get("plan") or {}
+            if not (plan.get(g) or {}).get("on"):
+                continue
+            has_fixed_cfg = any(fg in plan for fg in FIXED_RTP)
+            if market is not None or has_fixed_cfg:
+                floor = max((FIXED_RTP[fg] for fg in FIXED_RTP if (plan.get(fg) or {}).get("on")), default=0.0)
+                if floor > 0:
+                    ck = (g, floor)
+                    if ck not in need_cache:
+                        need_cache[ck] = _break_even_jp(g, jackpots, market, floor)
+                    need = need_cache[ck]
+                else:
+                    need = (worth or {}).get(g)
+                    if need is None and market is not None:
+                        ck = (g, FIXED_RTP["bingo18"])
+                        if ck not in need_cache:
+                            need_cache[ck] = _break_even_jp(g, jackpots, market, FIXED_RTP["bingo18"])
+                        need = need_cache[ck]
+            else:
+                need = (worth or {}).get(g)
+            if need and cur >= need:
                 out.setdefault(r["owner"], {})[f"worth:{g}:{cur}"] = (
                     f"{NAMES[g]} đáng mua: jackpot đang {ty(cur)}, vượt mức khoảng {ty(need)}. Kế hoạch của bạn có vé {NAMES[g]} ở kỳ tới."
                 )
@@ -1491,9 +1594,15 @@ def notify(db, jp=None, split=None, jackpots=None):
     paused = {
         r["owner"] for r in settings if (r.get("pause_until") or "") > now.date().isoformat()
     }  # no buying alerts while on a break
-    last = db.get("sync_runs", {"select": "summary->alerts,summary->worth", "order": "id.desc", "limit": 1})
+    last = db.get(
+        "sync_runs", {"select": "summary->alerts,summary->worth,summary->market", "order": "id.desc", "limit": 1}
+    )
     for o, a in worth_alerts(
-        jackpots or {}, (last[0].get("worth") if last else None), [r for r in settings if r["owner"] not in paused]
+        jackpots or {},
+        (last[0].get("worth") if last else None),
+        [r for r in settings if r["owner"] not in paused],
+        now=now,
+        market=(last[0].get("market") if last else None),
     ).items():
         wins[o].update(a)
     for o, a in split_soon_alerts(jp, split, [r for r in settings if r["owner"] not in paused]).items():
@@ -2012,14 +2121,27 @@ def selftest():
         "534",
         "523",
     ]
-    assert settle("max3dpro", {"a": "478", "b": "131"}, n) == ("Giải Đặc biệt", 2_000_000_000)
-    assert settle("max3dpro", {"a": "131", "b": "478"}, n) == ("Giải Phụ Đặc biệt", 400_000_000)
-    assert settle("max3dpro", {"a": "131", "b": "478"}, n, 20000) == ("Giải Phụ Đặc biệt", 800_000_000)
-    assert settle("max3dplus", {"a": "131", "b": "478"}, n) == ("Giải Đặc biệt", 1_000_000_000)
-    assert settle("max3dplus", {"a": "478", "b": "000"}, n) == ("Giải Năm/Sáu", 150_000)
-    assert (
-        settle("max3dpro", {"a": "000", "b": "959"}, n) == ("Giải Sáu", 40_000)
-        or settle("max3dpro", {"a": "000", "b": "959"}, n)[1] == 40_000
+    assert settle("max3dpro", {"a": "478", "b": "131"}, n) == ("Giải Đặc biệt (+3 giải)", 2_001_200_000)
+    assert settle("max3dpro", {"a": "131", "b": "478"}, n) == ("Giải Phụ Đặc biệt (+3 giải)", 401_200_000)
+    assert settle("max3dpro", {"a": "131", "b": "478"}, n, 20000) == ("Giải Phụ Đặc biệt (+3 giải)", 802_400_000)
+    assert settle("max3dplus", {"a": "131", "b": "478"}, n) == ("Giải Đặc biệt (+3 giải)", 1_001_300_000)
+    assert settle("max3dplus", {"a": "478", "b": "000"}, n) == ("Giải Năm", 150_000)
+    assert settle("max3dpro", {"a": "000", "b": "959"}, n) == ("Giải Sáu", 40_000)
+    assert settle(
+        "max3d", {"num": "428"}, ["001", "002"] + ["100"] * 4 + ["200"] * 6 + ["428", "428"] + ["300"] * 6
+    ) == (
+        "Giải Ba (x2)",
+        200_000,
+    )
+    assert settle(
+        "max3d", {"num": "516"}, ["001", "002", "516"] + ["100"] * 3 + ["200"] * 6 + ["516"] + ["300"] * 7
+    ) == (
+        "Giải Nhất (+1 giải)",
+        450_000,
+    )
+    assert settle("max3dpro", {"a": "876", "b": "876"}, ["876", "876"] + [f"{k:03d}" for k in range(100, 118)]) == (
+        "Giải Đặc biệt (+7 giải)",
+        2_402_400_000,
     )
     assert settle("lotto535", {"nums": [6, 10, 23, 25, 34], "special": 5}, [6, 10, 23, 25, 33, 5]) == (
         "Giải Nhì",
@@ -2130,7 +2252,11 @@ def selftest():
     assert len(fdb.get("draws", {"draw_id": "in.(0)"})) == 0
     settle_tickets(fdb)
     res = {r["ticket_id"]: r for r in fdb.posted["settlements"]}
-    assert res["m3p"]["status"] == "settled" and res["m3p"]["prize_label"] == "Giải Đặc biệt"
+    assert (
+        res["m3p"]["status"] == "settled"
+        and res["m3p"]["prize_label"] == "Giải Đặc biệt (+3 giải)"
+        and res["m3p"]["prize_rule"] == 1_001_300_000
+    )
     assert res["b18"]["status"] == "settled" and res["b18"]["prize_label"] == "Trúng x2.0"
     pz = lambda did, j, **t: {
         "draw_id": did,
@@ -2625,6 +2751,35 @@ def selftest():
         runner=fake_runner,
     )
     assert watch_calls == [None, {"mega645"}], watch_calls
+
+    # Bidirectional lockstep check: crawler settle() must match all TypeScript prize_vectors.json vectors
+    pv_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib", "prize_vectors.json")
+    with open(pv_path, encoding="utf-8") as f:
+        prize_vectors = json.load(f)
+    assert len(prize_vectors) >= 400, len(prize_vectors)
+    for idx_v, v in enumerate(prize_vectors):
+        got_v = settle(v["game"], v["pick"], v["r"], v.get("stake", 10000))
+        want_v = (v["label"], v["amount"])
+        assert got_v == want_v, f"prize_vectors[{idx_v}] mismatch: got {got_v}, expected {want_v}"
+
+    # Per-user worth_alerts: personal fixed-game floor (Max 3D 54.6% vs Bingo18 56.94%) + live Jackpot 2 / >300 tỷ overflow
+    wa_personal = worth_alerts(
+        {"mega645": {"jackpot": 41_000_000_000}},
+        {"mega645": 43_000_000_000},
+        [
+            {"owner": "bingo_user", "plan": {"bingo18": {"on": True}, "mega645": {"on": True}}},
+            {"owner": "max3d_user", "plan": {"bingo18": {"on": False}, "max3d": {"on": True}, "mega645": {"on": True}}},
+        ],
+        market={"sales": {"power655": [0.127, 0.655], "mega645": [2.597, 0.536]}},
+    )
+    assert "max3d_user" in wa_personal and "bingo_user" not in wa_personal, wa_personal
+    wa_jp2 = worth_alerts(
+        {"power655": {"jackpot1": 90_000_000_000, "jackpot2": 25_000_000_000}},
+        {"power655": 135_000_000_000},
+        [{"owner": "u1", "plan": {"bingo18": {"on": True}, "power655": {"on": True}}}],
+        market={"sales": {"power655": [0.127, 0.655], "mega645": [2.597, 0.536]}},
+    )
+    assert "u1" in wa_jp2, wa_jp2
 
     print("selftest OK")
 
