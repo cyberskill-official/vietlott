@@ -5,8 +5,8 @@ and daytime tickets settle within ≤ 15 minutes of their draw. Run every 15 min
 Skips players on a break. Env: SUPABASE_URL, SUPABASE_SERVICE_KEY, VAPID_PRIVATE_KEY (optional RESEND_API_KEY, RESEND_FROM).
 Run: python crawler/remind.py [--selftest]"""
 
-import datetime, os, sys
-from crawl import VN, Supa, push, run as run_crawl
+import datetime, sys
+from crawl import VN, Supa, push, require_supa_env, run as run_crawl
 
 SLOT = 15  # minutes between runs
 NUDGE = 45  # minutes after the buying time for "Bạn đã mua chưa?"
@@ -84,7 +84,8 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         selftest()
         sys.exit()
-    db = Supa(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+    supa_url, supa_key = require_supa_env("python crawler/remind.py")
+    db = Supa(supa_url, supa_key)
     now = datetime.datetime.now(VN)
     today = now.date().isoformat()
     tickets = db.get(

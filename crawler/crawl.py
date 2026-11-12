@@ -16,7 +16,7 @@ Run `python crawl.py --selftest` for an offline test of validation, consensus an
 """
 
 import concurrent.futures
-import os, sys, json, time, datetime, hashlib, collections, argparse, re, math, urllib.parse
+import os, sys, json, time, datetime, hashlib, collections, argparse, re, math, tempfile, urllib.parse
 import requests
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
@@ -2781,7 +2781,87 @@ def selftest():
     )
     assert "u1" in wa_jp2, wa_jp2
 
+    # Verify .env.local / NEXT_PUBLIC_SUPABASE_URL fallback loader without overwriting existing env vars
+    with tempfile.TemporaryDirectory() as td_env:
+        env_file = os.path.join(td_env, ".env.local")
+        with open(env_file, "w", encoding="utf-8") as ef:
+            ef.write("export NEXT_PUBLIC_SUPABASE_URL='https://demo.supabase.co'\n")
+            ef.write('SUPABASE_SERVICE_KEY="svc_test_key"\n')
+        saved_u = os.environ.pop("SUPABASE_URL", None)
+        saved_nu = os.environ.pop("NEXT_PUBLIC_SUPABASE_URL", None)
+        saved_k = os.environ.pop("SUPABASE_SERVICE_KEY", None)
+        try:
+            load_dotenv_files(td_env)
+            u_got, k_got = resolve_supa_env(td_env)
+            assert u_got == "https://demo.supabase.co" and k_got == "svc_test_key", (u_got, k_got)
+        finally:
+            for k_env, v_env in (
+                ("SUPABASE_URL", saved_u),
+                ("NEXT_PUBLIC_SUPABASE_URL", saved_nu),
+                ("SUPABASE_SERVICE_KEY", saved_k),
+            ):
+                if v_env is None:
+                    os.environ.pop(k_env, None)
+                else:
+                    os.environ[k_env] = v_env
+
     print("selftest OK")
+
+
+def load_dotenv_files(root_dir=None):
+    """Load .env.local and .env from the repository root into os.environ without overriding already-set variables."""
+    base = root_dir or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for fname in (".env.local", ".env"):
+        fpath = os.path.join(base, fname)
+        if not os.path.isfile(fpath):
+            continue
+        try:
+            with open(fpath, encoding="utf-8") as f:
+                for raw in f:
+                    line = raw.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    if line.startswith("export "):
+                        line = line[7:].strip()
+                    if "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip()
+                    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                        v = v[1:-1]
+                    if k and k not in os.environ:
+                        os.environ[k] = v
+        except OSError:
+            pass
+
+
+def resolve_supa_env(root_dir=None):
+    """Load .env.local/.env if needed and return (url, service_key), falling back from SUPABASE_URL to NEXT_PUBLIC_SUPABASE_URL."""
+    load_dotenv_files(root_dir)
+    url = (os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or "").strip()
+    key = (os.environ.get("SUPABASE_SERVICE_KEY") or "").strip()
+    return url, key
+
+
+def require_supa_env(script_hint="crawler/maintain.py"):
+    """Return (url, service_key) or exit cleanly with an actionable Vietnamese message instead of raising KeyError."""
+    url, key = resolve_supa_env()
+    missing = []
+    if not url:
+        missing.append("SUPABASE_URL (hoặc NEXT_PUBLIC_SUPABASE_URL)")
+    if not key:
+        missing.append("SUPABASE_SERVICE_KEY")
+    if missing:
+        sys.stderr.write(
+            f"Lỗi: Thiếu biến môi trường {', '.join(missing)} khi chạy {script_hint}.\n"
+            "Cách 1 (khuyên dùng, không cần cài key trên máy): Mở GitHub → tab Actions → chọn workflow "
+            "'vietlott-maintenance' → bấm 'Run workflow' (CI đã có sẵn GitHub Secrets và tự chạy resettle-max3d).\n"
+            "Cách 2 (chạy trên máy cá nhân): Thêm SUPABASE_URL (hoặc NEXT_PUBLIC_SUPABASE_URL) và "
+            "SUPABASE_SERVICE_KEY (service_role key trong Supabase Dashboard → Project Settings → API) vào file .env.local.\n"
+        )
+        sys.exit(1)
+    return url, key
 
 
 if __name__ == "__main__":
@@ -2795,7 +2875,7 @@ if __name__ == "__main__":
     if a.selftest:
         selftest()
         sys.exit(0)
-    url, key = os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_SERVICE_KEY")
+    url, key = resolve_supa_env()
     db = None if (a.dry_run or not url or not key) else Supa(url, key)
     if db is None:
         print("dry run: no Supabase credentials, fetching only")

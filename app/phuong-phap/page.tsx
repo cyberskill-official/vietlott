@@ -8,7 +8,7 @@ import {
   jackpotsAt,
   supabase,
 } from '@/lib/app';
-import type { Result } from '@/lib/methods';
+import type { CrowdAuditReport, Result } from '@/lib/methods';
 import type { GameCode } from '@/lib/picks';
 import {
   breakEven,
@@ -210,6 +210,7 @@ type Methods = Record<string, Result> & {
   computedAt: string;
   market?: Market;
   special?: { special: number; ratio: number } | null;
+  crowd?: CrowdAuditReport;
 };
 
 export default function MethodsPage() {
@@ -634,6 +635,65 @@ export default function MethodsPage() {
                 </li>
               );
             })}
+            {m.crowd && m.crowd.nDraws > 0 && (
+              <li>
+                <details className="more method">
+                  <summary>
+                    <span className="game lg">Né đám đông (thực nghiệm)</span>
+                    <span className="tag">
+                      {m.crowd.calibrated
+                        ? `Hiệu chỉnh trên ${m.crowd.nDraws.toLocaleString('vi-VN')} kỳ`
+                        : 'Trọng số mặc định'}
+                    </span>
+                  </summary>
+                  <p className="meta" style={{ margin: 'var(--space-xs) 0' }}>
+                    Ước lượng thói quen chọn số của người chơi Việt Nam từ tỷ lệ
+                    người trúng giải 4 bóng / 3 bóng trên cùng kỳ (triệt tiêu
+                    hoàn toàn biến động doanh số và bóng đặc biệt) qua{' '}
+                    {m.crowd.nDraws.toLocaleString('vi-VN')} kỳ Power 6/55, Mega
+                    6/45 và Lotto 5/35.
+                    {m.crowd.oosN >= 20 &&
+                      ` Kiểm định trượt ngoài mẫu (${m.crowd.oosN.toLocaleString('vi-VN')} kỳ): hệ số tương quan r = ${dec(m.crowd.oosCorr, 3)} (z = ${dec(m.crowd.oosZ)}), nhóm ít đám đông nhất giảm khoảng ${dec(m.crowd.oosReductionPct, 1)}% mật độ trùng người trúng so với nhóm đông nhất.`}
+                  </p>
+                  <div className="scroll fold">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Đặc trưng đám đông</th>
+                          <th scope="col" className="num">
+                            Độ lệch (z)
+                          </th>
+                          <th scope="col" className="num">
+                            FDR q-value
+                          </th>
+                          <th scope="col" className="num">
+                            Trọng số hiệu chỉnh
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {m.crowd.features.map((f) => (
+                          <tr key={f.key}>
+                            <th scope="row" className="full">
+                              <strong>{f.name}</strong>
+                            </th>
+                            <td className="num" data-l="Độ lệch (z)">
+                              {f.z > 0 ? `+${dec(f.z)}` : dec(f.z)}
+                            </td>
+                            <td className="num" data-l="FDR q-value">
+                              {dec(f.q, 3)}
+                            </td>
+                            <td className="num" data-l="Trọng số hiệu chỉnh">
+                              ×{dec(f.calibratedWeight)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </li>
+            )}
           </ul>
         </details>
       )}

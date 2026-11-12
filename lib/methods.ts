@@ -1,7 +1,15 @@
 // Walk-forward strategy evaluation Line-for-line port of the first prototype's engine.js evalLotto / evalMax3dFamily / evalBingo:
 // draw t is scored using only draws < t, against a random baseline. Walk-forward evaluations serve only as historical audits;
 // ticket generation always picks randomly. Runs in CI (scripts/methods.ts), the UI only reads.
-import { mulberry32, sampleK } from './picks.ts';
+import {
+  CROWD_FEATURE_KEYS,
+  type CrowdFeatureKey,
+  type CrowdWeights,
+  crowdFeatureVector,
+  DEFAULT_CROWD_WEIGHTS,
+  mulberry32,
+  sampleK,
+} from './picks.ts';
 import { afterTax } from './prizes.ts';
 
 export type Draw = { id: number; res: any[] }; // res in vietlott_draws.numbers format; conflicts already excluded
@@ -928,6 +936,7 @@ export function evalMarket(d: {
   const rawMean = last.length
     ? last.reduce((a, b) => a + b, 0) / last.length
     : 1.0;
+  const crowd = evalCrowdModel(d);
   return {
     market: {
       sales,
@@ -946,5 +955,456 @@ export function evalMarket(d: {
     },
     special: pop[0] ? { ...pop[0], specials: splitSpecials } : null,
     specials,
+    crowd,
+    crowdWeights: crowd.weights,
+  };
+}
+
+export type CrowdFeatureRow = {
+  key: CrowdFeatureKey;
+  name: string;
+  beta: number;
+  se: number;
+  z: number;
+  p: number;
+  q: number;
+  priorWeight: number;
+  calibratedWeight: number;
+};
+
+export type CrowdAuditReport = {
+  nDraws: number;
+  byGame: Record<'power655' | 'mega645' | 'lotto535', number>;
+  priorSlope: number;
+  oosN: number;
+  oosCorr: number;
+  oosZ: number;
+  oosReductionPct: number;
+  calibrated: boolean;
+  weights: CrowdWeights;
+  features: CrowdFeatureRow[];
+};
+
+const CROWD_FEATURE_NAMES: Record<CrowdFeatureKey, string> = {
+  month: 'Số tháng (01–12) & cụm ≥3 số tháng',
+  calendar: 'Ngày sinh (01–31; 01–24 ở 5/35)',
+  salient: 'Số 07 & bóng biên (01, N)',
+  luckyTail: 'Đuôi lộc–phát–cửu (6, 8, 9)',
+  mult5: 'Bội số của 5 (05, 10, 15…)',
+  rep11: 'Số kép bội 11 (11, 22, 33…)',
+  pattern: 'Cặp liền kề (d=1, 2) & cấp số cộng',
+  cluster: 'Trùng hàng đơn vị, cụm chục & biên hẹp',
+};
+
+function normalUpperP(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erfc =
+    t *
+    (0.254829592 +
+      t *
+        (-0.284496736 +
+          t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) *
+    Math.exp(-x * x);
+  return z >= 0 ? 0.5 * erfc : 1 - 0.5 * erfc;
+}
+
+function invertMatrix(mat: number[][]): number[][] | null {
+  const K = mat.length;
+  const aug = mat.map((row, i) => [
+    ...row,
+    ...Array.from({ length: K }, (_, j) => (i === j ? 1 : 0)),
+  ]);
+  for (let c = 0; c < K; c++) {
+    let pivRow = c;
+    for (let r = c + 1; r < K; r++) {
+      if (Math.abs(aug[r][c]) > Math.abs(aug[pivRow][c])) pivRow = r;
+    }
+    if (Math.abs(aug[pivRow][c]) < 1e-12) return null;
+    if (pivRow !== c) {
+      [aug[c], aug[pivRow]] = [aug[pivRow], aug[c]];
+    }
+    const piv = aug[c][c];
+    for (let j = 0; j < 2 * K; j++) aug[c][j] /= piv;
+    for (let r = 0; r < K; r++) {
+      if (r === c) continue;
+      const f = aug[r][c];
+      if (f === 0) continue;
+      for (let j = 0; j < 2 * K; j++) aug[r][j] -= f * aug[c][j];
+    }
+  }
+  return aug.map((row) => row.slice(K));
+}
+
+function coupledDeltaFeatures(
+  nums: number[],
+  N: number,
+  k: number,
+  drawId: number,
+  samples = 36,
+): number[] {
+  const winSet = new Set(nums);
+  const comp: number[] = [];
+  for (let v = 1; v <= N; v++) if (!winSet.has(v)) comp.push(v);
+  const seed =
+    (N * 1000003 + drawId * 9176 + nums[0] * 131 + nums[k - 1]) >>> 0;
+  const rnd = mulberry32(seed);
+  const K = CROWD_FEATURE_KEYS.length;
+  const delta = new Array<number>(K).fill(0);
+  const needComp4 = k - 4;
+
+  for (let m = 0; m < samples; m++) {
+    // Uniform 4-subset of `nums`
+    const wArr = nums.slice();
+    for (let i = 0; i < 4; i++) {
+      const j = i + Math.floor(rnd() * (k - i));
+      [wArr[i], wArr[j]] = [wArr[j], wArr[i]];
+    }
+    // Uniform (k - 3) balls from `comp`: first (k - 4) used for 4-match, all (k - 3) used for coupled 3-match
+    const cArr = comp.slice();
+    for (let i = 0; i < needComp4 + 1; i++) {
+      const j = i + Math.floor(rnd() * (cArr.length - i));
+      [cArr[i], cArr[j]] = [cArr[j], cArr[i]];
+    }
+    const cand4 = [
+      wArr[0],
+      wArr[1],
+      wArr[2],
+      wArr[3],
+      ...cArr.slice(0, needComp4),
+    ].sort((a, b) => a - b);
+    // Drop wArr[3] (uniform among the 4 chosen winning balls) and include cArr[needComp4]
+    const cand3 = [
+      wArr[0],
+      wArr[1],
+      wArr[2],
+      ...cArr.slice(0, needComp4 + 1),
+    ].sort((a, b) => a - b);
+    const f4 = crowdFeatureVector(cand4, N);
+    const f3 = crowdFeatureVector(cand3, N);
+    for (let j = 0; j < K; j++) {
+      const fk = CROWD_FEATURE_KEYS[j];
+      delta[j] += f4[fk] - f3[fk];
+    }
+  }
+  for (let j = 0; j < K; j++) delta[j] /= samples;
+  return delta;
+}
+
+type CrowdObs = {
+  game: 'power655' | 'mega645' | 'lotto535';
+  date: string;
+  id: number;
+  y: number;
+  w: number;
+  x: number[];
+};
+
+function fitCrowdSubset(obs: CrowdObs[]): {
+  beta: number[];
+  se: number[];
+  betaEB: number[];
+  priorSlope: number;
+  weights: CrowdWeights;
+  gameMeanY: Record<string, number>;
+  gameMeanX: Record<string, number[]>;
+} {
+  const K = CROWD_FEATURE_KEYS.length;
+  if (obs.length < 30) {
+    return {
+      beta: new Array(K).fill(0),
+      se: new Array(K).fill(1),
+      betaEB: new Array(K).fill(0.01),
+      priorSlope: 0.01,
+      weights: { ...DEFAULT_CROWD_WEIGHTS },
+      gameMeanY: {},
+      gameMeanX: {},
+    };
+  }
+  // Demean within each game to absorb game fixed effects cleanly
+  const gameMeanY: Record<string, number> = {};
+  const gameMeanX: Record<string, number[]> = {};
+  const gameW: Record<string, number> = {};
+  for (const o of obs) {
+    gameW[o.game] = (gameW[o.game] ?? 0) + o.w;
+    gameMeanY[o.game] = (gameMeanY[o.game] ?? 0) + o.w * o.y;
+    const gx = (gameMeanX[o.game] ??= new Array<number>(K).fill(0));
+    for (let j = 0; j < K; j++) gx[j] += o.w * o.x[j];
+  }
+  for (const g of Object.keys(gameW)) {
+    const sw = gameW[g] || 1;
+    gameMeanY[g] /= sw;
+    for (let j = 0; j < K; j++) gameMeanX[g][j] /= sw;
+  }
+
+  let sSumXX = 0,
+    sSumXY = 0;
+  const xtwx = Array.from({ length: K }, () => new Array<number>(K).fill(0));
+  const xtwy = new Array<number>(K).fill(0);
+  for (const o of obs) {
+    const yc = o.y - gameMeanY[o.game];
+    const gm = gameMeanX[o.game];
+    let sTot = 0;
+    const xc = new Array<number>(K);
+    for (let j = 0; j < K; j++) {
+      xc[j] = o.x[j] - gm[j];
+      sTot += xc[j];
+    }
+    sSumXX += o.w * sTot * sTot;
+    sSumXY += o.w * sTot * yc;
+    for (let i = 0; i < K; i++) {
+      xtwy[i] += o.w * xc[i] * yc;
+      for (let j = i; j < K; j++) {
+        xtwx[i][j] += o.w * xc[i] * xc[j];
+      }
+    }
+  }
+  let trace = 0;
+  for (let i = 0; i < K; i++) {
+    trace += xtwx[i][i];
+    for (let j = 0; j < i; j++) xtwx[i][j] = xtwx[j][i];
+  }
+  const rawPrior = sSumXX > 1e-6 ? sSumXY / sSumXX : 0.01;
+  const priorSlope = Math.min(
+    0.04,
+    Math.max(0.005, rawPrior > 0 ? rawPrior : 0.01),
+  );
+  const ridge = Math.max(1e-6, (1e-3 * trace) / K);
+  for (let i = 0; i < K; i++) xtwx[i][i] += ridge;
+
+  const inv = invertMatrix(xtwx);
+  if (!inv) {
+    return {
+      beta: new Array(K).fill(0),
+      se: new Array(K).fill(1),
+      betaEB: new Array(K).fill(priorSlope),
+      priorSlope,
+      weights: { ...DEFAULT_CROWD_WEIGHTS },
+      gameMeanY,
+      gameMeanX,
+    };
+  }
+  const beta = new Array<number>(K).fill(0);
+  for (let i = 0; i < K; i++) {
+    let s = 0;
+    for (let j = 0; j < K; j++) s += inv[i][j] * xtwy[j];
+    beta[i] = s;
+  }
+
+  let rss = 0;
+  for (const o of obs) {
+    const yc = o.y - gameMeanY[o.game];
+    const gm = gameMeanX[o.game];
+    let pred = 0;
+    for (let j = 0; j < K; j++) pred += (o.x[j] - gm[j]) * beta[j];
+    const res = yc - pred;
+    rss += o.w * res * res;
+  }
+  const dof = Math.max(1, obs.length - K - Object.keys(gameW).length);
+  const dispersion = Math.max(0.05, rss / dof);
+
+  const se = new Array<number>(K);
+  const betaEB = new Array<number>(K);
+  const weights = { ...DEFAULT_CROWD_WEIGHTS };
+  const priorVar = priorSlope * priorSlope;
+  for (let j = 0; j < K; j++) {
+    const v = Math.max(1e-10, dispersion * inv[j][j]);
+    se[j] = Math.sqrt(v);
+    const dataPrec = 1 / v;
+    const priorPrec = 1 / priorVar;
+    const post =
+      (beta[j] * dataPrec + priorSlope * priorPrec) / (dataPrec + priorPrec);
+    betaEB[j] = Math.max(0, post);
+  }
+  const meanEB = betaEB.reduce((a, b) => a + b, 0) / K;
+  const normSlope = meanEB > 1e-4 ? meanEB : priorSlope;
+  for (let j = 0; j < K; j++) {
+    const mult = Math.min(3, Math.max(0, betaEB[j] / normSlope));
+    weights[CROWD_FEATURE_KEYS[j]] = Math.round(mult * 100) / 100;
+  }
+  return { beta, se, betaEB, priorSlope, weights, gameMeanY, gameMeanX };
+}
+
+/** Empirical audit & calibration of `crowdScore` feature multipliers from sales-invariant, special-ball-invariant
+ *  within-draw tier-winner ratios (4-match vs 3-match main balls) across Power 6/55, Mega 6/45, and Lotto 5/35. */
+export function evalCrowdModel(d: {
+  power655: PrizeDraw[];
+  mega645: PrizeDraw[];
+  lotto535: PrizeDraw[];
+}): CrowdAuditReport {
+  const byGame: Record<'power655' | 'mega645' | 'lotto535', number> = {
+    power655: 0,
+    mega645: 0,
+    lotto535: 0,
+  };
+  const obs: CrowdObs[] = [];
+
+  for (const g of ['power655', 'mega645'] as const) {
+    const N = g === 'power655' ? 55 : 45;
+    const r34 = (C(6, 3) * C(N - 6, 3)) / (C(6, 4) * C(N - 6, 2));
+    for (const row of d[g]) {
+      const g2 = tierOf(row, 'G.2');
+      const g3 = tierOf(row, 'G.3');
+      if (!g2 || !g3 || g2.winners < 5 || g3.winners < 50) continue;
+      const nums = row.res
+        .slice(0, 6)
+        .map(Number)
+        .sort((a, b) => a - b);
+      if (nums.length !== 6 || nums.some((v) => !(v >= 1 && v <= N))) continue;
+      const y = Math.log(((g2.winners + 0.5) * r34) / (g3.winners + 0.5));
+      const w = 1 / (1 / (g2.winners + 1) + 1 / (g3.winners + 1) + 0.0025);
+      obs.push({
+        game: g,
+        date: row.date ?? '',
+        id: row.id,
+        y,
+        w,
+        x: coupledDeltaFeatures(nums, N, 6, row.id),
+      });
+      byGame[g]++;
+    }
+  }
+
+  const r34Lotto = (C(5, 3) * C(30, 2)) / (C(5, 4) * C(30, 1)); // = 29
+  for (const row of d.lotto535) {
+    const g2 = tierOf(row, 'G.2');
+    const g3 = tierOf(row, 'G.3');
+    const g4 = tierOf(row, 'G.4');
+    const g5 = tierOf(row, 'G.5');
+    if (!g2 || !g3 || !g4 || !g5) continue;
+    const w4 = (g2.winners || 0) + (g3.winners || 0);
+    const w3 = (g4.winners || 0) + (g5.winners || 0);
+    if (w4 < 5 || w3 < 50) continue;
+    const nums = row.res
+      .slice(0, 5)
+      .map(Number)
+      .sort((a, b) => a - b);
+    if (nums.length !== 5 || nums.some((v) => !(v >= 1 && v <= 35))) continue;
+    const y = Math.log(((w4 + 0.5) * r34Lotto) / (w3 + 0.5));
+    const w = 1 / (1 / (w4 + 1) + 1 / (w3 + 1) + 0.0025);
+    obs.push({
+      game: 'lotto535',
+      date: row.date ?? '',
+      id: row.id,
+      y,
+      w,
+      x: coupledDeltaFeatures(nums, 35, 5, row.id),
+    });
+    byGame.lotto535++;
+  }
+
+  obs.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+
+  const K = CROWD_FEATURE_KEYS.length;
+  const full = fitCrowdSubset(obs);
+  const calibrated = obs.length >= 150;
+  const activeWeights: CrowdWeights = calibrated
+    ? full.weights
+    : { ...DEFAULT_CROWD_WEIGHTS };
+
+  const pVals = full.beta.map((b, j) => normalUpperP(b / full.se[j]));
+  const idx = Array.from({ length: K }, (_, i) => i).sort(
+    (a, b) => pVals[a] - pVals[b],
+  );
+  const qVals = new Array<number>(K).fill(1);
+  qVals[idx[K - 1]] = Math.min(1, pVals[idx[K - 1]]);
+  for (let r = K - 2; r >= 0; r--) {
+    qVals[idx[r]] = Math.min(qVals[idx[r + 1]], (pVals[idx[r]] * K) / (r + 1));
+  }
+
+  // Walk-forward expanding-window OOS evaluation (refit every 25 draws)
+  const oosStart = Math.max(80, Math.floor(obs.length * 0.4));
+  const oosPred: { pred: number; y: number; w: number }[] = [];
+  if (obs.length >= oosStart + 20) {
+    let curFit = full;
+    const step = 25;
+    for (let t = oosStart; t < obs.length; t++) {
+      if ((t - oosStart) % step === 0) {
+        curFit = fitCrowdSubset(obs.slice(0, t));
+      }
+      const o = obs[t];
+      const gmX = curFit.gameMeanX[o.game];
+      const gmY = curFit.gameMeanY[o.game] ?? 0;
+      let pred = 0;
+      for (let j = 0; j < K; j++) {
+        pred += (o.x[j] - (gmX ? gmX[j] : 0)) * curFit.betaEB[j];
+      }
+      oosPred.push({ pred, y: o.y - gmY, w: o.w });
+    }
+  }
+
+  let oosCorr = 0,
+    oosZ = 0,
+    oosReductionPct = 0;
+  if (oosPred.length >= 20) {
+    let sw = 0,
+      mx = 0,
+      my = 0;
+    for (const p of oosPred) {
+      sw += p.w;
+      mx += p.w * p.pred;
+      my += p.w * p.y;
+    }
+    mx /= sw;
+    my /= sw;
+    let sxx = 0,
+      syy = 0,
+      sxy = 0;
+    for (const p of oosPred) {
+      const dx = p.pred - mx;
+      const dy = p.y - my;
+      sxx += p.w * dx * dx;
+      syy += p.w * dy * dy;
+      sxy += p.w * dx * dy;
+    }
+    if (sxx > 1e-12 && syy > 1e-12) {
+      oosCorr = sxy / Math.sqrt(sxx * syy);
+      oosZ =
+        oosCorr *
+        Math.sqrt(
+          Math.max(1, oosPred.length - 2) / Math.max(1e-6, 1 - oosCorr ** 2),
+        );
+    }
+    const sorted = oosPred.slice().sort((a, b) => a.pred - b.pred);
+    const qLen = Math.max(5, Math.floor(sorted.length / 4));
+    const wMeanExp = (arr: typeof sorted) => {
+      let a = 0,
+        b = 0;
+      for (const item of arr) {
+        a += item.w * Math.exp(item.y);
+        b += item.w;
+      }
+      return b > 0 ? a / b : 1;
+    };
+    const lowRatio = wMeanExp(sorted.slice(0, qLen));
+    const highRatio = wMeanExp(sorted.slice(sorted.length - qLen));
+    if (highRatio > 0) {
+      oosReductionPct = Math.round((1 - lowRatio / highRatio) * 1000) / 10;
+    }
+  }
+
+  const features: CrowdFeatureRow[] = CROWD_FEATURE_KEYS.map((key, j) => ({
+    key,
+    name: CROWD_FEATURE_NAMES[key],
+    beta: Math.round(full.beta[j] * 100000) / 100000,
+    se: Math.round(full.se[j] * 100000) / 100000,
+    z: Math.round((full.beta[j] / full.se[j]) * 100) / 100,
+    p: Math.round(pVals[j] * 10000) / 10000,
+    q: Math.round(qVals[j] * 10000) / 10000,
+    priorWeight: 1,
+    calibratedWeight: activeWeights[key],
+  }));
+
+  return {
+    nDraws: obs.length,
+    byGame,
+    priorSlope: Math.round(full.priorSlope * 100000) / 100000,
+    oosN: oosPred.length,
+    oosCorr: Math.round(oosCorr * 1000) / 1000,
+    oosZ: Math.round(oosZ * 100) / 100,
+    oosReductionPct,
+    calibrated,
+    weights: activeWeights,
+    features,
   };
 }

@@ -5,15 +5,12 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   baseSlotKey,
-  buildSms9969Body,
-  buildSms9969Href,
   buy,
   buyMany,
   type Claim,
   type Ctx,
   canDeleteTicket,
   canEditTicketCore,
-  canSendSms9969,
   claims,
   copyText,
   fmtId,
@@ -295,12 +292,11 @@ function CandidatePicker({
   );
 }
 
-/** Clean 1-tap purchase action row: default 1-tap "Tôi đã mua", app handoff ("Mở MoMo" / "Mở Vietlott SMS") with auto-copy, SMS 9969, and "Đổi số". */
+/** Clean 1-tap purchase action row: default 1-tap "Tôi đã mua", app handoff ("Mở MoMo" / "Mở Vietlott SMS") with auto-copy, and "Đổi số". */
 function QuickBuyBar({
   ctx,
   row,
   baseRow,
-  now,
   act,
   busy,
   disabled = false,
@@ -312,7 +308,7 @@ function QuickBuyBar({
   ctx: Ctx;
   row: Row;
   baseRow?: Row;
-  now: number;
+  now?: number;
   act: Act;
   busy: boolean;
   disabled?: boolean;
@@ -333,7 +329,6 @@ function QuickBuyBar({
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
   const handoff = getAppHandoff(game, momo);
-  const allowSms9969 = canSendSms9969(game, pick, slot, now);
 
   function submitDefault(allowOver = false) {
     if (disabled || (budgetExceeded && !allowOver) || !ctx.user) return;
@@ -422,26 +417,6 @@ function QuickBuyBar({
             <span>
               {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
             </span>
-          </a>
-        )}
-        {!disabled && allowSms9969 && (
-          <a
-            className="btn ghost sm"
-            href={buildSms9969Href(game, pick, stake)}
-            aria-label="Soạn tin nhắn SMS 9969"
-            title="Mở tin nhắn gửi 9969 (đồng thời chép sẵn cú pháp vào bộ nhớ tạm)"
-            onClick={() => {
-              void copyText(buildSms9969Body(game, pick, stake));
-              onStartHandoff?.({
-                game,
-                slotKey: slot.key,
-                pickLabel: pickText(pick),
-                appName: 'SMS 9969',
-                at: Date.now(),
-              });
-            }}
-          >
-            <span>SMS 9969</span>
           </a>
         )}
         <button
@@ -1129,6 +1104,7 @@ export default function Plan() {
           act={act}
           reload={reload}
           setActiveSlot={setActiveSlot}
+          onOpenSheet={setSheetTarget}
         />
       )}
       {actErr && (
@@ -2365,6 +2341,7 @@ function SplitCard({
   act,
   reload,
   setActiveSlot,
+  onOpenSheet,
 }: {
   ctx: Ctx;
   rows: Row[];
@@ -2373,6 +2350,7 @@ function SplitCard({
   act: Act;
   reload?: () => void;
   setActiveSlot?: (slotId: string) => void;
+  onOpenSheet?: (target: TicketSheetTarget) => void;
 }) {
   const s = rows[0].slot,
     closed = now >= s.closeAt,
@@ -2464,7 +2442,7 @@ function SplitCard({
               {g.map((r, j) => (
                 <li key={r.slot.key} className={r.ticket ? 'is-done' : ''}>
                   <span className="split__l">{'ABCDEF'[j]}</span>
-                  <Balls pick={r.pick} mini />
+                  <Balls pick={r.ticket ? r.ticket.pick : r.pick} mini />
                   {r.ticket && <Icon name="check" />}
                 </li>
               ))}
@@ -2499,6 +2477,22 @@ function SplitCard({
                 ? `Tôi đã mua cả ${k} vé`
                 : `Tôi đã mua ${k} vé đầu`}
             </button>
+            {onOpenSheet && (
+              <button
+                className="btn ghost"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  onOpenSheet({
+                    kind: 'slot',
+                    row: todo[0],
+                    late: false,
+                  })
+                }
+              >
+                Dán SMS đã mua
+              </button>
+            )}
             <span className="buy__sum num">{fmtMoney(totalCost)}</span>
             {(bad || budgetMsg) && (
               <p className="notice is-error" role="alert">
@@ -2525,10 +2519,28 @@ function SplitCard({
           </button>
         )}
         {closed && todo.length > 0 && (
-          <span className="status off">
-            <Icon name="clock" />
-            Đã hết hạn mua: {todo.length} vé chưa mua
-          </span>
+          <>
+            <span className="status off">
+              <Icon name="clock" />
+              Đã hết hạn mua: {todo.length} vé chưa mua
+            </span>
+            {onOpenSheet && (
+              <button
+                className="btn ghost sm"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  onOpenSheet({
+                    kind: 'slot',
+                    row: todo[0],
+                    late: true,
+                  })
+                }
+              >
+                Dán SMS đã mua
+              </button>
+            )}
+          </>
         )}
       </div>
     </>

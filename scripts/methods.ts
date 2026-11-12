@@ -9,9 +9,14 @@ import {
   signalOf,
 } from '../lib/methods.ts';
 import { breakEven, DEFAULT_PLAN, returnFloor } from '../lib/planner.ts';
+import { requireSupaEnv } from './env.ts';
 
-const url = process.env.SUPABASE_URL + '/rest/v1/';
-const key = process.env.SUPABASE_SERVICE_KEY!;
+const isDryRun = process.argv.includes('--dry-run');
+const supa = requireSupaEnv('node scripts/methods.ts', {
+  allowAnonRead: isDryRun,
+});
+const url = `${supa.url}/rest/v1/`;
+const key = supa.key;
 const h = {
   apikey: key,
   Authorization: `Bearer ${key}`,
@@ -58,7 +63,7 @@ const methods = {
   bingo18: evalBingo(bingo18),
   computedAt: new Date().toISOString(),
 };
-const { market, special, specials } = evalMarket({
+const { market, special, specials, crowd, crowdWeights } = evalMarket({
   power655,
   mega645,
   lotto535,
@@ -67,8 +72,14 @@ const signal = {
   ...signalOf(fam),
   lotto535: special,
   lotto535Specials: specials,
+  ...(crowd.calibrated ? { crowdWeights } : {}),
 };
 console.log('market', JSON.stringify(market));
+console.log(
+  'crowd',
+  `nDraws=${crowd.nDraws} calibrated=${crowd.calibrated} oosCorr=${crowd.oosCorr} oosRed=${crowd.oosReductionPct}%`,
+  JSON.stringify(crowdWeights),
+);
 for (const [g, r] of Object.entries(methods))
   if (typeof r === 'object')
     console.log(
@@ -124,7 +135,7 @@ if (!process.argv.includes('--dry-run')) {
     body: JSON.stringify({
       summary: {
         ...last.summary,
-        methods: { ...methods, market, special },
+        methods: { ...methods, market, special, crowd },
         signal,
         market,
         worth,

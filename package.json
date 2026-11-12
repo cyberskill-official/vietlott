@@ -6,6 +6,7 @@
     "build": "next build",
     "start": "next start",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test lib/*.test.ts",
+    "audit:crowd": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/crowd_audit.ts",
     "e2e": "playwright test",
     "lint": "npm run lint:ts && npm run lint:py",
     "lint:ts": "biome lint app lib scripts e2e",

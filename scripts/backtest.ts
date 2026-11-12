@@ -3,9 +3,14 @@
 // Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  Run: node scripts/backtest.ts [--dry-run]
 import { type BtDraw, backtest } from '../lib/backtest.ts';
 import { vnParts } from '../lib/schedule.ts';
+import { requireSupaEnv } from './env.ts';
 
-const url = process.env.SUPABASE_URL + '/rest/v1/';
-const key = process.env.SUPABASE_SERVICE_KEY!;
+const isDryRun = process.argv.includes('--dry-run');
+const supa = requireSupaEnv('node scripts/backtest.ts', {
+  allowAnonRead: isDryRun,
+});
+const url = `${supa.url}/rest/v1/`;
+const key = supa.key;
 const h = {
   apikey: key,
   Authorization: `Bearer ${key}`,

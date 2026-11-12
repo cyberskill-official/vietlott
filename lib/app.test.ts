@@ -3534,3 +3534,251 @@ test('Cross-game audit: live 6-min Bingo18 draw in todayRows/ledger, custom Bing
     false,
   );
 });
+
+test('Real 30-ticket MoMo Lotto 5/35 batch SMS paste (pure-letter token MsJxPK + 14:02 chat timestamps)', async () => {
+  const { parsePicks, parseSmsGame, buildSms9969Body, slotTimingNotice } =
+    await import('./app.ts');
+  const { slotOf } = await import('./schedule.ts');
+
+  assert.equal(
+    buildSms9969Body('lotto535', { nums: [5, 8, 23, 24, 29], special: 1 }),
+    '535 K1 S 05 08 23 24 29-01',
+  );
+
+  // Exact 5 real MoMo batch SMS messages sent at 14:02 (30 Lotto 5/35 lines total)
+  const batchSms = [
+    'MOMO 535 K1 S 05 08 23 24 29-01 S 02 03 27 31 34-12 S 07 12 20 25 33-02 S 10 11 13 16 26-01 S 06 14 18 22 28-12 S 09 15 17 30 32-02 M27t7C',
+    // Critical edge case: MsJxPK has ZERO digits (M + 5 letters)
+    'MOMO 535 K1 S 01 04 19 21 35-01 S 06 08 16 20 27-12 S 02 11 12 14 17-02 S 07 13 19 28 30-01 S 01 15 22 24 26-12 S 03 04 18 23 32-02 MsJxPK',
+    'MOMO 535 K1 S 05 09 25 34 35-01 S 10 21 30 31 33-12 S 01 03 08 12 28-01 S 02 13 15 23 25-02 S 04 07 10 22 34-12 S 05 06 26 32 33-01 MPx8UO',
+    'MOMO 535 K1 S 16 17 18 31 35-02 S 09 14 19 20 29-12 S 11 21 24 27 30-01 S 04 08 13 17 33-02 S 02 05 16 19 22-01 S 07 14 24 31 32-12 M13YpB',
+    'MOMO 535 K1 S 03 20 26 30 35-02 S 01 11 18 25 29-01 S 09 10 23 27 28-12 S 06 12 15 21 34-02 S 08 22 25 30 31-01 S 01 02 10 20 32-12 M70mja',
+  ];
+
+  for (const sms of batchSms) {
+    assert.equal(parseSmsGame(sms), 'lotto535');
+    const picks = parsePicks('lotto535', sms);
+    assert.equal(picks?.length, 6);
+  }
+
+  // Pasting all 5 SMS messages at once from iOS/Android Messages including bubble timestamps ("14:02")
+  const pastedConversation = batchSms.map((m) => `${m}\n14:02`).join('\n');
+  const all30 = parsePicks('lotto535', pastedConversation);
+  assert.equal(all30?.length, 30);
+  assert.deepEqual(all30?.[0], { nums: [5, 8, 23, 24, 29], special: 1 });
+  assert.deepEqual(all30?.[11], { nums: [3, 4, 18, 23, 32], special: 2 });
+  assert.deepEqual(all30?.[29], { nums: [1, 2, 10, 20, 32], special: 12 });
+
+  // Pure-letter MoMo token on Bingo18 must not break D04 parsing
+  assert.deepEqual(
+    parsePicks('bingo18', 'MOMO BINGO18 S D04 T 10000 MsJxPK\n14:02'),
+    [{ bet: { type: 'one', num: 4 } }],
+  );
+
+  // slotTimingNotice no longer mentions Web -> Phone 9969 SMS
+  const notice = slotTimingNotice(
+    'lotto535',
+    slotOf('lotto535', '2026-11-12', 1),
+    msFromVN('2026-11-12', 10, 0),
+  );
+  assert.ok(notice && !notice.includes('9969'));
+});
+
+test('Empirical crowdScore calibration: exact default parity, custom CrowdWeights, and evalCrowdModel recovery', async () => {
+  const {
+    CROWD_FEATURE_KEYS,
+    DEFAULT_CROWD_WEIGHTS,
+    crowdFeatureVector,
+    crowdScore,
+    derivePick,
+  } = await import('./picks.ts');
+  const { evalCrowdModel } = await import('./methods.ts');
+  const { resolveSupaEnv } = await import('../scripts/env.ts');
+
+  // 1. Exact decomposition & default parity across 6/55, 6/45, and 5/35
+  const samples: [number[], number][] = [
+    [[1, 2, 3, 7, 11, 55], 55],
+    [[5, 10, 15, 22, 36, 44], 45],
+    [[4, 8, 12, 18, 28], 35],
+    [[13, 19, 27, 34, 41, 52], 55],
+  ];
+  for (const [nums, N] of samples) {
+    const baseScore = crowdScore(nums, N);
+    const defScore = crowdScore(nums, N, DEFAULT_CROWD_WEIGHTS);
+    const fv = crowdFeatureVector(nums, N);
+    const sumFv = CROWD_FEATURE_KEYS.reduce((a, k) => a + fv[k], 0);
+    assert.equal(baseScore, defScore);
+    assert.equal(baseScore, sumFv);
+  }
+
+  // 2. derivePick preserves 100% bit-exact output when crowdWeights is omitted/null
+  const basePick = derivePick('power655', '2026-11-12', {
+    salt: 'a'.repeat(64),
+    avoidPopular: true,
+  });
+  const nullWeightPick = derivePick('power655', '2026-11-12', {
+    salt: 'a'.repeat(64),
+    avoidPopular: true,
+    crowdWeights: null,
+  });
+  assert.deepEqual(basePick, nullWeightPick);
+
+  // 3. Synthetic multi-game draw corpus where players strongly crowd month (1..12) + pattern (d=1), while mult5 has zero crowding
+  let seed = 0x12345678;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const sampleLine = (N: number, k: number) => {
+    const out: number[] = [];
+    while (out.length < k) {
+      const x = 1 + Math.floor(rnd() * N);
+      if (!out.includes(x)) out.push(x);
+    }
+    return out.sort((a, b) => a - b);
+  };
+  const trueWeights = {
+    month: 2.2,
+    calendar: 1.6,
+    salient: 1.0,
+    luckyTail: 1.1,
+    mult5: 0.0,
+    rep11: 1.0,
+    pattern: 2.2,
+    cluster: 1.0,
+  };
+  const makeDrawsFromTicketPool = (
+    N: number,
+    k: number,
+    count: number,
+    p4OverP3: number,
+  ) => {
+    // Exact conditional expectation over S = 1,500,000 tickets drawn from P(X) ∝ exp(0.014 * trueSignal(X)),
+    // evaluated via independent Monte Carlo over M_4(D) and M_3(D)
+    const arr = [];
+    for (let id = 1; id <= count; id++) {
+      const main = sampleLine(N, k);
+      const inMain = new Set(main);
+      const comp: number[] = [];
+      for (let b = 1; b <= N; b++) if (!inMain.has(b)) comp.push(b);
+
+      let meanExp4 = 0,
+        meanExp3 = 0;
+      const mc = 300;
+      for (let m = 0; m < mc; m++) {
+        const wArr = main.slice();
+        for (let i = 0; i < 4; i++) {
+          const j = i + Math.floor(rnd() * (k - i));
+          [wArr[i], wArr[j]] = [wArr[j], wArr[i]];
+        }
+        const cArr = comp.slice();
+        for (let i = 0; i < k - 3; i++) {
+          const j = i + Math.floor(rnd() * (cArr.length - i));
+          [cArr[i], cArr[j]] = [cArr[j], cArr[i]];
+        }
+        const x4 = [...wArr.slice(0, 4), ...cArr.slice(0, k - 4)].sort(
+          (a, b) => a - b,
+        );
+        const x3 = [...wArr.slice(0, 3), ...cArr.slice(0, k - 3)].sort(
+          (a, b) => a - b,
+        );
+        const fv4 = crowdFeatureVector(x4, N);
+        const fv3 = crowdFeatureVector(x3, N);
+        let sig4 = 0,
+          sig3 = 0;
+        for (const key of CROWD_FEATURE_KEYS) {
+          sig4 += trueWeights[key] * fv4[key];
+          sig3 += trueWeights[key] * fv3[key];
+        }
+        meanExp4 += Math.exp(0.006 * sig4);
+        meanExp3 += Math.exp(0.006 * sig3);
+      }
+      const w3 = 25_000;
+      const w4 = Math.max(
+        10,
+        Math.round(w3 * p4OverP3 * (meanExp4 / meanExp3)),
+      );
+      arr.push({
+        id,
+        date: `2026-${String(Math.floor((id - 1) / 28) + 1).padStart(2, '0')}-${String(((id - 1) % 28) + 1).padStart(2, '0')}`,
+        res: N === 35 ? [...main, 1] : [...main, 50],
+        prizes:
+          N === 35
+            ? [
+                { tier: 'J.pot', winners: 0, value: 8_000_000_000 },
+                { tier: 'G.2', winners: Math.floor(w4 / 12), value: 5_000_000 },
+                {
+                  tier: 'G.3',
+                  winners: w4 - Math.floor(w4 / 12),
+                  value: 500_000,
+                },
+                { tier: 'G.4', winners: Math.floor(w3 / 12), value: 100_000 },
+                {
+                  tier: 'G.5',
+                  winners: w3 - Math.floor(w3 / 12),
+                  value: 30_000,
+                },
+              ]
+            : [
+                { tier: 'J.pot', winners: 0, value: 30_000_000_000 },
+                { tier: 'G.2', winners: w4, value: 500_000 },
+                { tier: 'G.3', winners: w3, value: 50_000 },
+              ],
+      });
+    }
+    return arr;
+  };
+
+  const report = evalCrowdModel({
+    power655: makeDrawsFromTicketPool(55, 6, 90, 9 / 188),
+    mega645: makeDrawsFromTicketPool(45, 6, 90, 9 / 148),
+    lotto535: makeDrawsFromTicketPool(35, 5, 90, 1 / 29),
+  });
+  assert.equal(report.nDraws, 270);
+  assert.equal(report.calibrated, true);
+  assert.ok(
+    report.oosCorr > 0.35,
+    `expected oosCorr > 0.35, got ${report.oosCorr}`,
+  );
+  assert.ok(report.oosReductionPct > 0);
+  assert.ok(
+    report.weights.month > 1.15,
+    `expected month > 1.15, got ${report.weights.month}`,
+  );
+  assert.ok(
+    report.weights.pattern > 1.15,
+    `expected pattern > 1.15, got ${report.weights.pattern}`,
+  );
+  assert.ok(
+    report.weights.mult5 < 0.85,
+    `expected mult5 < 0.85, got ${report.weights.mult5}`,
+  );
+
+  // 4. CLI Supabase env fallback check
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevPubUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const prevSvc = process.env.SUPABASE_SERVICE_KEY;
+  try {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_KEY;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co/';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-test-key';
+    const ro = resolveSupaEnv({ allowAnonRead: true });
+    assert.equal(ro.url, 'https://example.supabase.co');
+    assert.equal(ro.key, 'anon-test-key');
+    assert.equal(ro.isServiceKey, false);
+    const rw = resolveSupaEnv({ allowAnonRead: false });
+    assert.equal(rw.key, '');
+  } finally {
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevPubUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevPubUrl;
+    if (prevAnon === undefined)
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    if (prevSvc === undefined) delete process.env.SUPABASE_SERVICE_KEY;
+    else process.env.SUPABASE_SERVICE_KEY = prevSvc;
+  }
+});

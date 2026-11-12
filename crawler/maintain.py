@@ -13,7 +13,7 @@ import base64, collections, datetime, glob, hashlib, io, json, os, sys, tarfile,
 import requests
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from crawl import Supa, VN, after_tax, settle
+from crawl import Supa, VN, after_tax, require_supa_env, settle
 
 STALE_HOURS = 36  # crawls run 3x/day; 36 h = ~4 missed runs in a row, caught by the daily watchdog within ~2 days
 TABLES = {  # file -> (table, filters, order, on_conflict); restore order matters (settlements reference tickets)
@@ -594,7 +594,8 @@ if __name__ == "__main__":
         sys.exit(0)  # it emails; the crawl run stays green
     if cmd not in ("watchdog", "backup", "restore", "resettle-max3d"):
         sys.exit(__doc__)
-    db = Supa(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+    supa_url, supa_key = require_supa_env(f"python crawler/maintain.py {cmd}")
+    db = Supa(supa_url, supa_key)
     if cmd == "watchdog":
         sys.exit(0 if watchdog(db) else 1)
     elif cmd == "resettle-max3d":

@@ -2,12 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   baseSlotKey,
-  buildSms9969Body,
-  buildSms9969Href,
   buy,
   buyMany,
   type Ctx,
-  canSendSms9969,
   copyText,
   fmtId,
   fmtMoney,
@@ -1208,39 +1205,6 @@ export function TicketSheet({
                   )}
                 </div>
               ) : null}
-
-              {activeSinglePick &&
-                resolvedSlot &&
-                target.kind !== 'edit' &&
-                !(target.kind === 'slot' && target.late) &&
-                canSendSms9969(
-                  activeGame,
-                  activeSinglePick,
-                  resolvedSlot,
-                  now,
-                ) && (
-                  <p className="meta">
-                    <a
-                      className="linkish"
-                      href={buildSms9969Href(
-                        activeGame,
-                        activeSinglePick,
-                        stakePerLine,
-                      )}
-                      onClick={() => {
-                        void copyText(
-                          buildSms9969Body(
-                            activeGame,
-                            activeSinglePick,
-                            stakePerLine,
-                          ),
-                        );
-                      }}
-                    >
-                      Soạn nhanh tin nhắn SMS 9969 cho bộ số này →
-                    </a>
-                  </p>
-                )}
             </>
           )}
 

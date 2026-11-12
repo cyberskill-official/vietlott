@@ -663,10 +663,14 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(splitSection).toContainText('Chưa đặt vội trước 13:00!');
     await expect(splitSection).toContainText('Chờ qua kỳ 13:00, còn');
 
-    // Verify Hero Next card for Bingo18 shows the LIVE 6-minute draw (10:06 #195779), not 17:36
+    // Verify Hero Next card for Bingo18 shows the LIVE 6-minute draw (10:06 #195779), not 17:36, and has NO Web -> Phone sms:9969 link
     const nextSection = page.locator('section.next').first();
     await expect(nextSection).toContainText('quay 10:06 hôm nay, kỳ #195779');
     await expect(nextSection).toContainText('Hạn mua 10:05');
+    await expect(page.locator('a[href^="sms:"]')).toHaveCount(0);
+    await expect(
+      splitSection.getByRole('button', { name: 'Dán SMS đã mua' }),
+    ).toBeVisible();
 
     // 3. Full DOM & SVG audit in Light Mode
     await auditDomAndIcons(page, `Hôm nay Light (${testInfo.project.name})`);
@@ -678,10 +682,11 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       fullPage: true,
     });
 
-    // 4. Open TicketSheet modal ("Ghi vé / Dán SMS"), verify opaque surface, test all 4 real MoMo SMS strings + NumberGrid
+    // 4. Open TicketSheet modal ("Ghi vé / Dán SMS"), verify opaque surface, test all real MoMo SMS strings + 30-line batch + NumberGrid
     await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
+    await expect(sheetDlg.locator('a[href^="sms:"]')).toHaveCount(0);
     await auditDomAndIcons(
       page,
       `TicketSheet Free Modal (${testInfo.project.name})`,
@@ -702,6 +707,19 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
 
     await smsBox.fill('MOMO 3DP K1 S 480 229 T 10000 MqGy6e');
     await expect(sheetDlg.locator('select').first()).toHaveValue('max3dpro');
+
+    // Paste 5 real MoMo Lotto 5/35 batch SMS messages (including pure-letter token MsJxPK + 14:02 timestamp = 30 tickets)
+    await smsBox.fill(
+      [
+        'MOMO 535 K1 S 05 08 23 24 29-01 S 02 03 27 31 34-12 S 07 12 20 25 33-02 S 10 11 13 16 26-01 S 06 14 18 22 28-12 S 09 15 17 30 32-02 M27t7C\n14:02',
+        'MOMO 535 K1 S 01 04 19 21 35-01 S 06 08 16 20 27-12 S 02 11 12 14 17-02 S 07 13 19 28 30-01 S 01 15 22 24 26-12 S 03 04 18 23 32-02 MsJxPK\n14:02',
+        'MOMO 535 K1 S 05 09 25 34 35-01 S 10 21 30 31 33-12 S 01 03 08 12 28-01 S 02 13 15 23 25-02 S 04 07 10 22 34-12 S 05 06 26 32 33-01 MPx8UO\n14:02',
+        'MOMO 535 K1 S 16 17 18 31 35-02 S 09 14 19 20 29-12 S 11 21 24 27 30-01 S 04 08 13 17 33-02 S 02 05 16 19 22-01 S 07 14 24 31 32-12 M13YpB\n14:02',
+        'MOMO 535 K1 S 03 20 26 30 35-02 S 01 11 18 25 29-01 S 09 10 23 27 28-12 S 06 12 15 21 34-02 S 08 22 25 30 31-01 S 01 02 10 20 32-12 M70mja\n14:02',
+      ].join('\n'),
+    );
+    await expect(sheetDlg.locator('select').first()).toHaveValue('lotto535');
+    await expect(sheetDlg).toContainText('Đã nhận diện 30 dãy số từ SMS');
 
     // Switch to Lotto 5/35 inside TicketSheet at 10:00 AM to audit NumberGrid .ball-chip + pre-13:00 warning
     await smsBox.fill('');

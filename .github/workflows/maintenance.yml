@@ -28,10 +28,16 @@ jobs:
       - name: Watchdog
         if: github.event.schedule != '53 1 * * 1'
         run: python crawler/maintain.py watchdog
+      - name: Reconcile Max 3D family settlements
+        if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
+        run: python crawler/maintain.py resettle-max3d
       - uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         with:
           node-version: '24'
+      - name: Audit Vietnamese player crowding model
+        if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/crowd_audit.ts --dry-run
       - name: Backtest (Phương pháp, 2 years by strategy)
         if: github.event.schedule == '53 1 * * 1' || github.event_name == 'workflow_dispatch'
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/backtest.ts

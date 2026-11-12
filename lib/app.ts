@@ -4,6 +4,7 @@ import type { BtDraw } from './backtest.ts';
 import {
   type BingoBet,
   type CandidatePick,
+  type CrowdWeights,
   derivePick,
   derivePickCandidates,
   type GameCode,
@@ -189,7 +190,8 @@ export type Signal = Record<
     specials?: { special: number; ratio: number; n?: number }[];
   } | null;
   lotto535Specials?: { special: number; ratio: number }[] | null;
-}; // least-picked Lotto 5/35 special numbers, used on split-draw and multi-pick suggestions
+  crowdWeights?: Partial<CrowdWeights> | null;
+}; // least-picked Lotto 5/35 special numbers & empirically calibrated anti-crowding multipliers
 
 async function q<T>(
   p: PromiseLike<{ data: T | null; error: { message: string } | null }>,
@@ -629,6 +631,7 @@ export function pickFor(
       special: sp?.special ?? null,
       specials: sp?.specials ?? null,
       splitCount,
+      crowdWeights: signal?.crowdWeights ?? null,
     }),
   };
 }
@@ -653,6 +656,7 @@ export function candidatesFor(
     specials,
     splitSpecials: sp?.specials ?? null,
     splitCount,
+    crowdWeights: signal?.crowdWeights ?? null,
   });
 }
 
@@ -2187,7 +2191,7 @@ export function buildSms9969Body(
     return `645 K1 S ${pick.nums.map(pad).join(' ')}`;
   }
   if (game === 'lotto535' && 'nums' in pick) {
-    return `535 K1 S ${pick.nums.map(pad).join(' ')}${pick.special != null ? ` ${pad(pick.special)}` : ''}`;
+    return `535 K1 S ${pick.nums.map(pad).join(' ')}${pick.special != null ? `-${pad(pick.special)}` : ''}`;
   }
   if (game === 'max3d' && 'num' in pick) {
     return `3D K1 S ${pick.num} T ${amount}`;
@@ -2309,15 +2313,18 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
       ' ',
     )
     .replace(/\bk\d{1,6}\b/gi, ' ')
-    .replace(/\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/g, ' ')
+    .replace(/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g, ' ')
+    .replace(/\bng[àa]y\s+\d{1,2}[/-]\d{1,2}\b/giu, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
     .replace(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)\d{3,6}\b/gi, ' ')
     .replace(/\bT\s*\d{5,7}(?:\s+[A-Za-z0-9]{4,16})?\b/gi, ' ')
     .replace(
       /\b\d{1,3}(?:[.,]\d{3})+\s*(?:vnđ|vnd|đ|d)?(?![\p{L}\p{N}])|\b\d{4,7}\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
       ' ',
     )
+    .replace(/\bM[A-Za-z0-9]{5}\b/g, ' ')
     .replace(
-      /(?<![\p{L}\p{N}])(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{5,16}(?![\p{L}\p{N}])/gu,
+      /(?<![\p{L}\p{N}])(?!d0?[1-6]\b)(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,16}(?![\p{L}\p{N}])/giu,
       ' ',
     );
   const singleCleaned = parsePick(g, cleaned);
@@ -2806,7 +2813,7 @@ export function slotTimingNotice(
   }
   if (slot.date === active.date) {
     if (now < active.closeAt) {
-      return 'Trước 12:30, ứng dụng Vietlott SMS / MoMo mặc định mở bán kỳ 13:00 trưa nay (tin nhắn 9969 K1 cũng đặt vào kỳ 13:00). Nếu mua cho kỳ 21:00, hãy kiểm tra chọn đúng giờ quay 21:00 hoặc đợi sau 13:05.';
+      return 'Trước 12:30, ứng dụng Vietlott SMS / MoMo mặc định mở bán kỳ 13:00 trưa nay. Nếu mua cho kỳ 21:00, hãy kiểm tra chọn đúng giờ quay 21:00 hoặc đợi sau 13:05.';
     }
     return 'Kỳ 13:00 trưa nay vừa đóng sổ và đang chờ quay thưởng — hãy đợi sau 13:05 để hệ thống mở bán kỳ 21:00 tối nay.';
   }
@@ -2815,7 +2822,7 @@ export function slotTimingNotice(
       ? 'hôm nay'
       : `ngày ${active.date.split('-').reverse().slice(0, 2).join('/')}`;
   const targetDay = slot.date.split('-').reverse().slice(0, 2).join('/');
-  return `Hiện tại ứng dụng mặc định mở bán kỳ ${fmtTime(active.drawAt)} ${activeDay} (tin nhắn 9969 K1 sẽ đặt vào kỳ đó) — nếu mua trước cho kỳ ${fmtTime(slot.drawAt)} ngày ${targetDay}, hãy chọn đúng kỳ quay trên vé.`;
+  return `Hiện tại ứng dụng mặc định mở bán kỳ ${fmtTime(active.drawAt)} ${activeDay} — nếu mua trước cho kỳ ${fmtTime(slot.drawAt)} ngày ${targetDay}, hãy chọn đúng kỳ quay trên vé.`;
 }
 
 export function howToSteps({
