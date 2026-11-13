@@ -452,12 +452,18 @@ test.describe('Adversarial Stress: Full Phone axe-core WCAG Audits', () => {
     await sheetDlg.locator('select').first().selectOption('lotto535');
     await expect(sheetDlg.locator('.number-grid')).toBeVisible();
 
-    const results = await new AxeBuilder({ page })
+    const topResults = await new AxeBuilder({ page })
       .include('dialog[open]')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
+    expect(topResults.violations).toEqual([]);
 
-    expect(results.violations).toEqual([]);
+    await sheetDlg.locator('.number-grid__sec').scrollIntoViewIfNeeded();
+    const scrolledResults = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(scrolledResults.violations).toEqual([]);
   });
 
   test('Axe audit on Open Auth Modal', async ({ page }) => {

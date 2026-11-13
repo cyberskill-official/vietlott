@@ -2792,7 +2792,11 @@ function SplitCard({
                       );
                     }
                   }}
-                  aria-label={`Sao chép cụm lần đặt ${i + 1}`}
+                  aria-label={
+                    copiedGroup === i
+                      ? `Đã chép cụm lần đặt ${i + 1}`
+                      : `Sao chép cụm lần đặt ${i + 1}`
+                  }
                 >
                   <Icon name={copiedGroup === i ? 'check' : 'copy'} />
                   <span>{copiedGroup === i ? 'Đã chép' : 'Chép cụm'}</span>

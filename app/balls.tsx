@@ -643,11 +643,11 @@ export function NumberGrid({
                   key={`sp-${n}`}
                   className={`ball-chip special${isSel ? ' is-selected' : ''}`}
                   aria-pressed={isSel}
-                  aria-label={`Số đặc biệt ${pad(n)}`}
                   disabled={!isSel && !canSelect}
                   onClick={() => handleToggle(n, true)}
                 >
-                  <small>ĐB</small>
+                  <span className="visually-hidden">Số đặc biệt </span>
+                  <small aria-hidden="true">ĐB</small>
                   {pad(n)}
                 </button>
               );
