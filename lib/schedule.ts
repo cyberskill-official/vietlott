@@ -292,8 +292,52 @@ export function bingoSlotById(id: number): Slot {
     estimated: true,
   };
 }
-/** Next open Bingo18 draw on the VN date of nowMs, or null once the day's 159th draw (21:54, closes 21:53) has closed. */
-export function bingoSlotAt(nowMs: number): Slot | null {
+/** Reverse lookup of a scheduled non-Bingo slot from its official draw id relative to `last`. */
+export function slotFromDrawId(
+  game: NonBingo,
+  targetId: number,
+  last: { id: number; date: string } | null,
+): Slot | null {
+  if (!last || !Number.isInteger(targetId) || targetId <= 0) return null;
+  const delta = targetId - last.id;
+  if (Math.abs(delta) > 400) return null;
+  const g = dataGameOf(game) as NonBingo;
+  const lastTi = slotIndexOfDraw(g, last.id);
+  if (delta === 0) {
+    const s = slotOf(game, last.date, lastTi);
+    s.expectedId = targetId;
+    return s;
+  }
+  const lastAt = slotOf(g, last.date, lastTi).drawAt;
+  if (delta > 0) {
+    const future = slotsBetween(
+      g,
+      last.date,
+      addDays(last.date, delta * 4 + 7),
+    ).filter((s) => s.drawAt > lastAt);
+    const hit = future[delta - 1];
+    if (!hit) return null;
+    const s = slotOf(game, hit.date, hit.ti);
+    s.expectedId = targetId;
+    return s;
+  }
+  const past = slotsBetween(
+    g,
+    addDays(last.date, delta * 4 - 7),
+    last.date,
+  ).filter((s) => s.drawAt < lastAt);
+  const hit = past[past.length + delta];
+  if (!hit) return null;
+  const s = slotOf(game, hit.date, hit.ti);
+  s.expectedId = targetId;
+  return s;
+}
+
+/** Safety lead before Bingo18 1-minute sale cutoff so users opening MoMo/Vietlott SMS do not cross into the next 6-minute draw. */
+export const BINGO_SAFE_LEAD_MS = 90_000;
+
+/** Next open Bingo18 draw on the VN date of nowMs (with optional safety lead `minLeadMs` before `closeAt`), or null once the day's 159th draw has closed. */
+export function bingoSlotAt(nowMs: number, minLeadMs = 0): Slot | null {
   const date = vnDate(nowMs);
   const p = vnParts(nowMs);
   const nowMin = p.h * 60 + p.mi + (p.s > 0 || nowMs % 1000 !== 0 ? 1 : 0);
@@ -304,7 +348,7 @@ export function bingoSlotAt(nowMs: number): Slot | null {
   ) {
     const drawAt = bingoTime(date, k);
     const closeAt = drawAt - B.cutoffMin * 60_000;
-    if (closeAt > nowMs) {
+    if (closeAt - minLeadMs > nowMs) {
       const expectedId = bingoFirstId(date) + k - 1;
       return {
         game: 'bingo18',

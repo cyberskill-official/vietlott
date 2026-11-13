@@ -37,6 +37,7 @@ import {
 import { afterTax, type Prize, settle } from './prizes.ts';
 import {
   addDays,
+  BINGO_SAFE_LEAD_MS,
   bingoSlotAt,
   bingoSlotById,
   dataGameOf,
@@ -48,6 +49,7 @@ import {
   pad,
   type Slot,
   setBingoRefs,
+  slotFromDrawId,
   slotIndexOfDraw,
   slotOf,
   slotsBetween,
@@ -56,6 +58,7 @@ import {
 } from './schedule.ts';
 
 export {
+  BINGO_SAFE_LEAD_MS,
   type BingoBet,
   type CandidatePick,
   derivePickCandidates,
@@ -70,6 +73,7 @@ export {
   type Mega645Jackpot,
   type PlanMode,
   type Power655Jackpot,
+  slotFromDrawId,
   type TelemetryStatus,
   telemetryAgeHours,
 };
@@ -778,7 +782,7 @@ export function todayRows(ctx: Ctx, now: number) {
         continue;
       }
       if (plannedToday) {
-        const live = bingoSlotAt(now);
+        const live = bingoSlotAt(now, BINGO_SAFE_LEAD_MS) ?? bingoSlotAt(now);
         if (live) {
           const fp = vnParts(live.drawAt);
           rows.push(
@@ -799,6 +803,144 @@ export function todayRows(ctx: Ctx, now: number) {
       rows.push(rowOf(ctx, g, slot, jk, undefined, ps)); // a split draw has several
   }
   return rows.sort((a, b) => a.slot.closeAt - b.slot.closeAt);
+}
+
+/** Resolved draw id for a UI row: prefers the recorded ticket's draw_id, falling back to the slot's expectedId. */
+export const slotDrawId = (r: {
+  slot: Slot;
+  ticket?: Ticket | null;
+}): number | null => r.ticket?.draw_id ?? r.slot.expectedId ?? null;
+
+export type SplitSettlementSummary = {
+  total: number;
+  bought: number;
+  drawId: number | null;
+  wonCount: number;
+  totalGot: number;
+  unknownWinCount: number;
+  stage: 'won' | 'lost' | 'conflict' | 'checking' | 'waiting';
+  text: string;
+  firstWin: { ticket: Ticket; label: string | null; got: number } | null;
+};
+
+/** Aggregates settlement outcomes across all tickets in a Lotto 5/35 Split Draw (`splitRows`) for the Hôm nay summary row. */
+export function summarizeSplitSettlements(
+  rows: Row[],
+  settlements: Ctx['settlements'],
+  now: number,
+): SplitSettlementSummary {
+  const total = rows.length;
+  const boughtRows = rows.filter((r) => r.ticket);
+  const bought = boughtRows.length;
+  const drawId =
+    boughtRows.find((r) => r.ticket?.draw_id != null)?.ticket?.draw_id ??
+    rows[0]?.slot.expectedId ??
+    null;
+  let wonCount = 0;
+  let totalGot = 0;
+  let unknownWinCount = 0;
+  let settledCount = 0;
+  let conflictCount = 0;
+  let checkingCount = 0;
+  let firstWin: SplitSettlementSummary['firstWin'] = null;
+
+  for (const r of boughtRows) {
+    const t = r.ticket!;
+    const s = settlements[t.id];
+    const res = resultOf(
+      s?.status ?? (r.slot.drawAt > now ? 'open' : 'unverified'),
+      s?.prize_label ?? null,
+    );
+    const got =
+      s && hasResult(s.status)
+        ? s.prize_rule == null
+          ? (t.actual_won ?? 0)
+          : (t.actual_won ?? s.prize_after_tax ?? 0)
+        : 0;
+    if (res.stage === 'won') {
+      wonCount++;
+      totalGot += got;
+      if (s?.prize_rule == null && t.actual_won == null) unknownWinCount++;
+      settledCount++;
+      if (!firstWin) {
+        firstWin = { ticket: t, label: s?.prize_label ?? res.text, got };
+      }
+    } else if (res.stage === 'lost') {
+      settledCount++;
+    } else if (res.stage === 'conflict') {
+      conflictCount++;
+    } else if (res.stage === 'checking') {
+      checkingCount++;
+    }
+  }
+
+  if (wonCount > 0) {
+    const text =
+      wonCount === 1 && firstWin?.label
+        ? `Trúng 1/${bought} vé · ${firstWin.label}`
+        : `Trúng ${wonCount}/${bought} vé`;
+    return {
+      total,
+      bought,
+      drawId,
+      wonCount,
+      totalGot,
+      unknownWinCount,
+      stage: 'won',
+      text,
+      firstWin,
+    };
+  }
+  if (conflictCount > 0) {
+    return {
+      total,
+      bought,
+      drawId,
+      wonCount: 0,
+      totalGot: 0,
+      unknownWinCount: 0,
+      stage: 'conflict',
+      text: 'Đang kiểm tra lại kết quả',
+      firstWin: null,
+    };
+  }
+  if (bought > 0 && settledCount === bought) {
+    return {
+      total,
+      bought,
+      drawId,
+      wonCount: 0,
+      totalGot: 0,
+      unknownWinCount: 0,
+      stage: 'lost',
+      text: 'Không trúng',
+      firstWin: null,
+    };
+  }
+  if (bought > 0 && (checkingCount > 0 || settledCount > 0)) {
+    return {
+      total,
+      bought,
+      drawId,
+      wonCount: 0,
+      totalGot: 0,
+      unknownWinCount: 0,
+      stage: 'checking',
+      text: 'Đang chờ kết quả',
+      firstWin: null,
+    };
+  }
+  return {
+    total,
+    bought,
+    drawId,
+    wonCount: 0,
+    totalGot: 0,
+    unknownWinCount: 0,
+    stage: 'waiting',
+    text: 'Chờ quay',
+    firstWin: null,
+  };
 }
 
 /** Every planned ticket of a month (released ones included, marked slot.released) plus tickets bought outside the plan,
@@ -827,7 +969,17 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
         jAt = jk(closeAt) ?? jk(drawAt),
         split =
           (t.game === 'lotto535' && t.draw_key.includes('T21#')) ||
-          isSplitDraw(t.game, t.draw_date, t.draw_ti, closeAt, jAt);
+          isSplitDraw(t.game, t.draw_date, t.draw_ti, closeAt, jAt),
+        fallbackId =
+          t.draw_id ??
+          (t.game !== 'bingo18'
+            ? expectedIdForSlot(
+                t.game,
+                t.draw_date,
+                t.draw_ti,
+                lastOf(ctx, t.game),
+              )
+            : null);
       rows.push({
         game: t.game,
         slot: {
@@ -837,7 +989,7 @@ export function monthRows(ctx: Ctx, y: number, m: number): Row[] {
           drawAt,
           closeAt,
           key: t.draw_key,
-          expectedId: t.draw_id,
+          expectedId: fallbackId,
           ...(split ? { split: true } : {}),
         },
         pick: t.pick,
@@ -2790,6 +2942,23 @@ export function canSendSms9969(
   return active != null && active.date === slot.date && active.ti === slot.ti;
 }
 
+/** True when `slot` is still open in the UI, yet MoMo / Vietlott SMS (`K1`) currently sells an earlier open draw (or Bingo18 is outside today's 06:00–21:53 window). */
+export function isWrongDefaultDrawWindow(
+  game: GameCode,
+  slot: Slot,
+  now: number,
+): boolean {
+  if (now >= slot.closeAt) return false;
+  const today = vnDate(now);
+  if (game === 'bingo18') {
+    return slot.date > today || now < msFromVN(slot.date, 6, 0);
+  }
+  const active = activeOpenSlot(game, now);
+  return Boolean(
+    active && (active.date !== slot.date || active.ti !== slot.ti),
+  );
+}
+
 /** Concise guardrail notice when `slot` is open in the UI while Vietlott SMS / MoMo defaults to an earlier open draw or has not opened Bingo18 yet. */
 export function slotTimingNotice(
   game: GameCode,
@@ -2805,24 +2974,121 @@ export function slotTimingNotice(
     if (now < msFromVN(slot.date, 6, 0)) {
       return 'Bingo18 mở bán từ 06:00 đến 21:53 hàng ngày — vui lòng đặt vé từ 06:00 sáng.';
     }
+    const liveNow = bingoSlotAt(now);
+    if (
+      liveNow &&
+      slot.expectedId != null &&
+      liveNow.expectedId != null &&
+      liveNow.expectedId < slot.expectedId
+    ) {
+      return `Kỳ ${fmtId('bingo18', liveNow.expectedId)} sắp đóng sổ (<90 giây) nên hệ thống dời gợi ý sang kỳ ${fmtId('bingo18', slot.expectedId)} (${fmtTime(slot.drawAt)}) — hãy kiểm tra đúng mã kỳ trên vé trước khi xác nhận.`;
+    }
     return null;
   }
   const active = activeOpenSlot(game, now);
   if (!active || (active.date === slot.date && active.ti === slot.ti)) {
     return null;
   }
+  const targetIdText =
+    slot.expectedId != null ? ` (${fmtId(game, slot.expectedId)})` : '';
   if (slot.date === active.date) {
     if (now < active.closeAt) {
-      return 'Trước 12:30, ứng dụng Vietlott SMS / MoMo mặc định mở bán kỳ 13:00 trưa nay. Nếu mua cho kỳ 21:00, hãy kiểm tra chọn đúng giờ quay 21:00 hoặc đợi sau 13:05.';
+      return `Trước 12:30, ứng dụng Vietlott SMS / MoMo mặc định mở bán kỳ 13:00 trưa nay. Nút mua nhanh đang tạm khóa để tránh mua nhầm — hãy đợi sau 13:05 để mở bán kỳ 21:00${targetIdText}.`;
     }
-    return 'Kỳ 13:00 trưa nay vừa đóng sổ và đang chờ quay thưởng — hãy đợi sau 13:05 để hệ thống mở bán kỳ 21:00 tối nay.';
+    return `Kỳ 13:00 trưa nay vừa đóng sổ và đang chờ quay thưởng — hãy đợi sau 13:05 để hệ thống mở bán kỳ 21:00 tối nay${targetIdText}.`;
   }
   const activeDay =
     active.date === today
       ? 'hôm nay'
       : `ngày ${active.date.split('-').reverse().slice(0, 2).join('/')}`;
   const targetDay = slot.date.split('-').reverse().slice(0, 2).join('/');
-  return `Hiện tại ứng dụng mặc định mở bán kỳ ${fmtTime(active.drawAt)} ${activeDay} — nếu mua trước cho kỳ ${fmtTime(slot.drawAt)} ngày ${targetDay}, hãy chọn đúng kỳ quay trên vé.`;
+  return `Hiện tại ứng dụng mặc định mở bán kỳ ${fmtTime(active.drawAt)} ${activeDay} — nút mua nhanh đang tạm khóa để tránh mua nhầm sang kỳ hiện tại (kỳ đang xem: ${fmtTime(slot.drawAt)} ngày ${targetDay}${targetIdText}).`;
+}
+
+export type SmsSlotMismatch = {
+  game: GameCode;
+  slot: Slot;
+  label: string;
+};
+
+/** Detects when a pasted Vietlott/MoMo SMS belongs to a different game or draw slot than the currently open slot/ticket modal. */
+export function detectSmsSlotMismatch(
+  raw: string,
+  currentGame: GameCode,
+  currentSlot: Slot | null,
+  lastDraws: Ctx['last'],
+): SmsSlotMismatch | null {
+  if (!raw.trim() || !currentSlot) return null;
+  const smsGame = parseSmsGame(raw) ?? currentGame;
+  const smsDrawId = parseSmsDrawId(raw);
+  const smsDate = parseSmsDate(raw);
+
+  let resolved: Slot | null = null;
+  if (smsGame === 'bingo18') {
+    if (smsDrawId != null && smsDrawId > 0) {
+      resolved = bingoSlotById(smsDrawId);
+    }
+  } else {
+    const lastEntry = lastDraws[dataGameOf(smsGame) as DataGame];
+    const lastRef = lastEntry
+      ? { id: lastEntry.draw_id, date: lastEntry.draw_date }
+      : null;
+    if (smsDrawId != null && lastRef) {
+      resolved = slotFromDrawId(smsGame, smsDrawId, lastRef);
+    }
+    if (!resolved && smsDate) {
+      const wd = new Date(Date.parse(smsDate.date)).getUTCDay();
+      if (GAMES[smsGame].days.includes(wd)) {
+        const ti =
+          smsGame === 'lotto535'
+            ? (smsDate.ti ??
+              (smsDrawId != null
+                ? slotIndexOfDraw('lotto535', smsDrawId)
+                : smsGame === currentGame
+                  ? currentSlot.ti
+                  : 1))
+            : 0;
+        resolved = slotOf(smsGame, smsDate.date, ti);
+        resolved.expectedId =
+          smsDrawId ?? expectedIdForSlot(smsGame, smsDate.date, ti, lastRef);
+      }
+    }
+  }
+
+  if (!resolved) {
+    if (smsGame !== currentGame && smsGame !== 'bingo18') {
+      const wd = new Date(Date.parse(currentSlot.date)).getUTCDay();
+      if (GAMES[smsGame].days.includes(wd)) {
+        const lastEntry = lastDraws[dataGameOf(smsGame) as DataGame];
+        const lastRef = lastEntry
+          ? { id: lastEntry.draw_id, date: lastEntry.draw_date }
+          : null;
+        const s = slotOf(smsGame, currentSlot.date, 0);
+        s.expectedId = expectedIdForSlot(smsGame, currentSlot.date, 0, lastRef);
+        resolved = s;
+      }
+    }
+    if (!resolved) return null;
+  }
+
+  const sameGame = smsGame === currentGame;
+  const sameSlot =
+    smsGame === 'bingo18'
+      ? resolved.expectedId === currentSlot.expectedId
+      : resolved.date === currentSlot.date && resolved.ti === currentSlot.ti;
+
+  if (sameGame && sameSlot) return null;
+
+  const idPart =
+    resolved.expectedId != null
+      ? `kỳ ${fmtId(smsGame, resolved.expectedId)} · `
+      : '';
+  const datePart = resolved.date.split('-').reverse().slice(0, 2).join('/');
+  return {
+    game: smsGame,
+    slot: resolved,
+    label: `${GAMES[smsGame].name} ${idPart}${fmtTime(resolved.drawAt)} ngày ${datePart}`,
+  };
 }
 
 export function howToSteps({
@@ -2835,6 +3101,11 @@ export function howToSteps({
   pick: Pick;
 }): HowToStep[] {
   const nums = 'nums' in pick ? pick.nums.map(pad).join(' ') : '';
+  const idLabel =
+    slot.expectedId != null ? `kỳ ${fmtId(game, slot.expectedId)}` : null;
+  const drawTag = idLabel
+    ? `${idLabel}, quay ${fmtTime(slot.drawAt)}`
+    : `quay ${fmtTime(slot.drawAt)}`;
   const bingoStep =
     'bet' in pick
       ? pick.bet.type === 'one'
@@ -2848,19 +3119,19 @@ export function howToSteps({
           `Chỉ mua khi ứng dụng đang bán kỳ ${fmtId(game, slot.expectedId)} (mỗi kỳ 6 phút).`,
         ]
       : 'num' in pick
-        ? [`Chọn Max 3D → nhập bộ số ${pick.num}.`]
+        ? [`Chọn Max 3D (${drawTag}) → nhập bộ số ${pick.num}.`]
         : 'a' in pick
           ? [
-              `Chọn ${GAMES[game].name} → nhập hai bộ số ${pick.a} và ${pick.b}.`,
+              `Chọn ${GAMES[game].name} (${drawTag}) → nhập hai bộ số ${pick.a} và ${pick.b}.`,
             ]
           : pick.special != null
             ? [
                 `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
                 slot.ti === 1
-                  ? `Chọn đúng kỳ quay 21:00 (trước 13:00 ứng dụng mặc định bán kỳ 13:00${slot.split ? '; kỳ Chia giải chỉ nên đặt sau 13:05 khi kỳ 13:00 không ai trúng Độc đắc' : ''}).`
-                  : `Chọn kỳ quay ${fmtTime(slot.drawAt)}.`,
+                  ? `Chọn đúng ${idLabel ? `${idLabel}, ` : ''}giờ quay 21:00 (trước 13:00 ứng dụng mặc định bán kỳ 13:00${slot.split ? '; kỳ Chia giải chỉ nên đặt sau 13:05 khi kỳ 13:00 không ai trúng Độc đắc' : ''}).`
+                  : `Chọn đúng ${idLabel ? `${idLabel}, ` : ''}giờ quay ${fmtTime(slot.drawAt)}.`,
               ]
-            : [`Chọn ${GAMES[game].name} → chọn 6 số ${nums}.`];
+            : [`Chọn ${GAMES[game].name} (${drawTag}) → chọn 6 số ${nums}.`];
 
   return [
     {

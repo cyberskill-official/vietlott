@@ -3782,3 +3782,258 @@ test('Empirical crowdScore calibration: exact default parity, custom CrowdWeight
     else process.env.SUPABASE_SERVICE_KEY = prevSvc;
   }
 });
+
+test('summarizeSplitSettlements: aggregates Lotto 5/35 split draw wins, losses, and pending states accurately', async () => {
+  const { summarizeSplitSettlements } = await import('./app.ts');
+  const { slotOf } = await import('./schedule.ts');
+  const baseSlot = {
+    ...slotOf('lotto535', '2026-11-12', 1),
+    expectedId: 1004,
+    split: true,
+  };
+  const makeSplitRows = (boughtCount: number) =>
+    Array.from({ length: 30 }, (_, i) => {
+      const key = `2026-11-12_1_s${i}`;
+      const id = `lotto535_${key}_u1`;
+      return {
+        game: 'lotto535' as const,
+        slot: { ...baseSlot, key, splitIndex: i },
+        pick: { nums: [2, 8, 12, 19, 31], special: (i % 12) + 1 },
+        method: 'Chia giải',
+        rtp: 1.02,
+        ticket:
+          i < boughtCount
+            ? {
+                id,
+                game: 'lotto535' as const,
+                draw_key: key,
+                draw_date: '2026-11-12',
+                draw_ti: 1,
+                draw_id: 1004,
+                draw_at: new Date(baseSlot.drawAt).toISOString(),
+                pick: { nums: [2, 8, 12, 19, 31], special: (i % 12) + 1 },
+                method: 'Chia giải',
+                stake: 10_000,
+                fee: 0,
+                confirmed_at: new Date(
+                  msFromVN('2026-11-12', 19, 30),
+                ).toISOString(),
+                actual_won: null,
+              }
+            : undefined,
+      };
+    });
+
+  const rows30 = makeSplitRows(30);
+  const nowAfterDraw = msFromVN('2026-11-12', 23, 59);
+
+  // 1. Exact user scenario: 30 split tickets bought, 1 ticket won Giải Năm (+30.000 đ), 29 lost
+  const settlementsOneWin: Record<string, any> = {};
+  for (let i = 0; i < 30; i++) {
+    const tid = rows30[i].ticket!.id;
+    settlementsOneWin[tid] =
+      i === 4
+        ? {
+            ticket_id: tid,
+            status: 'settled',
+            prize_label: 'Giải Năm',
+            prize_rule: 30_000,
+            prize_after_tax: 30_000,
+          }
+        : {
+            ticket_id: tid,
+            status: 'settled',
+            prize_label: 'Không trúng',
+            prize_rule: 0,
+            prize_after_tax: 0,
+          };
+  }
+  const winSummary = summarizeSplitSettlements(
+    rows30 as any,
+    settlementsOneWin,
+    nowAfterDraw,
+  );
+  assert.equal(winSummary.total, 30);
+  assert.equal(winSummary.bought, 30);
+  assert.equal(winSummary.stage, 'won');
+  assert.equal(winSummary.wonCount, 1);
+  assert.equal(winSummary.totalGot, 30_000);
+  assert.equal(winSummary.text, 'Trúng 1/30 vé · Giải Năm');
+
+  // 2. All 30 bought and lost
+  const settlementsAllLost: Record<string, any> = {};
+  for (let i = 0; i < 30; i++) {
+    const tid = rows30[i].ticket!.id;
+    settlementsAllLost[tid] = {
+      ticket_id: tid,
+      status: 'settled',
+      prize_label: 'Không trúng',
+      prize_rule: 0,
+      prize_after_tax: 0,
+    };
+  }
+  const lostSummary = summarizeSplitSettlements(
+    rows30 as any,
+    settlementsAllLost,
+    nowAfterDraw,
+  );
+  assert.equal(lostSummary.stage, 'lost');
+  assert.equal(lostSummary.wonCount, 0);
+  assert.equal(lostSummary.totalGot, 0);
+  assert.equal(lostSummary.text, 'Không trúng');
+
+  // 3. Draw completed, waiting for crawler sync
+  const pendingSummary = summarizeSplitSettlements(
+    rows30 as any,
+    {},
+    nowAfterDraw,
+  );
+  assert.equal(pendingSummary.stage, 'checking');
+  assert.equal(pendingSummary.text, 'Đang chờ kết quả');
+
+  // 4. Before draw time
+  const waitingSummary = summarizeSplitSettlements(
+    rows30 as any,
+    {},
+    msFromVN('2026-11-12', 20, 0),
+  );
+  assert.equal(waitingSummary.stage, 'waiting');
+});
+
+test('Draw guardrails: Bingo18 <90s roll-forward, wrong-default-draw lock, universal draw IDs, and SMS mismatch switch', async () => {
+  const {
+    BINGO_SAFE_LEAD_MS,
+    detectSmsSlotMismatch,
+    howToSteps,
+    isWrongDefaultDrawWindow,
+    slotDrawId,
+    slotFromDrawId,
+    slotTimingNotice,
+    todayRows,
+  } = await import('./app.ts');
+  const { bingoSlotAt, slotOf } = await import('./schedule.ts');
+
+  // 1. Bingo18 <90s roll-forward: at 10:04:00 on 2026-11-12, #195779 closes at 10:05:00 (60s < 90s) -> rolls to #195780 (10:12:00)
+  const nearCutoff = msFromVN('2026-11-12', 10, 4);
+  assert.equal(bingoSlotAt(nearCutoff)?.expectedId, 195779);
+  assert.equal(bingoSlotAt(nearCutoff, BINGO_SAFE_LEAD_MS)?.expectedId, 195780);
+
+  const planCtx = { ...base, tickets: [] } as any;
+  const nearRows = todayRows(planCtx, nearCutoff);
+  const bingoNear = nearRows.find((r) => r.game === 'bingo18');
+  assert.ok(bingoNear);
+  assert.equal(bingoNear.slot.expectedId, 195780);
+  const rollNotice = slotTimingNotice('bingo18', bingoNear.slot, nearCutoff);
+  assert.ok(rollNotice?.includes('#195779'));
+  assert.ok(rollNotice?.includes('#195780'));
+
+  // Final Bingo18 draw of day (21:52:00 -> #195897 closes at 21:53:00): falls back cleanly to #195897
+  const finalCutoff = msFromVN('2026-11-12', 21, 52);
+  assert.equal(bingoSlotAt(finalCutoff, BINGO_SAFE_LEAD_MS), null);
+  const finalBingo = todayRows(planCtx, finalCutoff).find(
+    (r) => r.game === 'bingo18',
+  );
+  assert.equal(finalBingo?.slot.expectedId, 195897);
+
+  // 2. Wrong-default-draw window lock (Lotto 21:00 before 13:00 draw, future-day Power before today's 18:00)
+  const lottoEvening = {
+    ...slotOf('lotto535', '2026-11-12', 1),
+    expectedId: 1004,
+  };
+  assert.equal(
+    isWrongDefaultDrawWindow(
+      'lotto535',
+      lottoEvening,
+      msFromVN('2026-11-12', 11, 0),
+    ),
+    true,
+  );
+  assert.equal(
+    isWrongDefaultDrawWindow(
+      'lotto535',
+      lottoEvening,
+      msFromVN('2026-11-12', 12, 45),
+    ),
+    true,
+  );
+  assert.equal(
+    isWrongDefaultDrawWindow(
+      'lotto535',
+      lottoEvening,
+      msFromVN('2026-11-12', 13, 5),
+    ),
+    false,
+  );
+
+  const powerSat = { ...slotOf('power655', '2026-11-14', 0), expectedId: 1424 };
+  assert.equal(
+    isWrongDefaultDrawWindow(
+      'power655',
+      powerSat,
+      msFromVN('2026-11-12', 16, 0),
+    ),
+    true,
+  );
+  assert.equal(
+    isWrongDefaultDrawWindow(
+      'power655',
+      powerSat,
+      msFromVN('2026-11-12', 18, 5),
+    ),
+    false,
+  );
+
+  // 3. slotFromDrawId & detectSmsSlotMismatch
+  const lottoMiddayResolved = slotFromDrawId('lotto535', 1003, {
+    id: 1002,
+    date: '2026-11-11',
+  });
+  assert.ok(lottoMiddayResolved);
+  assert.equal(lottoMiddayResolved.date, '2026-11-12');
+  assert.equal(lottoMiddayResolved.ti, 0);
+  assert.equal(lottoMiddayResolved.expectedId, 1003);
+
+  const lastDraws = {
+    ...base.last,
+    lotto535: { draw_id: 1002, draw_date: '2026-11-11' },
+  };
+  const mismatchLotto = detectSmsSlotMismatch(
+    'Vietlott SMS: LOTTO 5/35 Ky #01003 Ngay 12/11/2026 13:00 A: 02 08 12 19 31 + 05',
+    'lotto535',
+    lottoEvening,
+    lastDraws,
+  );
+  assert.ok(mismatchLotto);
+  assert.equal(mismatchLotto.game, 'lotto535');
+  assert.equal(mismatchLotto.slot.ti, 0);
+  assert.equal(mismatchLotto.slot.expectedId, 1003);
+  assert.ok(mismatchLotto.label.includes('#01003'));
+  assert.ok(mismatchLotto.label.includes('13:00'));
+
+  const matchingLotto = detectSmsSlotMismatch(
+    'Vietlott SMS: LOTTO 5/35 Ky #01004 Ngay 12/11/2026 21:00 A: 02 08 12 19 31 + 05',
+    'lotto535',
+    lottoEvening,
+    lastDraws,
+  );
+  assert.equal(matchingLotto, null);
+
+  const mismatchBingo = detectSmsSlotMismatch(
+    'Vietlott SMS: BINGO18 Ky #195780 Ngay 11/11/2026 A: Lon',
+    'bingo18',
+    bingoSlotAt(msFromVN('2026-11-11', 10, 0)),
+    lastDraws,
+  );
+  assert.ok(mismatchBingo);
+  assert.equal(mismatchBingo.slot.expectedId, 195780);
+
+  // 4. Universal draw ID in slotDrawId and howToSteps
+  assert.equal(slotDrawId({ slot: powerSat }), 1424);
+  const stepsPowerWithId = howToSteps({
+    game: 'power655',
+    slot: powerSat,
+    pick: { nums: [1, 2, 3, 4, 5, 6] },
+  });
+  assert.equal(stepsPowerWithId.length, 4);
+  assert.ok(stepsPowerWithId[1].text.includes('#01424'));
+});

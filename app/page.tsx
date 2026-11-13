@@ -23,6 +23,7 @@ import {
   hasResult,
   howToSteps,
   isPaused,
+  isWrongDefaultDrawWindow,
   jackpotsAt,
   jackpotText,
   lastPaidByMomo,
@@ -35,9 +36,11 @@ import {
   remainingBudget,
   resultOf,
   type SlotState,
+  slotDrawId,
   slotState,
   slotTimingNotice,
   spoken,
+  summarizeSplitSettlements,
   supabase,
   type Ticket,
   ticketsForSlot,
@@ -53,7 +56,7 @@ import {
   focusElement,
   resolveFocusTarget,
 } from '@/lib/focus';
-import type { GameCode } from '@/lib/picks';
+import type { GameCode, Pick } from '@/lib/picks';
 import {
   breakEven,
   gameJackpotEntry,
@@ -64,7 +67,16 @@ import {
   suggestPlan,
 } from '@/lib/planner';
 import { afterTax } from '@/lib/prizes';
-import { addDays, GAMES, msFromVN, pad, vnDate, vnParts } from '@/lib/schedule';
+import {
+  addDays,
+  bingoSlotById,
+  GAMES,
+  msFromVN,
+  pad,
+  type Slot,
+  vnDate,
+  vnParts,
+} from '@/lib/schedule';
 import { Balls } from './balls';
 import { Clock } from './clock';
 import { Upcoming, upcoming } from './community';
@@ -81,6 +93,10 @@ type PendingHandoff = {
   pickLabel: string;
   appName: string;
   at: number;
+  expectedId?: number | null;
+  drawAt?: number;
+  pick?: Pick;
+  method?: string;
 };
 const HANDOFF_STORAGE_KEY = 'vf-pending-handoff';
 
@@ -297,6 +313,7 @@ function QuickBuyBar({
   ctx,
   row,
   baseRow,
+  now,
   act,
   busy,
   disabled = false,
@@ -318,6 +335,8 @@ function QuickBuyBar({
   onStartHandoff?: (h: PendingHandoff) => void;
 }) {
   const { game, slot, pick, method } = row;
+  const wrongDraw = now != null && isWrongDefaultDrawWindow(game, slot, now);
+  const quickDisabled = disabled || wrongDraw;
   const momo = lastPaidByMomo(ctx);
   const stake = GAMES[game].stake;
   const paidFee = momo ? momoFee(stake) : 0;
@@ -331,7 +350,7 @@ function QuickBuyBar({
   const handoff = getAppHandoff(game, momo);
 
   function submitDefault(allowOver = false) {
-    if (disabled || (budgetExceeded && !allowOver) || !ctx.user) return;
+    if (quickDisabled || (budgetExceeded && !allowOver) || !ctx.user) return;
     const slotId = `${game}_${slot.key}`;
     if (setActiveSlot) setActiveSlot(slotId);
     const newTicket: Ticket = {
@@ -375,12 +394,12 @@ function QuickBuyBar({
         <button
           className={primary ? 'btn' : 'btn ghost'}
           type="button"
-          disabled={busy || budgetExceeded || disabled}
+          disabled={busy || budgetExceeded || quickDisabled}
           onClick={() => submitDefault(false)}
         >
           Tôi đã mua
         </button>
-        {disabled ? (
+        {quickDisabled ? (
           <button
             className="btn ghost sm app-handoff"
             type="button"
@@ -408,6 +427,10 @@ function QuickBuyBar({
                 pickLabel: pickText(pick),
                 appName: handoff.appName,
                 at: Date.now(),
+                expectedId: slot.expectedId ?? null,
+                drawAt: slot.drawAt,
+                pick,
+                method,
               });
               handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
             }}
@@ -447,7 +470,7 @@ function QuickBuyBar({
           <Icon name="alert" />
           <span>
             {budgetMsg}{' '}
-            {!disabled && (
+            {!quickDisabled && (
               <button
                 className="linkish"
                 type="button"
@@ -746,6 +769,53 @@ export default function Plan() {
             now < r.slot.closeAt,
         )
       : undefined;
+  const bingoHandoffActive =
+    pendingHandoff?.game === 'bingo18' &&
+    handoffReturned &&
+    now - pendingHandoff.at < 20 * 60_000 &&
+    !effectiveCtx.tickets.some(
+      (t) =>
+        t.game === 'bingo18' &&
+        Date.parse(t.confirmed_at) >= pendingHandoff.at - 1000,
+    );
+  const bingoOrigSlot: Slot | null =
+    bingoHandoffActive && pendingHandoff.expectedId != null
+      ? bingoSlotById(pendingHandoff.expectedId)
+      : bingoHandoffActive
+        ? (handoffRow?.slot ?? null)
+        : null;
+  const bingoNextSlot: Slot | null =
+    bingoOrigSlot?.expectedId != null
+      ? (() => {
+          const s = bingoSlotById(bingoOrigSlot.expectedId + 1);
+          return s && s.date === bingoOrigSlot.date ? s : null;
+        })()
+      : null;
+  const bingoHandoffPick = handoffRow?.pick ?? pendingHandoff?.pick;
+  const bingoHandoffMethod =
+    handoffRow?.method ?? pendingHandoff?.method ?? 'Tối ưu hoàn trả';
+
+  const confirmBingoHandoffSlot = (targetSlot: Slot) => {
+    if (!bingoHandoffPick || !effectiveCtx.user) return;
+    const momo = lastPaidByMomo(effectiveCtx);
+    const stake = GAMES.bingo18.stake;
+    const fee = momo ? momoFee(stake) : 0;
+    const slotId = `bingo18_${targetSlot.key}`;
+    clearHandoff();
+    act(slotId, async () => {
+      await buy(
+        effectiveCtx.user!.id,
+        {
+          game: 'bingo18',
+          slot: targetSlot,
+          pick: bingoHandoffPick,
+          method: bingoHandoffMethod,
+          stake,
+        },
+        () => fee,
+      );
+    });
+  };
 
   return (
     <>
@@ -777,44 +847,69 @@ export default function Plan() {
         ym={`${p.y}-${pad(p.m)}`}
       />
 
-      {handoffRow && pendingHandoff && (
+      {bingoHandoffActive &&
+      pendingHandoff &&
+      bingoOrigSlot &&
+      bingoHandoffPick ? (
         <div
           className="handoff-banner"
           role="region"
           aria-label="Xác nhận mua vé sau khi mở ứng dụng"
         >
           <span>
-            Bạn vừa mở <b>{pendingHandoff.appName}</b> cho{' '}
-            <b>{GAMES[handoffRow.game].name}</b> ({pendingHandoff.pickLabel}, đã
-            chép số) — xác nhận đã mua?
+            Bạn vừa mở <b>{pendingHandoff.appName}</b> mua <b>Bingo18</b> (
+            {pendingHandoff.pickLabel}). Vì mỗi kỳ chỉ cách nhau 6 phút, hãy
+            chọn đúng mã kỳ in trên vé:
           </span>
           <span className="handoff-banner__act">
             <button
               className="btn sm"
               type="button"
               disabled={!!busy}
+              onClick={() => confirmBingoHandoffSlot(bingoOrigSlot)}
+            >
+              Đã mua kỳ {fmtId('bingo18', bingoOrigSlot.expectedId)} (
+              {fmtTime(bingoOrigSlot.drawAt)})
+            </button>
+            {bingoNextSlot && (
+              <button
+                className="btn ghost sm"
+                type="button"
+                disabled={!!busy}
+                onClick={() => confirmBingoHandoffSlot(bingoNextSlot)}
+              >
+                Lệch sang kỳ {fmtId('bingo18', bingoNextSlot.expectedId)} (
+                {fmtTime(bingoNextSlot.drawAt)})
+              </button>
+            )}
+            <button
+              className="btn ghost sm"
+              type="button"
               onClick={() => {
-                const momo = lastPaidByMomo(effectiveCtx);
-                const stake = GAMES[handoffRow.game].stake;
-                const fee = momo ? momoFee(stake) : 0;
-                const slotId = `${handoffRow.game}_${handoffRow.slot.key}`;
+                const templateRow =
+                  handoffRow ??
+                  rows.find((r) => r.game === 'bingo18') ??
+                  all.find((r) => r.game === 'bingo18');
                 clearHandoff();
-                act(slotId, async () => {
-                  await buy(
-                    effectiveCtx.user!.id,
-                    {
-                      game: handoffRow.game,
-                      slot: handoffRow.slot,
-                      pick: handoffRow.pick,
-                      method: handoffRow.method,
-                      stake,
+                if (templateRow) {
+                  setSheetTarget({
+                    kind: 'slot',
+                    row: {
+                      ...templateRow,
+                      slot: bingoOrigSlot,
+                      pick: bingoHandoffPick,
+                      method: bingoHandoffMethod,
                     },
-                    () => fee,
-                  );
-                });
+                    initialPick: bingoHandoffPick,
+                    late: now >= bingoOrigSlot.closeAt,
+                    openSms: true,
+                  });
+                } else {
+                  setSheetTarget({ kind: 'free', defaultGame: 'bingo18' });
+                }
               }}
             >
-              Xác nhận đã mua
+              Mã kỳ khác / Dán SMS
             </button>
             <button
               className="btn ghost sm"
@@ -825,6 +920,79 @@ export default function Plan() {
             </button>
           </span>
         </div>
+      ) : (
+        handoffRow &&
+        pendingHandoff && (
+          <div
+            className="handoff-banner"
+            role="region"
+            aria-label="Xác nhận mua vé sau khi mở ứng dụng"
+          >
+            <span>
+              Bạn vừa mở <b>{pendingHandoff.appName}</b> cho{' '}
+              <b>{GAMES[handoffRow.game].name}</b>
+              {slotDrawId(handoffRow) != null ? (
+                <>
+                  {' '}
+                  kỳ <b>{fmtId(handoffRow.game, slotDrawId(handoffRow))}</b>
+                </>
+              ) : null}{' '}
+              (quay {fmtTime(handoffRow.slot.drawAt)},{' '}
+              {pendingHandoff.pickLabel}, đã chép số) — xác nhận đã mua?
+            </span>
+            <span className="handoff-banner__act">
+              <button
+                className="btn sm"
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  const momo = lastPaidByMomo(effectiveCtx);
+                  const stake = GAMES[handoffRow.game].stake;
+                  const fee = momo ? momoFee(stake) : 0;
+                  const slotId = `${handoffRow.game}_${handoffRow.slot.key}`;
+                  clearHandoff();
+                  act(slotId, async () => {
+                    await buy(
+                      effectiveCtx.user!.id,
+                      {
+                        game: handoffRow.game,
+                        slot: handoffRow.slot,
+                        pick: handoffRow.pick,
+                        method: handoffRow.method,
+                        stake,
+                      },
+                      () => fee,
+                    );
+                  });
+                }}
+              >
+                Xác nhận đã mua
+              </button>
+              <button
+                className="btn ghost sm"
+                type="button"
+                onClick={() => {
+                  clearHandoff();
+                  setSheetTarget({
+                    kind: 'slot',
+                    row: handoffRow,
+                    initialPick: handoffRow.pick,
+                    openSms: true,
+                  });
+                }}
+              >
+                Dán SMS / Đổi kỳ
+              </button>
+              <button
+                className="btn ghost sm"
+                type="button"
+                onClick={clearHandoff}
+              >
+                Đóng
+              </button>
+            </span>
+          </div>
+        )
       )}
 
       {stale && (
@@ -987,6 +1155,7 @@ export default function Plan() {
                     method: nextActiveCand.note,
                   }
                 : next;
+            const nextDrawId = slotDrawId(next);
             return (
               <section
                 className="next"
@@ -1000,8 +1169,8 @@ export default function Plan() {
                     <span className="next__t">
                       quay {fmtTime(next.slot.drawAt)}{' '}
                       {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}
-                      {next.game === 'bingo18' && next.slot.expectedId != null
-                        ? `, kỳ ${fmtId(next.game, next.slot.expectedId)}`
+                      {nextDrawId != null
+                        ? `, kỳ ${fmtId(next.game, nextDrawId)}`
                         : ''}
                     </span>
                   </div>
@@ -1542,13 +1711,11 @@ function SaveOffline({
         )
         .map((r) => {
           const st = slotState(r, now, pausedUntil);
+          const drawId = slotDrawId(r);
           return {
             game: GAMES[r.game].name,
             time: fmtTime(r.slot.drawAt),
-            id:
-              r.game === 'bingo18' && r.slot.expectedId != null
-                ? fmtId(r.game, r.slot.expectedId)
-                : '',
+            id: drawId != null ? fmtId(r.game, drawId) : '',
             numbers: pickText(r.ticket?.pick ?? r.pick),
             status:
               st === 'open' || st === 'later'
@@ -1809,10 +1976,19 @@ function Day({
   onOpenSheet: (target: TicketSheetTarget) => void;
   onStartHandoff?: (h: PendingHandoff) => void;
 }) {
+  const splitDrawIds = new Set(
+    rows
+      .filter((r) => r.slot.split && (r.ticket || !r.slot.released))
+      .map((r) => `${r.game}_${r.slot.date}_${r.slot.ti}`),
+  );
+  const isSplitMember = (r: Row) =>
+    (r.slot.split ||
+      splitDrawIds.has(`${r.game}_${r.slot.date}_${r.slot.ti}`)) &&
+    Boolean(r.ticket || !r.slot.released);
   const skipped = rows.filter((r) => r.slot.released && !r.ticket),
-    splitRows = rows.filter((r) => r.slot.split && !r.slot.released);
+    splitRows = rows.filter(isSplitMember);
   const allRegular = rows.filter(
-    (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
+    (r) => !(r.slot.released && !r.ticket) && !isSplitMember(r),
   );
   const list = heroSlotId
     ? allRegular.filter((r) => `${r.game}_${r.slot.key}` !== heroSlotId)
@@ -1824,7 +2000,7 @@ function Day({
   const pendingAll = allRegular.filter(
     (r) =>
       slotState(r, now, pausedUntil) === 'open' &&
-      !(r.game === 'bingo18' && now < msFromVN(r.slot.date, 6, 0)),
+      !isWrongDefaultDrawWindow(r.game, r.slot, now),
   );
   const eligibleUndo = allRegular.filter(
     (r) => r.ticket && now < r.slot.closeAt,
@@ -1956,8 +2132,8 @@ function Day({
               <span className="game">{GAMES[r.game].name}</span>
               <span className="dayrow__t num">
                 {fmtTime(r.slot.drawAt)}
-                {r.game === 'bingo18' && r.slot.expectedId != null
-                  ? `, kỳ ${fmtId(r.game, r.slot.expectedId)}`
+                {slotDrawId(r) != null
+                  ? `, kỳ ${fmtId(r.game, slotDrawId(r))}`
                   : ''}
               </span>
               {st === 'open' || st === 'later' ? (
@@ -2172,19 +2348,109 @@ function Day({
             </li>
           );
         })}
-        {splitRows.length > 0 && (
-          <li data-game="lotto535" className="dayrow">
-            <span className="game">{GAMES.lotto535.name}</span>
-            <span className="dayrow__t num">
-              {fmtTime(splitRows[0].slot.drawAt)}
-            </span>
-            <span className="tag wait">
-              <Icon name="star" />
-              Chia giải: {splitRows.length} vé, đã mua{' '}
-              {splitRows.filter((r) => r.ticket).length}
-            </span>
-          </li>
-        )}
+        {splitRows.length > 0 &&
+          (() => {
+            const firstSplit = splitRows[0];
+            const splitDrawId = slotDrawId(firstSplit);
+            const sum = summarizeSplitSettlements(
+              splitRows,
+              ctx.settlements,
+              now,
+            );
+            const splitClosed = now >= firstSplit.slot.closeAt;
+            const splitWon = sum.stage === 'won';
+            const splitFwId = `split_${firstSplit.slot.date}_${firstSplit.slot.ti}`;
+            const splitTooOld = firstSplit.slot.drawAt <= now - 30 * 86400_000;
+            return (
+              <li
+                data-game="lotto535"
+                className={`dayrow${sum.bought > 0 ? ' is-done' : splitClosed ? ' is-closed' : ''}${splitWon ? ' is-win' : ''}`}
+                onClick={
+                  splitWon
+                    ? () =>
+                        setFwKey((prev) => ({
+                          ...prev,
+                          [splitFwId]: (prev[splitFwId] ?? 0) + 1,
+                        }))
+                    : undefined
+                }
+              >
+                {splitWon && <Fireworks replayKey={fwKey[splitFwId] ?? 0} />}
+                <span className="game">{GAMES.lotto535.name}</span>
+                <span className="dayrow__t num">
+                  {fmtTime(firstSplit.slot.drawAt)}
+                  {splitDrawId != null
+                    ? `, kỳ ${fmtId('lotto535', splitDrawId)}`
+                    : ''}
+                </span>
+                <span className="tag wait">
+                  <Icon name="star" />
+                  Chia giải: {sum.total} vé, đã mua {sum.bought}
+                </span>
+                <span className="dayrow__act">
+                  {sum.bought > 0 ? (
+                    <>
+                      {splitWon ? (
+                        <span className="tag win">
+                          <span aria-hidden="true">🎉 </span>
+                          {sum.text}
+                          {sum.totalGot > 0
+                            ? ` (+${fmtMoney(sum.totalGot)})`
+                            : ''}
+                        </span>
+                      ) : (
+                        <span className="status ok">
+                          <Icon name="check" />
+                          Đã mua
+                          {sum.bought < sum.total
+                            ? ` (${sum.bought}/${sum.total} vé)`
+                            : ''}
+                        </span>
+                      )}
+                      {!splitWon && sum.stage !== 'waiting' && (
+                        <span
+                          className={`tag${sum.stage === 'lost' ? '' : ' wait'}`}
+                        >
+                          {sum.text}
+                        </span>
+                      )}
+                      <Link
+                        className="linkish"
+                        href="/so-ve"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {splitWon ? 'Xem vé trúng →' : 'Xem Sổ vé →'}
+                      </Link>
+                    </>
+                  ) : splitClosed ? (
+                    <>
+                      <span className="status off">
+                        <Icon name="clock" />
+                        Bỏ lỡ
+                      </span>
+                      {!splitTooOld && (
+                        <button
+                          className="btn ghost sm"
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            onOpenSheet({
+                              kind: 'slot',
+                              row: firstSplit,
+                              late: true,
+                              openSms: true,
+                            })
+                          }
+                        >
+                          Ghi bù
+                        </button>
+                      )}
+                    </>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })()}
         {skipped.map((r) => (
           <Skip
             key={`${r.game}_${r.slot.key}`}
@@ -2237,7 +2503,10 @@ function Skip({
   return (
     <li data-game={g} className="dayrow is-skip">
       <span className="game">{GAMES[g].name}</span>
-      <span className="dayrow__t num">{fmtTime(r.slot.drawAt)}</span>
+      <span className="dayrow__t num">
+        {fmtTime(r.slot.drawAt)}
+        {r.slot.expectedId != null ? `, kỳ ${fmtId(g, r.slot.expectedId)}` : ''}
+      </span>
       <span className="dayrow__why">
         {g === 'lotto535' ? (
           <>
@@ -2470,7 +2739,7 @@ function SplitCard({
             <button
               className="btn ghost"
               type="button"
-              disabled={busy || budgetExceeded}
+              disabled={busy || budgetExceeded || guard.phase === 'before_13h'}
               onClick={buySplit}
             >
               {k === todo.length
@@ -2487,6 +2756,7 @@ function SplitCard({
                     kind: 'slot',
                     row: todo[0],
                     late: false,
+                    openSms: true,
                   })
                 }
               >
@@ -2534,6 +2804,7 @@ function SplitCard({
                     kind: 'slot',
                     row: todo[0],
                     late: true,
+                    openSms: true,
                   })
                 }
               >
@@ -2560,7 +2831,11 @@ function SplitCard({
           </span>
           <span className="next__t">
             quay {fmtTime(s.drawAt)}{' '}
-            {dayLabel(vnDate(s.drawAt), now).toLowerCase()}: {rows.length} vé
+            {dayLabel(vnDate(s.drawAt), now).toLowerCase()}
+            {s.expectedId != null
+              ? `, kỳ ${fmtId('lotto535', s.expectedId)}`
+              : ''}
+            : {rows.length} vé
           </span>
         </div>
         {!closed && guard.phase === 'before_13h' && (
@@ -2748,6 +3023,9 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
                 <span className="dayrow__t num">
                   {fmtTime(r.slot.drawAt)}{' '}
                   {dayLabel(vnDate(r.slot.drawAt), now).toLowerCase()}
+                  {r.slot.expectedId != null
+                    ? `, kỳ ${fmtId(r.game, r.slot.expectedId)}`
+                    : ''}
                 </span>
                 <Balls pick={activePick} mini />
                 <CandidatePicker
