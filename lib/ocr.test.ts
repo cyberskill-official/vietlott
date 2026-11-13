@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= 'http://localhost';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= 'x';
+
+const {
+  binarizeGrayscale,
+  classifyGlyph,
+  extractTicketFromOcrText,
+  getDefaultGlyphTemplates,
+  recognizeBinaryImage,
+  rgbaToGrayscale,
+} = await import('./ocr.ts');
+
+/** Renders uppercase ASCII strings onto a synthetic RGBA bitmap using the 16x24 default glyph templates. */
+function renderSyntheticTextRgba(
+  lines: string[],
+  opts?: { darkMode?: boolean; scale?: number },
+): { rgba: Uint8ClampedArray; width: number; height: number } {
+  const templates = getDefaultGlyphTemplates();
+  const byChar = new Map(templates.map((t) => [t.char, t]));
+  const scale = opts?.scale ?? 2;
+  const charW = 16 * scale;
+  const charH = 24 * scale;
+  const charGap = 4 * scale;
+  const spaceGap = 14 * scale;
+  const lineGap = 14 * scale;
+  const pad = 20 * scale;
+
+  const maxChars = Math.max(...lines.map((l) => l.length), 1);
+  const width = pad * 2 + maxChars * (charW + charGap);
+  const height = pad * 2 + lines.length * (charH + lineGap);
+
+  const bg = opts?.darkMode ? 22 : 248;
+  const fg = opts?.darkMode ? 240 : 18;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const p = i * 4;
+    rgba[p] = bg;
+    rgba[p + 1] = bg;
+    rgba[p + 2] = bg;
+    rgba[p + 3] = 255;
+  }
+
+  for (let li = 0; li < lines.length; li++) {
+    const line = lines[li];
+    let curX = pad;
+    const baseY = pad + li * (charH + lineGap);
+    for (const ch of line) {
+      if (ch === ' ') {
+        curX += spaceGap;
+        continue;
+      }
+      const tmpl = byChar.get(ch.toUpperCase());
+      if (!tmpl) {
+        curX += charW + charGap;
+        continue;
+      }
+      for (let ty = 0; ty < 24; ty++) {
+        for (let tx = 0; tx < 16; tx++) {
+          if (!tmpl.bitmap[ty * 16 + tx]) continue;
+          for (let sy = 0; sy < scale; sy++) {
+            for (let sx = 0; sx < scale; sx++) {
+              const x = curX + tx * scale + sx;
+              const y = baseY + ty * scale + sy;
+              if (x >= width || y >= height) continue;
+              const p = (y * width + x) * 4;
+              rgba[p] = fg;
+              rgba[p + 1] = fg;
+              rgba[p + 2] = fg;
+            }
+          }
+        }
+      }
+      curX += charW + charGap;
+    }
+  }
+
+  return { rgba, width, height };
+}
+
+test('rgbaToGrayscale and binarizeGrayscale handle light paper and dark-mode UI screenshots', () => {
+  const light = renderSyntheticTextRgba(['POWER 6/55', '03 14 22 31 44 52']);
+  const grayLight = rgbaToGrayscale(light.rgba, light.width, light.height);
+  const binLight = binarizeGrayscale(grayLight);
+  const recLight = recognizeBinaryImage(binLight);
+  assert.ok(
+    recLight.confidence > 0.75,
+    `expected high light confidence, got ${recLight.confidence}`,
+  );
+  const parsedLight = extractTicketFromOcrText(recLight.text);
+  assert.equal(parsedLight.game, 'power655');
+  assert.equal(parsedLight.picks.length, 1);
+  assert.equal(parsedLight.inputText, '03 14 22 31 44 52');
+
+  const dark = renderSyntheticTextRgba(['LOTTO 5/35', '02 09 17 25 33 / 08'], {
+    darkMode: true,
+  });
+  const grayDark = rgbaToGrayscale(dark.rgba, dark.width, dark.height);
+  const binDark = binarizeGrayscale(grayDark);
+  const recDark = recognizeBinaryImage(binDark);
+  assert.ok(
+    recDark.confidence > 0.75,
+    `expected high dark confidence, got ${recDark.confidence}`,
+  );
+  const parsedDark = extractTicketFromOcrText(recDark.text);
+  assert.equal(parsedDark.game, 'lotto535');
+  assert.equal(parsedDark.picks.length, 1);
+  assert.equal(parsedDark.inputText, '02 09 17 25 33 ĐB 08');
+});
+
+test('getDefaultGlyphTemplates self-classifies every glyph in the bank', () => {
+  const templates = getDefaultGlyphTemplates();
+  for (const t of templates) {
+    const pred = classifyGlyph(t, templates);
+    assert.equal(
+      pred.char,
+      t.char,
+      `Expected template '${t.char}' to self-classify, got '${pred.char}'`,
+    );
+  }
+});
+
+test('recognizeBinaryImage + extractTicketFromOcrText extracts Max 3D+ and SMS metadata', () => {
+  const sms = renderSyntheticTextRgba([
+    'MAX 3D+',
+    'KY #00825 13/11/2026',
+    'A: 123 456',
+    'B: 789 012',
+    '20000D',
+  ]);
+  const bin = binarizeGrayscale(
+    rgbaToGrayscale(sms.rgba, sms.width, sms.height),
+  );
+  const rec = recognizeBinaryImage(bin);
+  const parsed = extractTicketFromOcrText(rec.text);
+  assert.equal(parsed.game, 'max3dplus');
+  assert.equal(parsed.drawId, 825);
+  assert.deepEqual(parsed.drawDate, { date: '2026-11-13' });
+  assert.equal(parsed.stake, 20000);
+  assert.equal(parsed.picks.length, 2);
+  assert.equal(parsed.inputText, '123 456 ; 789 012');
+});
+
+test('extractTicketFromOcrText repairs common OCR digit confusables in ball tokens', () => {
+  const noisy = [
+    'Power 6/55 Kỳ #01340 Ngày 14/11/2026',
+    'A: O5 I4 22 3I 44 S2',
+    'B: 06 11 19 28 3B 49',
+  ].join('\n');
+  const out = extractTicketFromOcrText(noisy);
+  assert.equal(out.game, 'power655');
+  assert.equal(out.drawId, 1340);
+  assert.deepEqual(out.drawDate, { date: '2026-11-14' });
+  assert.equal(out.inputText, '05 14 22 31 44 52 ; 06 11 19 28 38 49');
+});

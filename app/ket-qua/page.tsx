@@ -18,6 +18,7 @@ import { triggerSyncLatest, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { SpeakButton } from '../speak';
 import { Check } from './check';
+import { type DrawPrizeItem, DrawPrizes, PrizeGuide } from './prize-guide';
 
 type Draw = {
   draw_id: number;
@@ -26,6 +27,8 @@ type Draw = {
   draw_time?: string;
   numbers: any[];
   status: string;
+  prizes?: DrawPrizeItem[] | null;
+  jackpot?: number | null;
 };
 
 const PENDING = 'đang kiểm tra';
@@ -135,7 +138,9 @@ export default function Results() {
     try {
       const q = supabase
         .from('vietlott_draws')
-        .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+        .select(
+          'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+        )
         .eq('game', game)
         .order('draw_id', { ascending: false })
         .lt('draw_id', lastDraw.draw_id)
@@ -175,7 +180,9 @@ export default function Results() {
           }
           const { data, error } = await supabase
             .from('vietlott_draws')
-            .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+            .select(
+              'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+            )
             .eq('game', game)
             .eq('draw_id', targetId);
           if (!live) return;
@@ -191,7 +198,9 @@ export default function Results() {
         } else if (debouncedDate) {
           const { data, error } = await supabase
             .from('vietlott_draws')
-            .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+            .select(
+              'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+            )
             .eq('game', game)
             .eq('draw_date', debouncedDate)
             .order('draw_time', { ascending: false })
@@ -210,7 +219,9 @@ export default function Results() {
         } else {
           const q = supabase
             .from('vietlott_draws')
-            .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+            .select(
+              'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+            )
             .eq('game', game)
             .order('draw_id', { ascending: false })
             .limit(PAGE);
@@ -249,7 +260,9 @@ export default function Results() {
       (async () => {
         const { data, error } = await supabase
           .from('vietlott_draws')
-          .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
+          .select(
+            'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+          )
           .eq('game', game)
           .order('draw_id', { ascending: false })
           .limit(PAGE);
@@ -291,22 +304,18 @@ export default function Results() {
     <div data-game={game}>
       <h1>Kết quả xổ số</h1>
 
-      <Check />
+      <Check favorites={ctx?.favorites} />
 
       <section className="section overview-sec" aria-labelledby="overview-h">
         <div className="start-head">
           <h2 id="overview-h">Tổng hợp kỳ mới nhất</h2>
-          <button
-            className="btn ghost sm sync-btn"
-            type="button"
-            disabled={syncing}
-            onClick={handleSyncNow}
-          >
-            <Icon name="clock" />
-            {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
-          </button>
+          {ctx?.lastSync && (
+            <span className="meta">
+              Cập nhật: {fmtVN(Date.parse(ctx.lastSync))}
+            </span>
+          )}
         </div>
-        <div className="overview-grid">
+        <div className="overview-grid scroll">
           {DATA_GAMES.map((g) => {
             const d = overview[g];
             const jp =
@@ -475,7 +484,10 @@ export default function Results() {
               {draws[0].status === 'conflict' ? (
                 <span className="tag wait">{PENDING}</span>
               ) : (
-                <ResultBalls game={game} r={draws[0].numbers} />
+                <>
+                  <ResultBalls game={game} r={draws[0].numbers} />
+                  <DrawPrizes game={game} prizes={draws[0].prizes} />
+                </>
               )}
             </div>
           </section>
@@ -528,6 +540,9 @@ export default function Results() {
                     mini={!isFiltered || draws.length > 1}
                   />
                 )}
+                {d.status !== 'conflict' && (
+                  <DrawPrizes game={game} prizes={d.prizes} />
+                )}
               </li>
             ))
           )}
@@ -543,6 +558,8 @@ export default function Results() {
           </button>
         )}
       </section>
+
+      <PrizeGuide game={game} />
     </div>
   );
 }

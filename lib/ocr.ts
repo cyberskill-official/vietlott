@@ -1,0 +1,932 @@
+// 100% on-device, CSP-safe pure TypeScript + HTML5 2D Canvas OCR for Vietlott paper tickets & SMS/app screenshots.
+// No external CDN downloads, no WASM eval, no getUserMedia — runs purely on <input type="file" accept="image/*"> bitmaps.
+
+import {
+  parsePick,
+  parsePicks,
+  parseSmsDate,
+  parseSmsDrawId,
+  parseSmsGame,
+  parseSmsStake,
+  pickToInputText,
+} from './app.ts';
+import type { GameCode, Pick } from './picks.ts';
+
+export interface GrayImage {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export interface BinaryImage {
+  width: number;
+  height: number;
+  /** 1 = foreground ink, 0 = background paper */
+  data: Uint8Array;
+}
+
+export interface GlyphTemplate {
+  char: string;
+  /** 16x24 normalized foreground mask (0 or 1, length 384) */
+  bitmap: Uint8Array;
+  aspect: number;
+  holes: number;
+  topHoles: number;
+  botHoles: number;
+}
+
+export interface OcrScanResult {
+  rawText: string;
+  game: GameCode | null;
+  picks: Pick[];
+  inputText: string;
+  drawId: number | null;
+  drawDate: { date: string; ti?: number } | null;
+  stake: number | null;
+  confidence: number;
+  engine: 'native' | 'canvas';
+}
+
+const NORM_W = 16;
+const NORM_H = 24;
+
+// Crisp 5x7 pixel font for digits & ticket keywords/row labels (works in Node unit tests without browser canvas)
+const FONT_5X7: Record<string, string[]> = {
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01110'],
+  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  '/': ['00001', '00010', '00010', '00100', '01000', '01000', '10000'],
+  ':': ['00000', '00100', '00100', '00000', '00100', '00100', '00000'],
+  '#': ['01010', '11111', '01010', '01010', '11111', '01010', '00000'],
+  '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+  '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+  '.': ['00000', '00000', '00000', '00000', '00000', '00100', '00100'],
+};
+
+/** Converts RGBA pixel buffer to luminance GrayImage (ITU-R BT.601). */
+export function rgbaToGrayscale(
+  rgba: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+): GrayImage {
+  const data = new Uint8Array(width * height);
+  for (let i = 0, p = 0; i < data.length; i++, p += 4) {
+    data[i] = Math.round(
+      0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2],
+    );
+  }
+  return { width, height, data };
+}
+
+/** Adaptive integral-image thresholding; auto-inverts dark-mode UI screenshots into dark-ink-on-white. */
+export function binarizeGrayscale(img: GrayImage): BinaryImage {
+  const { width: w, height: h, data } = img;
+  const out = new Uint8Array(w * h);
+  if (w === 0 || h === 0) return { width: w, height: h, data: out };
+
+  // Estimate background luminance using image border samples
+  let borderSum = 0;
+  let borderCount = 0;
+  for (let x = 0; x < w; x += Math.max(1, Math.floor(w / 40))) {
+    borderSum += data[x] + data[(h - 1) * w + x];
+    borderCount += 2;
+  }
+  for (let y = 0; y < h; y += Math.max(1, Math.floor(h / 40))) {
+    borderSum += data[y * w] + data[y * w + (w - 1)];
+    borderCount += 2;
+  }
+  const borderMean = borderCount > 0 ? borderSum / borderCount : 255;
+  const invert = borderMean < 115;
+
+  // Build normalized luminance & integral sum table
+  const norm = new Uint8Array(w * h);
+  const sat = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      const v = invert ? 255 - data[idx] : data[idx];
+      norm[idx] = v;
+      rowSum += v;
+      sat[(y + 1) * (w + 1) + (x + 1)] = sat[y * (w + 1) + (x + 1)] + rowSum;
+    }
+  }
+
+  const r = Math.max(7, Math.min(28, Math.round(Math.min(w, h) / 22)));
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r);
+    const y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r);
+      const x1 = Math.min(w - 1, x + r);
+      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum =
+        sat[(y1 + 1) * (w + 1) + (x1 + 1)] -
+        sat[y0 * (w + 1) + (x1 + 1)] -
+        sat[(y1 + 1) * (w + 1) + x0] +
+        sat[y0 * (w + 1) + x0];
+      const localMean = sum / area;
+      const px = norm[y * w + x];
+      if (px < localMean * 0.88 && localMean - px >= 16) {
+        out[y * w + x] = 1;
+      }
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+export interface CharBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  spaceBefore: boolean;
+}
+
+export interface LineSegmentation {
+  y0: number;
+  y1: number;
+  chars: CharBox[];
+}
+
+/** Segments a binary image into ordered text lines and bounding boxes per character. */
+export function segmentLinesAndChars(bin: BinaryImage): LineSegmentation[] {
+  const { width: w, height: h, data } = bin;
+  if (w === 0 || h === 0) return [];
+
+  const rowInk = new Int32Array(h);
+  for (let y = 0; y < h; y++) {
+    let c = 0;
+    const base = y * w;
+    for (let x = 0; x < w; x++) c += data[base + x];
+    rowInk[y] = c;
+  }
+
+  // Detect horizontal line bands while ignoring full-width divider lines
+  const rawBands: { y0: number; y1: number }[] = [];
+  let inBand = false;
+  let bStart = 0;
+  for (let y = 0; y < h; y++) {
+    const active = rowInk[y] >= 2 && (w < 80 || rowInk[y] < w * 0.85);
+    if (active && !inBand) {
+      inBand = true;
+      bStart = y;
+    } else if (!active && inBand) {
+      inBand = false;
+      rawBands.push({ y0: bStart, y1: y - 1 });
+    }
+  }
+  if (inBand) rawBands.push({ y0: bStart, y1: h - 1 });
+
+  // Merge 1px gaps caused by punctuation / diacritics / broken scans
+  const bands: { y0: number; y1: number }[] = [];
+  for (const b of rawBands) {
+    const prev = bands[bands.length - 1];
+    if (prev && b.y0 - prev.y1 <= 2) {
+      prev.y1 = b.y1;
+    } else {
+      bands.push({ ...b });
+    }
+  }
+
+  const lines: LineSegmentation[] = [];
+  for (const b of bands) {
+    const lineH = b.y1 - b.y0 + 1;
+    if (lineH < 5) continue;
+
+    // Column ink histogram within band
+    const colInk = new Int32Array(w);
+    for (let x = 0; x < w; x++) {
+      let c = 0;
+      for (let y = b.y0; y <= b.y1; y++) {
+        c += data[y * w + x];
+      }
+      colInk[x] = c;
+    }
+
+    const colRuns: { x0: number; x1: number }[] = [];
+    let inCol = false;
+    let cStart = 0;
+    for (let x = 0; x < w; x++) {
+      if (colInk[x] > 0 && !inCol) {
+        inCol = true;
+        cStart = x;
+      } else if (colInk[x] === 0 && inCol) {
+        inCol = false;
+        colRuns.push({ x0: cStart, x1: x - 1 });
+      }
+    }
+    if (inCol) colRuns.push({ x0: cStart, x1: w - 1 });
+
+    // Split touching glyph runs whose width > 1.35 * lineH at local minimum ink valley
+    const splitRuns: { x0: number; x1: number }[] = [];
+    const queue = [...colRuns];
+    while (queue.length > 0) {
+      const run = queue.shift()!;
+      const rw = run.x1 - run.x0 + 1;
+      if (rw > Math.max(8, lineH * 1.35)) {
+        const margin = Math.max(2, Math.floor(rw * 0.25));
+        let bestX = -1;
+        let bestInk = Infinity;
+        for (let x = run.x0 + margin; x <= run.x1 - margin; x++) {
+          if (colInk[x] < bestInk) {
+            bestInk = colInk[x];
+            bestX = x;
+          }
+        }
+        if (
+          bestX > run.x0 &&
+          bestX < run.x1 &&
+          bestInk <= Math.max(2, lineH * 0.35)
+        ) {
+          queue.unshift({ x0: bestX + 1, x1: run.x1 });
+          queue.unshift({ x0: run.x0, x1: bestX - 1 });
+          continue;
+        }
+      }
+      splitRuns.push(run);
+    }
+
+    // Tighten y-bounds per character box & drop noise specks
+    const tightBoxes: Omit<CharBox, 'spaceBefore'>[] = [];
+    for (const run of splitRuns) {
+      let minY = b.y1;
+      let maxY = b.y0;
+      let inkCount = 0;
+      for (let y = b.y0; y <= b.y1; y++) {
+        for (let x = run.x0; x <= run.x1; x++) {
+          if (data[y * w + x]) {
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            inkCount++;
+          }
+        }
+      }
+      const bw = run.x1 - run.x0 + 1;
+      const bh = maxY - minY + 1;
+      if (inkCount < 3 || (bw <= 1 && bh <= 2)) continue;
+      // Ignore tall vertical borders
+      if (
+        bw <= 2 &&
+        bh > lineH * 0.9 &&
+        inkCount >= bh - 1 &&
+        splitRuns.length > 2
+      ) {
+        // Could be '1' or border; only drop if it sits at far edge and touches full image border
+        if (run.x0 <= 2 || run.x1 >= w - 3) continue;
+      }
+      tightBoxes.push({ x0: run.x0, y0: minY, x1: run.x1, y1: maxY });
+    }
+    if (tightBoxes.length === 0) continue;
+
+    // Median character width helps decide inter-word spaces cleanly
+    const widths = tightBoxes
+      .map((box) => box.x1 - box.x0 + 1)
+      .sort((a, b) => a - b);
+    const medW = widths[Math.floor(widths.length / 2)] || 6;
+    const spaceThreshold = Math.max(3, medW * 0.45);
+
+    const chars: CharBox[] = tightBoxes.map((box, idx) => {
+      const gap = idx === 0 ? 0 : box.x0 - tightBoxes[idx - 1].x1 - 1;
+      return { ...box, spaceBefore: idx > 0 && gap >= spaceThreshold };
+    });
+    lines.push({ y0: b.y0, y1: b.y1, chars });
+  }
+
+  return lines;
+}
+
+/** Counts enclosed background loops inside a 16x24 glyph crop (split into top/bottom halves too). */
+function countEnclosedHoles(bitmap: Uint8Array): {
+  total: number;
+  top: number;
+  bot: number;
+} {
+  // Pad by 1px border of 0 so edge-touching regions flood-fill to exterior
+  const pw = NORM_W + 2;
+  const ph = NORM_H + 2;
+  const visited = new Uint8Array(pw * ph);
+
+  const isBg = (px: number, py: number) => {
+    if (px === 0 || py === 0 || px === pw - 1 || py === ph - 1) return true;
+    return bitmap[(py - 1) * NORM_W + (px - 1)] === 0;
+  };
+
+  const q: number[] = [0];
+  visited[0] = 1;
+  while (q.length > 0) {
+    const cur = q.pop()!;
+    const cx = cur % pw;
+    const cy = Math.floor(cur / pw);
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= pw || ny >= ph) continue;
+      const ni = ny * pw + nx;
+      if (!visited[ni] && isBg(nx, ny)) {
+        visited[ni] = 1;
+        q.push(ni);
+      }
+    }
+  }
+
+  let total = 0;
+  let top = 0;
+  let bot = 0;
+  for (let py = 1; py < ph - 1; py++) {
+    for (let px = 1; px < pw - 1; px++) {
+      const pi = py * pw + px;
+      if (!visited[pi] && isBg(px, py)) {
+        let size = 0;
+        let sumY = 0;
+        const cq: number[] = [pi];
+        visited[pi] = 1;
+        while (cq.length > 0) {
+          const cur = cq.pop()!;
+          const cx = cur % pw;
+          const cy = Math.floor(cur / pw);
+          size++;
+          sumY += cy - 1;
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 1 || ny < 1 || nx >= pw - 1 || ny >= ph - 1) continue;
+            const ni = ny * pw + nx;
+            if (!visited[ni] && isBg(nx, ny)) {
+              visited[ni] = 1;
+              cq.push(ni);
+            }
+          }
+        }
+        if (size >= 3) {
+          total++;
+          if (sumY / size < NORM_H / 2) top++;
+          else bot++;
+        }
+      }
+    }
+  }
+  return { total, top, bot };
+}
+
+/** Resamples any cropped glyph rectangle into a normalized 16x24 foreground mask. */
+export function normalizeGlyph(
+  bin: BinaryImage,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): GlyphTemplate {
+  const srcW = Math.max(1, x1 - x0 + 1);
+  const srcH = Math.max(1, y1 - y0 + 1);
+  const bitmap = new Uint8Array(NORM_W * NORM_H);
+
+  for (let dy = 0; dy < NORM_H; dy++) {
+    const sy0 = y0 + Math.floor((dy * srcH) / NORM_H);
+    const sy1 = Math.max(sy0, y0 + Math.floor(((dy + 1) * srcH) / NORM_H) - 1);
+    for (let dx = 0; dx < NORM_W; dx++) {
+      const sx0 = x0 + Math.floor((dx * srcW) / NORM_W);
+      const sx1 = Math.max(
+        sx0,
+        x0 + Math.floor(((dx + 1) * srcW) / NORM_W) - 1,
+      );
+      let hits = 0;
+      let total = 0;
+      for (let sy = sy0; sy <= Math.min(y1, sy1); sy++) {
+        for (let sx = sx0; sx <= Math.min(x1, sx1); sx++) {
+          hits += bin.data[sy * bin.width + sx];
+          total++;
+        }
+      }
+      bitmap[dy * NORM_W + dx] = hits * 2 >= total && hits > 0 ? 1 : 0;
+    }
+  }
+
+  const hInfo = countEnclosedHoles(bitmap);
+  return {
+    char: '?',
+    bitmap,
+    aspect: srcW / srcH,
+    holes: hInfo.total,
+    topHoles: hInfo.top,
+    botHoles: hInfo.bot,
+  };
+}
+
+let cachedDefaultTemplates: GlyphTemplate[] | null = null;
+let cachedBrowserTemplates: GlyphTemplate[] | null = null;
+
+/** Tight bounding box around all foreground ink pixels in a single-glyph BinaryImage. */
+function tightInkBounds(
+  bin: BinaryImage,
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  const { width: w, height: h, data } = bin;
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < h; y++) {
+    const base = y * w;
+    for (let x = 0; x < w; x++) {
+      if (data[base + x]) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return x1 >= x0 && y1 >= y0 ? { x0, y0, x1, y1 } : null;
+}
+
+/** Renders crisp procedural 5x7 font bitmaps (2x scaled & stroke-smoothed) for zero-DOM execution. */
+export function getDefaultGlyphTemplates(): GlyphTemplate[] {
+  if (cachedDefaultTemplates) return cachedDefaultTemplates;
+  const out: GlyphTemplate[] = [];
+  for (const [ch, rows] of Object.entries(FONT_5X7)) {
+    const h = rows.length;
+    const w = rows[0].length;
+    // Scale 3x into binary image to get exact tight crop
+    const scale = 3;
+    const bw = w * scale;
+    const bh = h * scale;
+    const bin: BinaryImage = {
+      width: bw,
+      height: bh,
+      data: new Uint8Array(bw * bh),
+    };
+    for (let ry = 0; ry < h; ry++) {
+      for (let rx = 0; rx < w; rx++) {
+        if (rows[ry][rx] === '1') {
+          for (let sy = 0; sy < scale; sy++) {
+            for (let sx = 0; sx < scale; sx++) {
+              bin.data[(ry * scale + sy) * bw + (rx * scale + sx)] = 1;
+            }
+          }
+        }
+      }
+    }
+    const box = tightInkBounds(bin) ?? { x0: 0, y0: 0, x1: bw - 1, y1: bh - 1 };
+    const norm = normalizeGlyph(bin, box.x0, box.y0, box.x1, box.y1);
+    norm.char = ch;
+    out.push(norm);
+  }
+  cachedDefaultTemplates = out;
+  return out;
+}
+
+/** Browser-only helper that captures normalized 16x24 glyphs from actual system/Arial/monospace fonts. */
+export function getBrowserFontTemplates(): GlyphTemplate[] {
+  if (cachedBrowserTemplates) return cachedBrowserTemplates;
+  if (typeof document === 'undefined') return [];
+  const charset = '0123456789ABCDEFGHIKLMNOPQRSTUVWXYZ/:#-.+';
+  const fonts = [
+    '700 28px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    '600 28px Arial, Helvetica, sans-serif',
+    '700 28px ui-monospace, "Courier New", monospace',
+  ];
+  const out: GlyphTemplate[] = [];
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return [];
+
+  for (const font of fonts) {
+    for (const ch of charset) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 48, 48);
+      ctx.fillStyle = '#000000';
+      ctx.font = font;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillText(ch, 24, 24);
+      const imgData = ctx.getImageData(0, 0, 48, 48);
+      const bin = binarizeGrayscale(rgbaToGrayscale(imgData.data, 48, 48));
+      const c = tightInkBounds(bin);
+      if (!c) continue;
+      const tmpl = normalizeGlyph(bin, c.x0, c.y0, c.x1, c.y1);
+      tmpl.char = ch;
+      out.push(tmpl);
+    }
+  }
+  cachedBrowserTemplates = out;
+  return out;
+}
+
+/** Classifies a single normalized glyph against a bank of templates using IoU + topological loop penalties. */
+export function classifyGlyph(
+  glyph: GlyphTemplate,
+  templates: GlyphTemplate[],
+): { char: string; score: number } {
+  let bestChar = '';
+  let bestScore = -1;
+
+  for (const t of templates) {
+    // Aspect ratio filter for narrow punctuation ('/', '-', '.', ':', '1') vs wide glyphs
+    const aspectRatio = Math.max(glyph.aspect, 0.1) / Math.max(t.aspect, 0.1);
+    if (aspectRatio > 2.4 || aspectRatio < 0.42) continue;
+
+    let inter = 0;
+    let uni = 0;
+    for (let i = 0; i < glyph.bitmap.length; i++) {
+      const a = glyph.bitmap[i];
+      const b = t.bitmap[i];
+      if (a && b) inter++;
+      if (a || b) uni++;
+    }
+    let score = uni > 0 ? inter / uni : 0;
+
+    // Penalize aspect difference smoothly
+    score -= Math.abs(Math.log(aspectRatio)) * 0.12;
+
+    // Gentle topological reinforcement (0/D/O have 1 hole, 8/B have 2 holes, 6/9 have 1 top or bot hole)
+    if (glyph.holes === t.holes) score += 0.06;
+    if (glyph.topHoles === t.topHoles && glyph.botHoles === t.botHoles) {
+      score += 0.04;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestChar = t.char;
+    }
+  }
+  return { char: bestChar || '?', score: Math.max(0, bestScore) };
+}
+
+/** Runs connected/segmented OCR over a BinaryImage and returns line-delimited text + confidence. */
+export function recognizeBinaryImage(
+  bin: BinaryImage,
+  extraTemplates: GlyphTemplate[] = [],
+): { text: string; confidence: number } {
+  const templates = [...extraTemplates, ...getDefaultGlyphTemplates()];
+  const lines = segmentLinesAndChars(bin);
+  if (lines.length === 0) return { text: '', confidence: 0 };
+
+  const textLines: string[] = [];
+  let sumConf = 0;
+  let charCount = 0;
+
+  for (const line of lines) {
+    let lineStr = '';
+    for (const c of line.chars) {
+      if (c.spaceBefore && lineStr.length > 0) lineStr += ' ';
+      const norm = normalizeGlyph(bin, c.x0, c.y0, c.x1, c.y1);
+      const pred = classifyGlyph(norm, templates);
+      lineStr += pred.char;
+      sumConf += pred.score;
+      charCount++;
+    }
+    if (lineStr.trim()) textLines.push(lineStr.trim());
+  }
+
+  return {
+    text: textLines.join('\n'),
+    confidence: charCount > 0 ? sumConf / charCount : 0,
+  };
+}
+
+/** Repairs common OCR digit confusables in ball tokens while preserving explicit line markers A–F. */
+function repairNumericLine(line: string): string {
+  const tokens = line.trim().split(/\s+/);
+  return tokens
+    .map((tok, idx) => {
+      // Preserve row marker A..F or DB/S if at start / short label
+      if (idx === 0 && /^[A-FS]:?$/i.test(tok)) return tok.toUpperCase();
+      if (
+        /^(?:DB|ĐB|MAX|3D|PRO|POWER|MEGA|LOTTO|BINGO|KY|KỲ|NGAY)$/i.test(tok)
+      ) {
+        return tok.toUpperCase();
+      }
+      // If token looks mostly numeric or contains 2+ digit/confusable chars (excluding words), fix confusables
+      if (/^[0-9OQDILZSBEG|]{2,4}$/i.test(tok) && /\d/.test(tok)) {
+        return tok
+          .replace(/[OQDoqd]/g, '0')
+          .replace(/[Il|]/g, '1')
+          .replace(/[Zz]/g, '2')
+          .replace(/[Ss]/g, '5')
+          .replace(/[B]/g, '8')
+          .replace(/[G]/g, '6');
+      }
+      return tok;
+    })
+    .join(' ');
+}
+
+function detectGameFromText(
+  text: string,
+  picksFallback?: Pick[] | null,
+): GameCode | null {
+  if (/3D\s*PRO|MAX\s*3D\s*PRO|\b3DP\b/i.test(text)) return 'max3dpro';
+  if (/3D\s*\+|3DC|\bMAX\s*3D\s*\+/i.test(text)) return 'max3dplus';
+  const fromSms = parseSmsGame(text);
+  if (fromSms) return fromSms;
+  if (/MAX\s*3D|\b3D\b/i.test(text)) return 'max3d';
+  if (/6\s*[/\\-]\s*55|\b655\b/i.test(text)) return 'power655';
+  if (/6\s*[/\\-]\s*45|\b645\b/i.test(text)) return 'mega645';
+  if (/5\s*[/\\-]\s*35|\b535\b/i.test(text)) return 'lotto535';
+  if (/BINGO/i.test(text)) return 'bingo18';
+  if (picksFallback && picksFallback.length > 0) {
+    const first = picksFallback[0];
+    if ('nums' in first) {
+      if (first.special != null) return 'lotto535';
+      return first.nums.some((n) => n > 45) ? 'power655' : 'power655';
+    }
+    if ('a' in first) return 'max3dplus';
+    if ('num' in first) return 'max3d';
+    if ('bet' in first) return 'bingo18';
+  }
+  return null;
+}
+
+/** Parses raw recognized OCR text into structured game, picks, drawId, drawDate, stake, and editable inputText. */
+export function extractTicketFromOcrText(
+  rawText: string,
+  fallbackGame?: GameCode,
+): Omit<OcrScanResult, 'engine'> {
+  const cleanedLines = rawText
+    .split(/\r?\n/)
+    .map((l) => repairNumericLine(l.replace(/[|,;]+/g, ' ')))
+    .filter(Boolean);
+  const fullText = cleanedLines.join('\n');
+
+  let game = detectGameFromText(fullText);
+  const drawId = parseSmsDrawId(fullText);
+  const drawDate = parseSmsDate(fullText);
+  const stake = parseSmsStake(fullText);
+
+  const tryGames: GameCode[] = game
+    ? game === 'max3d' && cleanedLines.some((l) => /\b\d{3}\s+\d{3}\b/.test(l))
+      ? ['max3dplus', 'max3d']
+      : game === 'max3d'
+        ? ['max3d', 'max3dplus']
+        : [game]
+    : fallbackGame
+      ? [
+          fallbackGame,
+          ...(
+            [
+              'power655',
+              'mega645',
+              'lotto535',
+              'max3dplus',
+              'max3d',
+              'max3dpro',
+              'bingo18',
+            ] as GameCode[]
+          ).filter((x) => x !== fallbackGame),
+        ]
+      : [
+          'power655',
+          'lotto535',
+          'mega645',
+          'max3dplus',
+          'max3d',
+          'max3dpro',
+          'bingo18',
+        ];
+
+  let picks: Pick[] = [];
+  for (const candidateGame of tryGames) {
+    const found: Pick[] = [];
+    const seen = new Set<string>();
+
+    // First try line-by-line extraction (ignores header/metadata lines cleanly)
+    for (const line of cleanedLines) {
+      // Skip lines that obviously only describe metadata (date/time/drawId/money without balls)
+      const body = line
+        .replace(/^[A-F]\s*[:.]?\s*/i, '')
+        .replace(/\b(?:DB|ĐB|DAC BIET|SO DB)\b/gi, ' ');
+      // Ignore pure draw/date lines
+      if (
+        /(?:k[ỳy]|#)\s*\d{3,6}/i.test(body) &&
+        !/\b\d{2}\s+\d{2}\s+\d{2}/.test(body)
+      ) {
+        continue;
+      }
+      if (
+        /^\s*\d{1,2}[/-]\d{1,2}[/-]20\d{2}/.test(body) &&
+        !/\b\d{2}\s+\d{2}\s+\d{2}/.test(body)
+      ) {
+        continue;
+      }
+      const p = parsePick(candidateGame, body);
+      if (p) {
+        const key = pickToInputText(p);
+        if (!seen.has(key)) {
+          seen.add(key);
+          found.push(p);
+        }
+      }
+    }
+
+    // Fallback to full SMS segment parser (handles multi-line/A..F SMS)
+    if (found.length === 0) {
+      const multi = parsePicks(candidateGame, fullText);
+      if (multi && multi.length > 0) {
+        for (const p of multi) {
+          const key = pickToInputText(p);
+          if (!seen.has(key)) {
+            seen.add(key);
+            found.push(p);
+          }
+        }
+      }
+    }
+
+    if (found.length > 0) {
+      picks = found;
+      if (!game) {
+        // Refine 6-ball range guess between power655 (1..55) and mega645 (1..45) using text clue or fallbackGame
+        if (
+          candidateGame === 'power655' &&
+          fallbackGame === 'mega645' &&
+          found.every((p) => 'nums' in p && p.nums.every((n) => n <= 45))
+        ) {
+          game = 'mega645';
+        } else {
+          game = candidateGame;
+        }
+      }
+      break;
+    }
+  }
+
+  return {
+    rawText: fullText,
+    game: game ?? detectGameFromText(fullText, picks) ?? fallbackGame ?? null,
+    picks,
+    inputText: picks.map((p) => pickToInputText(p)).join(' ; '),
+    drawId,
+    drawDate,
+    stake,
+    confidence: picks.length > 0 ? 0.82 : 0,
+  };
+}
+
+/** Draws an uploaded image Blob/Canvas onto an offscreen canvas with readable OCR dimensions. */
+async function sourceToCanvas(
+  source: Blob | HTMLCanvasElement,
+): Promise<HTMLCanvasElement | null> {
+  if (typeof document === 'undefined') return null;
+  if ('getContext' in source && typeof source.getContext === 'function') {
+    return source;
+  }
+  const url = URL.createObjectURL(source as Blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Không mở được ảnh vé.'));
+      el.src = url;
+    });
+    const maxDim = 1280;
+    const minWidthTarget = 520;
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w < minWidthTarget && w > 0) {
+      const up = Math.min(2.5, minWidthTarget / w);
+      w = Math.round(w * up);
+      h = Math.round(h * up);
+    }
+    if (w > maxDim || h > maxDim) {
+      const down = maxDim / Math.max(w, h);
+      w = Math.round(w * down);
+      h = Math.round(h * down);
+    }
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, w);
+    c.height = Math.max(1, h);
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Browser-side on-device ticket scanner: uses native TextDetector when present, with pure-TS Canvas OCR fallback. */
+export async function scanTicketImage(
+  source: Blob | HTMLCanvasElement,
+  opts?: { fallbackGame?: GameCode; preferCanvas?: boolean },
+): Promise<OcrScanResult> {
+  const canvas = await sourceToCanvas(source);
+  if (!canvas) {
+    return {
+      rawText: '',
+      game: opts?.fallbackGame ?? null,
+      picks: [],
+      inputText: '',
+      drawId: null,
+      drawDate: null,
+      stake: null,
+      confidence: 0,
+      engine: 'canvas',
+    };
+  }
+
+  // Try native browser TextDetector first when available (zero-weight hardware OCR on supported Chromium builds)
+  if (
+    !opts?.preferCanvas &&
+    typeof (globalThis as any).TextDetector === 'function'
+  ) {
+    try {
+      const detector = new (globalThis as any).TextDetector();
+      const blocks: {
+        rawValue: string;
+        boundingBox?: { y: number; x: number };
+      }[] = await detector.detect(canvas);
+      if (Array.isArray(blocks) && blocks.length > 0) {
+        const sorted = blocks
+          .slice()
+          .sort(
+            (a, b) =>
+              (a.boundingBox?.y ?? 0) - (b.boundingBox?.y ?? 0) ||
+              (a.boundingBox?.x ?? 0) - (b.boundingBox?.x ?? 0),
+          );
+        const joined = sorted.map((b) => b.rawValue).join('\n');
+        const extracted = extractTicketFromOcrText(joined, opts?.fallbackGame);
+        if (extracted.picks.length > 0) {
+          return { ...extracted, engine: 'native', confidence: 0.92 };
+        }
+      }
+    } catch {
+      // Fallback transparently to canvas OCR below
+    }
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return {
+      rawText: '',
+      game: opts?.fallbackGame ?? null,
+      picks: [],
+      inputText: '',
+      drawId: null,
+      drawDate: null,
+      stake: null,
+      confidence: 0,
+      engine: 'canvas',
+    };
+  }
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const gray = rgbaToGrayscale(imgData.data, canvas.width, canvas.height);
+  const bin = binarizeGrayscale(gray);
+  const { text, confidence } = recognizeBinaryImage(
+    bin,
+    getBrowserFontTemplates(),
+  );
+  const extracted = extractTicketFromOcrText(text, opts?.fallbackGame);
+  return {
+    ...extracted,
+    confidence:
+      extracted.picks.length > 0
+        ? Math.max(extracted.confidence, confidence)
+        : confidence,
+    engine: 'canvas',
+  };
+}

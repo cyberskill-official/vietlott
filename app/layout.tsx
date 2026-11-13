@@ -14,8 +14,27 @@ const text = Wix_Madefor_Text({
 });
 
 export const metadata: Metadata = {
-  title: 'Vietlott Fortune',
-  description: 'Kế hoạch mua vé Vietlott theo ngân sách',
+  metadataBase: new URL('https://vietlott.cyberskill.world'),
+  title: {
+    default: 'Vietlott Fortune — Chơi Vietlott có kế hoạch',
+    template: '%s · Vietlott Fortune',
+  },
+  description:
+    'Đặt ngân sách tháng, chọn kỳ vé có giá trị kỳ vọng cao nhất, tự động dò kết quả và theo dõi lời lỗ minh bạch.',
+  openGraph: {
+    type: 'website',
+    locale: 'vi_VN',
+    siteName: 'Vietlott Fortune',
+    title: 'Vietlott Fortune — Chơi Vietlott có kế hoạch',
+    description:
+      'Đặt ngân sách tháng, chọn kỳ vé đáng mua nhất, tự động dò kết quả và tính thuế TNCN chuẩn xác.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Vietlott Fortune — Chơi Vietlott có kế hoạch',
+    description:
+      'Đặt ngân sách tháng, chọn kỳ vé đáng mua nhất, tự động dò kết quả và theo dõi lời lỗ.',
+  },
   appleWebApp: {
     capable: true,
     title: 'Vietlott Fortune',
@@ -33,7 +52,7 @@ export const viewport: Viewport = {
 };
 
 /** Runs before paint so a saved theme or text size never flashes the other one. Keep in sync with theme.tsx. */
-const bootTheme = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('text')==='lg')document.documentElement.setAttribute('data-text','lg')}catch(e){}`;
+const bootTheme = `try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);var c=t==='dark'?'#121318':'#f8f6f2';document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute('content',c);m.removeAttribute('media')})}if(localStorage.getItem('text')==='lg')document.documentElement.setAttribute('data-text','lg')}catch(e){}`;
 
 export default function RootLayout({
   children,

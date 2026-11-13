@@ -5,25 +5,31 @@
 // random picks on the same draws (historyCheck in lib/backtest.ts).
 import { useEffect, useState } from 'react';
 import {
+  type FavoritePick,
   fetchHistoricalDraws,
   fmtId,
   fmtMoney,
   fmtVN,
+  isMatrixGame,
   PICK_HINT,
   paidPrize,
+  parsePick,
   parsePicks,
   parseSmsDrawId,
   parseSmsGame,
   parseSmsStake,
+  pickText,
+  pickToInputText,
   resolveDrawResult,
   resolveTargetDraw,
   supabase,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
+import { scanTicketImage } from '@/lib/ocr';
 import type { GameCode, Pick } from '@/lib/picks';
 import { afterTax, type Prize } from '@/lib/prizes';
 import { addDays, dataGameOf, GAME_ORDER, GAMES, vnDate } from '@/lib/schedule';
-import { Balls, hitsOf, ResultBalls } from '../balls';
+import { Balls, hitsOf, NumberGrid, ResultBalls } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
 
@@ -35,7 +41,7 @@ type Draw = {
   prizes?: { tier: string; winners?: number; value?: number }[] | null;
 };
 
-export function Check() {
+export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
   const [game, setGame] = useState<GameCode>('power655');
   const [draws, setDraws] = useState<Draw[]>([]);
   const [id, setId] = useState<number | null>(null);
@@ -49,6 +55,9 @@ export function Check() {
     (ReturnType<typeof historyCheck> & { first: string; last: string }) | null
   >(null);
   const [busy, setBusy] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState('');
   const [fwKey, setFwKey] = useState(0);
   const [shareMsg, setShareMsg] = useState('');
 
@@ -346,14 +355,126 @@ export function Check() {
     null,
   );
   const isFiltered = Boolean(dateFilter) || customDrawId != null;
+  const gameFavorites = favorites.filter((f) => f.game === game);
+
+  async function handleScanFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setOcrBusy(true);
+    setOcrMsg('');
+    setErr('');
+    try {
+      const scan = await scanTicketImage(file, { fallbackGame: game });
+      if (scan.picks.length === 0) {
+        setErr(
+          'Chưa nhận diện rõ bộ số trên ảnh. Hãy chụp thẳng, đủ sáng hoặc nhập/dán số bên dưới.',
+        );
+        return;
+      }
+      const nextGame = scan.game ?? game;
+      const nextText = scan.inputText;
+      if (nextGame !== game) setGame(nextGame);
+      setText(nextText);
+      setRes(null);
+      setHist(null);
+      setShareMsg('');
+      const metaParts = [
+        GAMES[nextGame].name,
+        `${scan.picks.length} dãy số`,
+        scan.drawId != null ? `kỳ #${scan.drawId}` : null,
+      ].filter(Boolean);
+      setOcrMsg(
+        `Đã đọc ${metaParts.join(' · ')} từ ảnh — vui lòng kiểm tra lại số trước khi dò.`,
+      );
+      if (scan.drawId != null || nextGame === game) {
+        await check(nextText, nextGame);
+      }
+    } catch (ex) {
+      setErr((ex as Error).message || 'Không đọc được ảnh vé.');
+    } finally {
+      setOcrBusy(false);
+    }
+  }
 
   return (
     <section className="section check-sec" aria-labelledby="check-h">
       <h2 id="check-h">Dò vé nhanh</h2>
       <p className="meta">
-        Dán tin nhắn SMS Vietlott hoặc nhập bộ số (nhiều dãy A–F cách nhau bằng
-        dấu ;) để dò ngay. Không lưu lại gì.
+        Dán tin nhắn SMS Vietlott, chọn trên bảng số, quét ảnh vé hoặc nhập bộ
+        số (nhiều dãy A–F cách nhau bằng dấu ;) để dò ngay. Không lưu lại gì.
       </p>
+      <div className="check__assist">
+        <div className="check__tools">
+          {isMatrixGame(game) && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              aria-expanded={showGrid}
+              onClick={() => setShowGrid((v) => !v)}
+            >
+              <Icon name="grid" />
+              <span>{showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}</span>
+            </button>
+          )}
+          <label className="btn ghost sm">
+            <Icon name="camera" />
+            <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="visually-hidden"
+              disabled={ocrBusy}
+              onChange={handleScanFile}
+              aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
+            />
+          </label>
+        </div>
+        {ocrMsg && (
+          <p
+            className="meta ok check__ocr-msg"
+            role="status"
+            aria-live="polite"
+          >
+            <Icon name="check" />
+            <span>{ocrMsg}</span>
+          </p>
+        )}
+        {gameFavorites.length > 0 && (
+          <div className="fav-picks" role="group" aria-label="Số ruột đã lưu">
+            <span className="meta">Số ruột đã lưu:</span>
+            <div className="chips plain">
+              {gameFavorites.map((f) => {
+                const inputVal = pickToInputText(f.pick);
+                const isSel = text.trim() === inputVal.trim();
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    aria-pressed={isSel}
+                    onClick={() => {
+                      if (parsePick(game, inputVal)) {
+                        updateText(inputVal);
+                      }
+                    }}
+                  >
+                    {f.label ? <strong>{f.label}: </strong> : null}
+                    <span>{pickText(f.pick)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {showGrid && isMatrixGame(game) && (
+          <NumberGrid
+            game={game}
+            value={text}
+            onChange={updateText}
+            showInput={false}
+          />
+        )}
+      </div>
       <div className="check">
         <form
           className="check__form"

@@ -30,16 +30,31 @@ self.addEventListener('fetch', (e) => {
 });
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderSplitBlock(d) {
+  if (Array.isArray(d.splitGroups) && d.splitGroups.length > 0) {
+    return d.splitGroups.map((g) => {
+      const lines = (g.lines ?? []).map((l) =>
+        `<div class="sline"><b>${esc(l.label)}</b><span class="num snum">${esc(l.numbers)}</span><em>${esc(l.status)}</em></div>`
+      ).join('');
+      return `<li><div class="top"><b>Lotto 5/35 · Chia giải</b><span>${esc(g.time)}${g.id ? ' · kỳ ' + esc(g.id) : ''} · Lần đặt ${esc(g.index)}</span><button type="button" class="cp" data-copy="${esc(g.copyBlock)}">Chép cụm</button></div><div class="slines">${lines}</div></li>`;
+    }).join('');
+  }
+  return d.split ? `<li><div class="top"><b>Lotto 5/35</b><span>21:00 · ngày chia giải</span></div><div>${d.split} vé: xem bộ số khi có mạng.</div></li>` : '';
+}
 function offlinePage(s) {
   const at = s ? new Date(s.savedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
   const days = (s?.days ?? []).map((d) => `<h2>${esc(d.label)}</h2>` + (d.items.length || d.split ? '<ul>' + d.items.map((i) =>
-    `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ' · kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="num">${esc(i.numbers)}</div></li>`).join('')
-    + (d.split ? `<li><div class="top"><b>Lotto 5/35</b><span>21:00 · ngày chia giải</span></div><div>${d.split} vé: xem bộ số khi có mạng.</div></li>` : '') + '</ul>' : '<p>Không có vé nào.</p>')).join('');
+    `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ' · kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="row"><div class="num">${esc(i.numbers)}</div><button type="button" class="cp" data-copy="${esc(i.raw || i.numbers)}">Chép số</button></div></li>`).join('')
+    + renderSplitBlock(d) + '</ul>' : '<p>Không có vé nào.</p>')).join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vietlott Fortune (không có mạng)</title>
 <style>:root{color-scheme:light dark}body{margin:0;padding:16px;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:Canvas;color:CanvasText}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:20px 0 8px}p{margin:4px 0;opacity:.8}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-li{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
-.top span{opacity:.75}em{margin-left:auto;font-style:normal;font-weight:600}.num{font-size:26px;font-weight:700;letter-spacing:.04em;margin-top:2px}button{margin-top:16px;font:inherit;padding:10px 18px;border-radius:999px;border:1px solid}</style></head>
+li{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.top span{opacity:.75}em{margin-left:auto;font-style:normal;font-weight:600}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}
+.num{font-size:22px;font-weight:700;letter-spacing:.04em}.slines{display:grid;gap:4px;margin-top:8px}.sline{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.snum{font-size:18px}button{font:inherit;padding:8px 14px;border-radius:999px;border:1px solid color-mix(in srgb,CanvasText 30%,transparent);background:transparent;color:inherit;cursor:pointer}
+.cp{font-size:14px;padding:4px 10px;margin-left:auto}.retry{margin-top:16px;padding:10px 18px}</style></head>
 <body><h1>Bạn đang không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
-    : '<p>Máy này chưa lưu vé nào. Mở trang Hôm nay một lần khi có mạng để ứng dụng nhớ vé hôm nay.</p>'}<button onclick="location.reload()">Thử lại</button></body></html>`;
+    : '<p>Máy này chưa lưu vé nào. Mở trang Hôm nay một lần khi có mạng để ứng dụng nhớ vé hôm nay.</p>'}<button class="retry" onclick="location.reload()">Thử lại</button>
+<script>document.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b)return;var t=b.getAttribute('data-copy')||'',old=b.textContent;function done(){b.textContent='Đã chép ✓';setTimeout(function(){b.textContent=old},1500)}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(fb)}else{fb()}function fb(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(_){}a.remove()}});</script></body></html>`;
 }

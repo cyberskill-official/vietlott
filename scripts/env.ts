@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 /** Auto-load `.env.local` then `.env` from the repository root without overriding existing non-empty env vars. */
 export function loadDotenvFiles(): void {
+  if (process.execArgv.includes('--test') || process.env.NODE_TEST_CONTEXT)
+    return;
   const rootDir = fileURLToPath(new URL('../', import.meta.url));
   for (const name of ['.env.local', '.env']) {
     const p = `${rootDir}${name}`;

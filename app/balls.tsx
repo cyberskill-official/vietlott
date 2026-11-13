@@ -282,7 +282,25 @@ export type NumberGridProps = {
   placeholder?: string;
   hintId?: string;
   className?: string;
+  showInput?: boolean;
 };
+
+/** Subtle tactile buzz on ball chip taps, suppressed if navigator.vibrate is absent or reduced-motion is preferred. */
+export function triggerBallHaptic() {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.vibrate !== 'function'
+  )
+    return;
+  if (
+    typeof matchMedia === 'function' &&
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    return;
+  try {
+    navigator.vibrate(12);
+  } catch {}
+}
 
 const BINGO_TABS: { type: BingoBet['type']; label: string }[] = [
   { type: 'one', label: '1 số' },
@@ -301,6 +319,7 @@ export function NumberGrid({
   placeholder,
   hintId,
   className = '',
+  showInput = true,
 }: NumberGridProps) {
   const [bingoTab, setBingoTab] = useState<BingoBet['type']>('one');
   if (!isMatrixGame(game)) return null;
@@ -310,6 +329,7 @@ export function NumberGrid({
     const activeBet = parsed && 'bet' in parsed ? parsed.bet : null;
     const effectiveTab = activeBet ? activeBet.type : bingoTab;
     const selectBet = (bet: BingoBet) => {
+      triggerBallHaptic();
       setBingoTab(bet.type);
       const nextText = pickToInputText({ bet });
       onChange(value.trim() === nextText ? '' : nextText);
@@ -333,7 +353,7 @@ export function NumberGrid({
             disabled={!value.trim()}
             aria-label="Xóa các số đã chọn"
           >
-            Xóa chọn
+            Xóa
           </button>
         </div>
 
@@ -500,23 +520,25 @@ export function NumberGrid({
           </div>
         )}
 
-        <div className="number-grid__sync">
-          <label className="field">
-            <span>Hoặc nhập / dán dãy số:</span>
-            <input
-              className="input num"
-              value={value}
-              placeholder={placeholder}
-              onChange={(e) => onChange(e.target.value)}
-              aria-describedby={hintId}
-            />
-          </label>
-          {hintId && (
-            <span className="meta" id={hintId}>
-              {PICK_HINT.bingo18}
-            </span>
-          )}
-        </div>
+        {showInput && (
+          <div className="number-grid__sync">
+            <label className="field">
+              <span>Hoặc nhập / dán dãy số:</span>
+              <input
+                className="input num"
+                value={value}
+                placeholder={placeholder}
+                onChange={(e) => onChange(e.target.value)}
+                aria-describedby={hintId}
+              />
+            </label>
+            {hintId && (
+              <span className="meta" id={hintId}>
+                {PICK_HINT.bingo18}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -529,6 +551,7 @@ export function NumberGrid({
   const hasSelection = totalCount > 0 || !!value.trim();
 
   const handleToggle = (num: number, isSpecial = false) => {
+    triggerBallHaptic();
     const next = toggleGridBall(game, selection, num, isSpecial);
     onChange(formatGridSelection(game, next));
   };
@@ -566,7 +589,7 @@ export function NumberGrid({
           disabled={!hasSelection}
           aria-label="Xóa các số đã chọn"
         >
-          Xóa chọn
+          Xóa
         </button>
       </div>
 
@@ -633,23 +656,25 @@ export function NumberGrid({
         </div>
       )}
 
-      <div className="number-grid__sync">
-        <label className="field">
-          <span>Hoặc nhập / dán dãy số:</span>
-          <input
-            className="input num"
-            value={value}
-            placeholder={placeholder}
-            onChange={(e) => onChange(e.target.value)}
-            aria-describedby={hintId}
-          />
-        </label>
-        {hintId && (
-          <span className="meta" id={hintId}>
-            {PICK_HINT[game]}
-          </span>
-        )}
-      </div>
+      {showInput && (
+        <div className="number-grid__sync">
+          <label className="field">
+            <span>Hoặc nhập / dán dãy số:</span>
+            <input
+              className="input num"
+              value={value}
+              placeholder={placeholder}
+              onChange={(e) => onChange(e.target.value)}
+              aria-describedby={hintId}
+            />
+          </label>
+          {hintId && (
+            <span className="meta" id={hintId}>
+              {PICK_HINT[game]}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

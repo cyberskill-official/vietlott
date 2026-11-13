@@ -1,8 +1,14 @@
 'use client';
-import { useCtx, useNow } from '../hooks';
+import type { CSSProperties } from 'react';
+import { Balls, hitsOf } from '../balls';
+import { openAuth, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { MyTickets } from '../ket-qua/mine';
 import { NeedsLogin } from '../shell';
+
+const SAMPLE_WIN_PICK = { nums: [5, 14, 23, 38, 44, 51] };
+const SAMPLE_WIN_DRAW = [5, 14, 23, 38, 44, 52, 19];
+const SAMPLE_SPLIT_PICK = { nums: [4, 13, 19, 28, 34], special: 8 };
 
 export default function TicketsLedgerPage() {
   const { ctx, err, reload } = useCtx();
@@ -35,7 +41,92 @@ export default function TicketsLedgerPage() {
     return (
       <>
         <h1>Sổ vé của tôi</h1>
-        <NeedsLogin text="Lưu các vé đã mua, dán nhanh tin nhắn SMS Vietlott, tự động dò thưởng và theo dõi vốn — lời/lỗ từng tháng." />
+        <NeedsLogin text="Lưu các vé đã mua, dán nhanh SMS hoặc quét ảnh vé, tự động dò thưởng, chia tiền nhóm mua chung và theo dõi vốn — lời/lỗ từng tháng." />
+        <section
+          className="section ledger-preview"
+          aria-labelledby="ledger-preview-h"
+        >
+          <div className="start-head">
+            <h2 id="ledger-preview-h">Xem trước giao diện Sổ vé</h2>
+            <span className="tag wait">Mẫu minh họa</span>
+          </div>
+          <p className="meta">
+            Dưới đây là ví dụ bảng tổng kết ngân sách và danh sách vé sau khi
+            đăng nhập (dữ liệu thật của bạn được đồng bộ riêng tư trên tài
+            khoản).
+          </p>
+          <div className="ledger-preview__summary">
+            <div className="ledger-preview__stats">
+              <div>
+                <span className="meta">Ngân sách tháng</span>
+                <strong className="num">500.000 đ</strong>
+              </div>
+              <div>
+                <span className="meta">Đã mua</span>
+                <strong className="num">12 vé (120.000 đ)</strong>
+              </div>
+              <div>
+                <span className="meta">Nhận thưởng sau thuế</span>
+                <strong className="num ok">+38.030.000 đ</strong>
+              </div>
+            </div>
+            <div className="meter__b" aria-hidden="true">
+              <i style={{ '--w': 0.24 } as CSSProperties} />
+            </div>
+          </div>
+          <ul className="tks ledger-preview__list">
+            <li className="tk is-win" data-game="power655">
+              <div className="tk__head">
+                <span className="game">Power 6/55</span>
+                <span className="meta num">18:00 · Kỳ #01425</span>
+                <span className="tag win">
+                  <span aria-hidden="true">🎉 </span>Trúng 5/6 · Giải Nhất
+                </span>
+              </div>
+              <div className="tk__body">
+                <span className="tk__pick">
+                  <Balls
+                    pick={SAMPLE_WIN_PICK}
+                    mini
+                    hit={hitsOf('power655', SAMPLE_WIN_DRAW)}
+                  />
+                  <span className="tag group-tag">
+                    <Icon name="users" />
+                    Nhóm 4 người · Phòng IT
+                  </span>
+                </span>
+                <span className="tk__money">
+                  <span className="meta">Chi</span>{' '}
+                  <span className="num">10.000 đ</span>
+                  <span className="meta">, nhận</span>{' '}
+                  <b className="num ok">38.000.000 đ</b>{' '}
+                  <span className="meta">(mỗi người 9.500.000 đ sau thuế)</span>
+                </span>
+              </div>
+            </li>
+            <li className="tk" data-game="lotto535">
+              <div className="tk__head">
+                <span className="game">Lotto 5/35</span>
+                <span className="meta num">21:00 · Kỳ chia giải</span>
+                <span className="tag open">Chờ quay</span>
+              </div>
+              <div className="tk__body">
+                <span className="tk__pick">
+                  <Balls pick={SAMPLE_SPLIT_PICK} mini />
+                </span>
+                <span className="tk__money">
+                  <span className="meta">Chi</span>{' '}
+                  <span className="num">10.000 đ</span>
+                </span>
+              </div>
+            </li>
+          </ul>
+          <div className="done" style={{ marginTop: 'var(--space-sm)' }}>
+            <button className="btn" type="button" onClick={openAuth}>
+              Bắt đầu ghi sổ vé miễn phí
+            </button>
+          </div>
+        </section>
       </>
     );
   }

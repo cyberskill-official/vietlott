@@ -40,6 +40,13 @@ import {
   type FocusSource,
   focusElement,
 } from '@/lib/focus';
+import {
+  clampGroupMembers,
+  formatGroupNote,
+  parseGroupNote,
+  splitGroupMoney,
+} from '@/lib/group';
+import { scanTicketImage } from '@/lib/ocr';
 import { derivePick, type GameCode, type Pick } from '@/lib/picks';
 import {
   addDays,
@@ -154,6 +161,11 @@ export function TicketSheet({
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [note, setNote] = useState('');
+  const [groupOn, setGroupOn] = useState(false);
+  const [groupMembers, setGroupMembers] = useState(4);
+  const [groupName, setGroupName] = useState('');
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState('');
   const [allowOverBudget, setAllowOverBudget] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -177,6 +189,7 @@ export function TicketSheet({
     setCheckedCands([]);
     setRerollSeq(0);
     setBad('');
+    setOcrMsg('');
     setAllowOverBudget(false);
     setFavSavedMsg('');
     setFavLabel('');
@@ -198,12 +211,19 @@ export function TicketSheet({
       const paidMomo = (t.fee ?? 0) === momoFee(t.stake) && (t.fee ?? 0) > 0;
       setMomo(paidMomo);
       setFee(String(t.fee ?? 0));
-      setNote(t.note ?? '');
+      const parsedNote = parseGroupNote(t.note);
+      setGroupOn(Boolean(parsedNote.group));
+      setGroupMembers(parsedNote.group?.members ?? 4);
+      setGroupName(parsedNote.group?.name ?? '');
+      setNote(parsedNote.cleanNote);
     } else if (target.kind === 'slot') {
       setK(1);
       setMomo(lastPaidByMomo(ctx));
       setFee('0');
       setNote('');
+      setGroupOn(false);
+      setGroupMembers(4);
+      setGroupName('');
       setGame(target.row.game);
       setDrawDate(target.row.slot.date);
       setTi(target.row.slot.ti);
@@ -240,6 +260,9 @@ export function TicketSheet({
       setFee('0');
       setOwn('');
       setNote('');
+      setGroupOn(false);
+      setGroupMembers(4);
+      setGroupName('');
       const defG = target.defaultGame ?? 'bingo18';
       setGame(defG);
       setDrawDate(today);
@@ -563,6 +586,54 @@ export function TicketSheet({
     }
   }
 
+  async function handleOcrFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !target) return;
+    setOcrBusy(true);
+    setOcrMsg('');
+    setBad('');
+    try {
+      const scan = await scanTicketImage(file, { fallbackGame: activeGame });
+      if (scan.picks.length === 0) {
+        setBad(
+          'Chưa nhận diện rõ số trên ảnh. Hãy chụp thẳng, đủ sáng hoặc nhập/dán SMS.',
+        );
+        return;
+      }
+      const nextGame = scan.game ?? activeGame;
+      setCheckedCands([]);
+      if (target.kind === 'free' && nextGame !== game) {
+        setGame(nextGame);
+      } else if (target.kind !== 'free' && scan.rawText) {
+        setSmsText(scan.rawText);
+      }
+      if (scan.stake && isMultiStakeGame(nextGame)) {
+        const units = Math.round(scan.stake / GAMES[nextGame].stake);
+        if (units >= 1 && units <= 50) setK(units);
+      }
+      if (target.kind === 'free') {
+        if (scan.drawDate) {
+          setDrawDate(scan.drawDate.date);
+          if (nextGame === 'lotto535' && scan.drawDate.ti != null)
+            setTi(scan.drawDate.ti);
+        }
+        if (scan.drawId) void syncDrawFromSmsId(nextGame, scan.drawId);
+      }
+      setOwn(pickToInputText(scan.picks[0]));
+      setMultiPicks(
+        scan.picks.length > 1 && target.kind !== 'edit' ? scan.picks : null,
+      );
+      setOcrMsg(
+        `Đã đọc ${scan.picks.length} dãy ${GAMES[nextGame].name}${scan.drawId != null ? ` · kỳ #${scan.drawId}` : ''} — kiểm tra lại số trước khi lưu.`,
+      );
+    } catch (ex: any) {
+      setBad(ex?.message ?? 'Không đọc được ảnh vé.');
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
   async function handleSaveFavorite() {
     if (!ctx.user) {
       openAuth();
@@ -650,13 +721,19 @@ export function TicketSheet({
         : old.draw_key;
       setBusy(true);
       setBad('');
+      const finalNote = formatGroupNote(
+        groupOn
+          ? { members: clampGroupMembers(groupMembers), name: groupName }
+          : null,
+        note,
+      );
       try {
         await updateTicket(old.id, {
           pick: parsed,
           method: 'Tự chọn',
           stake: stakePerLine,
           fee: feePerLine,
-          note: note.trim() || null,
+          note: finalNote,
           draw_id: resolvedSlot.expectedId ?? null,
           draw_date: resolvedSlot.date,
           draw_ti: resolvedSlot.ti,
@@ -723,6 +800,12 @@ export function TicketSheet({
     }
 
     setBad('');
+    const finalNote = formatGroupNote(
+      groupOn
+        ? { members: clampGroupMembers(groupMembers), name: groupName }
+        : null,
+      note,
+    );
 
     if (
       target.kind === 'slot' &&
@@ -748,7 +831,7 @@ export function TicketSheet({
         fee: feePerLine,
         confirmed_at: new Date().toISOString(),
         actual_won: null,
-        note: note.trim() || null,
+        note: finalNote,
       };
       closeAndRestore();
       act(
@@ -762,7 +845,7 @@ export function TicketSheet({
               pick: item.pick,
               method: item.method,
               stake: stakePerLine,
-              note,
+              note: finalNote ?? undefined,
             },
             () => feePerLine,
           );
@@ -788,7 +871,7 @@ export function TicketSheet({
           pick: x.pick,
           method: x.method,
           stake: stakePerLine,
-          note,
+          note: finalNote ?? undefined,
         })),
         () => feePerLine,
       );
@@ -833,6 +916,29 @@ export function TicketSheet({
           onSubmit={handleSubmit}
         >
           <h2 id="ticket-sheet-h">{title}</h2>
+
+          <div className="ticket-sheet__scan">
+            <label className="btn ghost sm">
+              <Icon name="camera" />
+              <span>
+                {ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé / màn hình'}
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="visually-hidden"
+                disabled={ocrBusy}
+                onChange={handleOcrFile}
+                aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
+              />
+            </label>
+            {ocrMsg && (
+              <span className="meta ok" role="status">
+                <Icon name="check" />
+                <span>{ocrMsg}</span>
+              </span>
+            )}
+          </div>
 
           {target.kind === 'free' ? (
             <>
@@ -1386,6 +1492,63 @@ export function TicketSheet({
                 />
                 <span className="meta">đ</span>
               </label>
+            )}
+          </div>
+
+          <div className="group-box">
+            <div className="group-box__head">
+              <button
+                type="button"
+                className="btn ghost sm"
+                aria-pressed={groupOn}
+                onClick={() => setGroupOn((v) => !v)}
+              >
+                <Icon name="users" />
+                <span>
+                  {groupOn
+                    ? `Đang bật Mua chung (${clampGroupMembers(groupMembers)} người)`
+                    : 'Mua chung nhóm bạn'}
+                </span>
+              </button>
+              {groupOn && (
+                <span className="meta">
+                  Mỗi người góp:{' '}
+                  <b className="num">
+                    {fmtMoney(
+                      splitGroupMoney(totalCost, 0, groupMembers).costEach,
+                    )}
+                  </b>
+                </span>
+              )}
+            </div>
+            {groupOn && (
+              <div className="group-pool__fields">
+                <label className="buy__k">
+                  <span className="meta">Số người (2–20)</span>
+                  <input
+                    className="input num w-s"
+                    type="number"
+                    min={2}
+                    max={20}
+                    value={groupMembers}
+                    onChange={(e) =>
+                      setGroupMembers(
+                        clampGroupMembers(Number(e.target.value) || 2),
+                      )
+                    }
+                    aria-label="Số người góp mua chung"
+                  />
+                </label>
+                <input
+                  className="input sm"
+                  type="text"
+                  maxLength={30}
+                  placeholder="Tên nhóm (VD: Phòng IT)"
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  aria-label="Tên nhóm mua chung"
+                />
+              </div>
             )}
           </div>
 

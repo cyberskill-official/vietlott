@@ -318,8 +318,8 @@ export default function MethodsPage() {
       <h1>Phương pháp chọn vé</h1>
       <p className="lede">
         Xổ số là may rủi: không có cách chọn số nào giúp trúng thường hơn. Ứng
-        dụng không đoán số; các số Max 3D được chọn ngẫu nhiên. Nó làm 4 việc
-        dưới đây để bạn mất ít tiền nhất.
+        dụng không đoán số; với các trò giải cố định, bộ số được chọn ngẫu
+        nhiên. Nó làm 4 việc dưới đây để bạn mất ít tiền nhất.
       </p>
 
       <section className="section method-tldr" aria-labelledby="tldr-h">
@@ -442,20 +442,23 @@ export default function MethodsPage() {
             </p>
           </li>
           <li>
-            <h3>Max 3D: chọn ngẫu nhiên</h3>
-            <span className="cards__big num">10 / 100</span>
+            <h3>Né dãy số đám đông ở giải chia thưởng</h3>
+            <span className="cards__big num">
+              {m?.crowd && m.crowd.oosN >= 20 && m.crowd.oosReductionPct > 0
+                ? `−${dec(m.crowd.oosReductionPct, 0)}%`
+                : '01–31'}
+            </span>
             <p className="meta">
-              Mỗi kỳ quay độc lập và ngẫu nhiên; mỗi chữ số từ 0 đến 9 có xác
-              suất xuất hiện như nhau (10 / 100), nên các số Max 3D được chọn
-              ngẫu nhiên.
+              Trên Power 6/55, Mega 6/45 và Lotto 5/35, ứng dụng né bộ số đám
+              đông hay chọn (ngày sinh 01–31, dãy liên tiếp, cấp số cộng, cụm
+              hẹp) để nếu trúng Jackpot thì ít phải chia giải với người khác.
             </p>
           </li>
         </ul>
         <p className="meta">
-          Ngoài ra, với Power 6/55, Mega 6/45 và Lotto 5/35 ứng dụng tránh các
-          bộ số đám đông hay chọn (tập trung ngày sinh/tháng, dãy liên tiếp, cấp
-          số cộng, cụm cùng hàng đơn vị hoặc cụm hẹp), để nếu trúng giải chia
-          thì ít phải chia với người khác.
+          Còn với các trò giải thưởng cố định (Max 3D, Max 3D+, Max 3D Pro,
+          Bingo18), tiền thưởng không phải chia cho người cùng trúng và mọi bộ
+          số đều có xác suất ngang nhau nên ứng dụng chọn hoàn toàn ngẫu nhiên.
         </p>
       </section>
 
@@ -533,104 +536,108 @@ export default function MethodsPage() {
                       {e.pooled &&
                         ` Gộp lịch sử Max 3D và Max 3D Pro: đuôi ${e.unitsHot} từng ra ${pct(e.pooled.mean)} trong ${e.pooled.n.toLocaleString('vi-VN')} số đã quay (độ lệch z ${dec(e.pooled.z)}).`}
                     </p>
-                    <details
-                      className="more"
+                    <p
+                      className="meta"
+                      style={{
+                        fontWeight: 600,
+                        margin: 'var(--space-xs) 0 var(--space-2xs)',
+                      }}
+                    >
+                      Kết quả thử {e.table.length} cách chọn số:
+                    </p>
+                    <div
+                      className="scroll fold"
                       style={{ marginBottom: 'var(--space-sm)' }}
                     >
-                      <summary>
-                        Kết quả thử {e.table.length} cách chọn số
-                      </summary>
-                      <div className="scroll fold">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th scope="col">Cách chọn</th>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th scope="col">Cách chọn</th>
+                            <th scope="col" className="num">
+                              Số lần thử
+                            </th>
+                            <th scope="col" className="num">
+                              Kết quả
+                            </th>
+                            <th scope="col" className="num">
+                              Chọn bừa
+                            </th>
+                            <th scope="col" className="num">
+                              Độ lệch (z)
+                            </th>
+                            <th scope="col" className="num">
+                              Nửa đầu, nửa sau
+                            </th>
+                            {e.kind === 'bingo' && (
                               <th scope="col" className="num">
-                                Số lần thử
+                                Nhận lại thực tế, lý thuyết
                               </th>
-                              <th scope="col" className="num">
-                                Kết quả
-                              </th>
-                              <th scope="col" className="num">
-                                Chọn bừa
-                              </th>
-                              <th scope="col" className="num">
-                                Độ lệch (z)
-                              </th>
-                              <th scope="col" className="num">
-                                Nửa đầu, nửa sau
-                              </th>
-                              {e.kind === 'bingo' && (
-                                <th scope="col" className="num">
-                                  Nhận lại thực tế, lý thuyết
-                                </th>
-                              )}
-                              <th scope="col">Kết luận</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {e.table.map((r) => (
-                              <tr key={r.key}>
-                                <th scope="row" className="full">
-                                  <strong>{r.name}</strong>
-                                  {r.pooledZ != null && (
-                                    <>
-                                      <br />
-                                      <span className="meta">
-                                        gộp Max 3D và Max 3D Pro: z{' '}
-                                        {dec(r.pooledZ)}
-                                      </span>
-                                    </>
-                                  )}
-                                </th>
-                                <td className="num" data-l="Số lần thử">
-                                  {r.n.toLocaleString('vi-VN')}
-                                </td>
-                                <td className="num" data-l="Kết quả">
-                                  {fv(r.mean)}
-                                </td>
-                                <td className="num" data-l="Chọn bừa">
-                                  {fv(r.baseline)}
-                                </td>
-                                <td className="num" data-l="Độ lệch (z)">
-                                  {dec(r.z)}
-                                </td>
-                                <td className="num" data-l="Nửa đầu, nửa sau">
-                                  {fh(r.halves[0])}, {fh(r.halves[1])}
-                                </td>
-                                {e.kind === 'bingo' && (
-                                  <td
-                                    className="num"
-                                    data-l="Nhận lại thực tế, lý thuyết"
-                                  >
-                                    {pct(r.rtp ?? 0)}, {pct(r.rtpExp ?? 0)}
-                                  </td>
-                                )}
-                                <td data-l="Kết luận">
-                                  {r.key.includes('random') ? (
-                                    'để so sánh'
-                                  ) : r.pass ? (
-                                    <span>
-                                      <span className="tag">lệch quá khứ</span>
-                                      {r.weak && (
-                                        <>
-                                          {' '}
-                                          <span className="tag">còn yếu</span>
-                                        </>
-                                      )}
+                            )}
+                            <th scope="col">Kết luận</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {e.table.map((r) => (
+                            <tr key={r.key}>
+                              <th scope="row" className="full">
+                                <strong>{r.name}</strong>
+                                {r.pooledZ != null && (
+                                  <>
+                                    <br />
+                                    <span className="meta">
+                                      gộp Max 3D và Max 3D Pro: z{' '}
+                                      {dec(r.pooledZ)}
                                     </span>
-                                  ) : r.z >= 2 ? (
-                                    <span className="tag">biến thiên mẫu</span>
-                                  ) : (
-                                    'như chọn bừa'
-                                  )}
+                                  </>
+                                )}
+                              </th>
+                              <td className="num" data-l="Số lần thử">
+                                {r.n.toLocaleString('vi-VN')}
+                              </td>
+                              <td className="num" data-l="Kết quả">
+                                {fv(r.mean)}
+                              </td>
+                              <td className="num" data-l="Chọn bừa">
+                                {fv(r.baseline)}
+                              </td>
+                              <td className="num" data-l="Độ lệch (z)">
+                                {dec(r.z)}
+                              </td>
+                              <td className="num" data-l="Nửa đầu, nửa sau">
+                                {fh(r.halves[0])}, {fh(r.halves[1])}
+                              </td>
+                              {e.kind === 'bingo' && (
+                                <td
+                                  className="num"
+                                  data-l="Nhận lại thực tế, lý thuyết"
+                                >
+                                  {pct(r.rtp ?? 0)}, {pct(r.rtpExp ?? 0)}
                                 </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </details>
+                              )}
+                              <td data-l="Kết luận">
+                                {r.key.includes('random') ? (
+                                  'để so sánh'
+                                ) : r.pass ? (
+                                  <span>
+                                    <span className="tag">lệch quá khứ</span>
+                                    {r.weak && (
+                                      <>
+                                        {' '}
+                                        <span className="tag">còn yếu</span>
+                                      </>
+                                    )}
+                                  </span>
+                                ) : r.z >= 2 ? (
+                                  <span className="tag">biến thiên mẫu</span>
+                                ) : (
+                                  'như chọn bừa'
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </details>
                 </li>
               );

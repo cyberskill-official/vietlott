@@ -229,6 +229,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <main id="main-content" tabIndex={-1} className="panel">
         {children}
       </main>
+      {(registered || path !== '/') && (
+        <footer
+          className="meta fine links app-foot"
+          aria-label="Liên kết thông tin"
+        >
+          <Link href="/phuong-phap">Phương pháp chọn vé</Link>
+          <Link href="/ung-ho">Ủng hộ tác giả</Link>
+          <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>
+        </footer>
+      )}
       <dialog
         ref={dlg}
         className="modal"

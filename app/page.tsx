@@ -56,6 +56,11 @@ import {
   focusElement,
   resolveFocusTarget,
 } from '@/lib/focus';
+import {
+  clampGroupMembers,
+  formatGroupNote,
+  splitGroupMoney,
+} from '@/lib/group';
 import type { GameCode, Pick } from '@/lib/picks';
 import {
   breakEven,
@@ -80,7 +85,7 @@ import {
 import { Balls } from './balls';
 import { Clock } from './clock';
 import { Upcoming, upcoming } from './community';
-import { Fireworks, shareWinCard } from './fireworks';
+import { Fireworks, shareGroupTicketCard, shareWinCard } from './fireworks';
 import { openAuth, useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { per10k, ReturnBars } from './returns';
@@ -1445,6 +1450,20 @@ function Strip({ children }: { children: React.ReactNode }) {
       });
   };
   useEffect(() => {
+    const el = ref.current;
+    if (el && el.scrollWidth > el.clientWidth) {
+      const active = el.querySelector<HTMLElement>(
+        '.is-sel, .is-today, [aria-current="true"]',
+      );
+      if (active) {
+        const targetLeft =
+          active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2;
+        el.scrollTo({
+          left: Math.max(0, targetLeft),
+          behavior: 'instant' as ScrollBehavior,
+        });
+      }
+    }
     measure();
     addEventListener('resize', measure);
     return () => removeEventListener('resize', measure);
@@ -1467,7 +1486,7 @@ function Strip({ children }: { children: React.ReactNode }) {
       </button>
       <ol
         ref={ref}
-        className="strip__days"
+        className={`strip__days${!edge.start ? ' is-fade-left' : ''}${!edge.end ? ' is-fade-right' : ''}`}
         onScroll={measure}
         onPointerDown={(e) => {
           if (e.pointerType === 'mouse')
@@ -1691,7 +1710,7 @@ function SaveOffline({
     open: 'cần mua',
     later: 'cần mua',
   };
-  const lastWriteRef = useRef(0);
+  const lastJsonRef = useRef('');
   const rowKey = rows
     .map(
       (r) =>
@@ -1700,42 +1719,74 @@ function SaveOffline({
     .join('|');
 
   const { days, json } = useMemo(() => {
-    const d = [...new Set(rows.map((r) => r.slot.date))].sort().map((date) => ({
-      label: `${dayLabel(date, now)}, ${dayVN.format(Date.parse(date))}`,
-      items: rows
-        .filter(
-          (r) =>
-            r.slot.date === date &&
-            !r.slot.split &&
-            slotState(r, now, pausedUntil) !== 'skip',
-        )
-        .map((r) => {
-          const st = slotState(r, now, pausedUntil);
-          const drawId = slotDrawId(r);
-          return {
-            game: GAMES[r.game].name,
-            time: fmtTime(r.slot.drawAt),
-            id: drawId != null ? fmtId(r.game, drawId) : '',
-            numbers: pickText(r.ticket?.pick ?? r.pick),
-            status:
-              st === 'open' || st === 'later'
-                ? `cần mua trước ${fmtTime(r.slot.closeAt)}`
-                : WORD[st],
-          };
-        }),
-      split: rows.filter(
+    const d = [...new Set(rows.map((r) => r.slot.date))].sort().map((date) => {
+      const splitList = rows.filter(
         (r) => r.slot.date === date && r.slot.split && !r.slot.released,
-      ).length,
-    }));
+      );
+      const splitGroups = Array.from(
+        { length: Math.ceil(splitList.length / 6) },
+        (_, gi) => {
+          const grp = splitList.slice(gi * 6, gi * 6 + 6);
+          const first = grp[0];
+          const drawId = first ? slotDrawId(first) : null;
+          const lines = grp.map((r, li) => {
+            const st = slotState(r, now, pausedUntil);
+            const chosen = r.ticket?.pick ?? r.pick;
+            return {
+              label: 'ABCDEF'[li] ?? String(li + 1),
+              numbers: pickText(chosen),
+              raw: pickToInputText(chosen),
+              status:
+                st === 'open' || st === 'later'
+                  ? `cần mua trước ${fmtTime(r.slot.closeAt)}`
+                  : WORD[st],
+            };
+          });
+          return {
+            index: gi + 1,
+            time: first ? fmtTime(first.slot.drawAt) : '21:00',
+            id: drawId != null ? fmtId('lotto535', drawId) : '',
+            lines,
+            copyBlock: lines.map((l) => `${l.label}: ${l.raw}`).join('\n'),
+          };
+        },
+      );
+      return {
+        label: `${dayLabel(date, now)}, ${dayVN.format(Date.parse(date))}`,
+        items: rows
+          .filter(
+            (r) =>
+              r.slot.date === date &&
+              !r.slot.split &&
+              slotState(r, now, pausedUntil) !== 'skip',
+          )
+          .map((r) => {
+            const st = slotState(r, now, pausedUntil);
+            const drawId = slotDrawId(r);
+            const chosen = r.ticket?.pick ?? r.pick;
+            return {
+              game: GAMES[r.game].name,
+              time: fmtTime(r.slot.drawAt),
+              id: drawId != null ? fmtId(r.game, drawId) : '',
+              numbers: pickText(chosen),
+              raw: pickToInputText(chosen),
+              status:
+                st === 'open' || st === 'later'
+                  ? `cần mua trước ${fmtTime(r.slot.closeAt)}`
+                  : WORD[st],
+            };
+          }),
+        split: splitList.length,
+        splitGroups,
+      };
+    });
     return { days: d, json: JSON.stringify(d) };
   }, [rowKey, pausedUntil]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!('caches' in window)) return;
+    if (!('caches' in window) || json === lastJsonRef.current) return;
+    lastJsonRef.current = json;
     const nowTime = Date.now();
-    if (nowTime - lastWriteRef.current < 60_000 && lastWriteRef.current !== 0)
-      return;
-    lastWriteRef.current = nowTime;
     caches
       .open('vf-offline')
       .then((c) =>
@@ -2630,7 +2681,13 @@ function SplitCard({
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [bad, setBad] = useState('');
+  const [copiedGroup, setCopiedGroup] = useState<number | null>(null);
+  const [groupOn, setGroupOn] = useState(false);
+  const [groupMembers, setGroupMembers] = useState(4);
+  const [groupName, setGroupName] = useState('');
+  const [shareMsg, setShareMsg] = useState('');
   const each = momo ? momoFee(GAMES.lotto535.stake) : Number(fee) || 0;
+  const handoff = getAppHandoff('lotto535', momo);
   const groups = Array.from({ length: Math.ceil(rows.length / 6) }, (_, i) =>
     rows.slice(i * 6, i * 6 + 6),
   );
@@ -2641,6 +2698,12 @@ function SplitCard({
   const budgetMsg = budgetExceeded
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
+  const groupNote = groupOn
+    ? formatGroupNote({
+        members: clampGroupMembers(groupMembers),
+        name: groupName,
+      })
+    : null;
   function buySplit() {
     if (budgetExceeded) return setBad(budgetMsg);
     setBad('');
@@ -2660,7 +2723,7 @@ function SplitCard({
       fee: each,
       confirmed_at: new Date().toISOString(),
       actual_won: null,
-      note: null,
+      note: groupNote,
     }));
     act(
       'split',
@@ -2672,6 +2735,7 @@ function SplitCard({
             slot: r.slot,
             pick: r.pick,
             method: r.method,
+            ...(groupNote ? { note: groupNote } : {}),
           })),
           () => each,
         ),
@@ -2701,12 +2765,92 @@ function SplitCard({
   }
   const guard = lotto535EveningGuard(s, now, ctx.last.lotto535);
   const deferPreview = !closed && guard.phase === 'before_13h' && done === 0;
+  const groupCopyText = (g: Row[]) =>
+    g
+      .map(
+        (r, j) =>
+          `${'ABCDEF'[j]}: ${pickToInputText(r.ticket ? r.ticket.pick : r.pick)}`,
+      )
+      .join('\n');
   const splitBody = (
     <>
       <div className="split__groups">
         {groups.map((g, i) => (
           <div key={i} className="split__group">
-            <span className="cap">Lần đặt {i + 1}</span>
+            <div className="split__head">
+              <span className="cap">Lần đặt {i + 1}</span>
+              <div className="split__tools">
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={async () => {
+                    if (await copyText(groupCopyText(g))) {
+                      setCopiedGroup(i);
+                      setTimeout(
+                        () => setCopiedGroup((c) => (c === i ? null : c)),
+                        1500,
+                      );
+                    }
+                  }}
+                  aria-label={`Sao chép cụm lần đặt ${i + 1}`}
+                >
+                  <Icon name={copiedGroup === i ? 'check' : 'copy'} />
+                  <span>{copiedGroup === i ? 'Đã chép' : 'Chép cụm'}</span>
+                </button>
+                <SpeakButton
+                  text={() =>
+                    g
+                      .map(
+                        (r, j) =>
+                          `Dãy ${'ABCDEF'[j]}: ${spoken('lotto535', r.ticket ? r.ticket.pick : r.pick)}`,
+                      )
+                      .join('. ')
+                  }
+                  label={`Đọc cụm lần đặt ${i + 1}`}
+                />
+                {!closed &&
+                  (guard.phase === 'before_13h' ? (
+                    <button
+                      className="btn ghost sm app-handoff"
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      aria-label={`Mở ${handoff.appName} cho lần đặt ${i + 1}`}
+                    >
+                      <Icon name="external" />
+                      <span>
+                        {handoff.target === 'momo'
+                          ? 'Mở MoMo'
+                          : 'Mở Vietlott SMS'}
+                      </span>
+                    </button>
+                  ) : (
+                    <a
+                      className="btn ghost sm app-handoff"
+                      href={handoff.deepLink}
+                      data-fallback={handoff.fallbackUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        void copyText(groupCopyText(g));
+                        handleAppLaunch(
+                          e,
+                          handoff.deepLink,
+                          handoff.fallbackUrl,
+                        );
+                      }}
+                      aria-label={`Mở ${handoff.appName} cho lần đặt ${i + 1}`}
+                    >
+                      <Icon name="external" />
+                      <span>
+                        {handoff.target === 'momo'
+                          ? 'Mở MoMo'
+                          : 'Mở Vietlott SMS'}
+                      </span>
+                    </a>
+                  ))}
+              </div>
+            </div>
             <ol>
               {g.map((r, j) => (
                 <li key={r.slot.key} className={r.ticket ? 'is-done' : ''}>
@@ -2723,6 +2867,87 @@ function SplitCard({
         {todo.length > 0 && !closed && (
           <>
             <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} each />
+            <div className="split__group-pool">
+              <button
+                type="button"
+                className="btn ghost sm"
+                aria-pressed={groupOn}
+                onClick={() => setGroupOn((v) => !v)}
+              >
+                <Icon name="users" />
+                <span>
+                  {groupOn
+                    ? `Mua chung (${clampGroupMembers(groupMembers)} người)`
+                    : 'Mua chung nhóm bạn'}
+                </span>
+              </button>
+              {groupOn && (
+                <div className="group-pool__fields">
+                  <label className="buy__k">
+                    <span className="meta">Số người</span>
+                    <input
+                      className="input num w-s"
+                      type="number"
+                      min={2}
+                      max={20}
+                      value={groupMembers}
+                      onChange={(e) =>
+                        setGroupMembers(
+                          clampGroupMembers(Number(e.target.value) || 2),
+                        )
+                      }
+                      aria-label="Số người góp mua chung"
+                    />
+                  </label>
+                  <input
+                    className="input sm"
+                    type="text"
+                    maxLength={30}
+                    placeholder="Tên nhóm (VD: Phòng IT)"
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    aria-label="Tên nhóm mua chung"
+                  />
+                  <span className="meta">
+                    Mỗi người góp:{' '}
+                    <b className="num">
+                      {fmtMoney(
+                        splitGroupMoney(totalCost, 0, groupMembers).costEach,
+                      )}
+                    </b>
+                  </span>
+                  <button
+                    type="button"
+                    className="linkish"
+                    onClick={async () => {
+                      setShareMsg('');
+                      const msg = await shareGroupTicketCard({
+                        id: `split-${s.date}`,
+                        game: 'lotto535',
+                        drawId: s.expectedId ?? null,
+                        at: s.drawAt,
+                        picks: todo.slice(0, k).map((r) => r.pick),
+                        totalCost,
+                        statusText: `Kỳ chia giải 21:00 · ${k} vé`,
+                        group: {
+                          members: clampGroupMembers(groupMembers),
+                          name: groupName.trim() || null,
+                        },
+                      });
+                      if (msg) setShareMsg(msg);
+                    }}
+                  >
+                    <Icon name="upload" />
+                    Chia sẻ phiếu nhóm
+                  </button>
+                </div>
+              )}
+              {shareMsg && (
+                <span className="meta" role="status">
+                  {shareMsg}
+                </span>
+              )}
+            </div>
             <label className="buy__k">
               <span className="meta">Số vé đã mua</span>
               <input

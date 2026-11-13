@@ -576,7 +576,8 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     const methodItem = detailsSection.locator('ul.methods > li').first();
     await expect(methodItem).toBeVisible();
     await methodItem.locator('details.method > summary').click();
-    await methodItem.locator('details:not(.method) > summary').click();
+    const innerMethod = methodItem.locator('details:not(.method) > summary');
+    if ((await innerMethod.count()) > 0) await innerMethod.click();
 
     const table = methodItem.locator('table');
     await expect(table).toBeVisible();
@@ -602,7 +603,8 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     // Check 3: Verify Bingo 18 conditional column also has scope="col"
     const bingoItem = detailsSection.locator('li[data-game="bingo18"]');
     await bingoItem.locator('details.method > summary').click();
-    await bingoItem.locator('details:not(.method) > summary').click();
+    const innerBingo = bingoItem.locator('details:not(.method) > summary');
+    if ((await innerBingo.count()) > 0) await innerBingo.click();
     const bingoTable = bingoItem.locator('table');
     await expect(bingoTable).toBeVisible();
 
