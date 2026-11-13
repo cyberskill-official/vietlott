@@ -246,7 +246,7 @@ test('app/clock.tsx: accepts target closing timestamp and manages internal 1-sec
 });
 
 test('Plan & Results memoization contracts', () => {
-  const ctx = { ...base, tickets: [] } as any;
+  const ctx = { ...base, tickets: [] } as unknown as Ctx;
   const now1 = msFromVN('2026-11-10', 10, 0);
   const now2 = now1 + 500; // 500ms later (within the same minute)
 

@@ -42,6 +42,12 @@ const baseCtx = {
   },
 } as const;
 
+type AppModule = typeof app;
+type Ctx = Parameters<AppModule['myStats']>[0];
+type Row = Parameters<AppModule['myStats']>[1][number];
+
+type MyStatsProps = { ctx: Ctx; rows: Row[]; now: number };
+
 // Helper Parent component for testing React.memo re-renders
 function ParentWrapper({
   tick,
@@ -49,8 +55,8 @@ function ParentWrapper({
   props,
 }: {
   tick: number;
-  Component: any;
-  props: any;
+  Component: React.ComponentType<MyStatsProps>;
+  props: MyStatsProps;
 }) {
   return React.createElement(
     'div',
@@ -137,17 +143,17 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
 
   const mockApp = {
     ...app,
-    myStats: (...args: any[]) => {
+    myStats: (...args: Parameters<AppModule['myStats']>) => {
       myStatsCalls++;
-      return (app.myStats as any)(...args);
+      return app.myStats(...args);
     },
-    jackpotsAt: (c: any) => {
+    jackpotsAt: (c: Parameters<AppModule['jackpotsAt']>[0]) => {
       jackpotsAtCalls++;
-      return (app.jackpotsAt as any)(c);
+      return app.jackpotsAt(c);
     },
   };
 
-  const mod = { exports: {} as any };
+  const mod = { exports: {} as Record<string, unknown> };
   const customRequire = (id: string) => {
     if (id === '@/lib/schedule') return require('./schedule.ts');
     if (id === '@/lib/app') return mockApp;
@@ -160,7 +166,11 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
 
   const fn = new Function('require', 'exports', 'module', transformed.code);
   fn(customRequire, mod.exports, mod);
-  const { MyStats } = mod.exports;
+  const { MyStats } = mod.exports as {
+    MyStats: React.MemoExoticComponent<
+      React.ComponentType<{ ctx: Ctx; rows: Row[]; now: number }>
+    >;
+  };
 
   // Verify React.memo wrapper identity
   assert.equal(
@@ -177,7 +187,7 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
   const now = msFromVN('2026-11-10', 18, 30);
 
   // 1. Edge Case: Empty tickets returns null
-  const emptyCtx = { ...baseCtx, tickets: [] } as any;
+  const emptyCtx = { ...baseCtx, tickets: [] } as unknown as Ctx;
   const emptyHtml = ReactDOMServer.renderToStaticMarkup(
     React.createElement(MyStats, { ctx: emptyCtx, rows: [], now }),
   );
@@ -234,9 +244,9 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
       label: 'Không trúng',
       at: now,
     },
-  ] as any[];
+  ] as unknown as Row[];
 
-  const ctx = { ...baseCtx, tickets: [t1, t2] } as any;
+  const ctx = { ...baseCtx, tickets: [t1, t2] } as unknown as Ctx;
 
   // Render component
   const html = ReactDOMServer.renderToStaticMarkup(

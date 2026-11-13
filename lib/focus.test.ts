@@ -10,6 +10,7 @@ import { msFromVN } from './schedule.ts';
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
 const { todayRows, slotState } = await import('./app.ts');
+type Ctx = import('./app.ts').Ctx;
 type Ticket = import('./app.ts').Ticket;
 
 // Helper to create a mock DOM element hierarchy
@@ -209,7 +210,10 @@ test('resolveFocusTarget: buying a ticket in Day row focuses replacement Hoàn t
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, undoBtn);
   assert.equal(description, 'replacement undo button in day row');
 });
@@ -232,7 +236,10 @@ test('resolveFocusTarget: undoing a ticket in Day row focuses replacement Tôi �
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, buyBtn);
   assert.equal(description, 'replacement buy button in day row');
 });
@@ -254,7 +261,10 @@ test('resolveFocusTarget edge case: final planned ticket purchase unmounts next 
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, dayHeading);
   assert.equal(description, 'day list heading (#day-h)');
 });
@@ -275,7 +285,10 @@ test('resolveFocusTarget: non-final ticket purchase in next card focuses replace
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, newBuyBtn);
   assert.equal(description, 'replacement buy button in next card');
 });
@@ -301,7 +314,10 @@ test('resolveFocusTarget edge case: network mutation failure restores focus to o
     revert: true,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, originalBuyBtn);
   assert.equal(description, 'original buy button in day row');
 });
@@ -328,7 +344,10 @@ test('resolveFocusTarget: settling a claim shifts focus to the next claim action
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, claim2Btn);
   assert.equal(description, 'next claim button');
 });
@@ -346,7 +365,10 @@ test('resolveFocusTarget edge case: final claim settlement unmounts claim sectio
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, dayHeading);
   assert.equal(description, 'day list heading (#day-h)');
 });
@@ -374,7 +396,10 @@ test('resolveFocusTarget edge case: claim settlement failure restores focus to o
     revert: true,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, originalClaimBtn);
   assert.equal(description, 'original claim button');
 });
@@ -395,7 +420,10 @@ test('resolveFocusTarget: fallback to claim section heading #claim-h when no cla
     revert: false,
   };
 
-  const { element, description } = resolveFocusTarget(target, doc as any);
+  const { element, description } = resolveFocusTarget(
+    target,
+    doc as unknown as Document,
+  );
   assert.equal(element, claimHeading);
   assert.equal(description, 'claim section heading (#claim-h)');
 });
@@ -418,7 +446,7 @@ test('resolveFocusTarget: SplitCard batch purchase and undo focus replacement ac
     action: 'buy',
     revert: false,
   };
-  const resBuy = resolveFocusTarget(buyTarget, doc as any);
+  const resBuy = resolveFocusTarget(buyTarget, doc as unknown as Document);
   assert.equal(resBuy.element, undoBtn);
 
   // Now replace undo button with buy button (simulate undo)
@@ -432,7 +460,7 @@ test('resolveFocusTarget: SplitCard batch purchase and undo focus replacement ac
     action: 'undo',
     revert: false,
   };
-  const resUndo = resolveFocusTarget(undoTarget, doc as any);
+  const resUndo = resolveFocusTarget(undoTarget, doc as unknown as Document);
   assert.equal(resUndo.element, buyBtn);
 });
 
@@ -461,7 +489,7 @@ test('Optimistic ticket updates: slotState transitions and final ticket unmount'
   };
 
   const now = msFromVN('2026-11-10', 10, 0); // Power655 draw day
-  const rowsBefore = todayRows(baseCtx as any, now);
+  const rowsBefore = todayRows(baseCtx as unknown as Ctx, now);
   const powerRow = rowsBefore.find((r) => r.game === 'power655');
   assert.ok(powerRow, 'Power655 row exists for today');
   assert.equal(slotState(powerRow, now, null), 'open');
@@ -488,20 +516,21 @@ test('Optimistic ticket updates: slotState transitions and final ticket unmount'
     tickets: [optimisticTicket],
   };
 
-  const rowsAfter = todayRows(optimisticCtx as any, now);
+  const rowsAfter = todayRows(optimisticCtx as unknown as Ctx, now);
   const powerRowAfter = rowsAfter.find((r) => r.game === 'power655');
   assert.ok(powerRowAfter?.ticket, 'Ticket is present in row');
-  assert.equal(slotState(powerRowAfter!, now, null), 'bought');
+  assert.equal(slotState(powerRowAfter, now, null), 'bought');
 
   // Optimistic undo:
   const undoneCtx = {
     ...baseCtx,
     tickets: optimisticCtx.tickets.filter((t) => t.id !== optimisticTicket.id),
   };
-  const rowsUndone = todayRows(undoneCtx as any, now);
+  const rowsUndone = todayRows(undoneCtx as unknown as Ctx, now);
   const powerRowUndone = rowsUndone.find((r) => r.game === 'power655');
   assert.equal(powerRowUndone?.ticket, null);
-  assert.equal(slotState(powerRowUndone!, now, null), 'open');
+  assert.ok(powerRowUndone);
+  assert.equal(slotState(powerRowUndone, now, null), 'open');
 });
 
 test('resolveFocusTarget: DayBulkBar batch purchase and undo focus replacement actions', () => {
@@ -526,7 +555,7 @@ test('resolveFocusTarget: DayBulkBar batch purchase and undo focus replacement a
     action: 'buy',
     revert: false,
   };
-  const resBuy = resolveFocusTarget(buyTarget, doc as any);
+  const resBuy = resolveFocusTarget(buyTarget, doc as unknown as Document);
   assert.equal(resBuy.element, undoBtn);
 
   // On batch undo:
@@ -536,7 +565,7 @@ test('resolveFocusTarget: DayBulkBar batch purchase and undo focus replacement a
     action: 'undo',
     revert: false,
   };
-  const resUndo = resolveFocusTarget(undoTarget, doc as any);
+  const resUndo = resolveFocusTarget(undoTarget, doc as unknown as Document);
   assert.equal(resUndo.element, buyBtn);
 
   // On error revert:
@@ -546,7 +575,10 @@ test('resolveFocusTarget: DayBulkBar batch purchase and undo focus replacement a
     action: 'buy',
     revert: true,
   };
-  const resRevert = resolveFocusTarget(revertTarget, doc as any);
+  const resRevert = resolveFocusTarget(
+    revertTarget,
+    doc as unknown as Document,
+  );
   assert.equal(resRevert.element, buyBtn);
 });
 
@@ -618,19 +650,19 @@ test('Optimistic claim settlement: actual_won unmounts claim and error revert re
   };
 
   const now = msFromVN('2026-11-08', 10, 0);
-  const claimsBefore = claims(ctx as any, now);
+  const claimsBefore = claims(ctx as unknown as Ctx, now);
   assert.equal(claimsBefore.length, 1);
   assert.equal(claimsBefore[0].t.id, ticketId);
 
   // Optimistic settlement
   const settledTicket = { ...ticket, actual_won: 27_000_000_000 };
   const ctxSettled = { ...ctx, tickets: [settledTicket] };
-  const claimsSettled = claims(ctxSettled as any, now);
+  const claimsSettled = claims(ctxSettled as unknown as Ctx, now);
   assert.equal(claimsSettled.length, 0);
 
   // Revert on error
   const ctxReverted = { ...ctx, tickets: [ticket] };
-  const claimsReverted = claims(ctxReverted as any, now);
+  const claimsReverted = claims(ctxReverted as unknown as Ctx, now);
   assert.equal(claimsReverted.length, 1);
   assert.equal(claimsReverted[0].t.id, ticketId);
 });

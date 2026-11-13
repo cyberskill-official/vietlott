@@ -34,7 +34,19 @@ import {
   type TelemetryStatus,
   telemetryAgeHours,
 } from './planner.ts';
-import { afterTax, type Prize, settle } from './prizes.ts';
+import {
+  afterTax,
+  LOTTO535_MAIN_MAX,
+  type Prize,
+  SYSTEM_SIZES_6,
+  type SystemGame,
+  type SystemPick,
+  type SystemSettlement,
+  type SystemTierHit,
+  settle,
+  settleSystemBet,
+  systemBetMeta,
+} from './prizes.ts';
 import {
   addDays,
   BINGO_SAFE_LEAD_MS,
@@ -73,7 +85,14 @@ export {
   type Mega645Jackpot,
   type PlanMode,
   type Power655Jackpot,
+  SYSTEM_SIZES_6,
+  type SystemGame,
+  type SystemPick,
+  type SystemSettlement,
+  type SystemTierHit,
+  settleSystemBet,
   slotFromDrawId,
+  systemBetMeta,
   type TelemetryStatus,
   telemetryAgeHours,
 };
@@ -569,6 +588,35 @@ export function paidPrize(
     }
   }
   return { label: p.label, amount: amt };
+}
+
+/** Settle a Vé Bao system pick against a draw's numbers, overriding shared/split tier amounts from draw.prizes when available. */
+export function paidSystemPrize(
+  sp: SystemPick,
+  draw: {
+    numbers: (number | string)[];
+    prizes?:
+      | { tier: string; winners?: number | null; value?: number | null }[]
+      | null;
+  },
+): SystemSettlement {
+  const unitOverrides: Record<string, number | null> = {};
+  const tierMap = PAID_TIER_MAP[sp.game];
+  if (tierMap && Array.isArray(draw.prizes)) {
+    for (const [label, tierKey] of Object.entries(tierMap)) {
+      const row = draw.prizes.find((x) => x.tier === tierKey);
+      if (
+        row &&
+        typeof row.value === 'number' &&
+        (tierKey !== 'J.pot' && tierKey !== 'Jpot2'
+          ? true
+          : (row.winners ?? 0) > 0)
+      ) {
+        unitOverrides[label] = row.value;
+      }
+    }
+  }
+  return settleSystemBet(sp, draw.numbers, unitOverrides);
 }
 
 /** Pure instant settlement computation matching crawler/crawl.py settle_tickets() for late-recorded or not-yet-settled tickets. */
@@ -2036,6 +2084,7 @@ export function isMatrixGame(g: GameCode): g is MatrixGame {
 export type GridSelection = {
   nums: number[];
   special?: number | null;
+  specials?: number[];
 };
 
 export type GridGameConfig = {
@@ -2066,17 +2115,23 @@ export function canSelectBall(
   selection: GridSelection,
   num: number,
   isSpecial = false,
+  limits?: { primary?: number; special?: number },
 ): boolean {
   const cfg = GRID_CONFIGS[game];
   if (isSpecial) {
     if (!cfg.special) return false;
     if (num < cfg.special.min || num > cfg.special.max) return false;
-    if (selection.special === num) return true;
-    return selection.special == null;
+    const spLimit = limits?.special ?? cfg.special.limit;
+    const spList =
+      selection.specials ??
+      (selection.special != null ? [selection.special] : []);
+    if (spList.includes(num)) return true;
+    return spList.length < spLimit;
   }
   if (num < cfg.min || num > cfg.max) return false;
   if (selection.nums.includes(num)) return true;
-  return selection.nums.length < cfg.limit;
+  const primaryLimit = limits?.primary ?? cfg.limit;
+  return selection.nums.length < primaryLimit;
 }
 
 export function toggleGridBall(
@@ -2084,14 +2139,35 @@ export function toggleGridBall(
   current: GridSelection,
   num: number,
   isSpecial = false,
+  limits?: { primary?: number; special?: number },
 ): GridSelection {
   const cfg = GRID_CONFIGS[game];
   if (isSpecial) {
     if (!cfg.special) return current;
     if (num < cfg.special.min || num > cfg.special.max) return current;
+    const spLimit = limits?.special ?? cfg.special.limit;
+    if (spLimit <= 1) {
+      const nextSp = current.special === num ? null : num;
+      return {
+        ...current,
+        special: nextSp,
+        ...(current.specials !== undefined
+          ? { specials: nextSp != null ? [nextSp] : [] }
+          : {}),
+      };
+    }
+    const prevList =
+      current.specials ?? (current.special != null ? [current.special] : []);
+    const exists = prevList.includes(num);
+    const nextList = exists
+      ? prevList.filter((n) => n !== num)
+      : prevList.length < spLimit
+        ? [...prevList, num].sort((a, b) => a - b)
+        : prevList;
     return {
       ...current,
-      special: current.special === num ? null : num,
+      special: nextList[0] ?? null,
+      specials: nextList,
     };
   }
   if (num < cfg.min || num > cfg.max) return current;
@@ -2102,7 +2178,8 @@ export function toggleGridBall(
       nums: current.nums.filter((n) => n !== num),
     };
   }
-  if (current.nums.length >= cfg.limit) {
+  const primaryLimit = limits?.primary ?? cfg.limit;
+  if (current.nums.length >= primaryLimit) {
     return current;
   }
   return {
@@ -2124,10 +2201,15 @@ export function formatGridSelection(
   }
   const mainPart = selection.nums.map(pad).join(' ');
   if (game === 'lotto535') {
-    if (selection.special != null) {
-      return mainPart
-        ? `${mainPart} ĐB ${pad(selection.special)}`
-        : `ĐB ${pad(selection.special)}`;
+    const spList =
+      selection.specials && selection.specials.length > 0
+        ? selection.specials
+        : selection.special != null
+          ? [selection.special]
+          : [];
+    if (spList.length > 0) {
+      const spText = spList.map(pad).join(' ');
+      return mainPart ? `${mainPart} ĐB ${spText}` : `ĐB ${spText}`;
     }
     return mainPart;
   }
@@ -2137,9 +2219,12 @@ export function formatGridSelection(
 export function parseGridSelection(
   game: MatrixGame,
   text: string,
+  limits?: { primary?: number; special?: number },
 ): GridSelection {
   if (!text?.trim()) return { nums: [], special: null };
   const cfg = GRID_CONFIGS[game];
+  const primaryLimit = limits?.primary ?? cfg.limit;
+  const spLimit = limits?.special ?? cfg.special?.limit ?? 1;
 
   if (game === 'bingo18') {
     const digits = text.match(/\d+/g) ?? [];
@@ -2156,50 +2241,67 @@ export function parseGridSelection(
       const rawSp = (parts[1]?.match(/\d+/g) ?? []).map(Number);
       const mainValid = [...new Set(rawMain)]
         .filter((n) => n >= cfg.min && n <= cfg.max)
-        .slice(0, cfg.limit)
+        .slice(0, primaryLimit)
         .sort((a, b) => a - b);
-      const spValid =
-        rawSp.find(
+      const spValidList = [...new Set(rawSp)]
+        .filter(
           (n) => cfg.special && n >= cfg.special.min && n <= cfg.special.max,
-        ) ?? null;
-      return { nums: mainValid, special: spValid };
+        )
+        .slice(0, spLimit)
+        .sort((a, b) => a - b);
+      return {
+        nums: mainValid,
+        special: spValidList[0] ?? null,
+        ...(spLimit > 1 ? { specials: spValidList } : {}),
+      };
     }
     const nums = (text.match(/\d+/g) ?? []).map(Number);
-    if (nums.length <= cfg.limit) {
+    if (nums.length <= primaryLimit) {
       const valid = [...new Set(nums)]
         .filter((n) => n >= cfg.min && n <= cfg.max)
         .sort((a, b) => a - b);
-      return { nums: valid, special: null };
+      return {
+        nums: valid,
+        special: null,
+        ...(spLimit > 1 ? { specials: [] } : {}),
+      };
     }
     const primary: number[] = [];
-    let special: number | null = null;
+    const specials: number[] = [];
     for (let i = 0; i < nums.length; i++) {
       const n = nums[i];
       if (
-        primary.length < cfg.limit &&
+        primary.length < primaryLimit &&
         n >= cfg.min &&
         n <= cfg.max &&
         !primary.includes(n)
       ) {
         primary.push(n);
       } else if (
-        primary.length === cfg.limit &&
-        special == null &&
+        primary.length === primaryLimit &&
+        specials.length < spLimit &&
         cfg.special &&
         n >= cfg.special.min &&
-        n <= cfg.special.max
+        n <= cfg.special.max &&
+        !specials.includes(n)
       ) {
-        special = n;
-        break;
+        specials.push(n);
+        if (specials.length >= spLimit) break;
       }
     }
-    return { nums: primary.sort((a, b) => a - b), special };
+    return {
+      nums: primary.sort((a, b) => a - b),
+      special: specials[0] ?? null,
+      ...(spLimit > 1
+        ? { specials: specials.slice().sort((a, b) => a - b) }
+        : {}),
+    };
   }
 
   const nums = (text.match(/\d+/g) ?? []).map(Number);
   const valid = [...new Set(nums)]
     .filter((n) => n >= cfg.min && n <= cfg.max)
-    .slice(0, cfg.limit)
+    .slice(0, primaryLimit)
     .sort((a, b) => a - b);
   return { nums: valid, special: null };
 }
@@ -2580,6 +2682,153 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
     out.push(pick);
   }
   return out;
+}
+
+export function isSystemBetGame(g: GameCode): g is SystemGame {
+  return g === 'power655' || g === 'mega645' || g === 'lotto535';
+}
+
+function stripSmsMetadataForSystem(raw: string): string {
+  return raw
+    .replace(
+      /\b(?:power\s*6\s*[/\\-]?\s*55|mega\s*6\s*[/\\-]?\s*45|lotto\s*5\s*[/\\-]?\s*35)\b/giu,
+      ' ',
+    )
+    .replace(
+      /\b(?:momo|vnpay|viettelpay|vtp|zalopay|zlp|vnpt|mobifone|vinaphone)\b/gi,
+      ' ',
+    )
+    .replace(
+      /\b(?:p655|655|m645|645|l535|535)(?=\s+(?:k\d+\b|s\b|b\d+\b|bao\b|stc\b|[a-f]\b))/gi,
+      ' ',
+    )
+    .replace(/\bk\d{1,6}\b/gi, ' ')
+    .replace(/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g, ' ')
+    .replace(/\bng[àa]y\s+\d{1,2}[/-]\d{1,2}\b/giu, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
+    .replace(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)\d{3,6}\b/gi, ' ')
+    .replace(/\bT\s*\d{5,7}(?:\s+[A-Za-z0-9]{4,16})?\b/gi, ' ')
+    .replace(
+      /\b\d{1,3}(?:[.,]\d{3})+\s*(?:vnđ|vnd|đ|d)?(?![\p{L}\p{N}])|\b\d{4,7}\s*(?:vnđ|vnd|đ|d)(?![\p{L}\p{N}])/giu,
+      ' ',
+    )
+    .replace(/\bM[A-Za-z0-9]{5}\b/g, ' ')
+    .replace(
+      /\bbao\s*(?:5|6|7|8|9|10|11|12|13|14|15|18|đb|db)\b\s*[:.-]?/giu,
+      ' ',
+    )
+    .replace(/\bb(5|6|7|8|9|10|11|12|13|14|15|18)\b/gi, ' ')
+    .replace(/\bA\s*[:.-]\s*/i, ' ')
+    .trim();
+}
+
+/** Parses a Vé Bao system ticket input (Power/Mega Bao 5, Bao 7–15, Bao 18; Lotto 5/35 Bao 6–15 or Bao ĐB).
+ *  Returns null if the input looks like a standard 1-line or multi-line ticket rather than Vé Bao. */
+export function parseSystemPick(
+  g: GameCode,
+  text: string,
+): { ok: true; pick: SystemPick } | { ok: false; reason: string } | null {
+  if (!isSystemBetGame(g) || !text.trim()) return null;
+  if (/[;|]/.test(text)) return null;
+  const lineLabels = text.match(/(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*/gi) ?? [];
+  if (lineLabels.length > 1) return null;
+
+  const cleaned = stripSmsMetadataForSystem(text);
+  const uniq = (a: number[]) => new Set(a).size === a.length;
+  const inR = (a: number[], lo: number, hi: number) =>
+    a.every((x) => Number.isInteger(x) && x >= lo && x <= hi);
+  const asc = (a: number[]) => a.slice().sort((x, y) => x - y);
+
+  if (g === 'power655' || g === 'mega645') {
+    const max = g === 'power655' ? 55 : 45;
+    const nums = (cleaned.match(/\d+/g) ?? []).map(Number);
+    if (nums.length < 5 || nums.length === 6) return null;
+    if (!uniq(nums)) {
+      return {
+        ok: false,
+        reason: 'Các số trong vé Bao không được trùng nhau.',
+      };
+    }
+    if (!inR(nums, 1, max)) {
+      return {
+        ok: false,
+        reason: `${GAMES[g].name} chỉ nhận số từ 01 đến ${max}.`,
+      };
+    }
+    if (!(SYSTEM_SIZES_6 as readonly number[]).includes(nums.length)) {
+      return {
+        ok: false,
+        reason:
+          'Vietlott chỉ phát hành Bao 5, Bao 7–15 và Bao 18 (không có Bao 16, 17 hoặc >18 số).',
+      };
+    }
+    return {
+      ok: true,
+      pick: { game: g, bao: nums.length, nums: asc(nums) },
+    };
+  }
+
+  // lotto535
+  const hasDbSep = /(?:đb|db|\/)/i.test(cleaned);
+  if (hasDbSep) {
+    const parts = cleaned.split(/\s*(?:đb|db|\/)\s*/i);
+    if (parts.length > 2) {
+      return {
+        ok: false,
+        reason:
+          'Chỉ dùng một ký hiệu “ĐB” (hoặc “/”) giữa nhóm số chính và số đặc biệt.',
+      };
+    }
+    const mainNums = (parts[0].match(/\d+/g) ?? []).map(Number);
+    const spNums = ((parts[1] ?? '').match(/\d+/g) ?? []).map(Number);
+    if (mainNums.length === 5 && spNums.length === 1) return null;
+    if (!uniq(mainNums) || !uniq(spNums)) {
+      return {
+        ok: false,
+        reason: 'Các số chính hoặc số đặc biệt không được trùng nhau.',
+      };
+    }
+    if (
+      mainNums.length < 5 ||
+      mainNums.length > LOTTO535_MAIN_MAX ||
+      !inR(mainNums, 1, 35) ||
+      spNums.length < 1 ||
+      spNums.length > 12 ||
+      !inR(spNums, 1, 12)
+    ) {
+      return {
+        ok: false,
+        reason:
+          'Vé Bao Lotto 5/35 cần 5–15 số chính (01–35) và 1–12 số ĐB (01–12), ngăn cách bởi chữ “ĐB”.',
+      };
+    }
+    return {
+      ok: true,
+      pick: { game: 'lotto535', nums: asc(mainNums), specials: asc(spNums) },
+    };
+  }
+
+  const nums = (cleaned.match(/\d+/g) ?? []).map(Number);
+  if (nums.length <= 6) return null;
+  if (nums.length > LOTTO535_MAIN_MAX + 1) {
+    return {
+      ok: false,
+      reason: `Lotto 5/35 chỉ hỗ trợ tối đa Bao ${LOTTO535_MAIN_MAX} số chính + số ĐB.`,
+    };
+  }
+  const mainNums = nums.slice(0, -1);
+  const spNum = nums[nums.length - 1];
+  if (!uniq(mainNums) || !inR(mainNums, 1, 35) || !inR([spNum], 1, 12)) {
+    return {
+      ok: false,
+      reason:
+        'Vé Bao Lotto 5/35 cần 6–15 số chính khác nhau (01–35) rồi 1 số ĐB (01–12), hoặc viết dạng “… ĐB 01 05”.',
+    };
+  }
+  return {
+    ok: true,
+    pick: { game: 'lotto535', nums: asc(mainNums), specials: [spNum] },
+  };
 }
 export const PICK_HINT: Record<GameCode, string> = {
   power655: '6 số từ 01 đến 55, ví dụ 05 14 27 28 33 36',

@@ -11,7 +11,7 @@ test('Celebration replay: check.tsx contracts', () => {
   // Must not attach pointer onClick to non-interactive check__res container (WCAG Failure F54)
   assert.ok(
     !checkCode.includes(
-      "check__res${won ? ' is-win' : ''}\" data-game={game} onClick",
+      'check__res$' + "{won ? ' is-win' : ''}\" data-game={game} onClick",
     ),
     'check__res container must not have an onClick handler',
   );
@@ -40,7 +40,8 @@ test('Celebration replay: mine.tsx contracts', () => {
   // Must not attach pointer onClick to non-interactive tk container (WCAG Failure F54)
   assert.ok(
     !mineCode.includes(
-      "className={`tk${won ? ' is-win' : ''}`} data-game={r.t.game} onClick",
+      'className={`tk$' +
+        "{won ? ' is-win' : ''}`} data-game={r.t.game} onClick",
     ),
     'tk list item container must not have an onClick handler',
   );

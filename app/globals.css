@@ -499,7 +499,9 @@ details.method > summary .game { flex: none; }
 .games { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; gap: 4px; max-width: 44rem; }
 .gamerow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(7rem, 11rem); align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); border: 1px solid var(--color-rule); }
 .gamerow.is-off { background: var(--color-paper-2); }
-.gamerow.is-off .game, .gamerow.is-off .gamerow__r { opacity: .55; }
+.gamerow.is-off .game { background: var(--color-paper-3); color: var(--color-ink-2); }
+.gamerow.is-off .game::before, .gamerow.is-off .gamerow__bar i { opacity: .45; }
+.gamerow.is-off .gamerow__r { color: var(--color-muted); }
 .gamerow__n { color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
 .gamerow__r { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
 .gamerow__bar { height: 6px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
@@ -1434,4 +1436,32 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 }
 .group-view__back {
   margin-top: var(--space-sm);
+}
+
+.check__bao-modes {
+  margin-block: var(--space-xs);
+}
+.check__bao-preview {
+  margin-top: var(--space-xs);
+  color: var(--color-accent-ink);
+  font-weight: 500;
+}
+.check__bao-tiers {
+  display: grid;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0;
+  padding: 0;
+  list-style: none;
+}
+.check__bao-tiers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--color-rule);
+}
+.check__bao-tiers li:last-child {
+  border-bottom: 0;
 }

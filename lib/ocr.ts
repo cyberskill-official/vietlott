@@ -35,6 +35,8 @@ export interface GlyphTemplate {
   botHoles: number;
 }
 
+export type OcrRotation = 0 | 90 | 180 | 270;
+
 export interface OcrScanResult {
   rawText: string;
   game: GameCode | null;
@@ -45,6 +47,7 @@ export interface OcrScanResult {
   stake: number | null;
   confidence: number;
   engine: 'native' | 'canvas';
+  rotation?: OcrRotation;
 }
 
 const NORM_W = 16;
@@ -1069,6 +1072,14 @@ export function extractTicketFromOcrText(
   const drawDate = parseSmsDate(fullText);
   const stake = parseSmsStake(fullText);
 
+  const unanchoredGames: GameCode[] = [
+    'power655',
+    'lotto535',
+    'mega645',
+    'max3dplus',
+    'max3d',
+    'max3dpro',
+  ];
   const tryGames: GameCode[] = game
     ? game === 'max3d' && cleanedLines.some((l) => /\b\d{3}\s+\d{3}\b/.test(l))
       ? ['max3dplus', 'max3d']
@@ -1076,29 +1087,8 @@ export function extractTicketFromOcrText(
         ? ['max3d', 'max3dplus']
         : [game]
     : fallbackGame
-      ? [
-          fallbackGame,
-          ...(
-            [
-              'power655',
-              'mega645',
-              'lotto535',
-              'max3dplus',
-              'max3d',
-              'max3dpro',
-              'bingo18',
-            ] as GameCode[]
-          ).filter((x) => x !== fallbackGame),
-        ]
-      : [
-          'power655',
-          'lotto535',
-          'mega645',
-          'max3dplus',
-          'max3d',
-          'max3dpro',
-          'bingo18',
-        ];
+      ? [fallbackGame, ...unanchoredGames.filter((x) => x !== fallbackGame)]
+      : unanchoredGames;
 
   let picks: Pick[] = [];
   for (const candidateGame of tryGames) {
@@ -1229,11 +1219,151 @@ interface BrowserTextDetector {
   ): Promise<{ rawValue: string; boundingBox?: { y: number; x: number } }[]>;
 }
 
-/** Browser-side on-device ticket scanner: uses native TextDetector when present, with pure-TS Canvas OCR fallback. */
+interface BrowserBarcodeDetector {
+  detect(image: CanvasImageSource): Promise<{ rawValue?: string }[]>;
+}
+
+/** Rotates a grayscale image clockwise by 0, 90, 180, or 270 degrees. */
+export function rotateGrayImage(img: GrayImage, deg: OcrRotation): GrayImage {
+  if (deg === 0) return img;
+  const { width: srcW, height: srcH, data } = img;
+  if (deg === 180) {
+    const out = new Uint8Array(srcW * srcH);
+    for (let y = 0; y < srcH; y++) {
+      const dstRow = (srcH - 1 - y) * srcW;
+      const srcRow = y * srcW;
+      for (let x = 0; x < srcW; x++) {
+        out[dstRow + (srcW - 1 - x)] = data[srcRow + x];
+      }
+    }
+    return { width: srcW, height: srcH, data: out };
+  }
+  const dstW = srcH;
+  const dstH = srcW;
+  const out = new Uint8Array(dstW * dstH);
+  if (deg === 90) {
+    for (let y = 0; y < srcH; y++) {
+      const srcRow = y * srcW;
+      const dstCol = srcH - 1 - y;
+      for (let x = 0; x < srcW; x++) {
+        out[x * dstW + dstCol] = data[srcRow + x];
+      }
+    }
+    return { width: dstW, height: dstH, data: out };
+  }
+  // deg === 270 (90 CCW)
+  for (let y = 0; y < srcH; y++) {
+    const srcRow = y * srcW;
+    for (let x = 0; x < srcW; x++) {
+      out[(srcW - 1 - x) * dstW + y] = data[srcRow + x];
+    }
+  }
+  return { width: dstW, height: dstH, data: out };
+}
+
+/** Rotates an offscreen canvas clockwise by 0, 90, 180, or 270 degrees. */
+export function rotateCanvas(
+  canvas: HTMLCanvasElement,
+  deg: OcrRotation,
+): HTMLCanvasElement {
+  if (deg === 0 || typeof document === 'undefined') return canvas;
+  const out = document.createElement('canvas');
+  out.width = deg === 180 ? canvas.width : canvas.height;
+  out.height = deg === 180 ? canvas.height : canvas.width;
+  const ctx = out.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.translate(out.width / 2, out.height / 2);
+  ctx.rotate((deg * Math.PI) / 180);
+  ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+  return out;
+}
+
+/** Pure grayscale Canvas-OCR scanner with optional automatic 90/180/270-degree orientation fallback. */
+export function scanGrayImage(
+  gray: GrayImage,
+  opts?: {
+    fallbackGame?: GameCode;
+    templates?: GlyphTemplate[];
+    rotation?: OcrRotation;
+    autoRotate?: boolean;
+  },
+): OcrScanResult {
+  const templates = opts?.templates ?? getDefaultGlyphTemplates();
+  const runAt = (deg: OcrRotation) => {
+    const rotated = rotateGrayImage(gray, deg);
+    const bin = binarizeGrayscale(rotated);
+    const { text, confidence: recConf } = recognizeBinaryImage(bin, templates);
+    const extracted = extractTicketFromOcrText(text, opts?.fallbackGame);
+    const explicitGame = detectGameFromText(extracted.rawText) !== null;
+    const res: OcrScanResult = {
+      ...extracted,
+      confidence:
+        extracted.picks.length > 0
+          ? Math.max(extracted.confidence, recConf)
+          : recConf,
+      engine: 'canvas',
+      rotation: deg,
+    };
+    const score =
+      res.picks.length === 0
+        ? recConf * 0.1
+        : 10 +
+          recConf * 4 +
+          (explicitGame ? 3 : 0) +
+          (res.drawId != null ? 1 : 0) +
+          (res.drawDate != null ? 1 : 0) +
+          Math.min(res.picks.length, 6) * 0.25;
+    return { res, recConf, explicitGame, score };
+  };
+
+  const initialDeg: OcrRotation = opts?.rotation ?? 0;
+  const first = runAt(initialDeg);
+  if (
+    opts?.autoRotate === false ||
+    (first.res.picks.length > 0 &&
+      first.recConf >= 0.72 &&
+      (first.explicitGame ||
+        first.res.drawId !== null ||
+        first.res.drawDate !== null))
+  ) {
+    return first.res;
+  }
+
+  let best = first;
+  const isLandscape = gray.width > gray.height * 1.15;
+  const order: OcrRotation[] = (
+    isLandscape ? [90, 270, 180, 0] : [180, 90, 270, 0]
+  ) as OcrRotation[];
+  for (const deg of order) {
+    if (deg === initialDeg) continue;
+    const cand = runAt(deg);
+    if (cand.score > best.score) {
+      best = cand;
+    }
+    if (
+      cand.explicitGame &&
+      cand.recConf >= 0.78 &&
+      cand.res.picks.length >= 1
+    ) {
+      break;
+    }
+  }
+  return best.res;
+}
+
+/** Browser-side on-device ticket scanner: uses native BarcodeDetector/TextDetector when present, with pure-TS Canvas OCR and 90/180/270 auto-rotation fallback. */
 export async function scanTicketImage(
   source: Blob | HTMLCanvasElement,
-  opts?: { fallbackGame?: GameCode; preferCanvas?: boolean },
+  opts?: {
+    fallbackGame?: GameCode;
+    preferCanvas?: boolean;
+    rotation?: OcrRotation;
+    autoRotate?: boolean;
+  },
 ): Promise<OcrScanResult> {
+  const initialDeg: OcrRotation = opts?.rotation ?? 0;
   const canvas = await sourceToCanvas(source);
   if (!canvas) {
     return {
@@ -1246,30 +1376,113 @@ export async function scanTicketImage(
       stake: null,
       confidence: 0,
       engine: 'canvas',
+      rotation: initialDeg,
     };
   }
 
-  // Try native browser TextDetector first when available (zero-weight hardware OCR on supported Chromium builds)
+  const activeCanvas = rotateCanvas(canvas, initialDeg);
+  let barcodeHint: Omit<OcrScanResult, 'engine'> | null = null;
+
+  // Try optional BarcodeDetector first when supported (captures metadata or full encoded ticket strings)
+  const BarcodeDetectorApi = (
+    globalThis as { BarcodeDetector?: new () => BrowserBarcodeDetector }
+  ).BarcodeDetector;
+  if (!opts?.preferCanvas && typeof BarcodeDetectorApi === 'function') {
+    try {
+      const bd = new BarcodeDetectorApi();
+      const codes = await bd.detect(activeCanvas);
+      if (Array.isArray(codes) && codes.length > 0) {
+        const raw = codes
+          .map((c) => c.rawValue ?? '')
+          .filter(Boolean)
+          .join('\n');
+        if (raw) {
+          const extracted = extractTicketFromOcrText(raw, opts?.fallbackGame);
+          if (extracted.picks.length > 0) {
+            return {
+              ...extracted,
+              engine: 'native',
+              confidence: 0.95,
+              rotation: initialDeg,
+            };
+          }
+          barcodeHint = extracted;
+        }
+      }
+    } catch {
+      // Ignore unsupported formats or runtime BarcodeDetector errors
+    }
+  }
+
+  const mergeHint = (res: OcrScanResult): OcrScanResult => {
+    if (!barcodeHint) return res;
+    return {
+      ...res,
+      game: res.game ?? barcodeHint.game,
+      drawId: res.drawId ?? barcodeHint.drawId,
+      drawDate: res.drawDate ?? barcodeHint.drawDate,
+      stake: res.stake ?? barcodeHint.stake,
+    };
+  };
+
+  // Try native browser TextDetector when available (zero-weight hardware OCR on supported Chromium builds)
   const TextDetectorApi = (
     globalThis as { TextDetector?: new () => BrowserTextDetector }
   ).TextDetector;
   if (!opts?.preferCanvas && typeof TextDetectorApi === 'function') {
+    const orientOrder: OcrRotation[] =
+      opts?.autoRotate === false
+        ? [initialDeg]
+        : [
+            initialDeg,
+            ...([90, 270, 180, 0] as OcrRotation[]).filter(
+              (d) => d !== initialDeg,
+            ),
+          ];
     try {
       const detector = new TextDetectorApi();
-      const blocks = await detector.detect(canvas);
-      if (Array.isArray(blocks) && blocks.length > 0) {
-        const sorted = blocks
-          .slice()
-          .sort(
-            (a, b) =>
-              (a.boundingBox?.y ?? 0) - (b.boundingBox?.y ?? 0) ||
-              (a.boundingBox?.x ?? 0) - (b.boundingBox?.x ?? 0),
+      let bestNative: OcrScanResult | null = null;
+      for (const deg of orientOrder) {
+        const testCanvas =
+          deg === initialDeg ? activeCanvas : rotateCanvas(canvas, deg);
+        const blocks = await detector.detect(testCanvas);
+        if (Array.isArray(blocks) && blocks.length > 0) {
+          const sorted = blocks
+            .slice()
+            .sort(
+              (a, b) =>
+                (a.boundingBox?.y ?? 0) - (b.boundingBox?.y ?? 0) ||
+                (a.boundingBox?.x ?? 0) - (b.boundingBox?.x ?? 0),
+            );
+          const joined = sorted.map((b) => b.rawValue).join('\n');
+          const extracted = extractTicketFromOcrText(
+            joined,
+            opts?.fallbackGame,
           );
-        const joined = sorted.map((b) => b.rawValue).join('\n');
-        const extracted = extractTicketFromOcrText(joined, opts?.fallbackGame);
-        if (extracted.picks.length > 0) {
-          return { ...extracted, engine: 'native', confidence: 0.92 };
+          if (extracted.picks.length > 0) {
+            const candidate: OcrScanResult = {
+              ...extracted,
+              engine: 'native',
+              confidence: 0.92,
+              rotation: deg,
+            };
+            if (
+              opts?.autoRotate === false ||
+              detectGameFromText(extracted.rawText) !== null
+            ) {
+              return mergeHint(candidate);
+            }
+            if (
+              !bestNative ||
+              candidate.picks.length > bestNative.picks.length
+            ) {
+              bestNative = candidate;
+            }
+          }
         }
+      }
+      if (bestNative) {
+        return mergeHint(bestNative);
       }
     } catch {
       // Fallback transparently to canvas OCR below
@@ -1278,7 +1491,7 @@ export async function scanTicketImage(
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return {
+    return mergeHint({
       rawText: '',
       game: opts?.fallbackGame ?? null,
       picks: [],
@@ -1288,22 +1501,17 @@ export async function scanTicketImage(
       stake: null,
       confidence: 0,
       engine: 'canvas',
-    };
+      rotation: initialDeg,
+    });
   }
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const gray = rgbaToGrayscale(imgData.data, canvas.width, canvas.height);
-  const bin = binarizeGrayscale(gray);
-  const { text, confidence } = recognizeBinaryImage(
-    bin,
-    getBrowserFontTemplates(),
+  return mergeHint(
+    scanGrayImage(gray, {
+      fallbackGame: opts?.fallbackGame,
+      templates: getBrowserFontTemplates(),
+      rotation: initialDeg,
+      autoRotate: opts?.autoRotate,
+    }),
   );
-  const extracted = extractTicketFromOcrText(text, opts?.fallbackGame);
-  return {
-    ...extracted,
-    confidence:
-      extracted.picks.length > 0
-        ? Math.max(extracted.confidence, confidence)
-        : confidence,
-    engine: 'canvas',
-  };
 }

@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-/** Home-screen install (Android/Chrome: this file; iOS: apple-icon + appleWebApp in layout.tsx). No service worker: results are live data. */
+/** Home-screen install (Android/Chrome: this file; iOS: apple-icon + appleWebApp in layout.tsx). Service worker (public/sw.js) handles push notifications, offline today's tickets, and Web Share Target. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Vietlott Fortune',
@@ -20,6 +20,12 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: '/icons/192', sizes: '192x192' }],
       },
       {
+        name: 'Sổ vé của tôi',
+        short_name: 'Sổ vé',
+        url: '/so-ve',
+        icons: [{ src: '/icons/192', sizes: '192x192' }],
+      },
+      {
         name: 'Dò vé',
         url: '/ket-qua#check-h',
         icons: [{ src: '/icons/192', sizes: '192x192' }],
@@ -31,6 +37,22 @@ export default function manifest(): MetadataRoute.Manifest {
         icons: [{ src: '/icons/192', sizes: '192x192' }],
       },
     ],
+    share_target: {
+      action: '/share-target',
+      method: 'POST',
+      enctype: 'multipart/form-data',
+      params: {
+        title: 'title',
+        text: 'text',
+        url: 'url',
+        files: [
+          {
+            name: 'media',
+            accept: ['image/*'],
+          },
+        ],
+      },
+    },
     icons: [
       {
         src: '/icons/192',

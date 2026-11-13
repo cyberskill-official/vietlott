@@ -59,7 +59,7 @@ test('draw search: date picker restricts selection to game operational history a
   // Date before Power 6/55 launch is invalid
   const beforePower = validateSearchDate('power655', '2017-07-31', today);
   assert.equal(beforePower.valid, false);
-  assert.match(beforePower.err!, /2017-08-01/);
+  assert.match(beforePower.err ?? '', /2017-08-01/);
   // Future date is invalid
   const future = validateSearchDate('mega645', '2026-11-11', today);
   assert.equal(future.valid, false);
@@ -75,7 +75,7 @@ test('draw search: draw ID numeric parsing and validation', () => {
     const trimmed = raw.trim();
     if (!trimmed) return { valid: false };
     const parsed = parseInt(trimmed, 10);
-    if (isNaN(parsed) || parsed <= 0) {
+    if (Number.isNaN(parsed) || parsed <= 0) {
       return { valid: false, err: 'Mã kỳ quay không hợp lệ.' };
     }
     return { valid: true, targetId: parsed };
@@ -116,7 +116,7 @@ test('draw search: 300ms debounce contract verifies debounce duration', async ()
   let timer: NodeJS.Timeout | null = null;
   const DEBOUNCE_MS = 300;
 
-  function onInput(val: string) {
+  function onInput(_val: string) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       executions++;

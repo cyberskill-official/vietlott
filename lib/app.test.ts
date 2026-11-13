@@ -8,7 +8,12 @@ import { msFromVN } from './schedule.ts';
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost';
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
 const { todayRows, ledger, loadCtx, supabase } = await import('./app.ts');
+type Ctx = import('./app.ts').Ctx;
 type LedgerRow = import('./app.ts').LedgerRow;
+type Ticket = import('./app.ts').Ticket;
+type GameCode = Ticket['game'];
+type Pick = import('./picks.ts').Pick;
+type JackpotMap = Parameters<typeof import('./planner.ts').monthPlan>[3];
 
 const base = {
   settings: {
@@ -41,7 +46,7 @@ const base = {
 
 test('Today: next planned slot per game with the fixed pick', () => {
   const rows = todayRows(
-    { ...base, tickets: [] } as any,
+    { ...base, tickets: [] } as unknown as Ctx,
     msFromVN('2026-11-08', 10, 0),
   );
   const by = Object.fromEntries(rows.map((r) => [r.game, r]));
@@ -83,7 +88,7 @@ test('Ledger: bought ticket costs stake + fee (10.300), planned slot not bought 
         prize_after_tax: 50000,
       },
     },
-  } as any;
+  } as unknown as Ctx;
   const L = ledger(ctx, msFromVN('2026-11-12', 9, 0));
   assert.equal(L.cost, 10300);
   assert.equal(L.actual, 50000);
@@ -182,29 +187,29 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
     draw_date: '2026-11-05',
     stake: 10000,
     fee: 300,
-  } as any;
+  } as unknown as Ticket;
   const t2 = {
     id: 't2',
     game: 'mega645',
     draw_date: '2026-11-06',
     stake: 980000,
     fee: 0,
-  } as any;
+  } as unknown as Ticket;
   const ctx = {
     ...base,
     settings: { ...base.settings, budget: 1_000_000 },
     tickets: [t1, t2],
-  } as any;
+  } as unknown as Ctx;
   assert.equal(spentInMonth(ctx.tickets, '2026-11'), 990300);
   assert.equal(remainingBudget(ctx, '2026-11'), 9700);
 
   // Exceeds remaining budget (10,000 > 9,700) -> blocks with error message
   const err1 = validatePurchase(ctx, '2026-11', 10000);
-  assert.ok(err1 && err1.includes('Vượt ngân sách tháng'));
+  assert.ok(err1?.includes('Vượt ngân sách tháng'));
 
   // Exceeds remaining budget with MoMo fee (10,300 > 9,700) -> blocks with error message
   const err2 = validatePurchase(ctx, '2026-11', 10300);
-  assert.ok(err2 && err2.includes('Vượt ngân sách tháng'));
+  assert.ok(err2?.includes('Vượt ngân sách tháng'));
 
   // Edge case: when remaining budget covers 10,000 but not 10,300 (spent = 990,000 of 1,000,000)
   const ctxEdge = {
@@ -219,7 +224,7 @@ test('parsePick: a ticket typed in by the player, or null', async () => {
         fee: 0,
       },
     ],
-  } as any;
+  } as unknown as Ctx;
   assert.equal(remainingBudget(ctxEdge, '2026-11'), 10000);
   assert.ok(
     validatePurchase(ctxEdge, '2026-11', 10300)?.includes(
@@ -276,8 +281,9 @@ test('favorite picks: pickToInputText round-trip, MAX_FAVORITES_PER_GAME guardra
 
   // 7. Validation error when saving invalid pick format
   await assert.rejects(
-    () => saveFavorite('user1', 'power655', { nums: [1, 2, 3] } as any),
-    (err: any) => err.message.includes('Số chưa đúng'),
+    () => saveFavorite('user1', 'power655', { nums: [1, 2, 3] } as Pick),
+    (err: unknown) =>
+      err instanceof Error && err.message.includes('Số chưa đúng'),
   );
 
   // 8. Favorite chip formatting and label handling
@@ -441,7 +447,7 @@ test('NumberGrid logic: matrix game identification, ball selection toggles, coun
 });
 
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
-  const run = (date: string, h: number, jackpots: any) => ({
+  const run = (date: string, h: number, jackpots: JackpotMap) => ({
     at: msFromVN(date, h),
     jackpots,
   });
@@ -465,7 +471,7 @@ test('jackpots: released draws are not "không chơi", split draw shows one row 
         lotto535: { jackpot: 12.5e9, split_next: true },
       }),
     ],
-  } as any;
+  } as unknown as Ctx;
   const L = ledger(ctx, msFromVN('2026-11-12', 9, 0));
   const skipped = L.rows.filter((r) => r.kind === 'skipped') as Extract<
     LedgerRow,
@@ -491,22 +497,32 @@ test('jackpots: released draws are not "không chơi", split draw shows one row 
     lotto.every((r) => r.slot.split) &&
       new Set(lotto.map((r) => JSON.stringify(r.pick))).size === 4,
   );
-  const power = rows.find((r) => r.game === 'power655')!;
-  assert.ok(power.slot.released && power.jackpots?.power655?.jackpot1 === 31e9);
+  const power = rows.find((r) => r.game === 'power655');
+  assert.ok(
+    power?.slot.released && power.jackpots?.power655?.jackpot1 === 31e9,
+  );
 });
 
 test('state machines: slotState, resultOf, accountState, isPaused', async () => {
   const { slotState, resultOf, accountState, isPaused } = await import(
     './app.ts'
   );
+  type SlotStateInput = Parameters<typeof slotState>[0];
   const now = msFromVN('2026-11-10', 10, 0),
     slot = (date: string, h: number, extra = {}) =>
       ({
         ticket: null,
         slot: { date, closeAt: msFromVN(date, h, 0), ...extra },
-      }) as any;
+      }) as unknown as SlotStateInput;
   assert.equal(
-    slotState({ ...slot('2026-11-10', 8), ticket: {} } as any, now, null),
+    slotState(
+      {
+        ...slot('2026-11-10', 8),
+        ticket: {} as Ticket,
+      },
+      now,
+      null,
+    ),
     'bought',
   ); // bought wins over everything
   assert.equal(
@@ -576,7 +592,7 @@ test('myStats: budget streak, biggest prize, per game against the average, and l
     got: number,
     status = 'settled',
     stake = 10000,
-    pick?: any,
+    pick?: Pick,
   ) =>
     ({
       kind: 'ticket',
@@ -585,7 +601,7 @@ test('myStats: budget streak, biggest prize, per game against the average, and l
       label: null,
       got,
       t: { id, game, draw_date: date, stake, fee: 300, pick },
-    }) as any;
+    }) as unknown as Extract<LedgerRow, { kind: 'ticket' }>;
   const rows = [
     tk('a', 'max3d', '2026-09-05', 0, 'settled', 10000, { num: '516' }),
     tk('b', 'max3d', '2026-10-05', 100000, 'settled', 10000, { num: '516' }),
@@ -598,7 +614,7 @@ test('myStats: budget streak, biggest prize, per game against the average, and l
     tickets: [],
     history: [],
     settings: { budget: 1_000_000, buyTime: '17:30', plan: {} },
-  } as any;
+  } as unknown as Ctx;
   const s = myStats(ctx, rows, msFromVN('2026-11-10', 10, 0));
   assert.equal(s.streak, 3); // Nov, Oct, Sep all within 1 tr
   assert.equal(s.best?.t.id, 'b');
@@ -676,13 +692,24 @@ test('planLink / readPlanLink: a shared plan round-trips, junk is refused', asyn
       bingo18: { on: false, target: null },
     },
   };
-  assert.deepEqual(readPlanLink(planLink(custom as any, null)), custom);
+  assert.deepEqual(
+    readPlanLink(planLink(custom as Parameters<typeof planLink>[0], null)),
+    custom,
+  );
   for (const bad of [
     null,
     '',
     'xyz',
-    planLink({ budget: -1, buyTime: '12:00', plan: {} } as any, 'return'),
-    planLink({ budget: 1, buyTime: '9h', plan: {} } as any, 'return'),
+    planLink(
+      { budget: -1, buyTime: '12:00', plan: {} } as Parameters<
+        typeof planLink
+      >[0],
+      'return',
+    ),
+    planLink(
+      { budget: 1, buyTime: '9h', plan: {} } as Parameters<typeof planLink>[0],
+      'return',
+    ),
   ])
     assert.equal(readPlanLink(bad), null);
 });
@@ -762,7 +789,7 @@ test('claims: won tickets still to be claimed, with the days left of the 60', as
       fee,
       confirmed_at: '',
       actual_won: actual,
-    }) as any;
+    }) as unknown as Ticket;
   const st = (rule: number | null, label = 'Giải Nhì', after = rule) =>
     ({
       ticket_id: '',
@@ -770,7 +797,7 @@ test('claims: won tickets still to be claimed, with the days left of the 60', as
       prize_label: label,
       prize_rule: rule,
       prize_after_tax: after,
-    }) as any;
+    }) as unknown as Ctx['settlements'][string];
   const ctx = {
     tickets: [
       t('shop', 0),
@@ -789,15 +816,18 @@ test('claims: won tickets still to be claimed, with the days left of the 60', as
   };
   const c = claims(ctx, Date.UTC(2026, 10, 20, 3));
   assert.deepEqual(c.map((x) => x.t.id).sort(), ['big', 'jp', 'shop']);
-  const big = c.find((x) => x.t.id === 'big')!;
+  const big = c.find((x) => x.t.id === 'big');
+  assert.ok(big);
   assert.equal(big.daysLeft, 10);
   assert.equal(big.deadline, '2026-11-30');
   assert.match(
     big.steps.join(' '),
     /xác nhận tài khoản nhận thưởng.*khoảng 47\.000\.000/,
   );
-  assert.match(c.find((x) => x.t.id === 'jp')!.steps.join(' '), /Trụ sở chính/);
-  assert.match(c.find((x) => x.t.id === 'shop')!.steps.join(' '), /đại lý/);
+  const jpClaim = c.find((x) => x.t.id === 'jp');
+  const shopClaim = c.find((x) => x.t.id === 'shop');
+  assert.match(jpClaim?.steps.join(' ') ?? '', /Trụ sở chính/);
+  assert.match(shopClaim?.steps.join(' ') ?? '', /đại lý/);
   assert.equal(claims(ctx, Date.UTC(2026, 11, 1, 3)).length, 0); // past 30/11: void, not shown
 });
 
@@ -812,7 +842,7 @@ test('yearStats: one year of tickets with a result', async () => {
       label: got ? 'Giải Ba' : 'Không trúng',
       got,
       t: { id: date, game: 'max3d', draw_date: date, stake: 10000, fee },
-    }) as any;
+    }) as unknown as LedgerRow;
   const rows = [
     row('2026-03-02', 0),
     row('2026-03-04', 100_000),
@@ -821,7 +851,11 @@ test('yearStats: one year of tickets with a result', async () => {
   ];
   const ctx = {
     history: [],
-    settings: { budget: 15_000, buyTime: '17:30', plan: DEFAULT_PLAN } as any,
+    settings: {
+      budget: 15_000,
+      buyTime: '17:30',
+      plan: DEFAULT_PLAN,
+    } as unknown as Ctx['settings'],
     jackpotRuns: [],
   };
   const s = yearStats(ctx, rows, 2026);
@@ -829,8 +863,8 @@ test('yearStats: one year of tickets with a result', async () => {
   assert.equal(s.spent, 30_300);
   assert.equal(s.got, 100_000);
   assert.equal(s.wins, 1);
-  assert.equal(s.best!.t.draw_date, '2026-03-04');
-  assert.equal(s.bestMonth!.m, 3);
+  assert.equal(s.best?.t.draw_date, '2026-03-04');
+  assert.equal(s.bestMonth?.m, 3);
   assert.equal(s.months, 2);
   assert.equal(s.budgetMonths, 1); // March spent 20.000 > 15.000; July within
   assert.ok(s.expected > 0 && s.expected < 30_000);
@@ -839,10 +873,11 @@ test('yearStats: one year of tickets with a result', async () => {
 
 test('filterTickets: faceted filtering by game code and ticket status', async () => {
   const { filterTickets } = await import('./app.ts');
+  type TicketRow = Extract<LedgerRow, { kind: 'ticket' }>;
   const makeTk = (
     id: string,
-    game: any,
-    status: any,
+    game: GameCode,
+    status: TicketRow['status'],
     label: string | null = null,
   ): LedgerRow => ({
     kind: 'ticket',
@@ -858,7 +893,7 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
       draw_ti: 0,
       draw_id: 1,
       draw_at: '',
-      pick: {} as any,
+      pick: {} as Pick,
       method: '',
       stake: 10000,
       fee: 0,
@@ -870,7 +905,7 @@ test('filterTickets: faceted filtering by game code and ticket status', async ()
     kind: 'skipped',
     at: Date.now(),
     game: 'power655',
-    slot: {} as any,
+    slot: {} as Extract<LedgerRow, { kind: 'skipped' }>['slot'],
   };
 
   const rows: LedgerRow[] = [
@@ -959,10 +994,10 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
   const testCtx = {
     ...base,
     settings: { ...base.settings, budget: 1_000_000, plan: DEFAULT_PLAN },
-    tickets: [] as any[],
+    tickets: [] as Ticket[],
   };
 
-  const rows = monthRows(testCtx as any, 2026, 11);
+  const rows = monthRows(testCtx as unknown as Ctx, 2026, 11);
   const dayRows = rows.filter((r) => r.slot.date === '2026-11-10');
   const list = dayRows.filter(
     (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
@@ -994,9 +1029,11 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
     actual_won: null,
   };
   const ctxWithOneBought = { ...testCtx, tickets: [oneBoughtTicket] };
-  const rowsWithOne = monthRows(ctxWithOneBought as any, 2026, 11).filter(
-    (r) => r.slot.date === '2026-11-10',
-  );
+  const rowsWithOne = monthRows(
+    ctxWithOneBought as unknown as Ctx,
+    2026,
+    11,
+  ).filter((r) => r.slot.date === '2026-11-10');
   const listWithOne = rowsWithOne.filter(
     (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
   );
@@ -1019,7 +1056,7 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
   );
 
   // 2. Pricing & MoMo fee calculation
-  const totalStake = pending.reduce((sum, r) => sum + 10000, 0);
+  const totalStake = pending.reduce((sum, _r) => sum + 10000, 0);
   const feePerTicket = momoFee(10000); // 300 đ
   assert.equal(feePerTicket, 300);
   const totalFeeMomo = pending.length * feePerTicket;
@@ -1029,11 +1066,11 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
   // 3. Payment preset from previous purchase
   const lastTicketMomo = { ...oneBoughtTicket, fee: 300 };
   const ctxMomoPreset = { ...testCtx, tickets: [lastTicketMomo] };
-  assert.equal(lastPaidByMomo(ctxMomoPreset as any), true);
+  assert.equal(lastPaidByMomo(ctxMomoPreset as unknown as Ctx), true);
 
   const lastTicketOther = { ...oneBoughtTicket, fee: 0 };
   const ctxOtherPreset = { ...testCtx, tickets: [lastTicketOther] };
-  assert.equal(lastPaidByMomo(ctxOtherPreset as any), false);
+  assert.equal(lastPaidByMomo(ctxOtherPreset as unknown as Ctx), false);
 
   // 4. Budget guardrail validation
   // Tight budget scenario:
@@ -1042,10 +1079,14 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
     ...testCtx,
     settings: { ...testCtx.settings, budget: tightBudget },
   };
-  const remaining = remainingBudget(ctxTight as any, '2026-11');
+  const remaining = remainingBudget(ctxTight as unknown as Ctx, '2026-11');
   assert.ok(totalCostMomo > remaining);
-  const budgetErr = validatePurchase(ctxTight as any, '2026-11', totalCostMomo);
-  assert.ok(budgetErr && budgetErr.includes('Vượt ngân sách tháng'));
+  const budgetErr = validatePurchase(
+    ctxTight as unknown as Ctx,
+    '2026-11',
+    totalCostMomo,
+  );
+  assert.ok(budgetErr?.includes('Vượt ngân sách tháng'));
 
   // Sufficient budget scenario:
   const ctxSufficient = {
@@ -1053,7 +1094,7 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
     settings: { ...testCtx.settings, budget: 1_000_000 },
   };
   assert.equal(
-    validatePurchase(ctxSufficient as any, '2026-11', totalCostMomo),
+    validatePurchase(ctxSufficient as unknown as Ctx, '2026-11', totalCostMomo),
     null,
   );
 
@@ -1074,9 +1115,11 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
     actual_won: null,
   }));
   const ctxAfterBatchBuy = { ...testCtx, tickets: newBatchTickets };
-  const rowsAfterBuy = monthRows(ctxAfterBatchBuy as any, 2026, 11).filter(
-    (r) => r.slot.date === '2026-11-10',
-  );
+  const rowsAfterBuy = monthRows(
+    ctxAfterBatchBuy as unknown as Ctx,
+    2026,
+    11,
+  ).filter((r) => r.slot.date === '2026-11-10');
   const listAfterBuy = rowsAfterBuy.filter(
     (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
   );
@@ -1099,7 +1142,7 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
   );
 
   // Perform optimistic batch undo:
-  const undoIds = eligibleUndo.map((r) => r.ticket!.id);
+  const undoIds = eligibleUndo.flatMap((r) => (r.ticket ? [r.ticket.id] : []));
   const undoKeys = new Set(eligibleUndo.map((r) => r.slot.key));
   const ctxAfterUndo = {
     ...ctxAfterBatchBuy,
@@ -1107,9 +1150,11 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
       (t) => !undoIds.includes(t.id) && !undoKeys.has(t.draw_key),
     ),
   };
-  const rowsAfterUndo = monthRows(ctxAfterUndo as any, 2026, 11).filter(
-    (r) => r.slot.date === '2026-11-10',
-  );
+  const rowsAfterUndo = monthRows(
+    ctxAfterUndo as unknown as Ctx,
+    2026,
+    11,
+  ).filter((r) => r.slot.date === '2026-11-10');
   const listAfterUndo = rowsAfterUndo.filter(
     (r) => !(r.slot.released && !r.ticket) && !r.slot.split,
   );
@@ -1119,10 +1164,11 @@ test('Day-level bulk confirmation bar and batch undo: qualification, pricing, bu
 
 test('filterTickets: inclusive open status predicate covers all 5 lifecycle states across 4 filter tabs', async () => {
   const { filterTickets } = await import('./app.ts');
+  type TicketRow = Extract<LedgerRow, { kind: 'ticket' }>;
   const makeTk = (
     id: string,
-    game: any,
-    status: any,
+    game: GameCode,
+    status: TicketRow['status'],
     label: string | null = null,
   ): LedgerRow => ({
     kind: 'ticket',
@@ -1138,7 +1184,7 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
       draw_ti: 0,
       draw_id: 1,
       draw_at: '',
-      pick: {} as any,
+      pick: {} as Pick,
       method: '',
       stake: 10000,
       fee: 0,
@@ -1150,7 +1196,7 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
     kind: 'skipped',
     at: Date.now(),
     game: 'mega645',
-    slot: {} as any,
+    slot: {} as Extract<LedgerRow, { kind: 'skipped' }>['slot'],
   };
 
   const rows: LedgerRow[] = [
@@ -1447,11 +1493,16 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
   );
 
   // Also handles event without preventDefault
-  handleAppLaunch({} as any, 'momo://', 'https://momo.vn');
+  handleAppLaunch(
+    {} as Parameters<typeof handleAppLaunch>[0],
+    'momo://',
+    'https://momo.vn',
+  );
 
   // Save originals
-  const origWindow = (globalThis as any).window;
-  const origDocument = (globalThis as any).document;
+  const g = globalThis as Record<string, unknown>;
+  const origWindow = g.window;
+  const origDocument = g.document;
   const origUserAgent = navigator.userAgent;
   const origSetTimeout = globalThis.setTimeout;
 
@@ -1465,7 +1516,7 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
     let desktopHref = '';
     let desktopPrevented = false;
 
-    (globalThis as any).window = {
+    g.window = {
       open: (url: string, target: string, features: string) => {
         openedWindows.push({ url, target, features });
         return null;
@@ -1486,7 +1537,7 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)',
       configurable: true,
     });
-    (globalThis as any).document = {
+    g.document = {
       hidden: false,
       addEventListener: () => {},
       removeEventListener: () => {},
@@ -1519,11 +1570,11 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
     // 3. Mobile branch with unhandled navigation failure: sets deepLink and falls back if app not opened
     let timerCallback: (() => void) | null = null;
     let timerDelay = 0;
-    (globalThis as any).setTimeout = ((cb: () => void, delay: number) => {
+    globalThis.setTimeout = ((cb: () => void, delay: number) => {
       timerCallback = cb;
       timerDelay = delay;
       return 1;
-    }) as any;
+    }) as unknown as typeof globalThis.setTimeout;
 
     const mobileOpened: Array<{
       url: string;
@@ -1534,7 +1585,7 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
     const winListeners = new Map<string, Array<() => void>>();
     const docListeners = new Map<string, Array<() => void>>();
 
-    (globalThis as any).window = {
+    const mobileWin = {
       open: (url: string, target: string, features: string) => {
         mobileOpened.push({ url, target, features });
         return null;
@@ -1560,11 +1611,12 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
         );
       },
     };
+    g.window = mobileWin;
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
       configurable: true,
     });
-    (globalThis as any).document = {
+    const mobileDoc = {
       hidden: false,
       addEventListener: (type: string, fn: () => void) => {
         const list = docListeners.get(type) ?? [];
@@ -1579,6 +1631,7 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
         );
       },
     };
+    g.document = mobileDoc;
 
     handleAppLaunch({ preventDefault: () => {} }, 'momo://', 'https://momo.vn');
 
@@ -1619,7 +1672,7 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
     assert.ok(winListeners.has('blur'));
 
     // Trigger blur / visibilitychange
-    (globalThis as any).document.hidden = true;
+    mobileDoc.hidden = true;
     for (const fn of docListeners.get('visibilitychange') ?? []) fn();
 
     // Timer expires
@@ -1632,7 +1685,7 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
 
     // 5. Mobile branch: setting location.href throws exception (e.g., protocol disallowed)
     mobileOpened.length = 0;
-    (globalThis as any).window.location = {
+    mobileWin.location = {
       get href() {
         return '';
       },
@@ -1659,11 +1712,11 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
       'Fallback opens immediately if setting location.href throws',
     );
   } finally {
-    if (origWindow !== undefined) (globalThis as any).window = origWindow;
-    else delete (globalThis as any).window;
+    if (origWindow !== undefined) g.window = origWindow;
+    else delete g.window;
 
-    if (origDocument !== undefined) (globalThis as any).document = origDocument;
-    else delete (globalThis as any).document;
+    if (origDocument !== undefined) g.document = origDocument;
+    else delete g.document;
 
     Object.defineProperty(navigator, 'userAgent', {
       value: origUserAgent,
@@ -1681,14 +1734,15 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
     table: string;
     fields: string;
     options?: { count?: string };
-    filters: Array<{ col: string; op: string; val: any }>;
+    filters: Array<{ col: string; op: string; val: unknown }>;
     order?: { col: string; ascending: boolean };
     range: [number, number];
   };
+  type MockDrawClient = Parameters<typeof fetchHistoricalDraws>[1];
 
   function createMockSupabase(
     handler: (call: MockQueryCall) => {
-      data: any[] | null;
+      data: Array<ReturnType<typeof makeDrawRow>> | null;
       count?: number | null;
       error?: { message: string } | null;
     },
@@ -1700,14 +1754,15 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
         from(table: string) {
           return {
             select(fields: string, options?: { count?: string }) {
-              const filters: Array<{ col: string; op: string; val: any }> = [];
+              const filters: Array<{ col: string; op: string; val: unknown }> =
+                [];
               let orderSpec: { col: string; ascending: boolean } | undefined;
               const builder = {
-                eq(col: string, val: any) {
+                eq(col: string, val: unknown) {
                   filters.push({ col, op: 'eq', val });
                   return builder;
                 },
-                neq(col: string, val: any) {
+                neq(col: string, val: unknown) {
                   filters.push({ col, op: 'neq', val });
                   return builder;
                 },
@@ -1757,7 +1812,10 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
       };
     });
 
-    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    const draws = await fetchHistoricalDraws(
+      'power655',
+      mock.client as unknown as MockDrawClient,
+    );
     assert.equal(draws.length, 500);
     assert.equal(mock.calls.length, 1, 'Only 1 query issued for <= 1,000 rows');
     assert.equal(draws[0].draw_id, 500);
@@ -1773,7 +1831,10 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
       error: null,
     }));
 
-    const draws = await fetchHistoricalDraws('mega645', mock.client as any);
+    const draws = await fetchHistoricalDraws(
+      'mega645',
+      mock.client as unknown as MockDrawClient,
+    );
     assert.equal(draws.length, 150);
     assert.equal(
       mock.calls.length,
@@ -1806,7 +1867,10 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
       };
     });
 
-    const draws = await fetchHistoricalDraws('power655', mock.client as any);
+    const draws = await fetchHistoricalDraws(
+      'power655',
+      mock.client as unknown as MockDrawClient,
+    );
     assert.equal(draws.length, 2500);
     assert.equal(
       mock.calls.length,
@@ -1840,7 +1904,10 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
       };
     });
 
-    const draws = await fetchHistoricalDraws('bingo18', mock.client as any);
+    const draws = await fetchHistoricalDraws(
+      'bingo18',
+      mock.client as unknown as MockDrawClient,
+    );
     assert.equal(draws.length, 5000, 'Bingo18 capped at 5,000 draws');
     // Total 5 calls: 0-999, 1000-1999, 2000-2999, 3000-3999, 4000-4999
     assert.equal(mock.calls.length, 5);
@@ -1870,7 +1937,10 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
 
     await assert.rejects(
       async () => {
-        await fetchHistoricalDraws('power655', mock.client as any);
+        await fetchHistoricalDraws(
+          'power655',
+          mock.client as unknown as MockDrawClient,
+        );
       },
       { message: 'Database connection failed' },
     );
@@ -1904,7 +1974,10 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
 
     await assert.rejects(
       async () => {
-        await fetchHistoricalDraws('power655', mock.client as any);
+        await fetchHistoricalDraws(
+          'power655',
+          mock.client as unknown as MockDrawClient,
+        );
       },
       { message: 'Slice timeout at offset 2000' },
     );
@@ -1930,8 +2003,12 @@ test('fetchHistoricalDraws: bounded parallel draw pagination, Bingo18 cap, and e
 });
 
 function setupMockSupabase(options: {
-  user?: any;
-  settingsRow?: any;
+  user?: {
+    id: string;
+    email?: string;
+    user_metadata?: Record<string, unknown>;
+  } | null;
+  settingsRow?: Record<string, unknown> | null;
   delaySettingsMs?: number;
   onBeforeSettingsResolve?: (dispatchedTables: string[]) => void;
   queryError?: { table: string; message: string };
@@ -1945,26 +2022,29 @@ function setupMockSupabase(options: {
   const origFrom = supabase.from;
   const origRpc = supabase.rpc;
 
+  type SupaAuth = typeof supabase.auth;
   supabase.auth.getSession = (async () => ({
-    data: { session: options.user ? { user: options.user } : null } as any,
+    data: { session: options.user ? { user: options.user } : null },
     error: null,
-  })) as any;
+  })) as unknown as SupaAuth['getSession'];
   supabase.auth.getUser = (async () => ({
-    data: { user: options.user ?? null } as any,
+    data: { user: options.user ?? null },
     error: null,
-  })) as any;
-  supabase.auth.signOut = (async () => ({ error: null })) as any;
+  })) as unknown as SupaAuth['getUser'];
+  supabase.auth.signOut = (async () => ({
+    error: null,
+  })) as unknown as SupaAuth['signOut'];
 
   supabase.rpc = ((fn: string) => {
     dispatchedTables.push(`rpc:${fn}`);
     return Promise.resolve({ data: [], error: null });
-  }) as any;
+  }) as unknown as typeof supabase.rpc;
 
   supabase.from = ((table: string) => {
     dispatchedTables.push(table);
     let selectFields = '';
 
-    const chain: any = {
+    const chain: Record<string, unknown> = {
       select: (fields?: string) => {
         selectFields = fields ?? '';
         return chain;
@@ -2026,7 +2106,10 @@ function setupMockSupabase(options: {
         return { data: null, error: null };
       },
       // biome-ignore lint/suspicious/noThenProperty: mock Supabase PostgrestBuilder thenable
-      then: (resolve: any, reject: any) => {
+      then: (
+        resolve: (val: { data: unknown; error: unknown }) => unknown,
+        reject: (err: unknown) => unknown,
+      ) => {
         if (options.queryError?.table === table) {
           return Promise.resolve({
             data: null,
@@ -2116,7 +2199,7 @@ function setupMockSupabase(options: {
       },
     };
     return chain;
-  }) as any;
+  }) as unknown as typeof supabase.from;
 
   return {
     dispatchedTables,
@@ -2319,21 +2402,23 @@ test('Bingo18: rolls expired unbought planned draw today to next open draw and f
   const { bingoSlotById } = await import('./schedule.ts');
   // buyTime is 17:30 -> planned Bingo18 draw closes around 17:35; at 19:00 VN it has expired
   const now1900 = msFromVN('2026-11-08', 19, 0);
-  const rows = todayRows({ ...base, tickets: [] } as any, now1900);
+  const rows = todayRows({ ...base, tickets: [] } as unknown as Ctx, now1900);
   const bingo = rows.find((r) => r.game === 'bingo18');
   assert.ok(bingo, 'todayRows still offers an open Bingo18 draw today');
-  assert.equal(bingo!.slot.date, '2026-11-08');
-  assert.ok(bingo!.slot.closeAt > now1900);
+  assert.equal(bingo.slot.date, '2026-11-08');
+  assert.ok(bingo.slot.closeAt > now1900);
+  assert.ok(bingo.slot.expectedId != null);
 
   // Buying ANY Bingo18 draw ID on 2026-11-08 fulfills the day's planned Bingo18 slot in ledger()
-  const customSlot = bingoSlotById(bingo!.slot.expectedId! + 1);
+  const customSlot = bingoSlotById(bingo.slot.expectedId + 1);
+  assert.ok(customSlot.expectedId != null);
   const boughtTicket = {
     id: `bingo18_${customSlot.key}_u1`,
     game: 'bingo18' as const,
     draw_key: customSlot.key,
     draw_date: '2026-11-08',
     draw_ti: 0,
-    draw_id: customSlot.expectedId!,
+    draw_id: customSlot.expectedId,
     draw_at: new Date(customSlot.drawAt).toISOString(),
     pick: { bet: { type: 'one' as const, num: 3 } },
     method: 'Tự chọn',
@@ -2343,7 +2428,7 @@ test('Bingo18: rolls expired unbought planned draw today to next open draw and f
     actual_won: null,
   };
   const led = ledger(
-    { ...base, tickets: [boughtTicket] } as any,
+    { ...base, tickets: [boughtTicket] } as unknown as Ctx,
     msFromVN('2026-11-08', 22, 0),
   );
   const skippedBingoToday = led.rows.filter(
@@ -2403,7 +2488,7 @@ test('yearStats: reconciles total tickets and spend with open/unverified tickets
         prize_after_tax: 0,
       },
     },
-  } as any;
+  } as unknown as Ctx;
   const led = ledger(ctx, msFromVN('2026-11-08', 19, 55));
   const ys = yearStats(ctx, led.rows, 2026);
   assert.equal(ys.tickets, 2);
@@ -2606,16 +2691,8 @@ test('Bingo 18 all 6 bet types: parsePick, parsePicks, pickText, pickToInputText
   const pSmall = parsePick('bingo18', 'Nhỏ');
   assert.deepEqual(pSmall, { bet: { type: 'size', size: 'small' } });
 
-  for (const p of [
-    pOne!,
-    pTwo!,
-    pThree!,
-    pAny!,
-    pSum!,
-    pBig!,
-    pDraw!,
-    pSmall!,
-  ]) {
+  assert.ok(pOne && pTwo && pThree && pAny && pSum && pBig && pDraw && pSmall);
+  for (const p of [pOne, pTwo, pThree, pAny, pSum, pBig, pDraw, pSmall]) {
     assert.deepEqual(parsePick('bingo18', pickToInputText(p)), p);
     assert.ok(pickText(p).length > 0);
     assert.ok(spoken('bingo18', p).length > 0);
@@ -2627,22 +2704,22 @@ test('Bingo 18 all 6 bet types: parsePick, parsePicks, pickText, pickToInputText
   );
   assert.deepEqual(smsLines, [pDraw, pSum, pAny]);
 
-  assert.equal(settle('bingo18', pOne!, [4, 4, 2], 10_000).amount, 20_000);
-  assert.equal(settle('bingo18', pTwo!, [4, 4, 2], 10_000).amount, 75_000);
-  assert.equal(settle('bingo18', pThree!, [6, 6, 6], 10_000).amount, 1_200_000);
-  assert.equal(settle('bingo18', pAny!, [2, 2, 2], 10_000).amount, 200_000);
+  assert.equal(settle('bingo18', pOne, [4, 4, 2], 10_000).amount, 20_000);
+  assert.equal(settle('bingo18', pTwo, [4, 4, 2], 10_000).amount, 75_000);
+  assert.equal(settle('bingo18', pThree, [6, 6, 6], 10_000).amount, 1_200_000);
+  assert.equal(settle('bingo18', pAny, [2, 2, 2], 10_000).amount, 200_000);
   assert.equal(
     settle('bingo18', { bet: { type: 'sum', total: 3 } }, [1, 1, 1], 10_000)
       .amount,
     1_200_000,
   );
-  assert.equal(settle('bingo18', pSum!, [2, 3, 5], 10_000).amount, 44_000);
-  assert.equal(settle('bingo18', pBig!, [5, 5, 4], 10_000).amount, 15_000);
-  assert.equal(settle('bingo18', pBig!, [5, 5, 5], 10_000).amount, 15_000);
-  assert.equal(settle('bingo18', pSmall!, [1, 1, 2], 10_000).amount, 15_000);
-  assert.equal(settle('bingo18', pSmall!, [5, 5, 4], 10_000).amount, 0);
-  assert.equal(settle('bingo18', pDraw!, [3, 3, 4], 10_000).amount, 20_000);
-  assert.equal(settle('bingo18', pDraw!, [3, 3, 5], 10_000).amount, 20_000);
+  assert.equal(settle('bingo18', pSum, [2, 3, 5], 10_000).amount, 44_000);
+  assert.equal(settle('bingo18', pBig, [5, 5, 4], 10_000).amount, 15_000);
+  assert.equal(settle('bingo18', pBig, [5, 5, 5], 10_000).amount, 15_000);
+  assert.equal(settle('bingo18', pSmall, [1, 1, 2], 10_000).amount, 15_000);
+  assert.equal(settle('bingo18', pSmall, [5, 5, 4], 10_000).amount, 0);
+  assert.equal(settle('bingo18', pDraw, [3, 3, 4], 10_000).amount, 20_000);
+  assert.equal(settle('bingo18', pDraw, [3, 3, 5], 10_000).amount, 20_000);
 });
 
 test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0ms instant settlement', async () => {
@@ -2694,7 +2771,7 @@ test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0
   const existing = [
     { game: 'power655', draw_key: '2026-11-10' },
     { game: 'power655', draw_key: '2026-11-10#2' },
-  ] as any[];
+  ] as unknown as Ticket[];
   assert.equal(ticketsForSlot(existing, 'power655', '2026-11-10').length, 2);
   assert.equal(
     nextAvailableSlotKey(existing, 'power655', '2026-11-10'),
@@ -2703,7 +2780,7 @@ test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0
 
   // Power 6/55 closes 15 min before 18:00 ICT draw
   const drawAtMs = msFromVN('2026-11-10', 18, 0);
-  const preCutoffTicket = {
+  const preCutoffTicket: Ticket = {
     id: 't1',
     game: 'power655',
     draw_key: '2026-11-10',
@@ -2718,7 +2795,7 @@ test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0
     fee: 0,
     actual_won: null,
     note: null,
-  } as any;
+  };
   const lateTicket = {
     ...preCutoffTicket,
     id: 't2',
@@ -2957,7 +3034,7 @@ test('Free Mode (_mode: "free"): schedules all enabled game draws, honors option
         actual_won: null,
       },
     ],
-  } as any;
+  } as unknown as Ctx;
   assert.equal(remainingBudget(freeCtx, '2026-11'), Number.POSITIVE_INFINITY);
   assert.equal(validatePurchase(freeCtx, '2026-11', 500_000), null);
   const nowNov = msFromVN('2026-11-11', 12, 0);
@@ -3130,7 +3207,7 @@ test('Wave 2 (#1, #2, #3): paidPrize split/jackpot lookup, parseSmsStake, date-a
         budget: 500_000,
         buyTime: '17:30',
         plan: DEFAULT_PLAN,
-      } as any,
+      } as unknown as Ctx['settings'],
       jackpotRuns: [],
     },
     [
@@ -3331,10 +3408,15 @@ test('Cross-game audit: live 6-min Bingo18 draw in todayRows/ledger, custom Bing
 
   // 1. At 10:00 AM VN (before buyTime 17:30), todayRows offers the LIVE 6-minute Bingo18 draw (10:06, #195779), NOT 17:36 (#195854)
   const now1000 = msFromVN('2026-11-12', 10, 0);
-  const live1000 = bingoSlotAt(now1000)!;
+  const live1000 = bingoSlotAt(now1000);
+  assert.ok(live1000);
   assert.equal(live1000.expectedId, 195779);
-  const rowsMorning = todayRows({ ...base, tickets: [] } as any, now1000);
-  const bingoMorning = rowsMorning.find((r) => r.game === 'bingo18')!;
+  const rowsMorning = todayRows(
+    { ...base, tickets: [] } as unknown as Ctx,
+    now1000,
+  );
+  const bingoMorning = rowsMorning.find((r) => r.game === 'bingo18');
+  assert.ok(bingoMorning);
   assert.equal(bingoMorning.slot.expectedId, 195779);
   assert.equal(bingoMorning.slot.drawAt, msFromVN('2026-11-12', 10, 6));
   assert.equal(bingoMorning.slot.closeAt, msFromVN('2026-11-12', 10, 5));
@@ -3356,18 +3438,20 @@ test('Cross-game audit: live 6-min Bingo18 draw in todayRows/ledger, custom Bing
     actual_won: null,
   };
   const rowsAt1002 = todayRows(
-    { ...base, tickets: [t1006] } as any,
+    { ...base, tickets: [t1006] } as unknown as Ctx,
     msFromVN('2026-11-12', 10, 2),
   );
-  const bingo1002 = rowsAt1002.find((r) => r.game === 'bingo18')!;
+  const bingo1002 = rowsAt1002.find((r) => r.game === 'bingo18');
+  assert.ok(bingo1002);
   assert.equal(bingo1002.ticket?.id, 'b_195779');
   assert.equal(bingo1002.slot.expectedId, 195779);
 
   const rowsAt1400 = todayRows(
-    { ...base, tickets: [t1006] } as any,
+    { ...base, tickets: [t1006] } as unknown as Ctx,
     msFromVN('2026-11-12', 14, 0),
   );
-  const bingo1400 = rowsAt1400.find((r) => r.game === 'bingo18')!;
+  const bingo1400 = rowsAt1400.find((r) => r.game === 'bingo18');
+  assert.ok(bingo1400);
   assert.equal(bingo1400.slot.date, '2026-11-13');
   assert.equal(bingo1400.ticket, null);
 
@@ -3376,7 +3460,7 @@ test('Cross-game audit: live 6-min Bingo18 draw in todayRows/ledger, custom Bing
     ...base,
     settings: { ...base.settings, startDate: '2026-11-12' },
     tickets: [],
-  } as any;
+  } as unknown as Ctx;
   const led1900 = ledger(ctxStartToday, msFromVN('2026-11-12', 19, 0));
   assert.equal(
     led1900.rows.some(
@@ -3824,13 +3908,16 @@ test('summarizeSplitSettlements: aggregates Lotto 5/35 split draw wins, losses, 
       };
     });
 
-  const rows30 = makeSplitRows(30);
+  type MockSplitRow = Parameters<typeof summarizeSplitSettlements>[0][number];
+  const rows30 = makeSplitRows(30) as unknown as MockSplitRow[];
   const nowAfterDraw = msFromVN('2026-11-12', 23, 59);
 
   // 1. Exact user scenario: 30 split tickets bought, 1 ticket won Giải Năm (+30.000 đ), 29 lost
-  const settlementsOneWin: Record<string, any> = {};
+  const settlementsOneWin: Ctx['settlements'] = {};
   for (let i = 0; i < 30; i++) {
-    const tid = rows30[i].ticket!.id;
+    const t = rows30[i].ticket;
+    assert.ok(t);
+    const tid = t.id;
     settlementsOneWin[tid] =
       i === 4
         ? {
@@ -3849,7 +3936,7 @@ test('summarizeSplitSettlements: aggregates Lotto 5/35 split draw wins, losses, 
           };
   }
   const winSummary = summarizeSplitSettlements(
-    rows30 as any,
+    rows30,
     settlementsOneWin,
     nowAfterDraw,
   );
@@ -3861,9 +3948,11 @@ test('summarizeSplitSettlements: aggregates Lotto 5/35 split draw wins, losses, 
   assert.equal(winSummary.text, 'Trúng 1/30 vé · Giải Năm');
 
   // 2. All 30 bought and lost
-  const settlementsAllLost: Record<string, any> = {};
+  const settlementsAllLost: Ctx['settlements'] = {};
   for (let i = 0; i < 30; i++) {
-    const tid = rows30[i].ticket!.id;
+    const t = rows30[i].ticket;
+    assert.ok(t);
+    const tid = t.id;
     settlementsAllLost[tid] = {
       ticket_id: tid,
       status: 'settled',
@@ -3873,7 +3962,7 @@ test('summarizeSplitSettlements: aggregates Lotto 5/35 split draw wins, losses, 
     };
   }
   const lostSummary = summarizeSplitSettlements(
-    rows30 as any,
+    rows30,
     settlementsAllLost,
     nowAfterDraw,
   );
@@ -3883,17 +3972,13 @@ test('summarizeSplitSettlements: aggregates Lotto 5/35 split draw wins, losses, 
   assert.equal(lostSummary.text, 'Không trúng');
 
   // 3. Draw completed, waiting for crawler sync
-  const pendingSummary = summarizeSplitSettlements(
-    rows30 as any,
-    {},
-    nowAfterDraw,
-  );
+  const pendingSummary = summarizeSplitSettlements(rows30, {}, nowAfterDraw);
   assert.equal(pendingSummary.stage, 'checking');
   assert.equal(pendingSummary.text, 'Đang chờ kết quả');
 
   // 4. Before draw time
   const waitingSummary = summarizeSplitSettlements(
-    rows30 as any,
+    rows30,
     {},
     msFromVN('2026-11-12', 20, 0),
   );
@@ -3918,7 +4003,7 @@ test('Draw guardrails: Bingo18 <90s roll-forward, wrong-default-draw lock, unive
   assert.equal(bingoSlotAt(nearCutoff)?.expectedId, 195779);
   assert.equal(bingoSlotAt(nearCutoff, BINGO_SAFE_LEAD_MS)?.expectedId, 195780);
 
-  const planCtx = { ...base, tickets: [] } as any;
+  const planCtx = { ...base, tickets: [] } as unknown as Ctx;
   const nearRows = todayRows(planCtx, nearCutoff);
   const bingoNear = nearRows.find((r) => r.game === 'bingo18');
   assert.ok(bingoNear);

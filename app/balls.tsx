@@ -16,6 +16,7 @@ import {
   toggleGridBall,
 } from '@/lib/app';
 import type { GameCode, Pick } from '@/lib/picks';
+import type { SystemPick } from '@/lib/prizes';
 import { pad } from '@/lib/schedule';
 
 type Hit = (v: number | string, special?: boolean) => boolean;
@@ -156,6 +157,48 @@ export function Balls({
   );
 }
 
+/** Renders a Vé Bao system ticket's balls with optional draw hit highlighting. */
+export function SystemBalls({
+  pick,
+  mini = false,
+  hit,
+}: {
+  pick: SystemPick;
+  mini?: boolean;
+  hit?: Hit;
+}) {
+  return (
+    <div className={`balls${mini ? ' mini' : ''}`}>
+      {pick.nums.map((n, i) => (
+        <Fragment key={n}>
+          <span className="visually-hidden">{`Số ${pad(n)}${hitLabel(hit, n)}`}</span>
+          <span
+            className={`ball${miss(hit, n)}`}
+            style={{ '--i': i } as CSSProperties}
+            aria-hidden="true"
+          >
+            {pad(n)}
+          </span>
+        </Fragment>
+      ))}
+      {'specials' in pick &&
+        pick.specials.map((sp, idx) => (
+          <Fragment key={`sp-${sp}`}>
+            <span className="visually-hidden">{`Số đặc biệt ${pad(sp)}${hitLabel(hit, sp, true)}`}</span>
+            <span
+              className={`ball special${miss(hit, sp, true)}`}
+              style={{ '--i': pick.nums.length + idx } as CSSProperties}
+              aria-hidden="true"
+            >
+              <small>ĐB</small>
+              {pad(sp)}
+            </span>
+          </Fragment>
+        ))}
+    </div>
+  );
+}
+
 /** Which of a ticket's numbers came out in draw r: lotto numbers among the main balls (Lotto 5/35's special number against
  *  the special ball), a Max 3D number in any prize tier, or any of the 6 Bingo18 bet types against the three dice. */
 export function hitsOf(g: DataGame, r: readonly (number | string)[]): Hit {
@@ -292,6 +335,8 @@ export type NumberGridProps = {
   hintId?: string;
   className?: string;
   showInput?: boolean;
+  primaryLimit?: number;
+  specialLimit?: number;
 };
 
 /** Subtle tactile buzz on ball chip taps, suppressed if navigator.vibrate is absent or reduced-motion is preferred. */
@@ -329,6 +374,8 @@ export function NumberGrid({
   hintId,
   className = '',
   showInput = true,
+  primaryLimit,
+  specialLimit,
 }: NumberGridProps) {
   const [bingoTab, setBingoTab] = useState<BingoBet['type']>('one');
   if (!isMatrixGame(game)) return null;
@@ -543,15 +590,26 @@ export function NumberGrid({
   }
 
   const cfg = GRID_CONFIGS[game];
-  const selection = parseGridSelection(game, value);
+  const spCfg = cfg.special;
+  const effPrimaryLimit = primaryLimit ?? cfg.limit;
+  const effSpecialLimit = specialLimit ?? spCfg?.limit ?? 1;
+  const limits =
+    primaryLimit != null || specialLimit != null
+      ? { primary: effPrimaryLimit, special: effSpecialLimit }
+      : undefined;
+  const selection = parseGridSelection(game, value, limits);
   const primaryCount = selection.nums.length;
-  const specialCount = selection.special != null ? 1 : 0;
+  const specialCount = selection.specials
+    ? selection.specials.length
+    : selection.special != null
+      ? 1
+      : 0;
   const totalCount = primaryCount + specialCount;
   const hasSelection = totalCount > 0 || !!value.trim();
 
   const handleToggle = (num: number, isSpecial = false) => {
     triggerBallHaptic();
-    const next = toggleGridBall(game, selection, num, isSpecial);
+    const next = toggleGridBall(game, selection, num, isSpecial, limits);
     onChange(formatGridSelection(game, next));
   };
 
@@ -563,7 +621,6 @@ export function NumberGrid({
     { length: cfg.max - cfg.min + 1 },
     (_, i) => cfg.min + i,
   );
-  const spCfg = cfg.special;
   const specialNumbers = spCfg
     ? Array.from({ length: spCfg.max - spCfg.min + 1 }, (_, i) => spCfg.min + i)
     : [];
@@ -572,12 +629,12 @@ export function NumberGrid({
     <div className={`number-grid ${className}`.trim()} data-game={game}>
       <div className="number-grid__bar">
         <span
-          className={`number-grid__badge${primaryCount >= cfg.limit ? ' is-full' : ''}`}
+          className={`number-grid__badge${primaryCount >= effPrimaryLimit ? ' is-full' : ''}`}
           role="status"
           aria-live="polite"
         >
           {game === 'lotto535' ? 'Số chính: ' : 'Đã chọn: '}
-          <b>{`${primaryCount}/${cfg.limit}`}</b> số
+          <b>{`${primaryCount}/${effPrimaryLimit}`}</b> số
         </span>
         <button
           type="button"
@@ -593,7 +650,7 @@ export function NumberGrid({
       <fieldset className="number-grid__balls" aria-label={`Chọn số ${game}`}>
         {primaryNumbers.map((n) => {
           const isSel = selection.nums.includes(n);
-          const canSelect = canSelectBall(game, selection, n, false);
+          const canSelect = canSelectBall(game, selection, n, false, limits);
           return (
             <button
               type="button"
@@ -614,11 +671,11 @@ export function NumberGrid({
         <div className="number-grid__sec">
           <div className="number-grid__bar">
             <span
-              className={`number-grid__badge${specialCount >= spCfg.limit ? ' is-full' : ''}`}
+              className={`number-grid__badge${specialCount >= effSpecialLimit ? ' is-full' : ''}`}
               role="status"
               aria-live="polite"
             >
-              Số đặc biệt (ĐB): <b>{`${specialCount}/${spCfg.limit}`}</b> số
+              Số đặc biệt (ĐB): <b>{`${specialCount}/${effSpecialLimit}`}</b> số
             </span>
           </div>
           <fieldset
@@ -626,8 +683,10 @@ export function NumberGrid({
             aria-label="Chọn số đặc biệt"
           >
             {specialNumbers.map((n) => {
-              const isSel = selection.special === n;
-              const canSelect = canSelectBall(game, selection, n, true);
+              const isSel = selection.specials
+                ? selection.specials.includes(n)
+                : selection.special === n;
+              const canSelect = canSelectBall(game, selection, n, true, limits);
               return (
                 <button
                   type="button"

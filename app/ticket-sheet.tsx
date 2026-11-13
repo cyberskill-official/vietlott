@@ -45,7 +45,7 @@ import {
   parseGroupNote,
   splitGroupMoney,
 } from '@/lib/group';
-import { scanTicketImage } from '@/lib/ocr';
+import { type OcrRotation, scanTicketImage } from '@/lib/ocr';
 import { derivePick, type GameCode, type Pick } from '@/lib/picks';
 import {
   addDays,
@@ -165,6 +165,8 @@ export function TicketSheet({
   const [groupName, setGroupName] = useState('');
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
+  const [lastOcrFile, setLastOcrFile] = useState<File | null>(null);
+  const [ocrRotation, setOcrRotation] = useState<OcrRotation>(0);
   const [allowOverBudget, setAllowOverBudget] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bad, setBad] = useState('');
@@ -196,6 +198,8 @@ export function TicketSheet({
     setRerollSeq(0);
     setBad('');
     setOcrMsg('');
+    setLastOcrFile(null);
+    setOcrRotation(0);
     setAllowOverBudget(false);
     setFavSavedMsg('');
     setFavLabel('');
@@ -587,18 +591,24 @@ export function TicketSheet({
     }
   }
 
-  async function handleOcrFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !target) return;
+  async function runOcrFile(file: File, manualRot?: OcrRotation) {
+    if (!target) return;
+    setLastOcrFile(file);
     setOcrBusy(true);
     setOcrMsg('');
     setBad('');
     try {
-      const scan = await scanTicketImage(file, { fallbackGame: activeGame });
+      const scan = await scanTicketImage(
+        file,
+        manualRot != null
+          ? { fallbackGame: activeGame, rotation: manualRot, autoRotate: false }
+          : { fallbackGame: activeGame },
+      );
+      const effectiveRot = scan.rotation ?? manualRot ?? 0;
+      setOcrRotation(effectiveRot);
       if (scan.picks.length === 0) {
         setBad(
-          'Chưa nhận diện rõ số trên ảnh. Hãy chụp thẳng, đủ sáng hoặc nhập/dán SMS.',
+          'Chưa nhận diện rõ số trên ảnh. Hãy bấm “Xoay ảnh 90°” nếu ảnh bị chụp ngang/ngược, hoặc nhập/dán SMS.',
         );
         return;
       }
@@ -625,14 +635,22 @@ export function TicketSheet({
       setMultiPicks(
         scan.picks.length > 1 && target.kind !== 'edit' ? scan.picks : null,
       );
+      const rotNote = effectiveRot ? ` (xoay ${effectiveRot}°)` : '';
       setOcrMsg(
-        `Đã đọc ${scan.picks.length} dãy ${GAMES[nextGame].name}${scan.drawId != null ? ` · kỳ #${scan.drawId}` : ''} — kiểm tra lại số trước khi lưu.`,
+        `Đã đọc ${scan.picks.length} dãy ${GAMES[nextGame].name}${scan.drawId != null ? ` · kỳ #${scan.drawId}` : ''}${rotNote} — kiểm tra lại số trước khi lưu.`,
       );
     } catch (ex: unknown) {
       setBad(ex instanceof Error ? ex.message : 'Không đọc được ảnh vé.');
     } finally {
       setOcrBusy(false);
     }
+  }
+
+  async function handleOcrFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !target) return;
+    await runOcrFile(file);
   }
 
   async function handleSaveFavorite() {
@@ -934,6 +952,22 @@ export function TicketSheet({
                 aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
               />
             </label>
+            {lastOcrFile && (
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={ocrBusy}
+                onClick={() =>
+                  void runOcrFile(
+                    lastOcrFile,
+                    ((ocrRotation + 90) % 360) as OcrRotation,
+                  )
+                }
+              >
+                <Icon name="refresh" />
+                <span>Xoay ảnh 90°</span>
+              </button>
+            )}
             {ocrMsg && (
               <span className="meta ok" role="status">
                 <Icon name="check" />

@@ -11,6 +11,8 @@ const {
   getDefaultGlyphTemplates,
   recognizeBinaryImage,
   rgbaToGrayscale,
+  rotateGrayImage,
+  scanGrayImage,
 } = await import('./ocr.ts');
 
 /** Renders uppercase ASCII strings onto a synthetic RGBA bitmap using the 16x24 default glyph templates. */
@@ -231,4 +233,54 @@ test('bridgeThermalDots recovers dot-matrix perforated thermal printer digits', 
   const parsed = extractTicketFromOcrText(rec.text);
   assert.equal(parsed.game, 'mega645');
   assert.equal(parsed.inputText, '03 11 19 26 35 42 ; 06 14 21 28 33 45');
+});
+
+test('rotateGrayImage & scanGrayImage auto-orient 90/180/270-degree rotated tickets', () => {
+  const power = renderSyntheticTextRgba(
+    ['POWER 6/55', 'KY #01342 15/11/2026', 'A: 04 15 23 34 45 54'],
+    { scale: 2 },
+  );
+  const gray0 = rgbaToGrayscale(power.rgba, power.width, power.height);
+
+  // Dimension + pixel-for-pixel round-trips
+  const g90 = rotateGrayImage(gray0, 90);
+  assert.equal(g90.width, gray0.height);
+  assert.equal(g90.height, gray0.width);
+  const g360 = rotateGrayImage(
+    rotateGrayImage(rotateGrayImage(g90, 90), 90),
+    90,
+  );
+  assert.equal(g360.width, gray0.width);
+  assert.equal(g360.height, gray0.height);
+  assert.deepEqual(g360.data, gray0.data);
+
+  const g180 = rotateGrayImage(gray0, 180);
+  assert.deepEqual(rotateGrayImage(g180, 180).data, gray0.data);
+
+  // Auto-orient a 90°-clockwise rotated POWER 6/55 ticket (corrected by 270°)
+  const resFrom90 = scanGrayImage(g90);
+  assert.equal(resFrom90.game, 'power655');
+  assert.equal(resFrom90.drawId, 1342);
+  assert.deepEqual(resFrom90.drawDate, { date: '2026-11-15' });
+  assert.equal(resFrom90.inputText, '04 15 23 34 45 54');
+  assert.equal(resFrom90.rotation, 270);
+
+  // Explicit rotation=270 with autoRotate=false decodes the 90°-rotated image directly
+  const manual270 = scanGrayImage(g90, { rotation: 270, autoRotate: false });
+  assert.equal(manual270.rotation, 270);
+  assert.equal(manual270.inputText, '04 15 23 34 45 54');
+
+  // Auto-orient a 180°-rotated LOTTO 5/35 ticket
+  const lotto = renderSyntheticTextRgba(
+    ['LOTTO 5/35', 'A: 02 09 17 25 33 / 08'],
+    { scale: 2 },
+  );
+  const lotto180 = rotateGrayImage(
+    rgbaToGrayscale(lotto.rgba, lotto.width, lotto.height),
+    180,
+  );
+  const resFrom180 = scanGrayImage(lotto180);
+  assert.equal(resFrom180.game, 'lotto535');
+  assert.equal(resFrom180.inputText, '02 09 17 25 33 ĐB 08');
+  assert.equal(resFrom180.rotation, 180);
 });

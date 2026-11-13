@@ -22,6 +22,56 @@ self.addEventListener('notificationclick', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  const reqUrl = new URL(e.request.url);
+  if (e.request.method === 'POST' && reqUrl.pathname === '/share-target') {
+    e.respondWith(
+      (async () => {
+        const redirectUrl = new URL('/ket-qua?shared=1#check-h', self.location.origin).href;
+        try {
+          const form = await e.request.formData();
+          const parts = ['title', 'text', 'url']
+            .map((k) => form.get(k))
+            .filter((v) => typeof v === 'string' && v.trim())
+            .map((v) => v.trim());
+          const text = parts.join('\n');
+          const media = form.get('media');
+          const hasFile = Boolean(
+            media &&
+              typeof media === 'object' &&
+              typeof media.arrayBuffer === 'function' &&
+              media.size > 0,
+          );
+          const cache = await caches.open('vf-share-target');
+          if (hasFile) {
+            const buf = await media.arrayBuffer();
+            await cache.put(
+              '/__vf-shared-file',
+              new Response(buf, {
+                headers: {
+                  'content-type': media.type || 'image/jpeg',
+                  'x-file-name': encodeURIComponent(
+                    media.name || 'shared-ticket.jpg',
+                  ),
+                },
+              }),
+            );
+          } else {
+            await cache.delete('/__vf-shared-file');
+          }
+          await cache.put(
+            '/__vf-shared-meta',
+            new Response(JSON.stringify({ text, hasFile, at: Date.now() }), {
+              headers: { 'content-type': 'application/json; charset=utf-8' },
+            }),
+          );
+        } catch {
+          // Always redirect cleanly to Quick Check even if form parsing fails
+        }
+        return Response.redirect(redirectUrl, 303);
+      })(),
+    );
+    return;
+  }
   if (e.request.mode !== 'navigate') return;
   e.respondWith(fetch(e.request).catch(async () => {
     const saved = await caches.match('/__vf-today'), s = saved ? await saved.json() : null;

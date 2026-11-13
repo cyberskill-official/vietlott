@@ -659,4 +659,84 @@ test.describe('Roadmap Feature Verification (All 15 Deliverables)', () => {
     ).toBeVisible();
     await assertNoOverflowAndCleanAxe(page, 'guest /nhom invalid');
   });
+
+  test('SEO robots/sitemap/manifest, dynamic /thiet-lap title, Vé Bao checker, and OCR manual rotate', async ({
+    page,
+  }) => {
+    const robotsRes = await page.request.get('/robots.txt');
+    expect(robotsRes.status()).toBe(200);
+    const robotsTxt = await robotsRes.text();
+    expect(robotsTxt).toContain('Disallow: /nhom');
+    expect(robotsTxt).toContain('Disallow: /so-ve');
+
+    const sitemapRes = await page.request.get('/sitemap.xml');
+    expect(sitemapRes.status()).toBe(200);
+    const sitemapXml = await sitemapRes.text();
+    expect(sitemapXml).toContain('/ket-qua');
+    expect(sitemapXml).not.toContain('/nhom');
+    expect(sitemapXml).not.toContain('/so-ve');
+
+    const manifestRes = await page.request.get('/manifest.webmanifest');
+    expect(manifestRes.status()).toBe(200);
+    const manifestJson = (await manifestRes.json()) as {
+      shortcuts?: Array<{ url?: string }>;
+      share_target?: { action?: string; method?: string };
+    };
+    expect(manifestJson.shortcuts?.some((s) => s.url === '/so-ve')).toBe(true);
+    expect(manifestJson.share_target?.action).toBe('/share-target');
+    expect(manifestJson.share_target?.method).toBe('POST');
+
+    await installRoadmapMocks(page, false);
+    const planToken = Buffer.from(
+      JSON.stringify({ b: 500_000, t: '17:30', s: 'steady' }),
+    ).toString('base64url');
+    await page.goto(`/thiet-lap?ke-hoach=${planToken}`);
+    await expect(page).toHaveTitle(/500\.000/);
+    await assertNoOverflowAndCleanAxe(page, 'guest /thiet-lap shared title');
+
+    await page.goto('/ket-qua#check-h');
+    await expect(page.locator('.check input')).toHaveCount(1);
+    await expect(page.locator('.check select')).toHaveCount(2);
+
+    // Enter Power 6/55 Bao 7 hitting 5 main numbers on mock draw [3, 14, 22, 35, 44, 53, 19]
+    await page.locator('.check input').fill('03 14 22 35 44 50 51');
+    await expect(page.locator('.check__bao-preview')).toContainText('Bao 7');
+    await expect(page.locator('.check__bao-preview')).toContainText('70.000 đ');
+
+    await page.locator('.check button[type="submit"]').click();
+    const res = page.locator('.check__res');
+    await expect(res).toBeVisible();
+    await expect(res).toContainText('Bao 7');
+    await expect(res.locator('.check__bao-tiers')).toBeVisible();
+
+    // Verify grid mode chip + OCR manual 90° rotate button
+    await page.getByRole('button', { name: 'Chọn trên bảng số' }).click();
+    await expect(page.locator('.check__bao-modes')).toBeVisible();
+    await page
+      .locator('.check__bao-modes')
+      .getByRole('button', { name: 'Bao 7' })
+      .click();
+    await expect(page.locator('.check input')).toHaveCount(1);
+
+    const pngBuffer = await createSyntheticTicketPng(page, [
+      'POWER 6/55',
+      '05 12 23 34 45 54',
+    ]);
+    await page.locator('.check__assist input[type="file"]').setInputFiles({
+      name: 'power-rotate.png',
+      mimeType: 'image/png',
+      buffer: pngBuffer,
+    });
+    await expect(page.locator('.check__ocr-msg')).toBeVisible();
+    const rotateBtn = page.getByRole('button', { name: /Xoay ảnh 90°/ });
+    await expect(rotateBtn).toBeVisible();
+    await rotateBtn.click();
+    await expect(page.getByText(/Chưa nhận diện rõ bộ số/)).toBeVisible();
+    await rotateBtn.click();
+    await rotateBtn.click();
+    await rotateBtn.click();
+    await expect(page.locator('.check__ocr-msg')).toBeVisible();
+
+    await assertNoOverflowAndCleanAxe(page, 'guest /ket-qua bao7 & rotate');
+  });
 });

@@ -253,3 +253,222 @@ function base(
   }
   return { label: 'Không trúng', amount: 0 };
 }
+
+export const SYSTEM_SIZES_6 = [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18] as const;
+export const LOTTO535_MAIN_MAX = 15;
+
+export type SystemGame = 'power655' | 'mega645' | 'lotto535';
+export type SystemPick =
+  | { game: 'power655' | 'mega645'; bao: number; nums: number[] }
+  | { game: 'lotto535'; nums: number[]; specials: number[] };
+
+export type SystemTierHit = {
+  label: string;
+  count: number;
+  unitAmount: number | null;
+  subtotal: number | null;
+};
+
+export type SystemSettlement = {
+  label: string;
+  combinations: number;
+  stake: number;
+  tiers: SystemTierHit[];
+  wonCombinations: number;
+  knownGross: number;
+  hasUnresolvedJackpot: boolean;
+};
+
+/** Exact binomial coefficient C(n, r) in integer arithmetic. */
+export function nCr(n: number, r: number): number {
+  if (!Number.isInteger(n) || !Number.isInteger(r) || r < 0 || r > n) return 0;
+  const k = Math.min(r, n - r);
+  let res = 1;
+  for (let i = 1; i <= k; i++) {
+    res = Math.round((res * (n - k + i)) / i);
+  }
+  return res;
+}
+
+/** Display label, number of expanded standard combinations, and VND ticket price for a Vé Bao ticket. */
+export function systemBetMeta(sp: SystemPick): {
+  label: string;
+  combinations: number;
+  stake: number;
+} {
+  if (sp.game === 'lotto535') {
+    const k = sp.nums.length;
+    const s = sp.specials.length;
+    const combinations = nCr(k, 5) * s;
+    const label =
+      k === 5 && s > 1
+        ? `Bao ĐB (${s} số)`
+        : k > 5 && s === 1
+          ? `Bao ${k}`
+          : `Bao ${k} × ${s} ĐB`;
+    return { label, combinations, stake: combinations * 10_000 };
+  }
+  const maxN = sp.game === 'power655' ? 55 : 45;
+  const combinations = sp.bao === 5 ? maxN - 5 : nCr(sp.nums.length, 6);
+  return {
+    label: `Bao ${sp.bao}`,
+    combinations,
+    stake: combinations * 10_000,
+  };
+}
+
+/** Exact combinatorial settlement of a Vé Bao ticket (Bao 5, Bao 7–15, Bao 18, Lotto 5/35 Bao 6–15 / Bao ĐB). */
+export function settleSystemBet(
+  sp: SystemPick,
+  r: readonly (number | string)[],
+  unitOverrides?: Record<string, number | null>,
+): SystemSettlement {
+  const meta = systemBetMeta(sp);
+  const rawCounts: {
+    label: string;
+    count: number;
+    defaultUnit: number | null;
+  }[] = [];
+
+  if (sp.game === 'lotto535') {
+    const k = sp.nums.length;
+    const s = sp.specials.length;
+    const main = r.slice(0, 5).map(Number);
+    const drawnSp = Number(r[5]);
+    const m = sp.nums.filter((x) => main.includes(x)).length;
+    const spHit = sp.specials.includes(drawnSp) ? 1 : 0;
+    const spMiss = s - spHit;
+    const c = (j: number) => nCr(m, j) * nCr(k - m, 5 - j);
+    const P = PRIZES.lotto535;
+    rawCounts.push(
+      { label: 'Độc đắc', count: c(5) * spHit, defaultUnit: null },
+      { label: 'Giải Nhất', count: c(5) * spMiss, defaultUnit: P['5'] },
+      { label: 'Giải Nhì', count: c(4) * spHit, defaultUnit: P['4s'] },
+      { label: 'Giải Ba', count: c(4) * spMiss, defaultUnit: P['4'] },
+      { label: 'Giải Tư', count: c(3) * spHit, defaultUnit: P['3s'] },
+      { label: 'Giải Năm', count: c(3) * spMiss, defaultUnit: P['3'] },
+      {
+        label: 'Khuyến khích',
+        count: (c(2) + c(1) + c(0)) * spHit,
+        defaultUnit: P.kk,
+      },
+    );
+  } else if (sp.bao === 5) {
+    const maxN = sp.game === 'power655' ? 55 : 45;
+    const tally = new Map<
+      string,
+      { count: number; defaultUnit: number | null }
+    >();
+    for (let x = 1; x <= maxN; x++) {
+      if (sp.nums.includes(x)) continue;
+      const p = settle(
+        sp.game,
+        { nums: [...sp.nums, x].sort((a, b) => a - b) },
+        r,
+        10_000,
+      );
+      if (p.amount === 0) continue;
+      const prev = tally.get(p.label);
+      if (prev) prev.count += 1;
+      else tally.set(p.label, { count: 1, defaultUnit: p.amount });
+    }
+    const order = [
+      'Jackpot 1',
+      'Jackpot 2',
+      'Jackpot',
+      'Trúng 5/6',
+      'Trúng 4/6',
+      'Trúng 3/6',
+    ];
+    for (const lbl of order) {
+      const entry = tally.get(lbl);
+      if (entry) {
+        rawCounts.push({
+          label: lbl,
+          count: entry.count,
+          defaultUnit: entry.defaultUnit,
+        });
+      }
+    }
+  } else {
+    const k = sp.nums.length;
+    const main = r.slice(0, 6).map(Number);
+    const m = sp.nums.filter((x) => main.includes(x)).length;
+    if (sp.game === 'mega645') {
+      rawCounts.push(
+        { label: 'Jackpot', count: nCr(m, 6), defaultUnit: null },
+        {
+          label: 'Trúng 5/6',
+          count: nCr(m, 5) * nCr(k - m, 1),
+          defaultUnit: PRIZES.mega645[5],
+        },
+        {
+          label: 'Trúng 4/6',
+          count: nCr(m, 4) * nCr(k - m, 2),
+          defaultUnit: PRIZES.mega645[4],
+        },
+        {
+          label: 'Trúng 3/6',
+          count: nCr(m, 3) * nCr(k - m, 3),
+          defaultUnit: PRIZES.mega645[3],
+        },
+      );
+    } else {
+      const bonus = Number(r[6]);
+      const b = sp.nums.includes(bonus) ? 1 : 0;
+      const u = k - m - b;
+      rawCounts.push(
+        { label: 'Jackpot 1', count: nCr(m, 6), defaultUnit: null },
+        {
+          label: 'Jackpot 2',
+          count: b === 1 ? nCr(m, 5) : 0,
+          defaultUnit: null,
+        },
+        {
+          label: 'Trúng 5/6',
+          count: nCr(m, 5) * nCr(u, 1),
+          defaultUnit: PRIZES.power655[5],
+        },
+        {
+          label: 'Trúng 4/6',
+          count: nCr(m, 4) * nCr(k - m, 2),
+          defaultUnit: PRIZES.power655[4],
+        },
+        {
+          label: 'Trúng 3/6',
+          count: nCr(m, 3) * nCr(k - m, 3),
+          defaultUnit: PRIZES.power655[3],
+        },
+      );
+    }
+  }
+
+  const tiers: SystemTierHit[] = [];
+  let wonCombinations = 0;
+  let knownGross = 0;
+  let hasUnresolvedJackpot = false;
+  for (const row of rawCounts) {
+    if (row.count <= 0) continue;
+    const hasOverride =
+      unitOverrides != null && Object.hasOwn(unitOverrides, row.label);
+    const unitAmount = hasOverride ? unitOverrides[row.label] : row.defaultUnit;
+    const subtotal = unitAmount != null ? row.count * unitAmount : null;
+    wonCombinations += row.count;
+    if (subtotal != null) knownGross += subtotal;
+    else hasUnresolvedJackpot = true;
+    tiers.push({
+      label: row.label,
+      count: row.count,
+      unitAmount,
+      subtotal,
+    });
+  }
+
+  return {
+    ...meta,
+    tiers,
+    wonCombinations,
+    knownGross,
+    hasUnresolvedJackpot,
+  };
+}

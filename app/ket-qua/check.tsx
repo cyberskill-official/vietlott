@@ -11,25 +11,34 @@ import {
   fmtMoney,
   fmtVN,
   isMatrixGame,
+  isSystemBetGame,
   PICK_HINT,
   paidPrize,
+  paidSystemPrize,
   parsePick,
   parsePicks,
   parseSmsDrawId,
   parseSmsGame,
   parseSmsStake,
+  parseSystemPick,
   pickText,
   pickToInputText,
   resolveDrawResult,
   resolveTargetDraw,
   supabase,
+  systemBetMeta,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
-import { scanTicketImage } from '@/lib/ocr';
+import { type OcrRotation, scanTicketImage } from '@/lib/ocr';
 import type { GameCode, Pick } from '@/lib/picks';
-import { afterTax, type Prize } from '@/lib/prizes';
+import {
+  afterTax,
+  type Prize,
+  type SystemPick,
+  type SystemSettlement,
+} from '@/lib/prizes';
 import { addDays, dataGameOf, GAME_ORDER, GAMES, vnDate } from '@/lib/schedule';
-import { Balls, hitsOf, NumberGrid, ResultBalls } from '../balls';
+import { Balls, hitsOf, NumberGrid, ResultBalls, SystemBalls } from '../balls';
 import { Fireworks, shareWinCard } from '../fireworks';
 import { Icon } from '../icons';
 
@@ -51,13 +60,21 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     picks: { pick: Pick; prize: Prize }[];
     d: Draw;
   } | null>(null);
+  const [sysRes, setSysRes] = useState<{
+    pick: SystemPick;
+    settlement: SystemSettlement;
+    d: Draw;
+  } | null>(null);
   const [hist, setHist] = useState<
     (ReturnType<typeof historyCheck> & { first: string; last: string }) | null
   >(null);
   const [busy, setBusy] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
+  const [baoMode, setBaoMode] = useState<'single' | number | 'db'>('single');
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
+  const [lastOcrFile, setLastOcrFile] = useState<File | null>(null);
+  const [ocrRotation, setOcrRotation] = useState<OcrRotation>(0);
   const [fwKey, setFwKey] = useState(0);
   const [shareMsg, setShareMsg] = useState('');
 
@@ -87,9 +104,18 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     if (gTarget !== game) setGame(gTarget);
     const picks = parsePicks(gTarget, text),
       pick = picks?.[0] ?? null;
-    if (!pick) return setErr(`Số chưa đúng: cần ${PICK_HINT[gTarget]}.`);
+    if (!pick) {
+      const sys = parseSystemPick(gTarget, text);
+      if (sys?.ok) {
+        return setErr(
+          '“Dò với mọi kỳ” áp dụng cho từng bộ vé đơn 10.000 đ — với vé Bao, hãy bấm nút “Dò” để xem bảng phân rã giải thưởng.',
+        );
+      }
+      return setErr(`Số chưa đúng: cần ${PICK_HINT[gTarget]}.`);
+    }
     setErr('');
     setRes(null);
+    setSysRes(null);
     setHist(null);
     setShareMsg('');
     setBusy(true);
@@ -114,6 +140,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     setCustomDrawId(null);
     setErr('');
     setRes(null);
+    setSysRes(null);
     setShareMsg('');
     const { data, error } = await supabase
       .from('vietlott_draws')
@@ -145,6 +172,8 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     setDrawIdInput('');
     setCustomDrawId(null);
     setRes(null);
+    setSysRes(null);
+    setBaoMode('single');
     setErr('');
     setHist(null);
     setShareMsg('');
@@ -259,6 +288,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
   function updateText(next: string) {
     setText(next);
     setRes(null);
+    setSysRes(null);
     setHist(null);
     setShareMsg('');
     const gSms = parseSmsGame(next);
@@ -280,10 +310,14 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     if (gTarget !== game) setGame(gTarget);
 
     const picks = parsePicks(gTarget, checkText);
-    if (!picks) {
+    const sys = picks ? null : parseSystemPick(gTarget, checkText);
+    if (!picks && !sys?.ok) {
       setRes(null);
+      setSysRes(null);
       setErr(
-        `Số chưa đúng: cần ${PICK_HINT[gTarget]} (nhiều dãy cách nhau bằng dấu ; hoặc dán từ SMS).`,
+        sys && !sys.ok
+          ? sys.reason
+          : `Số chưa đúng: cần ${PICK_HINT[gTarget]} (nhiều dãy cách nhau bằng dấu ; hoặc dán từ SMS, hoặc nhập vé Bao).`,
       );
       return;
     }
@@ -302,6 +336,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
         const queryRes = await fetchDraw(gTarget, resolution.drawId);
         if (!queryRes.ok) {
           setRes(null);
+          setSysRes(null);
           setErr(queryRes.err);
           return;
         }
@@ -312,6 +347,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
         );
       } catch (e) {
         setRes(null);
+        setSysRes(null);
         setErr((e as Error).message);
         return;
       } finally {
@@ -319,6 +355,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       }
     } else {
       setRes(null);
+      setSysRes(null);
       setErr(resolution.err);
       return;
     }
@@ -327,14 +364,24 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     setErr('');
     setShareMsg('');
     setFwKey((k) => k + 1);
-    const stake = parseSmsStake(checkText) ?? GAMES[gTarget].stake;
-    setRes({
-      d,
-      picks: picks.map((pick) => ({
-        pick,
-        prize: paidPrize(gTarget, pick, d, stake),
-      })),
-    });
+    if (picks) {
+      const stake = parseSmsStake(checkText) ?? GAMES[gTarget].stake;
+      setSysRes(null);
+      setRes({
+        d,
+        picks: picks.map((pick) => ({
+          pick,
+          prize: paidPrize(gTarget, pick, d, stake),
+        })),
+      });
+    } else if (sys?.ok) {
+      setRes(null);
+      setSysRes({
+        pick: sys.pick,
+        settlement: paidSystemPrize(sys.pick, d),
+        d,
+      });
+    }
   }
   const g = dataGameOf(game),
     drawDay =
@@ -357,38 +404,69 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       !b || (p.prize.amount ?? Infinity) > (b.prize.amount ?? Infinity) ? p : b,
     null,
   );
+  const sysDrawDay =
+    sysRes?.d.draw_date ??
+    (sysRes?.d.draw_at ? vnDate(Date.parse(sysRes.d.draw_at)) : undefined);
+  const sysWon = Boolean(
+    sysRes &&
+      (sysRes.settlement.wonCombinations > 0 ||
+        sysRes.settlement.hasUnresolvedJackpot),
+  );
+  const sysGot = sysRes
+    ? afterTax(sysRes.settlement.knownGross, true, sysDrawDay)
+    : 0;
+  const sysPreview =
+    isSystemBetGame(game) && text.trim() && !parsePicks(game, text)
+      ? parseSystemPick(game, text)
+      : null;
   const isFiltered = Boolean(dateFilter) || customDrawId != null;
   const gameFavorites = favorites.filter((f) => f.game === game);
 
-  async function handleScanFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  async function runOcrFile(
+    file: File,
+    manualRot?: OcrRotation,
+    fallbackOverride?: GameCode,
+  ) {
+    setLastOcrFile(file);
     setOcrBusy(true);
     setOcrMsg('');
     setErr('');
     try {
-      const scan = await scanTicketImage(file, { fallbackGame: game });
+      const targetFallback = fallbackOverride ?? game;
+      const scan = await scanTicketImage(
+        file,
+        manualRot != null
+          ? {
+              fallbackGame: targetFallback,
+              rotation: manualRot,
+              autoRotate: false,
+            }
+          : { fallbackGame: targetFallback },
+      );
+      const effectiveRot = scan.rotation ?? manualRot ?? 0;
+      setOcrRotation(effectiveRot);
       if (scan.picks.length === 0) {
         setErr(
-          'Chưa nhận diện rõ bộ số trên ảnh. Hãy chụp thẳng, đủ sáng hoặc nhập/dán số bên dưới.',
+          'Chưa nhận diện rõ bộ số trên ảnh. Bạn có thể bấm “Xoay ảnh 90°” nếu ảnh bị chụp ngang/ngược, hoặc nhập/dán số bên dưới.',
         );
         return;
       }
-      const nextGame = scan.game ?? game;
+      const nextGame = scan.game ?? targetFallback;
       const nextText = scan.inputText;
       if (nextGame !== game) setGame(nextGame);
       setText(nextText);
       setRes(null);
+      setSysRes(null);
       setHist(null);
       setShareMsg('');
+      const rotNote = effectiveRot ? ` (xoay ${effectiveRot}°)` : '';
       const metaParts = [
         GAMES[nextGame].name,
         `${scan.picks.length} dãy số`,
         scan.drawId != null ? `kỳ #${scan.drawId}` : null,
       ].filter(Boolean);
       setOcrMsg(
-        `Đã đọc ${metaParts.join(' · ')} từ ảnh — vui lòng kiểm tra lại số trước khi dò.`,
+        `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh — vui lòng kiểm tra lại số trước khi dò.`,
       );
       if (scan.drawId != null || nextGame === game) {
         await check(nextText, nextGame);
@@ -399,6 +477,110 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       setOcrBusy(false);
     }
   }
+
+  async function handleScanFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runOcrFile(file);
+  }
+
+  const shareInitRef = useRef({ runOcrFile, updateText, check });
+  shareInitRef.current = { runOcrFile, updateText, check };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const isShared = params.get('shared') === '1';
+    const smsParam = params.get('sms');
+    const coldFile = params.get('shared_file_cold') === '1';
+    if (!isShared && !smsParam && !coldFile) return;
+
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}#check-h`,
+    );
+    requestAnimationFrame(() =>
+      document
+        .getElementById('check-h')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
+
+    let cancelled = false;
+    (async () => {
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open('vf-share-target');
+          const [metaRes, fileRes] = await Promise.all([
+            cache.match('/__vf-shared-meta'),
+            cache.match('/__vf-shared-file'),
+          ]);
+          await Promise.all([
+            cache.delete('/__vf-shared-meta'),
+            cache.delete('/__vf-shared-file'),
+          ]);
+          const meta = metaRes
+            ? ((await metaRes.json()) as {
+                text?: string;
+                hasFile?: boolean;
+                at?: number;
+              })
+            : null;
+          if (
+            !cancelled &&
+            fileRes &&
+            (!meta?.at || Date.now() - meta.at < 600_000)
+          ) {
+            const blob = await fileRes.blob();
+            const rawName = fileRes.headers.get('x-file-name');
+            const name = rawName
+              ? decodeURIComponent(rawName)
+              : 'shared-ticket.jpg';
+            const sharedFile = new File([blob], name, {
+              type: blob.type || 'image/jpeg',
+            });
+            await shareInitRef.current.runOcrFile(sharedFile);
+            return;
+          }
+          const sharedText = meta?.text?.trim() || smsParam?.trim() || '';
+          if (!cancelled && sharedText) {
+            const cleaned = sharedText.replace(/\s*[\r\n]+\s*/g, ' ; ');
+            const detected = parseSmsGame(cleaned) ?? undefined;
+            shareInitRef.current.updateText(cleaned);
+            setOcrMsg(
+              'Đã nhận nội dung chia sẻ — bấm Dò hoặc kiểm tra lại số.',
+            );
+            if (
+              parseSmsDrawId(cleaned) != null &&
+              detected &&
+              parsePicks(detected, cleaned)
+            ) {
+              await shareInitRef.current.check(cleaned, detected);
+            }
+            return;
+          }
+        }
+        if (!cancelled && smsParam?.trim()) {
+          const cleaned = smsParam.trim().replace(/\s*[\r\n]+\s*/g, ' ; ');
+          shareInitRef.current.updateText(cleaned);
+          setOcrMsg('Đã nhận nội dung chia sẻ — bấm Dò hoặc kiểm tra lại số.');
+          return;
+        }
+        if (!cancelled && coldFile) {
+          setErr(
+            'Trình duyệt vừa khởi tạo bộ nhớ chia sẻ — vui lòng chọn lại ảnh ở nút “Quét ảnh vé”.',
+          );
+        }
+      } catch {
+        // Ignore cache read failures
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <section className="section check-sec" aria-labelledby="check-h">
@@ -432,6 +614,22 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
             />
           </label>
+          {lastOcrFile && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={ocrBusy}
+              onClick={() =>
+                void runOcrFile(
+                  lastOcrFile,
+                  ((ocrRotation + 90) % 360) as OcrRotation,
+                )
+              }
+            >
+              <Icon name="refresh" />
+              <span>Xoay ảnh 90°</span>
+            </button>
+          )}
         </div>
         {ocrMsg && (
           <p
@@ -441,6 +639,14 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
           >
             <Icon name="check" />
             <span>{ocrMsg}</span>
+          </p>
+        )}
+        {sysPreview?.ok && (
+          <p className="meta check__bao-preview" role="status">
+            {(() => {
+              const meta = systemBetMeta(sysPreview.pick);
+              return `Đang nhập ${meta.label} · ${meta.combinations.toLocaleString('vi-VN')} bộ vé đơn · Giá vé ${fmtMoney(meta.stake)}`;
+            })()}
           </p>
         )}
         {gameFavorites.length > 0 && (
@@ -470,12 +676,70 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
           </fieldset>
         )}
         {showGrid && isMatrixGame(game) && (
-          <NumberGrid
-            game={game}
-            value={text}
-            onChange={updateText}
-            showInput={false}
-          />
+          <>
+            {isSystemBetGame(game) && (
+              <fieldset
+                className="chips plain check__bao-modes"
+                aria-label="Chọn loại vé đơn hoặc vé Bao"
+              >
+                <button
+                  type="button"
+                  aria-pressed={baoMode === 'single'}
+                  onClick={() => setBaoMode('single')}
+                >
+                  {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
+                </button>
+                {game === 'lotto535' ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={baoMode === 'db'}
+                      onClick={() => setBaoMode('db')}
+                    >
+                      Bao ĐB
+                    </button>
+                    {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={baoMode === n}
+                        onClick={() => setBaoMode(n)}
+                      >
+                        {`Bao ${n}`}
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={baoMode === n}
+                      onClick={() => setBaoMode(n)}
+                    >
+                      {`Bao ${n}`}
+                    </button>
+                  ))
+                )}
+              </fieldset>
+            )}
+            <NumberGrid
+              game={game}
+              value={text}
+              onChange={updateText}
+              showInput={false}
+              primaryLimit={
+                baoMode === 'single'
+                  ? undefined
+                  : baoMode === 'db'
+                    ? 5
+                    : baoMode
+              }
+              specialLimit={
+                game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
+              }
+            />
+          </>
         )}
       </div>
       <div className="check">
@@ -658,6 +922,64 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                 {shareMsg}
               </p>
             )}
+          </div>
+        )}
+        {sysRes && (
+          <div
+            className={`check__res${sysWon ? ' is-win' : ''}`}
+            data-game={game}
+          >
+            {sysWon && <Fireworks replayKey={fwKey} />}
+            <div className="check__row">
+              <span className="meta">
+                {`${sysRes.settlement.label} (${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ · ${fmtMoney(sysRes.settlement.stake)})`}
+              </span>
+              <SystemBalls
+                pick={sysRes.pick}
+                mini
+                hit={hitsOf(g, sysRes.d.numbers)}
+              />
+            </div>
+            <div className="check__row">
+              <span className="meta">Kỳ {fmtId(g, sysRes.d.draw_id)} ra</span>
+              <ResultBalls game={g} r={sysRes.d.numbers} mini />
+            </div>
+            {sysRes.settlement.tiers.length > 0 && (
+              <ul className="check__bao-tiers plain">
+                {sysRes.settlement.tiers.map((t) => (
+                  <li key={t.label}>
+                    <span className="tag win">
+                      {`${t.count.toLocaleString('vi-VN')} × ${t.label.replace(/^Trúng /, 'Giải ')}`}
+                    </span>
+                    <span className="num">
+                      {t.subtotal != null
+                        ? fmtMoney(t.subtotal)
+                        : 'Chia theo kỳ quay'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="check__foot" role="status" aria-live="polite">
+              <p className={`check__verdict ${sysWon ? 'is-win' : ''}`}>
+                {sysWon && <span aria-hidden="true">🎉 </span>}
+                {!sysWon
+                  ? `${sysRes.settlement.label} (${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ): Không trúng.`
+                  : sysRes.settlement.hasUnresolvedJackpot
+                    ? `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ (có giải Jackpot chia theo kỳ quay${sysRes.settlement.knownGross > 0 ? ` + ${fmtMoney(sysRes.settlement.knownGross)} giải cố định` : ''}).`
+                    : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? ` (sau thuế còn khoảng ${fmtMoney(sysGot)})` : ''}.`}
+              </p>
+              {sysWon && (
+                <button
+                  className="linkish tk__replay"
+                  type="button"
+                  onClick={() => setFwKey((k) => k + 1)}
+                >
+                  <Icon name="sparkles" />
+                  Bắn lại pháo hoa
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -122,6 +122,17 @@ export default function SettingsPage() {
   const [hasSharedPreview, setHasSharedPreview] = useState(false);
 
   useEffect(() => {
+    if (!hasSharedPreview) return;
+    const active = shared.current !== 'unread' ? shared.current : null;
+    if (!active) return;
+    const prevTitle = document.title;
+    document.title = `Kế hoạch ${isFreeMode(active) ? 'Tự chọn vé' : `${fmtMoney(active.budget)}/tháng`} · Vietlott Fortune`;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [hasSharedPreview]);
+
+  useEffect(() => {
     const syncHash = () => {
       if (location.hash === '#account-h') {
         setAcctOpen(true);

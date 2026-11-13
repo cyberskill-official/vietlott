@@ -80,7 +80,7 @@ test('draw lookup: draw ID validation and status checks', () => {
     const trimmed = raw.trim();
     if (!trimmed) return { valid: false };
     const parsed = parseInt(trimmed, 10);
-    if (isNaN(parsed) || parsed <= 0) {
+    if (Number.isNaN(parsed) || parsed <= 0) {
       return { valid: false, err: 'Mã kỳ quay không hợp lệ.' };
     }
     return { valid: true, id: parsed };
@@ -100,7 +100,7 @@ test('draw lookup: status conflict and not found message resolution', () => {
   type DrawResult = {
     draw_id: number;
     draw_at: string;
-    numbers: any[];
+    numbers: (number | string)[];
     status: string;
   } | null;
 
@@ -226,7 +226,7 @@ test('resolveTargetDraw: missing from local cache requests on-demand fetch and N
   }
 
   // Verify it did not fall back to 1430
-  assert.notEqual((res as any).draw?.draw_id, 1430);
+  assert.equal('draw' in res, false);
 });
 
 test('resolveTargetDraw: ticket without draw ID uses selected draw', () => {
@@ -289,7 +289,8 @@ test('historical draw settlement simulation: on-demand fetch vs missing draw blo
   const queryResult = resolveDrawResult('Power 6/55', 1400, mockDbDraw);
   assert.equal(queryResult.ok, true);
   if (queryResult.ok) {
-    const picks = parsePicks('power655', smsOldTicket)!;
+    const picks = parsePicks('power655', smsOldTicket);
+    assert.ok(picks);
     const settled = picks.map((p) =>
       settle('power655', p, queryResult.draw.numbers),
     );
