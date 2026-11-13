@@ -4122,3 +4122,174 @@ test('Draw guardrails: Bingo18 <90s roll-forward, wrong-default-draw lock, unive
   assert.equal(stepsPowerWithId.length, 4);
   assert.ok(stepsPowerWithId[1].text.includes('#01424'));
 });
+
+test('multi-draw consecutiveSlots & parseSmsDrawRange', async () => {
+  const { consecutiveSlots, parseSmsDrawRange } = await import('./app.ts');
+  const { bingoSlotAt, slotOf } = await import('./schedule.ts');
+
+  const p0 = { ...slotOf('power655', '2026-11-12', 0), expectedId: 1423 };
+  const pSlots = consecutiveSlots('power655', p0, 3);
+  assert.equal(pSlots.length, 3);
+  assert.deepEqual(
+    pSlots.map((s) => s.expectedId),
+    [1423, 1424, 1425],
+  );
+  assert.deepEqual(
+    pSlots.map((s) => s.date),
+    ['2026-11-12', '2026-11-14', '2026-11-17'],
+  );
+
+  const l0 = { ...slotOf('lotto535', '2026-11-12', 0), expectedId: 1003 };
+  const lSlots = consecutiveSlots('lotto535', l0, 3);
+  assert.equal(lSlots.length, 3);
+  assert.deepEqual(
+    lSlots.map((s) => `${s.date}:${s.ti}:${s.expectedId}`),
+    ['2026-11-12:0:1003', '2026-11-12:1:1004', '2026-11-13:0:1005'],
+  );
+
+  const bStart = bingoSlotAt(msFromVN('2026-11-12', 21, 50));
+  assert.ok(bStart);
+  const bSlots = consecutiveSlots('bingo18', bStart, 3);
+  assert.equal(bSlots.length, 3);
+  assert.equal(bSlots[1].expectedId, (bStart.expectedId ?? 0) + 1);
+  assert.equal(bSlots[2].date, '2026-11-13');
+
+  const r1 = parseSmsDrawRange('POWER 6/55 Ky #01200-#01202 Ngay 14/11/2026');
+  assert.deepEqual(r1, { startId: 1200, endId: 1202, count: 3 });
+
+  const r2 = parseSmsDrawRange('655 K3 #01200 S 01 02 03 04 05 06');
+  assert.deepEqual(r2, { startId: 1200, count: 3 });
+
+  const r3 = parseSmsDrawRange('MEGA 6/45 Ky #01585 So ky: 4 60.000d');
+  assert.deepEqual(r3, { startId: 1585, count: 4 });
+
+  // Dates and VND prices must never be misclassified as multi-draw ranges
+  assert.equal(parseSmsDrawRange('Ngay 14/11/2026 Gia 60.000d'), null);
+  assert.equal(parseSmsDrawRange('2026-11-14 K1 10.000d'), null);
+});
+
+test('Vé Bao settlement parity, formatting, and CSV export formula protection', async () => {
+  const {
+    buildSms9969Body,
+    paidPrize,
+    parseAnyPick,
+    pickText,
+    pickToInputText,
+    systemPickToPick,
+    ticketsToCsv,
+    toSystemPick,
+  } = await import('./app.ts');
+  const { settle, settleSystemBet } = await import('./prizes.ts');
+
+  const bao7Pick: Pick = { nums: [1, 2, 3, 4, 5, 6, 7], bao: 7 };
+  const sysPick = toSystemPick('power655', bao7Pick);
+  assert.ok(sysPick);
+  assert.deepEqual(systemPickToPick(sysPick), bao7Pick);
+  assert.equal(pickText(bao7Pick), 'Bao 7: 01 02 03 04 05 06 07');
+  assert.equal(pickToInputText(bao7Pick), '01 02 03 04 05 06 07');
+  const parsedBao = parseAnyPick('power655', 'Bao 7: 01 02 03 04 05 06 07');
+  assert.ok(parsedBao && 'pick' in parsedBao);
+  assert.deepEqual(parsedBao.pick, bao7Pick);
+  assert.equal(parsedBao.stake, 70_000);
+  assert.equal(buildSms9969Body('power655', bao7Pick), '');
+
+  const fixedDrawNums = [1, 2, 3, 4, 5, 10, 9];
+  const expectedFixedSys = settleSystemBet(sysPick, fixedDrawNums);
+  const direct = settle('power655', bao7Pick, fixedDrawNums);
+  assert.equal(direct.amount, expectedFixedSys.knownGross);
+  assert.ok((direct.amount ?? 0) > 0);
+
+  const jpDrawNums = [1, 2, 3, 4, 5, 6, 9];
+  const expectedJpSys = settleSystemBet(sysPick, jpDrawNums);
+  assert.equal(settle('power655', bao7Pick, jpDrawNums).amount, null);
+  const paid = paidPrize('power655', bao7Pick, {
+    numbers: jpDrawNums,
+    prizes: [
+      { tier: 'J.pot', winners: 1, value: 30_000_000_000 },
+      { tier: 'Jpot2', winners: 1, value: 3_000_000_000 },
+    ],
+  });
+  assert.ok((paid.amount ?? 0) > expectedJpSys.knownGross);
+
+  const ldbPick: Pick = { nums: [1, 2, 3, 4, 5], specials: [1, 2], bao: 0 };
+  const csv = ticketsToCsv([
+    {
+      kind: 'ticket',
+      t: {
+        id: 't-bao-1',
+        game: 'power655',
+        draw_key: '2026-11-12',
+        draw_date: '2026-11-12',
+        draw_ti: 0,
+        draw_id: 1424,
+        draw_at: '2026-11-12T11:00:00.000Z',
+        pick: bao7Pick,
+        method: 'Bao 7',
+        stake: 70_000,
+        fee: 2_100,
+        confirmed_at: '2026-11-12T08:00:00.000Z',
+        actual_won: null,
+        note: '=CMD("calc")',
+      },
+      at: Date.parse('2026-11-12T11:00:00.000Z'),
+      status: 'settled',
+      label: 'Giải Nhất',
+      got: 38_000_000,
+    },
+    {
+      kind: 'ticket',
+      t: {
+        id: 't-ldb-2',
+        game: 'lotto535',
+        draw_key: '2026-11-12T21',
+        draw_date: '2026-11-12',
+        draw_ti: 1,
+        draw_id: 1004,
+        draw_at: '2026-11-12T14:00:00.000Z',
+        pick: ldbPick,
+        method: 'Bao 2 số đặc biệt',
+        stake: 20_000,
+        fee: 0,
+        confirmed_at: '2026-11-12T09:00:00.000Z',
+        actual_won: null,
+        note: '+SUM(A1)',
+      },
+      at: Date.parse('2026-11-12T14:00:00.000Z'),
+      status: 'open',
+      label: '',
+      got: 0,
+    },
+  ]);
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes('Ngày quay,Giờ quay,Trò chơi'));
+  assert.ok(csv.includes('Bao 7: 01 02 03 04 05 06 07'));
+  assert.ok(csv.includes(`"'=CMD(""calc"")"`));
+  assert.ok(csv.includes(`,'+SUM(A1)`));
+});
+
+test('4G lazy-load static import contract avoids eager OCR/Canvas bundles on main screens', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  const root = process.cwd();
+  const files = [
+    'app/page.tsx',
+    'app/ticket-sheet.tsx',
+    'app/ket-qua/check.tsx',
+    'app/ket-qua/mine.tsx',
+  ];
+  for (const rel of files) {
+    const src = readFileSync(resolve(root, rel), 'utf8');
+    // Must not statically import value bindings from '@/lib/ocr' (type-only import is fine)
+    assert.equal(
+      /^import\s+(?!type\b)[^;\n]*from\s+['"]@\/lib\/ocr['"]/m.test(src),
+      false,
+      `${rel} must not statically import runtime symbols from @/lib/ocr`,
+    );
+    // Must not statically import legacy './fireworks' or '../fireworks' (use './fireworks-ui' + dynamic './share-cards')
+    assert.equal(
+      /^import\s+[^;\n]*from\s+['"]\.\.?\/fireworks['"]/m.test(src),
+      false,
+      `${rel} must not statically import canvas helpers from fireworks`,
+    );
+  }
+});

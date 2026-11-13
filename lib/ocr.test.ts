@@ -284,3 +284,20 @@ test('rotateGrayImage & scanGrayImage auto-orient 90/180/270-degree rotated tick
   assert.equal(resFrom180.inputText, '02 09 17 25 33 ĐB 08');
   assert.equal(resFrom180.rotation, 180);
 });
+
+test('extractTicketFromOcrText parses multi-draw counts and Vé Bao 7+ lines', () => {
+  const multiDraw = extractTicketFromOcrText(
+    'POWER 6/55\nKY #01200-#01203\nA: 04 15 23 34 45 54',
+  );
+  assert.equal(multiDraw.game, 'power655');
+  assert.equal(multiDraw.drawId, 1200);
+  assert.equal(multiDraw.drawCount, 4);
+  assert.equal(multiDraw.inputText, '04 15 23 34 45 54');
+
+  const bao7 = extractTicketFromOcrText(
+    'MEGA 6/45\nBAO 7\n03 11 19 26 35 42 45',
+  );
+  assert.equal(bao7.game, 'mega645');
+  assert.equal(bao7.drawCount, 1);
+  assert.equal(bao7.inputText, '03 11 19 26 35 42 45');
+});

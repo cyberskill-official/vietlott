@@ -134,6 +134,20 @@ export function settle(
       amount: Math.round(mult * stake),
     };
   }
+  const sp = toSystemPick(game, pick);
+  if (sp) {
+    const ss = settleSystemBet(sp, r);
+    if (ss.wonCombinations === 0 && !ss.hasUnresolvedJackpot) {
+      return { label: 'Không trúng', amount: 0 };
+    }
+    const top = ss.tiers[0]?.label ?? 'Trúng thưởng';
+    const extra =
+      ss.wonCombinations > 1 ? ` (+${ss.wonCombinations - 1} giải)` : '';
+    return {
+      label: `${ss.label}: ${top}${extra}`,
+      amount: ss.hasUnresolvedJackpot ? null : ss.knownGross,
+    };
+  }
   const p = base(game, pick, r);
   return {
     label: p.label,
@@ -261,6 +275,46 @@ export type SystemGame = 'power655' | 'mega645' | 'lotto535';
 export type SystemPick =
   | { game: 'power655' | 'mega645'; bao: number; nums: number[] }
   | { game: 'lotto535'; nums: number[]; specials: number[] };
+
+/** Extract a Vé Bao SystemPick from a stored Pick if it represents a multi-combination system ticket; otherwise null. */
+export function toSystemPick(game: GameCode, pick: Pick): SystemPick | null {
+  if (!('nums' in pick)) return null;
+  if (game === 'power655' || game === 'mega645') {
+    const size = pick.nums.length;
+    if (size !== 6 && (SYSTEM_SIZES_6 as readonly number[]).includes(size)) {
+      return { game, bao: size, nums: pick.nums };
+    }
+    return null;
+  }
+  if (game === 'lotto535') {
+    const sps =
+      pick.specials && pick.specials.length > 0
+        ? pick.specials
+        : pick.special != null
+          ? [pick.special]
+          : [];
+    if (
+      pick.nums.length >= 5 &&
+      pick.nums.length <= LOTTO535_MAIN_MAX &&
+      sps.length >= 1 &&
+      sps.length <= 12 &&
+      (pick.nums.length > 5 || sps.length > 1)
+    ) {
+      return { game: 'lotto535', nums: pick.nums, specials: sps };
+    }
+  }
+  return null;
+}
+
+/** Convert a SystemPick back into a storable Pick object for vietlott_tickets.pick. */
+export function systemPickToPick(sp: SystemPick): Pick {
+  if (sp.game === 'lotto535') {
+    return sp.specials.length === 1
+      ? { nums: sp.nums, special: sp.specials[0] }
+      : { nums: sp.nums, specials: sp.specials };
+  }
+  return { nums: sp.nums, bao: sp.bao };
+}
 
 export type SystemTierHit = {
   label: string;

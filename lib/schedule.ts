@@ -364,3 +364,37 @@ export function bingoSlotAt(nowMs: number, minLeadMs = 0): Slot | null {
   }
   return null;
 }
+
+/** Generate up to `count` (1–6) consecutive draw slots starting from `startSlot`. */
+export function consecutiveSlots(
+  game: GameCode,
+  startSlot: Slot,
+  count: number,
+): Slot[] {
+  const n = Math.max(1, Math.min(6, Math.trunc(count) || 1));
+  if (n === 1) return [startSlot];
+  if (game === 'bingo18') {
+    const baseId = startSlot.expectedId ?? Number(startSlot.key);
+    if (!Number.isFinite(baseId) || baseId <= 0) return [startSlot];
+    const out: Slot[] = [];
+    for (let i = 0; i < n; i++) {
+      const s = bingoSlotById(baseId + i);
+      if (s.date) out.push(s);
+    }
+    return out.length > 0 ? out : [startSlot];
+  }
+  const upcoming = slotsBetween(
+    game,
+    startSlot.date,
+    addDays(startSlot.date, n * 4 + 10),
+  )
+    .filter((s) => s.drawAt >= startSlot.drawAt)
+    .slice(0, n);
+  if (upcoming.length === 0) return [startSlot];
+  return upcoming.map((s, i) => ({
+    ...s,
+    expectedId:
+      startSlot.expectedId != null ? startSlot.expectedId + i : s.expectedId,
+    split: i === 0 ? startSlot.split : false,
+  }));
+}

@@ -3,6 +3,7 @@
 // For everyone, guests too; nothing is saved. Prize rules: lib/prizes.ts (same as the crawler's settlement).
 // "Dò với mọi kỳ" (bộ số ruột): the same numbers on every draw ever stored (Bingo18: the newest 5.000), against 20
 // random picks on the same draws (historyCheck in lib/backtest.ts).
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import {
   type FavoritePick,
@@ -18,6 +19,7 @@ import {
   parsePick,
   parsePicks,
   parseSmsDrawId,
+  parseSmsDrawRange,
   parseSmsGame,
   parseSmsStake,
   parseSystemPick,
@@ -27,9 +29,10 @@ import {
   resolveTargetDraw,
   supabase,
   systemBetMeta,
+  systemPickToPick,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
-import { type OcrRotation, scanTicketImage } from '@/lib/ocr';
+import type { OcrRotation, OcrScanResult } from '@/lib/ocr';
 import type { GameCode, Pick } from '@/lib/picks';
 import {
   afterTax,
@@ -39,8 +42,13 @@ import {
 } from '@/lib/prizes';
 import { addDays, dataGameOf, GAME_ORDER, GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, NumberGrid, ResultBalls, SystemBalls } from '../balls';
-import { Fireworks, shareWinCard } from '../fireworks';
+import { Fireworks } from '../fireworks-ui';
 import { Icon } from '../icons';
+
+const OcrCropDialog = dynamic(
+  () => import('../ocr-crop').then((m) => m.OcrCropDialog),
+  { ssr: false },
+);
 
 type Draw = {
   draw_id: number;
@@ -50,20 +58,37 @@ type Draw = {
   prizes?: { tier: string; winners?: number; value?: number }[] | null;
 };
 
+type MultiDrawPickOutcome = {
+  d: Draw;
+  picks: { pick: Pick; prize: Prize }[];
+};
+
+type MultiDrawSysOutcome = {
+  d: Draw;
+  settlement: SystemSettlement;
+};
+
 export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
   const [game, setGame] = useState<GameCode>('power655');
   const [draws, setDraws] = useState<Draw[]>([]);
   const [id, setId] = useState<number | null>(null);
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
+  const [drawCount, setDrawCount] = useState(1);
   const [res, setRes] = useState<{
     picks: { pick: Pick; prize: Prize }[];
     d: Draw;
+    span: number;
+    perDraw: MultiDrawPickOutcome[];
+    pendingIds: number[];
   } | null>(null);
   const [sysRes, setSysRes] = useState<{
     pick: SystemPick;
     settlement: SystemSettlement;
     d: Draw;
+    span: number;
+    perDraw: MultiDrawSysOutcome[];
+    pendingIds: number[];
   } | null>(null);
   const [hist, setHist] = useState<
     (ReturnType<typeof historyCheck> & { first: string; last: string }) | null
@@ -75,6 +100,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
   const [ocrMsg, setOcrMsg] = useState('');
   const [lastOcrFile, setLastOcrFile] = useState<File | null>(null);
   const [ocrRotation, setOcrRotation] = useState<OcrRotation>(0);
+  const [cropOpen, setCropOpen] = useState(false);
   const [fwKey, setFwKey] = useState(0);
   const [shareMsg, setShareMsg] = useState('');
 
@@ -291,6 +317,10 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     setSysRes(null);
     setHist(null);
     setShareMsg('');
+    const range = parseSmsDrawRange(next);
+    if (range && range.count > 1) {
+      setDrawCount(range.count);
+    }
     const gSms = parseSmsGame(next);
     if (gSms && gSms !== game) {
       setDraws([]);
@@ -298,12 +328,16 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       setGame(gSms);
       return;
     }
-    const smsDid = parseSmsDrawId(next);
+    const smsDid = range?.startId ?? parseSmsDrawId(next);
     if (smsDid != null && draws.some((x) => x.draw_id === smsDid))
       setId(smsDid);
   }
 
-  async function check(overrideText?: string, overrideGame?: GameCode) {
+  async function check(
+    overrideText?: string,
+    overrideGame?: GameCode,
+    overrideSpan?: number,
+  ) {
     if (fetchingDraw) return;
     const checkText = overrideText ?? text;
     const gTarget = overrideGame ?? parseSmsGame(checkText) ?? game;
@@ -322,11 +356,24 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       return;
     }
 
-    const smsDid = parseSmsDrawId(checkText);
+    const smsRange = parseSmsDrawRange(checkText);
+    const smsDid = smsRange?.startId ?? parseSmsDrawId(checkText);
+    const span = Math.max(
+      1,
+      Math.min(
+        6,
+        overrideSpan ??
+          (smsRange && smsRange.count > 1 ? smsRange.count : drawCount),
+      ),
+    );
+    if (smsRange && smsRange.count > 1 && drawCount !== span) {
+      setDrawCount(span);
+    }
     const cachedForGame = gTarget === game ? draws : [];
     const resolution = resolveTargetDraw(smsDid, id, cachedForGame);
 
     let d: Draw;
+    const extraFetched: Draw[] = [];
     if (resolution.source === 'cache') {
       d = resolution.draw;
     } else if (resolution.source === 'fetch') {
@@ -341,10 +388,8 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
           return;
         }
         d = queryRes.draw;
+        extraFetched.push(d);
         setCustomDrawId(d.draw_id);
-        setDraws((prev) =>
-          prev.some((x) => x.draw_id === d.draw_id) ? prev : [d, ...prev],
-        );
       } catch (e) {
         setRes(null);
         setSysRes(null);
@@ -360,26 +405,96 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       return;
     }
 
+    const drawMap = new Map<number, Draw>(
+      cachedForGame.map((row) => [row.draw_id, row]),
+    );
+    drawMap.set(d.draw_id, d);
+
+    const perDrawDraws: Draw[] = [d];
+    const pendingIds: number[] = [];
+    if (span > 1) {
+      const subsequentIds = Array.from(
+        { length: span - 1 },
+        (_, idx) => d.draw_id + idx + 1,
+      );
+      const missingIds = subsequentIds.filter((tid) => !drawMap.has(tid));
+      if (missingIds.length > 0) {
+        setFetchingDraw(true);
+        try {
+          const fetchedResults = await Promise.all(
+            missingIds.map(async (tid) => ({
+              tid,
+              res: await fetchDraw(gTarget, tid),
+            })),
+          );
+          for (const item of fetchedResults) {
+            if (item.res.ok && item.res.draw.numbers.length > 0) {
+              drawMap.set(item.tid, item.res.draw);
+              extraFetched.push(item.res.draw);
+            }
+          }
+        } catch {
+          // Leave missing subsequent draws as pending
+        } finally {
+          setFetchingDraw(false);
+        }
+      }
+      for (const tid of subsequentIds) {
+        const found = drawMap.get(tid);
+        if (found && found.numbers.length > 0) {
+          perDrawDraws.push(found);
+        } else {
+          pendingIds.push(tid);
+        }
+      }
+    }
+
+    if (extraFetched.length > 0) {
+      setDraws((prev) => {
+        const existingIds = new Set(prev.map((x) => x.draw_id));
+        const added = extraFetched.filter(
+          (row) => !existingIds.has(row.draw_id),
+        );
+        return added.length > 0
+          ? [...added, ...prev].sort((a, b) => b.draw_id - a.draw_id)
+          : prev;
+      });
+    }
+
     if (id !== d.draw_id) setId(d.draw_id);
     setErr('');
     setShareMsg('');
     setFwKey((k) => k + 1);
     if (picks) {
       const stake = parseSmsStake(checkText) ?? GAMES[gTarget].stake;
+      const perDraw: MultiDrawPickOutcome[] = perDrawDraws.map((drawRow) => ({
+        d: drawRow,
+        picks: picks.map((pick) => ({
+          pick,
+          prize: paidPrize(gTarget, pick, drawRow, stake),
+        })),
+      }));
       setSysRes(null);
       setRes({
         d,
-        picks: picks.map((pick) => ({
-          pick,
-          prize: paidPrize(gTarget, pick, d, stake),
-        })),
+        picks: perDraw[0].picks,
+        span,
+        perDraw,
+        pendingIds,
       });
     } else if (sys?.ok) {
+      const perDraw: MultiDrawSysOutcome[] = perDrawDraws.map((drawRow) => ({
+        d: drawRow,
+        settlement: paidSystemPrize(sys.pick, drawRow),
+      }));
       setRes(null);
       setSysRes({
         pick: sys.pick,
-        settlement: paidSystemPrize(sys.pick, d),
+        settlement: perDraw[0].settlement,
         d,
+        span,
+        perDraw,
+        pendingIds,
       });
     }
   }
@@ -387,14 +502,24 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     drawDay =
       res?.d.draw_date ??
       (res?.d.draw_at ? vnDate(Date.parse(res.d.draw_at)) : undefined),
-    wonPicks = res?.picks.filter((p) => p.prize.amount !== 0) ?? [],
+    wonPickEntries = res
+      ? res.perDraw.flatMap((entry) => {
+          const dDay =
+            entry.d.draw_date ??
+            (entry.d.draw_at ? vnDate(Date.parse(entry.d.draw_at)) : undefined);
+          return entry.picks
+            .filter((p) => p.prize.amount !== 0)
+            .map((p) => ({ ...p, draw: entry.d, drawDay: dDay }));
+        })
+      : [],
+    wonPicks = wonPickEntries,
     won = wonPicks.length > 0;
   const totalRule = wonPicks.reduce((a, p) => a + (p.prize.amount ?? 0), 0);
   const got = wonPicks.reduce(
     (a, p) =>
       a +
       (p.prize.amount != null && p.prize.amount > 0
-        ? afterTax(p.prize.amount, true, drawDay)
+        ? afterTax(p.prize.amount, true, p.drawDay ?? drawDay)
         : 0),
     0,
   );
@@ -407,13 +532,33 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
   const sysDrawDay =
     sysRes?.d.draw_date ??
     (sysRes?.d.draw_at ? vnDate(Date.parse(sysRes.d.draw_at)) : undefined);
+  const sysTotalWonCombs = sysRes
+    ? sysRes.perDraw.reduce(
+        (sum, entry) => sum + entry.settlement.wonCombinations,
+        0,
+      )
+    : 0;
+  const sysTotalKnownGross = sysRes
+    ? sysRes.perDraw.reduce(
+        (sum, entry) => sum + entry.settlement.knownGross,
+        0,
+      )
+    : 0;
+  const sysHasUnresolvedJackpot = Boolean(
+    sysRes?.perDraw.some((entry) => entry.settlement.hasUnresolvedJackpot),
+  );
   const sysWon = Boolean(
-    sysRes &&
-      (sysRes.settlement.wonCombinations > 0 ||
-        sysRes.settlement.hasUnresolvedJackpot),
+    sysRes && (sysTotalWonCombs > 0 || sysHasUnresolvedJackpot),
   );
   const sysGot = sysRes
-    ? afterTax(sysRes.settlement.knownGross, true, sysDrawDay)
+    ? sysRes.perDraw.reduce((sum, entry) => {
+        const dDay =
+          entry.d.draw_date ??
+          (entry.d.draw_at ? vnDate(Date.parse(entry.d.draw_at)) : undefined);
+        return (
+          sum + afterTax(entry.settlement.knownGross, true, dDay ?? sysDrawDay)
+        );
+      }, 0)
     : 0;
   const sysPreview =
     isSystemBetGame(game) && text.trim() && !parsePicks(game, text)
@@ -421,6 +566,44 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
       : null;
   const isFiltered = Boolean(dateFilter) || customDrawId != null;
   const gameFavorites = favorites.filter((f) => f.game === game);
+
+  async function applyOcrScan(
+    scan: OcrScanResult,
+    targetFallback: GameCode,
+    manualRot?: OcrRotation,
+  ) {
+    const effectiveRot = scan.rotation ?? manualRot ?? 0;
+    setOcrRotation(effectiveRot);
+    if (scan.picks.length === 0) {
+      setErr(
+        'Chưa nhận diện rõ bộ số trên ảnh. Bạn có thể bấm “Cắt vùng số” hoặc “Xoay ảnh 90°” nếu ảnh bị chụp ngang/ngược, hoặc nhập/dán số bên dưới.',
+      );
+      return;
+    }
+    const nextGame = scan.game ?? targetFallback;
+    const nextText = scan.inputText;
+    const nextSpan = Math.max(1, Math.min(6, scan.drawCount || 1));
+    if (nextGame !== game) setGame(nextGame);
+    if (nextSpan > 1) setDrawCount(nextSpan);
+    setText(nextText);
+    setRes(null);
+    setSysRes(null);
+    setHist(null);
+    setShareMsg('');
+    const rotNote = effectiveRot ? ` (xoay ${effectiveRot}°)` : '';
+    const metaParts = [
+      GAMES[nextGame].name,
+      `${scan.picks.length} dãy số`,
+      nextSpan > 1 ? `${nextSpan} kỳ liên tiếp` : null,
+      scan.drawId != null ? `kỳ #${scan.drawId}` : null,
+    ].filter(Boolean);
+    setOcrMsg(
+      `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh — vui lòng kiểm tra lại số trước khi dò.`,
+    );
+    if (scan.drawId != null || nextGame === game) {
+      await check(nextText, nextGame, nextSpan);
+    }
+  }
 
   async function runOcrFile(
     file: File,
@@ -433,6 +616,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     setErr('');
     try {
       const targetFallback = fallbackOverride ?? game;
+      const { scanTicketImage } = await import('@/lib/ocr');
       const scan = await scanTicketImage(
         file,
         manualRot != null
@@ -443,36 +627,32 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
             }
           : { fallbackGame: targetFallback },
       );
-      const effectiveRot = scan.rotation ?? manualRot ?? 0;
-      setOcrRotation(effectiveRot);
-      if (scan.picks.length === 0) {
-        setErr(
-          'Chưa nhận diện rõ bộ số trên ảnh. Bạn có thể bấm “Xoay ảnh 90°” nếu ảnh bị chụp ngang/ngược, hoặc nhập/dán số bên dưới.',
-        );
-        return;
-      }
-      const nextGame = scan.game ?? targetFallback;
-      const nextText = scan.inputText;
-      if (nextGame !== game) setGame(nextGame);
-      setText(nextText);
-      setRes(null);
-      setSysRes(null);
-      setHist(null);
-      setShareMsg('');
-      const rotNote = effectiveRot ? ` (xoay ${effectiveRot}°)` : '';
-      const metaParts = [
-        GAMES[nextGame].name,
-        `${scan.picks.length} dãy số`,
-        scan.drawId != null ? `kỳ #${scan.drawId}` : null,
-      ].filter(Boolean);
-      setOcrMsg(
-        `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh — vui lòng kiểm tra lại số trước khi dò.`,
-      );
-      if (scan.drawId != null || nextGame === game) {
-        await check(nextText, nextGame);
-      }
+      await applyOcrScan(scan, targetFallback, manualRot);
     } catch (ex) {
       setErr((ex as Error).message || 'Không đọc được ảnh vé.');
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
+  async function handleCropConfirm(
+    canvas: HTMLCanvasElement,
+    rot: OcrRotation,
+  ) {
+    setCropOpen(false);
+    setOcrBusy(true);
+    setOcrMsg('');
+    setErr('');
+    try {
+      const { scanTicketCanvas } = await import('@/lib/ocr');
+      const scan = await scanTicketCanvas(canvas, {
+        fallbackGame: game,
+        rotation: rot,
+        autoRotate: false,
+      });
+      await applyOcrScan(scan, game, rot);
+    } catch (ex) {
+      setErr((ex as Error).message || 'Không đọc được vùng ảnh đã cắt.');
     } finally {
       setOcrBusy(false);
     }
@@ -615,22 +795,54 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
             />
           </label>
           {lastOcrFile && (
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={ocrBusy}
-              onClick={() =>
-                void runOcrFile(
-                  lastOcrFile,
-                  ((ocrRotation + 90) % 360) as OcrRotation,
-                )
-              }
-            >
-              <Icon name="refresh" />
-              <span>Xoay ảnh 90°</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={ocrBusy}
+                onClick={() => setCropOpen(true)}
+              >
+                <Icon name="crop" />
+                <span>Cắt vùng số</span>
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={ocrBusy}
+                onClick={() =>
+                  void runOcrFile(
+                    lastOcrFile,
+                    ((ocrRotation + 90) % 360) as OcrRotation,
+                  )
+                }
+              >
+                <Icon name="refresh" />
+                <span>Xoay ảnh 90°</span>
+              </button>
+            </>
           )}
         </div>
+        <fieldset
+          className="chips plain check__draw-count"
+          aria-label="Số kỳ liên tiếp"
+        >
+          <span className="meta">Số kỳ dò:</span>
+          {[1, 2, 3, 4, 5, 6].map((cnt) => (
+            <button
+              key={cnt}
+              type="button"
+              aria-pressed={drawCount === cnt}
+              onClick={() => {
+                setDrawCount(cnt);
+                setRes(null);
+                setSysRes(null);
+                setShareMsg('');
+              }}
+            >
+              {`${cnt} kỳ`}
+            </button>
+          ))}
+        </fieldset>
         {ocrMsg && (
           <p
             className="meta ok check__ocr-msg"
@@ -803,9 +1015,14 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                   const targetGame = gSms ?? game;
                   if (gSms && gSms !== game) setGame(gSms);
                   updateText(cleaned);
-                  const smsDid = parseSmsDrawId(cleaned);
+                  const smsRange = parseSmsDrawRange(cleaned);
+                  const smsDid = smsRange?.startId ?? parseSmsDrawId(cleaned);
                   if (smsDid != null && parsePicks(targetGame, cleaned)) {
-                    await check(cleaned, targetGame);
+                    await check(
+                      cleaned,
+                      targetGame,
+                      smsRange?.count ?? drawCount,
+                    );
                   }
                 }
               }}
@@ -869,21 +1086,68 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               <span className="meta">Kỳ {fmtId(g, res.d.draw_id)} ra</span>
               <ResultBalls game={g} r={res.d.numbers} mini />
             </div>
+            {(res.perDraw.length > 1 || res.pendingIds.length > 0) && (
+              <ul
+                className="check__multi-draws plain"
+                aria-label="Chi tiết từng kỳ liên tiếp"
+              >
+                {res.perDraw.map((entry) => {
+                  const rowWins = entry.picks.filter(
+                    (p) => p.prize.amount !== 0,
+                  );
+                  const rowTotal = rowWins.reduce(
+                    (acc, p) => acc + (p.prize.amount ?? 0),
+                    0,
+                  );
+                  const rowHasSplit = rowWins.some(
+                    (p) => p.prize.amount == null,
+                  );
+                  return (
+                    <li key={entry.d.draw_id}>
+                      <span className="meta">
+                        {`Kỳ ${fmtId(g, entry.d.draw_id)} (${fmtVN(Date.parse(entry.d.draw_at)).slice(0, 10)})`}
+                      </span>
+                      {rowWins.length > 0 ? (
+                        <span className="tag win">
+                          {rowHasSplit
+                            ? `Trúng ${rowWins.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')} (chia theo kỳ)`
+                            : `Trúng ${fmtMoney(rowTotal)}`}
+                        </span>
+                      ) : (
+                        <span className="meta">Không trúng</span>
+                      )}
+                    </li>
+                  );
+                })}
+                {res.pendingIds.map((pid) => (
+                  <li key={pid}>
+                    <span className="meta">{`Kỳ ${fmtId(g, pid)}`}</span>
+                    <span className="tag">Chưa quay</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {/* biome-ignore format: preserve button signature for celebration replay test */}
             <div className="check__foot" role="status" aria-live="polite">
               <p className={`check__verdict ${won ? 'is-win' : ''}`}>
                 {won && <span aria-hidden="true">🎉 </span>}
-                {res.picks.length === 1
-                  ? res.picks[0].prize.amount === 0
-                    ? 'Không trúng.'
-                    : res.picks[0].prize.amount == null
-                      ? `${res.picks[0].prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
-                      : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${got < res.picks[0].prize.amount ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
-                  : !won
-                    ? `Cả ${res.picks.length} dãy đều không trúng.`
+                {res.span > 1
+                  ? !won
+                    ? `Dò ${res.perDraw.length}/${res.span} kỳ liên tiếp (${res.picks.length} dãy): Không trúng.${res.pendingIds.length > 0 ? ` Còn ${res.pendingIds.length} kỳ chưa quay.` : ''}`
                     : hasJackpotSplit
-                      ? `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')})! Tiền thưởng chia đều cho những người cùng trúng.`
-                      : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`}
+                      ? `Dò ${res.perDraw.length}/${res.span} kỳ: Trúng ${wonPicks.length} lượt (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')})! Tiền thưởng chia đều cho những người cùng trúng.`
+                      : `Dò ${res.perDraw.length}/${res.span} kỳ: Trúng ${wonPicks.length} lượt (${fmtMoney(totalRule)})${got < totalRule ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
+                  : res.picks.length === 1
+                    ? res.picks[0].prize.amount === 0
+                      ? 'Không trúng.'
+                      : res.picks[0].prize.amount == null
+                        ? `${res.picks[0].prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
+                        : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${got < res.picks[0].prize.amount ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
+                    : !won
+                      ? `Cả ${res.picks.length} dãy đều không trúng.`
+                      : hasJackpotSplit
+                        ? `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')})! Tiền thưởng chia đều cho những người cùng trúng.`
+                        : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`}
               </p>
               {won && (
                 <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}>
@@ -897,15 +1161,16 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                   onClick={async (e) => {
                     e.stopPropagation();
                     setShareMsg('');
+                    const { shareWinCard } = await import('../share-cards');
                     const msg = await shareWinCard({
-                      id: `${game}-${res.d.draw_id}`,
+                      id: `${game}-${bestWon.draw.draw_id}`,
                       game,
-                      drawId: res.d.draw_id,
-                      at: Date.parse(res.d.draw_at),
+                      drawId: bestWon.draw.draw_id,
+                      at: Date.parse(bestWon.draw.draw_at),
                       pick: bestWon.pick,
                       label:
                         wonPicks.length > 1
-                          ? `${wonPicks.length} dãy trúng (${bestWon.prize.label.replace(/^Trúng /, '')})`
+                          ? `${wonPicks.length} lượt trúng (${bestWon.prize.label.replace(/^Trúng /, '')})`
                           : bestWon.prize.label,
                       got,
                     });
@@ -916,6 +1181,49 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                   Khoe vé trúng
                 </button>
               )}
+              <button
+                className="linkish tk__share"
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  setShareMsg('');
+                  const { shareCheckCard } = await import('../share-cards');
+                  const lastSettled = res.perDraw[res.perDraw.length - 1]?.d ?? res.d;
+                  const drawLabel =
+                    res.span > 1
+                      ? `Kỳ ${fmtId(g, res.d.draw_id)}–${fmtId(g, res.d.draw_id + res.span - 1)}`
+                      : `Kỳ ${fmtId(g, res.d.draw_id)}`;
+                  const verdictText = !won
+                    ? `Không trúng (${res.perDraw.length} kỳ đã quay)`
+                    : hasJackpotSplit
+                      ? `Trúng giải lớn (chia theo kỳ quay)`
+                      : `Trúng ${fmtMoney(got > 0 ? got : totalRule)}`;
+                  const subVerdict =
+                    res.pendingIds.length > 0
+                      ? `Còn ${res.pendingIds.length} kỳ chưa quay`
+                      : got < totalRule && got > 0
+                        ? `Tổng trước thuế ${fmtMoney(totalRule)}`
+                        : undefined;
+                  const msg = await shareCheckCard({
+                    id: `${game}-${res.d.draw_id}-${res.span}`,
+                    game,
+                    drawLabel,
+                    drawDateLabel: fmtVN(Date.parse(lastSettled.draw_at)).slice(0, 10),
+                    ticketLines: res.picks.map((p) => pickText(p.pick)),
+                    drawnText:
+                      res.perDraw.length === 1
+                        ? res.d.numbers.join(' - ')
+                        : undefined,
+                    verdict: verdictText,
+                    subVerdict,
+                    won,
+                  });
+                  if (msg) setShareMsg(msg);
+                }}
+              >
+                <Icon name="image" />
+                Gửi ảnh kết quả
+              </button>
             </div>
             {shareMsg && (
               <p className="meta tk__note" role="status">
@@ -944,6 +1252,36 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               <span className="meta">Kỳ {fmtId(g, sysRes.d.draw_id)} ra</span>
               <ResultBalls game={g} r={sysRes.d.numbers} mini />
             </div>
+            {(sysRes.perDraw.length > 1 || sysRes.pendingIds.length > 0) && (
+              <ul
+                className="check__multi-draws plain"
+                aria-label="Chi tiết vé Bao từng kỳ liên tiếp"
+              >
+                {sysRes.perDraw.map((entry) => (
+                  <li key={entry.d.draw_id}>
+                    <span className="meta">
+                      {`Kỳ ${fmtId(g, entry.d.draw_id)} (${fmtVN(Date.parse(entry.d.draw_at)).slice(0, 10)})`}
+                    </span>
+                    {entry.settlement.wonCombinations > 0 ||
+                    entry.settlement.hasUnresolvedJackpot ? (
+                      <span className="tag win">
+                        {entry.settlement.hasUnresolvedJackpot
+                          ? `Trúng ${entry.settlement.wonCombinations} bộ (có Jackpot)`
+                          : `Trúng ${entry.settlement.wonCombinations} bộ · ${fmtMoney(entry.settlement.knownGross)}`}
+                      </span>
+                    ) : (
+                      <span className="meta">Không trúng</span>
+                    )}
+                  </li>
+                ))}
+                {sysRes.pendingIds.map((pid) => (
+                  <li key={pid}>
+                    <span className="meta">{`Kỳ ${fmtId(g, pid)}`}</span>
+                    <span className="tag">Chưa quay</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {sysRes.settlement.tiers.length > 0 && (
               <ul className="check__bao-tiers plain">
                 {sysRes.settlement.tiers.map((t) => (
@@ -963,11 +1301,17 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
             <div className="check__foot" role="status" aria-live="polite">
               <p className={`check__verdict ${sysWon ? 'is-win' : ''}`}>
                 {sysWon && <span aria-hidden="true">🎉 </span>}
-                {!sysWon
-                  ? `${sysRes.settlement.label} (${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ): Không trúng.`
-                  : sysRes.settlement.hasUnresolvedJackpot
-                    ? `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ (có giải Jackpot chia theo kỳ quay${sysRes.settlement.knownGross > 0 ? ` + ${fmtMoney(sysRes.settlement.knownGross)} giải cố định` : ''}).`
-                    : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? ` (sau thuế còn khoảng ${fmtMoney(sysGot)})` : ''}.`}
+                {sysRes.span > 1
+                  ? !sysWon
+                    ? `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ (${sysRes.settlement.label}): Không trúng.${sysRes.pendingIds.length > 0 ? ` Còn ${sysRes.pendingIds.length} kỳ chưa quay.` : ''}`
+                    : sysHasUnresolvedJackpot
+                      ? `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ: Trúng ${sysTotalWonCombs.toLocaleString('vi-VN')} bộ (có Jackpot${sysTotalKnownGross > 0 ? ` + ${fmtMoney(sysTotalKnownGross)} cố định` : ''}).`
+                      : `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ: Trúng ${sysTotalWonCombs.toLocaleString('vi-VN')} bộ · tổng ${fmtMoney(sysTotalKnownGross)}${sysGot < sysTotalKnownGross ? ` (sau thuế còn khoảng ${fmtMoney(sysGot)})` : ''}.`
+                  : !sysWon
+                    ? `${sysRes.settlement.label} (${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ): Không trúng.`
+                    : sysRes.settlement.hasUnresolvedJackpot
+                      ? `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ (có giải Jackpot chia theo kỳ quay${sysRes.settlement.knownGross > 0 ? ` + ${fmtMoney(sysRes.settlement.knownGross)} giải cố định` : ''}).`
+                      : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? ` (sau thuế còn khoảng ${fmtMoney(sysGot)})` : ''}.`}
               </p>
               {sysWon && (
                 <button
@@ -979,7 +1323,57 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                   Bắn lại pháo hoa
                 </button>
               )}
+              <button
+                className="linkish tk__share"
+                type="button"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  setShareMsg('');
+                  const { shareCheckCard } = await import('../share-cards');
+                  const lastSettled =
+                    sysRes.perDraw[sysRes.perDraw.length - 1]?.d ?? sysRes.d;
+                  const drawLabel =
+                    sysRes.span > 1
+                      ? `Kỳ ${fmtId(g, sysRes.d.draw_id)}–${fmtId(g, sysRes.d.draw_id + sysRes.span - 1)}`
+                      : `Kỳ ${fmtId(g, sysRes.d.draw_id)}`;
+                  const msg = await shareCheckCard({
+                    id: `${game}-${sysRes.d.draw_id}-bao-${sysRes.span}`,
+                    game,
+                    drawLabel,
+                    drawDateLabel: fmtVN(Date.parse(lastSettled.draw_at)).slice(
+                      0,
+                      10,
+                    ),
+                    ticketLines: [pickText(systemPickToPick(sysRes.pick))],
+                    drawnText:
+                      sysRes.perDraw.length === 1
+                        ? sysRes.d.numbers.join(' - ')
+                        : undefined,
+                    verdict: !sysWon
+                      ? `${sysRes.settlement.label}: Không trúng`
+                      : sysHasUnresolvedJackpot
+                        ? `Trúng ${sysTotalWonCombs} bộ (có giải Jackpot)`
+                        : `Trúng ${sysTotalWonCombs} bộ · ${fmtMoney(sysGot > 0 ? sysGot : sysTotalKnownGross)}`,
+                    subVerdict:
+                      sysRes.pendingIds.length > 0
+                        ? `Còn ${sysRes.pendingIds.length} kỳ chưa quay`
+                        : sysGot < sysTotalKnownGross && sysGot > 0
+                          ? `Tổng trước thuế ${fmtMoney(sysTotalKnownGross)}`
+                          : undefined,
+                    won: sysWon,
+                  });
+                  if (msg) setShareMsg(msg);
+                }}
+              >
+                <Icon name="image" />
+                Gửi ảnh kết quả
+              </button>
             </div>
+            {shareMsg && (
+              <p className="meta tk__note" role="status">
+                {shareMsg}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -1031,6 +1425,13 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
           </button>
         )}
       </div>
+      {cropOpen && lastOcrFile && (
+        <OcrCropDialog
+          file={lastOcrFile}
+          onClose={() => setCropOpen(false)}
+          onConfirm={handleCropConfirm}
+        />
+      )}
     </section>
   );
 }

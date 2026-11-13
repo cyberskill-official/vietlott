@@ -46,12 +46,15 @@ import {
   settle,
   settleSystemBet,
   systemBetMeta,
+  systemPickToPick,
+  toSystemPick,
 } from './prizes.ts';
 import {
   addDays,
   BINGO_SAFE_LEAD_MS,
   bingoSlotAt,
   bingoSlotById,
+  consecutiveSlots,
   dataGameOf,
   expectedIdForSlot,
   GAME_ORDER,
@@ -73,6 +76,7 @@ export {
   BINGO_SAFE_LEAD_MS,
   type BingoBet,
   type CandidatePick,
+  consecutiveSlots,
   derivePickCandidates,
   freeSlots,
   GAME_START_DATES,
@@ -93,8 +97,10 @@ export {
   settleSystemBet,
   slotFromDrawId,
   systemBetMeta,
+  systemPickToPick,
   type TelemetryStatus,
   telemetryAgeHours,
+  toSystemPick,
 };
 
 export const supabase = createClient(
@@ -572,6 +578,20 @@ export function paidPrize(
   },
   stake = GAMES[game].stake,
 ): Prize {
+  const sp = toSystemPick(game, pick);
+  if (sp) {
+    const ss = paidSystemPrize(sp, draw);
+    if (ss.wonCombinations === 0 && !ss.hasUnresolvedJackpot) {
+      return { label: 'Không trúng', amount: 0 };
+    }
+    const top = ss.tiers[0]?.label ?? 'Trúng thưởng';
+    const extra =
+      ss.wonCombinations > 1 ? ` (+${ss.wonCombinations - 1} giải)` : '';
+    return {
+      label: `${ss.label}: ${top}${extra}`,
+      amount: ss.hasUnresolvedJackpot ? null : ss.knownGross,
+    };
+  }
   const p = settle(game, pick, draw.numbers, stake);
   let amt = p.amount;
   const tierKey = PAID_TIER_MAP[game]?.[p.label];
@@ -1620,8 +1640,18 @@ export function bingoBetSpoken(b: BingoBet): string {
 /** The pick read aloud the way it is typed in the Vietlott app: lotto numbers one by one, Max 3D digit by digit. */
 export function spoken(game: GameCode, pick: Pick): string {
   const name = GAMES[game].name.replace('/', ' trên ');
-  if ('nums' in pick)
-    return `${name}: ${pick.nums.join(', ')}${pick.special != null ? `, số đặc biệt ${pick.special}` : ''}.`;
+  if ('nums' in pick) {
+    const sps =
+      pick.specials && pick.specials.length > 0
+        ? pick.specials
+        : pick.special != null
+          ? [pick.special]
+          : [];
+    const spText = sps.length > 0 ? `, số đặc biệt ${sps.join(', ')}` : '';
+    const sp = toSystemPick(game, pick);
+    const baoPrefix = sp ? `${systemBetMeta(sp).label}: ` : '';
+    return `${name}: ${baoPrefix}${pick.nums.join(', ')}${spText}.`;
+  }
   if ('num' in pick) return `${name}: ${[...pick.num].join(' ')}.`;
   if ('a' in pick)
     return `${name}: ${[...pick.a].join(' ')}, rồi ${[...pick.b].join(' ')}.`;
@@ -1768,11 +1798,29 @@ export function readPlanLink(token: string | null): PlanSettings | null {
   }
 }
 export function pickText(p: Pick) {
-  if ('nums' in p)
-    return (
-      p.nums.map(pad).join(' ') +
-      (p.special != null ? ` ĐB ${pad(p.special)}` : '')
-    );
+  if ('nums' in p) {
+    const baseNums = p.nums.map(pad).join(' ');
+    const sps =
+      p.specials && p.specials.length > 0
+        ? p.specials
+        : p.special != null
+          ? [p.special]
+          : [];
+    const spPart = sps.length > 0 ? ` ĐB ${sps.map(pad).join(' ')}` : '';
+    const prefix =
+      p.bao === 5 && p.nums.length === 5
+        ? 'Bao 5: '
+        : sps.length > 0 && (p.nums.length > 5 || sps.length > 1)
+          ? p.nums.length === 5
+            ? 'Bao ĐB: '
+            : sps.length === 1
+              ? `Bao ${p.nums.length}: `
+              : `Bao ${p.nums.length}×${sps.length} ĐB: `
+          : sps.length === 0 && p.nums.length > 6
+            ? `Bao ${p.nums.length}: `
+            : '';
+    return `${prefix}${baseNums}${spPart}`;
+  }
   if ('num' in p) return p.num;
   if ('a' in p) return `${p.a} ${p.b}`;
   return bingoBetText(p.bet);
@@ -1780,7 +1828,13 @@ export function pickText(p: Pick) {
 export function pickToInputText(p: Pick): string {
   if ('nums' in p) {
     const s = p.nums.map(pad).join(' ');
-    return p.special != null ? `${s} ĐB ${pad(p.special)}` : s;
+    const sps =
+      p.specials && p.specials.length > 0
+        ? p.specials
+        : p.special != null
+          ? [p.special]
+          : [];
+    return sps.length > 0 ? `${s} ĐB ${sps.map(pad).join(' ')}` : s;
   }
   if ('num' in p) return p.num;
   if ('a' in p) return `${p.a} ${p.b}`;
@@ -1847,7 +1901,7 @@ export function myStats(
       g = r.t.game;
     const nums =
       'nums' in p
-        ? p.nums.map(pad)
+        ? [...p.nums, ...(p.specials ?? [])].map(pad)
         : 'num' in p
           ? [p.num]
           : 'a' in p
@@ -2436,6 +2490,43 @@ export function parseSmsDrawId(text: string): number | null {
   const m = text.match(/(?:k[ỳy]\s*(?:quay\s*)?#?\s*|#)(\d{3,6})\b/i);
   return m ? Number(m[1]) : null;
 }
+
+/** Extract a multi-draw range (1–6 consecutive draws) from a pasted SMS/OCR text, e.g. "Kỳ #01340 - #01345", "Số kỳ: 3", or "655 K3 S ...". */
+export function parseSmsDrawRange(
+  text: string,
+): { startId: number; endId?: number; count: number } | null {
+  if (!text.trim()) return null;
+  // Require explicit "kỳ"/"từ kỳ" keyword or "#" prefix on the start number so dates like "12-11-2026" do not match.
+  const rangeMatch = text.match(
+    /(?:(?:từ\s*)?k[ỳy]\s*(?:quay\s*)?#?\s*0*(\d{3,6})|#0*(\d{3,6}))\s*(?:[-–—~]|đến|den|to)\s*(?:k[ỳy]\s*(?:quay\s*)?)?#?\s*0*(\d{3,6})\b/i,
+  );
+  if (rangeMatch) {
+    const startId = Number(rangeMatch[1] ?? rangeMatch[2]);
+    const endId = Number(rangeMatch[3]);
+    if (
+      Number.isInteger(startId) &&
+      Number.isInteger(endId) &&
+      endId > startId &&
+      endId - startId < 20
+    ) {
+      return {
+        startId,
+        endId,
+        count: Math.min(6, endId - startId + 1),
+      };
+    }
+  }
+  const countMatch =
+    text.match(
+      /(?:số\s*k[ỳy]|so\s*ky|nhiều\s*k[ỳy]|liên\s*tiếp|lien\s*tiep)\s*[:=]?\s*([2-6])\b/i,
+    ) ?? text.match(/\b(?:p?655|m?645|l?535|3dp?|3dc|m3d|b18)\s+K([2-6])\b/i);
+  if (countMatch) {
+    const count = Number(countMatch[1]);
+    const startId = parseSmsDrawId(text) ?? 0;
+    return { startId, count: Math.max(2, Math.min(6, count)) };
+  }
+  return null;
+}
 /** Extract ticket stake in VND (multiple of 10.000 đ, e.g. "20.000đ", "50,000d", "20000d", or 9969/MoMo "T 10000") from a pasted Vietlott SMS, or null. */
 export function parseSmsStake(text: string): number | null {
   const vals: number[] = [];
@@ -2483,6 +2574,7 @@ export function buildSms9969Body(
   pick: Pick,
   stake = 10000,
 ): string {
+  if (toSystemPick(game, pick)) return '';
   const amount = Math.max(10_000, Math.round(stake / 10_000) * 10_000);
   if (game === 'power655' && 'nums' in pick) {
     return `655 K1 S ${pick.nums.map(pad).join(' ')}`;
@@ -2682,6 +2774,30 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
     out.push(pick);
   }
   return out;
+}
+
+/** Parse either a standard single pick OR a Vé Bao system pick for a game. */
+export function parseAnyPick(
+  g: GameCode,
+  text: string,
+):
+  | { pick: Pick; stake: number; system: SystemPick | null }
+  | { err: string }
+  | null {
+  const single = parsePick(g, text);
+  if (single) return { pick: single, stake: GAMES[g].stake, system: null };
+  if (isSystemBetGame(g)) {
+    const sys = parseSystemPick(g, text);
+    if (sys?.ok) {
+      return {
+        pick: systemPickToPick(sys.pick),
+        stake: systemBetMeta(sys.pick).stake,
+        system: sys.pick,
+      };
+    }
+    if (sys && !sys.ok) return { err: sys.reason };
+  }
+  return null;
 }
 
 export function isSystemBetGame(g: GameCode): g is SystemGame {
@@ -3055,6 +3171,89 @@ export function download(name: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+function csvCell(v: string | number | null | undefined): string {
+  const raw = v == null ? '' : String(v);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Serialize ledger ticket rows to Excel-friendly UTF-8 BOM CSV with formula-injection protection. */
+export function ticketsToCsv(
+  rows: Extract<LedgerRow, { kind: 'ticket' }>[],
+): string {
+  const header = [
+    'Ngày quay',
+    'Giờ quay',
+    'Trò chơi',
+    'Mã kỳ',
+    'Loại vé',
+    'Bộ số',
+    'Tiền vé (đ)',
+    'Phí (đ)',
+    'Tổng chi (đ)',
+    'Trạng thái',
+    'Giải thưởng',
+    'Tiền nhận sau thuế (đ)',
+    'Ghi chú',
+  ].map(csvCell);
+  const lines = [header.join(',')];
+  for (const r of rows) {
+    const vn = fmtVN(r.at);
+    const sp = toSystemPick(r.t.game, r.t.pick);
+    const ticketType = sp ? systemBetMeta(sp).label : r.t.method;
+    const fee = r.t.fee ?? 0;
+    const totalCost = r.t.stake + fee;
+    const statusText =
+      r.status === 'settled' || r.status === 'provisional'
+        ? r.got > 0
+          ? 'Trúng thưởng'
+          : 'Không trúng'
+        : r.status === 'conflict'
+          ? 'Nguồn lệch'
+          : r.status === 'unverified'
+            ? 'Đang chờ đối chiếu'
+            : 'Chờ quay';
+    const prizeText =
+      r.status === 'settled' || r.status === 'provisional' ? r.label : '';
+    const cleanNote = (r.t.note ?? '')
+      .replace(/^\[NHÓM:[^\]]*\]\s*/iu, '')
+      .trim();
+    lines.push(
+      [
+        vn.slice(0, 10),
+        vn.slice(11, 16),
+        GAMES[r.t.game].name,
+        r.t.draw_id != null ? fmtId(r.t.game, r.t.draw_id) : '',
+        ticketType,
+        pickText(r.t.pick),
+        r.t.stake,
+        fee,
+        totalCost,
+        statusText,
+        prizeText,
+        hasResult(r.status) ? r.got : '',
+        cleanNote,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+  }
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
+/** Trigger client-side download of Sổ vé ticket rows as a UTF-8 BOM CSV spreadsheet. */
+export function exportTicketsCsv(
+  rows: Extract<LedgerRow, { kind: 'ticket' }>[],
+  filename?: string,
+) {
+  const day = vnDate(Date.now());
+  download(
+    filename ?? `so-ve-vietlott-${day}.csv`,
+    ticketsToCsv(rows),
+    'text/csv;charset=utf-8',
+  );
+}
+
 export type AppTarget = 'vietlottsms' | 'momo';
 
 export interface AppHandoff {
@@ -3413,6 +3612,7 @@ export function howToSteps({
         ? `Chọn Bingo18 → Bàn đầy đủ → mục “1 số trùng” → bấm số ${pick.bet.num}.`
         : `Chọn Bingo18 → mục “${bingoBetText(pick.bet)}”.`
       : '';
+  const sysPick = toSystemPick(game, pick);
   const mid: string[] =
     'bet' in pick
       ? [
@@ -3425,14 +3625,18 @@ export function howToSteps({
           ? [
               `Chọn ${GAMES[game].name} (${drawTag}) → nhập hai bộ số ${pick.a} và ${pick.b}.`,
             ]
-          : pick.special != null
+          : sysPick
             ? [
-                `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
-                slot.ti === 1
-                  ? `Chọn đúng ${idLabel ? `${idLabel}, ` : ''}giờ quay 21:00 (trước 13:00 ứng dụng mặc định bán kỳ 13:00${slot.split ? '; kỳ Chia giải chỉ nên đặt sau 13:05 khi kỳ 13:00 không ai trúng Độc đắc' : ''}).`
-                  : `Chọn đúng ${idLabel ? `${idLabel}, ` : ''}giờ quay ${fmtTime(slot.drawAt)}.`,
+                `Chọn ${GAMES[game].name} (${drawTag}) → chế độ ${systemBetMeta(sysPick).label}: ${pickText(pick)}.`,
               ]
-            : [`Chọn ${GAMES[game].name} (${drawTag}) → chọn 6 số ${nums}.`];
+            : pick.special != null
+              ? [
+                  `Chọn Lotto 5/35 → chọn 5 số ${nums} và số đặc biệt ${pad(pick.special)}.`,
+                  slot.ti === 1
+                    ? `Chọn đúng ${idLabel ? `${idLabel}, ` : ''}giờ quay 21:00 (trước 13:00 ứng dụng mặc định bán kỳ 13:00${slot.split ? '; kỳ Chia giải chỉ nên đặt sau 13:05 khi kỳ 13:00 không ai trúng Độc đắc' : ''}).`
+                    : `Chọn đúng ${idLabel ? `${idLabel}, ` : ''}giờ quay ${fmtTime(slot.drawAt)}.`,
+                ]
+              : [`Chọn ${GAMES[game].name} (${drawTag}) → chọn 6 số ${nums}.`];
 
   return [
     {

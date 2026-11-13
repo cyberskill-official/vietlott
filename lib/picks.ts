@@ -16,7 +16,7 @@ export type BingoBet =
   | { type: 'sum'; total: number }
   | { type: 'size'; size: 'small' | 'draw' | 'big' };
 export type Pick =
-  | { nums: number[]; special?: number }
+  | { nums: number[]; special?: number; specials?: number[]; bao?: number }
   | { num: string }
   | { a: string; b: string }
   | { bet: BingoBet };

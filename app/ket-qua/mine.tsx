@@ -7,6 +7,7 @@ import {
   canEditTicketCore,
   copyText,
   type DataGame,
+  exportTicketsCsv,
   filterTickets,
   fmtId,
   fmtMoney,
@@ -31,7 +32,7 @@ import type { GameCode, Pick } from '@/lib/picks';
 import { afterTax, settle } from '@/lib/prizes';
 import { dataGameOf, GAMES } from '@/lib/schedule';
 import { Balls, hitsOf, ResultBalls } from '../balls';
-import { Fireworks, shareGroupTicketCard, shareWinCard } from '../fireworks';
+import { Fireworks } from '../fireworks-ui';
 import { triggerSyncLatest } from '../hooks';
 import { Icon } from '../icons';
 import { TicketSheet, type TicketSheetTarget } from '../ticket-sheet';
@@ -182,6 +183,7 @@ export const MyTickets = memo(function MyTickets({
     got: number,
   ) {
     setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
+    const { shareWinCard } = await import('../share-cards');
     const msg = await shareWinCard({
       id: r.t.id,
       game: r.t.game,
@@ -218,6 +220,15 @@ export const MyTickets = memo(function MyTickets({
           >
             <Icon name="clock" />
             {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+          </button>
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => exportTicketsCsv(filtered)}
+          >
+            <Icon name="download" />
+            Xuất CSV
           </button>
           <button
             className="btn ghost sm"
@@ -392,6 +403,9 @@ export const MyTickets = memo(function MyTickets({
                         onClick={async (e) => {
                           e.stopPropagation();
                           setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
+                          const { shareGroupTicketCard } = await import(
+                            '../share-cards'
+                          );
                           const msg = await shareGroupTicketCard({
                             id: r.t.id,
                             game: r.t.game,

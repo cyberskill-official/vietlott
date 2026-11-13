@@ -605,10 +605,132 @@ def paid(game, label, prizes):
     return t["value"] if t and t.get("winners") and t.get("value") else None
 
 
+SYSTEM_SIZES_6 = {5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18}
+
+
+def _to_system_pick(game, pick):
+    if not isinstance(pick, dict) or not isinstance(pick.get("nums"), list):
+        return None
+    nums = pick["nums"]
+    if game in ("power655", "mega645"):
+        if len(nums) != 6 and len(nums) in SYSTEM_SIZES_6:
+            return {"game": game, "bao": len(nums), "nums": nums}
+        return None
+    if game == "lotto535":
+        sps = (
+            pick.get("specials")
+            if isinstance(pick.get("specials"), list) and pick["specials"]
+            else ([pick["special"]] if pick.get("special") is not None else [])
+        )
+        if 5 <= len(nums) <= 15 and 1 <= len(sps) <= 12 and (len(nums) > 5 or len(sps) > 1):
+            return {"game": "lotto535", "nums": nums, "specials": sps}
+    return None
+
+
+def settle_system(game, sp, numbers, prizes=None):
+    """Exact combinatorial Vé Bao settlement mirroring lib/prizes.ts settleSystemBet() & paidSystemPrize()."""
+    raw_counts = []
+    if game == "lotto535":
+        k = len(sp["nums"])
+        s = len(sp["specials"])
+        main = [int(x) for x in numbers[:5]]
+        drawn_sp = int(numbers[5])
+        m = len([x for x in sp["nums"] if x in main])
+        sp_hit = 1 if drawn_sp in sp["specials"] else 0
+        sp_miss = s - sp_hit
+
+        def c(j):
+            return math.comb(m, j) * math.comb(k - m, 5 - j)
+
+        P = PRIZES["lotto535"]
+        sys_label = f"Bao ĐB ({s} số)" if k == 5 and s > 1 else (f"Bao {k}" if s == 1 else f"Bao {k} × {s} ĐB")
+        raw_counts.extend(
+            [
+                ("Độc đắc", c(5) * sp_hit, None),
+                ("Giải Nhất", c(5) * sp_miss, P["5"]),
+                ("Giải Nhì", c(4) * sp_hit, P["4s"]),
+                ("Giải Ba", c(4) * sp_miss, P["4"]),
+                ("Giải Tư", c(3) * sp_hit, P["3s"]),
+                ("Giải Năm", c(3) * sp_miss, P["3"]),
+                ("Khuyến khích", (c(2) + c(1) + c(0)) * sp_hit, P["kk"]),
+            ]
+        )
+    elif sp["bao"] == 5:
+        max_n = 55 if game == "power655" else 45
+        sys_label = "Bao 5"
+        tally = {}
+        for x in range(1, max_n + 1):
+            if x in sp["nums"]:
+                continue
+            lbl, unit = _settle(game, {"nums": sorted([*sp["nums"], x])}, numbers)
+            if unit == 0:
+                continue
+            if lbl in tally:
+                tally[lbl] = (tally[lbl][0] + 1, tally[lbl][1])
+            else:
+                tally[lbl] = (1, unit)
+        for lbl in ("Jackpot 1", "Jackpot 2", "Jackpot", "Trúng 5/6", "Trúng 4/6", "Trúng 3/6"):
+            if lbl in tally:
+                raw_counts.append((lbl, tally[lbl][0], tally[lbl][1]))
+    else:
+        k = len(sp["nums"])
+        sys_label = f"Bao {k}"
+        main = [int(x) for x in numbers[:6]]
+        m = len([x for x in sp["nums"] if x in main])
+        if game == "mega645":
+            P = PRIZES["mega645"]
+            raw_counts.extend(
+                [
+                    ("Jackpot", math.comb(m, 6), None),
+                    ("Trúng 5/6", math.comb(m, 5) * math.comb(k - m, 1), P[5]),
+                    ("Trúng 4/6", math.comb(m, 4) * math.comb(k - m, 2), P[4]),
+                    ("Trúng 3/6", math.comb(m, 3) * math.comb(k - m, 3), P[3]),
+                ]
+            )
+        else:
+            P = PRIZES["power655"]
+            bonus = int(numbers[6])
+            b = 1 if bonus in sp["nums"] else 0
+            u = k - m - b
+            raw_counts.extend(
+                [
+                    ("Jackpot 1", math.comb(m, 6), None),
+                    ("Jackpot 2", math.comb(m, 5) if b == 1 else 0, None),
+                    ("Trúng 5/6", math.comb(m, 5) * math.comb(u, 1), P[5]),
+                    ("Trúng 4/6", math.comb(m, 4) * math.comb(k - m, 2), P[4]),
+                    ("Trúng 3/6", math.comb(m, 3) * math.comb(k - m, 3), P[3]),
+                ]
+            )
+
+    won_tiers = []
+    won_combos = 0
+    known_gross = 0
+    has_unresolved = False
+    for lbl, count, default_unit in raw_counts:
+        if count <= 0:
+            continue
+        override = paid(game, lbl, prizes) if prizes is not None else None
+        unit = override if override is not None else default_unit
+        won_combos += count
+        if unit is None:
+            has_unresolved = True
+        else:
+            known_gross += count * unit
+        won_tiers.append((lbl, count, unit))
+
+    if won_combos == 0 and not has_unresolved:
+        return "Không trúng", 0
+    top = won_tiers[0][0] if won_tiers else "Trúng thưởng"
+    extra = f" (+{won_combos - 1} giải)" if won_combos > 1 else ""
+    return f"{sys_label}: {top}{extra}", (None if has_unresolved else known_gross)
+
+
 def settle(game, pick, numbers, stake=10000):
     """-> (label, amount or None for jackpot-type prizes). PRIZES are per 10.000 đ; Max 3D family sells multiples, prizes scale."""
     if game == "bingo18":
         return settle_bingo(pick["bet"], numbers, stake)
+    if (sp := _to_system_pick(game, pick)) is not None:
+        return settle_system(game, sp, numbers)
     label, amt = _settle(game, pick, numbers)
     return label, (amt * stake // 10000 if amt else amt)
 
@@ -1212,6 +1334,8 @@ def settle_tickets(db):
             continue
         if game == "bingo18":
             label, amt = settle_bingo(t["pick"]["bet"], d["numbers"], t["stake"])
+        elif (sp := _to_system_pick(game, t["pick"])) is not None:
+            label, amt = settle_system(game, sp, d["numbers"], d.get("prizes"))
         else:
             label, amt = settle(game, t["pick"], d["numbers"], t["stake"])
             v = paid(game, label, d.get("prizes"))
@@ -1290,9 +1414,9 @@ def month_report(tickets, now):
 
 
 def claim_alerts(tickets, today):
-    """Pure: {owner: {'claim:<id>:<15|3>': text}} once a won ticket the player must still claim (as claims() in lib/app.ts:
+    """Pure: {owner: {'claim:<id>:<15|14|7|3>': text}} once a won ticket the player must still claim (as claims() in lib/app.ts:
     a shop ticket, fee 0, with any prize, or over 10 triệu via Vietlott SMS/MoMo; amount received not recorded yet) has 15,
-    then 3, of its 60 days left (vietlott.vn quy định lĩnh thưởng: void after 60 days from the draw)."""
+    14, 7, then 3, of its 60 days left (vietlott.vn quy định lĩnh thưởng: void after 60 days from the draw)."""
     out = collections.defaultdict(dict)
     for t in tickets:
         s = t.get("settlements") or {}
@@ -1310,7 +1434,7 @@ def claim_alerts(tickets, today):
             continue
         deadline = datetime.date.fromisoformat(t["draw_date"]) + datetime.timedelta(days=60)
         left = (deadline - today).days
-        for n in (15, 3):
+        for n in (15, 14, 7, 3):
             if 0 <= left <= n:
                 out[t["owner"]][f"claim:{t['id']}:{n}"] = (
                     f"Còn {left} ngày để lĩnh thưởng vé {NAMES.get(t['game'], t['game'])} ngày {'/'.join(reversed(t['draw_date'].split('-')))} "
@@ -2385,13 +2509,40 @@ def selftest():
         won("paid", 0, 350_000, 350_000),
         won("lost", 0, 0, label="Không trúng"),
     ]
-    assert set(claim_alerts(T, datetime.date(2026, 11, 20))["a"]) == {"claim:shop:15", "claim:momo_big:15"}, (
-        claim_alerts(T, datetime.date(2026, 11, 20))
-    )  # deadline 30/11: 10 days left
+    # Vé Bao settlement parity (Power Bao 7/5, Mega Bao 8, Lotto Bao ĐB/7)
+    assert settle("power655", {"nums": [1, 2, 3, 4, 10, 11, 12]}, [1, 2, 3, 4, 5, 6, 7], 70_000) == (
+        "Bao 7: Trúng 4/6 (+6 giải)",
+        1_700_000,
+    )
+    assert settle("power655", {"nums": [1, 2, 3, 4, 5], "bao": 5}, [1, 2, 3, 4, 5, 6, 7], 500_000) == (
+        "Bao 5: Jackpot 1 (+49 giải)",
+        None,
+    )
+    assert settle("lotto535", {"nums": [1, 2, 3, 4, 5], "specials": [1, 2, 8]}, [1, 2, 3, 10, 11, 8], 30_000) == (
+        "Bao ĐB (3 số): Giải Tư (+2 giải)",
+        160_000,
+    )
+    assert set(claim_alerts(T, datetime.date(2026, 11, 15))["a"]) == {"claim:shop:15", "claim:momo_big:15"}, (
+        claim_alerts(T, datetime.date(2026, 11, 15))
+    )  # deadline 30/11: 15 days left
+    assert set(claim_alerts(T, datetime.date(2026, 11, 20))["a"]) == {
+        "claim:shop:15",
+        "claim:shop:14",
+        "claim:momo_big:15",
+        "claim:momo_big:14",
+    }  # 10 days left: both 15d & 14d milestones
+    assert set(claim_alerts(T, datetime.date(2026, 11, 23))["a"]) == {
+        "claim:shop:15",
+        "claim:shop:14",
+        "claim:shop:7",
+        "claim:momo_big:15",
+        "claim:momo_big:14",
+        "claim:momo_big:7",
+    }  # 7 days left
     assert (
-        len(claim_alerts(T, datetime.date(2026, 11, 28))["a"]) == 4
+        len(claim_alerts(T, datetime.date(2026, 11, 28))["a"]) == 8
         and claim_alerts(T, datetime.date(2026, 12, 1)) == {}
-    )  # 2 days left: both keys; past the deadline: none
+    )  # 2 days left: all 4 milestones per ticket; past the deadline: none
     wa = worth_alerts(
         {"power655": {"jackpot1": 30e9}, "mega645": {"jackpot": 47_000_000_000}},
         {"power655": 129e9, "mega645": 46e9},

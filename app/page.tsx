@@ -85,7 +85,7 @@ import {
 import { Balls } from './balls';
 import { Clock } from './clock';
 import { Upcoming, upcoming } from './community';
-import { Fireworks, shareGroupTicketCard, shareWinCard } from './fireworks';
+import { Fireworks } from './fireworks-ui';
 import { openAuth, useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { per10k, ReturnBars } from './returns';
@@ -514,6 +514,7 @@ export default function Plan() {
     null,
   );
   const [handoffReturned, setHandoffReturned] = useState(false);
+  const [dayShareMsg, setDayShareMsg] = useState('');
   const pendingFocusRef = useRef<FocusTarget | null>(null);
 
   useEffect(() => {
@@ -840,15 +841,56 @@ export default function Plan() {
 
       <div className="home-head">
         <h1>Hôm nay</h1>
-        <button
-          className="btn ghost sm"
-          type="button"
-          onClick={() => setSheetTarget({ kind: 'free' })}
-        >
-          <Icon name="plus" />
-          Ghi vé / Dán SMS
-        </button>
+        <div className="home-head__act">
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={all.filter((r) => r.slot.date === sel).length === 0}
+            onClick={async () => {
+              setDayShareMsg('');
+              const dayRows = all.filter((r) => r.slot.date === sel);
+              const { shareTodayPicksCard } = await import('./share-cards');
+              const msg = await shareTodayPicksCard({
+                dateLabel: sel.split('-').reverse().join('/'),
+                items: dayRows.map((r) => {
+                  const slotDid = slotDrawId(r);
+                  const rowKey = `${r.game}_${r.slot.key}`;
+                  const chosenPick =
+                    r.ticket?.pick ??
+                    r.candidates?.[selCand[rowKey] ?? 0]?.pick ??
+                    r.pick;
+                  return {
+                    game: r.game,
+                    drawInfo:
+                      slotDid != null
+                        ? `${fmtTime(r.slot.drawAt)} · Kỳ ${fmtId(r.game, slotDid)}`
+                        : fmtTime(r.slot.drawAt),
+                    numbers: pickText(chosenPick),
+                    status: r.ticket ? 'Đã mua' : 'Dự kiến',
+                  };
+                }),
+              });
+              if (msg) setDayShareMsg(msg);
+            }}
+          >
+            <Icon name="image" />
+            Gửi ảnh bộ số
+          </button>
+          <button
+            className="btn ghost sm"
+            type="button"
+            onClick={() => setSheetTarget({ kind: 'free' })}
+          >
+            <Icon name="plus" />
+            Ghi vé / Dán SMS
+          </button>
+        </div>
       </div>
+      {dayShareMsg && (
+        <p className="meta" role="status">
+          {dayShareMsg}
+        </p>
+      )}
 
       <BudgetStatusBar
         ctx={effectiveCtx}
@@ -2248,6 +2290,9 @@ function Day({
                           onClick={async (e) => {
                             e.stopPropagation();
                             setShareMsg((m) => ({ ...m, [t.id]: '' }));
+                            const { shareWinCard } = await import(
+                              './share-cards'
+                            );
                             const msg = await shareWinCard({
                               id: t.id,
                               game: r.game,
@@ -2977,6 +3022,9 @@ function SplitCard({
                     className="linkish"
                     onClick={async () => {
                       setShareMsg('');
+                      const { shareGroupTicketCard } = await import(
+                        './share-cards'
+                      );
                       const msg = await shareGroupTicketCard({
                         id: `split-${s.date}`,
                         game: 'lotto535',

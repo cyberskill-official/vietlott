@@ -2,13 +2,17 @@
 // No external CDN downloads, no WASM eval, no getUserMedia — runs purely on <input type="file" accept="image/*"> bitmaps.
 
 import {
+  isSystemBetGame,
   parsePick,
   parsePicks,
   parseSmsDate,
   parseSmsDrawId,
+  parseSmsDrawRange,
   parseSmsGame,
   parseSmsStake,
+  parseSystemPick,
   pickToInputText,
+  systemPickToPick,
 } from './app.ts';
 import type { GameCode, Pick } from './picks.ts';
 
@@ -43,6 +47,7 @@ export interface OcrScanResult {
   picks: Pick[];
   inputText: string;
   drawId: number | null;
+  drawCount: number;
   drawDate: { date: string; ti?: number } | null;
   stake: number | null;
   confidence: number;
@@ -1068,7 +1073,11 @@ export function extractTicketFromOcrText(
   const fullText = cleanedLines.join('\n');
 
   let game = detectGameFromText(fullText);
-  const drawId = parseSmsDrawId(fullText);
+  const range = parseSmsDrawRange(fullText);
+  const drawCount = range ? range.count : 1;
+  const drawId =
+    parseSmsDrawId(fullText) ??
+    (range && range.startId > 0 ? range.startId : null);
   const drawDate = parseSmsDate(fullText);
   const stake = parseSmsStake(fullText);
 
@@ -1156,12 +1165,29 @@ export function extractTicketFromOcrText(
     }
   }
 
+  // Try Vé Bao extraction when standard single/multi-line parsing found no line
+  if (picks.length === 0) {
+    const sysGames = (game ? [game] : tryGames).filter(isSystemBetGame);
+    for (const candidateGame of sysGames) {
+      for (const line of [...cleanedLines, fullText]) {
+        const sys = parseSystemPick(candidateGame, line);
+        if (sys?.ok) {
+          picks = [systemPickToPick(sys.pick)];
+          if (!game) game = candidateGame;
+          break;
+        }
+      }
+      if (picks.length > 0) break;
+    }
+  }
+
   return {
     rawText: fullText,
     game: game ?? detectGameFromText(fullText, picks) ?? fallbackGame ?? null,
     picks,
     inputText: picks.map((p) => pickToInputText(p)).join(' ; '),
     drawId,
+    drawCount,
     drawDate,
     stake,
     confidence: picks.length > 0 ? 0.82 : 0,
@@ -1372,6 +1398,7 @@ export async function scanTicketImage(
       picks: [],
       inputText: '',
       drawId: null,
+      drawCount: 1,
       drawDate: null,
       stake: null,
       confidence: 0,
@@ -1497,6 +1524,7 @@ export async function scanTicketImage(
       picks: [],
       inputText: '',
       drawId: null,
+      drawCount: 1,
       drawDate: null,
       stake: null,
       confidence: 0,
@@ -1514,4 +1542,40 @@ export async function scanTicketImage(
       autoRotate: opts?.autoRotate,
     }),
   );
+}
+
+/** Synchronous on-device OCR for an already-cropped HTMLCanvasElement. */
+export function scanTicketCanvas(
+  canvas: HTMLCanvasElement,
+  opts?: {
+    fallbackGame?: GameCode;
+    rotation?: OcrRotation;
+    autoRotate?: boolean;
+  },
+): OcrScanResult {
+  const initialDeg: OcrRotation = opts?.rotation ?? 0;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return {
+      rawText: '',
+      game: opts?.fallbackGame ?? null,
+      picks: [],
+      inputText: '',
+      drawId: null,
+      drawCount: 1,
+      drawDate: null,
+      stake: null,
+      confidence: 0,
+      engine: 'canvas',
+      rotation: initialDeg,
+    };
+  }
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const gray = rgbaToGrayscale(imgData.data, canvas.width, canvas.height);
+  return scanGrayImage(gray, {
+    fallbackGame: opts?.fallbackGame,
+    templates: getBrowserFontTemplates(),
+    rotation: initialDeg,
+    autoRotate: opts?.autoRotate,
+  });
 }

@@ -36,9 +36,28 @@ export function Balls({
   mini?: boolean;
   hit?: Hit;
 }) {
-  if ('nums' in pick)
+  if ('nums' in pick) {
+    const sps =
+      pick.specials && pick.specials.length > 0
+        ? pick.specials
+        : pick.special != null
+          ? [pick.special]
+          : [];
+    const baoCap =
+      pick.bao === 5 && pick.nums.length === 5
+        ? 'Bao 5'
+        : sps.length > 0 && (pick.nums.length > 5 || sps.length > 1)
+          ? pick.nums.length === 5
+            ? 'Bao ĐB'
+            : sps.length === 1
+              ? `Bao ${pick.nums.length}`
+              : `Bao ${pick.nums.length}×${sps.length} ĐB`
+          : sps.length === 0 && pick.nums.length > 6
+            ? `Bao ${pick.nums.length}`
+            : null;
     return (
       <div className={`balls${mini ? ' mini' : ''}`}>
+        {baoCap && <span className="cap">{baoCap}</span>}
         {pick.nums.map((n, i) => (
           <Fragment key={n}>
             <span className="visually-hidden">{`Số ${pad(n)}${hitLabel(hit, n)}`}</span>
@@ -51,21 +70,22 @@ export function Balls({
             </span>
           </Fragment>
         ))}
-        {pick.special != null && (
-          <Fragment key="special">
-            <span className="visually-hidden">{`Số đặc biệt ${pad(pick.special)}${hitLabel(hit, pick.special, true)}`}</span>
+        {sps.map((sp, j) => (
+          <Fragment key={`sp-${sp}`}>
+            <span className="visually-hidden">{`Số đặc biệt ${pad(sp)}${hitLabel(hit, sp, true)}`}</span>
             <span
-              className={`ball special${miss(hit, pick.special, true)}`}
-              style={{ '--i': pick.nums.length } as CSSProperties}
+              className={`ball special${miss(hit, sp, true)}`}
+              style={{ '--i': pick.nums.length + j } as CSSProperties}
               aria-hidden="true"
             >
               <small>ĐB</small>
-              {pad(pick.special)}
+              {pad(sp)}
             </span>
           </Fragment>
-        )}
+        ))}
       </div>
     );
+  }
   if ('num' in pick)
     return (
       <div className="balls">

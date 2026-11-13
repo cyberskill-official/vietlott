@@ -46,3 +46,7 @@ Pull request validation runs in `.github/workflows/checks.yml`:
 6. `npm run lint:py` (Ruff verification)
 7. Python selftests: crawler, remind, maintain
 8. Playwright browser E2E tests
+
+## Post-Task Git Workflow
+Whenever an implementation or bug-fix task is completed and all applicable checks and tests pass (`npm run check`, `npx tsc --noEmit -p .`, `npm test`, Python `--selftest` scripts, and Playwright E2E tests):
+- Automatically stage the task's changes, create a concise Conventional Commit (`feat:`, `fix:`, `chore:`, etc.), and push to `origin main` (`git push origin main`) without waiting for a separate prompt, unless the user explicitly asks not to commit or push.

@@ -739,4 +739,113 @@ test.describe('Roadmap Feature Verification (All 15 Deliverables)', () => {
 
     await assertNoOverflowAndCleanAxe(page, 'guest /ket-qua bao7 & rotate');
   });
+
+  test('Non-community 5 features: multi-draw checker, OCR crop modal, and family result PNG share card', async ({
+    page,
+  }) => {
+    // 1. Guest /ket-qua: 2 consecutive Mega 6/45 draws (#01585 -> #01586), crop modal, and family result PNG download
+    await installRoadmapMocks(page, false);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/ket-qua#check-h');
+
+    await page.locator('.check select').nth(0).selectOption('mega645');
+    // Wait for Mega 6/45 draws to load, then select starting draw #01585 so 2-draw scan covers #01585 and #01586
+    const drawSelect = page.locator('.check select').nth(1);
+    await expect(drawSelect.locator('option[value="1585"]')).toBeAttached();
+    await drawSelect.selectOption('1585');
+    await page
+      .locator('.check__draw-count')
+      .getByRole('button', { name: '2 kỳ' })
+      .click();
+    await page.locator('.check input').fill('04 12 19 25 38 40');
+    await page.locator('.check button[type="submit"]').click();
+
+    const resBox = page.locator('.check__res');
+    await expect(resBox).toBeVisible();
+    await expect(resBox.locator('.check__multi-draws')).toBeVisible();
+    await expect(resBox.locator('.check__multi-draws li')).toHaveCount(2);
+
+    const [checkPngDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      resBox.getByRole('button', { name: 'Gửi ảnh kết quả' }).click(),
+    ]);
+    expect(checkPngDownload.suggestedFilename()).toMatch(
+      /^vietlott-do-ve-.*\.png$/,
+    );
+
+    const pngBuffer = await createSyntheticTicketPng(page, [
+      'POWER 6/55',
+      '05 12 23 34 45 54',
+    ]);
+    await page.locator('.check__assist input[type="file"]').setInputFiles({
+      name: 'power-crop.png',
+      mimeType: 'image/png',
+      buffer: pngBuffer,
+    });
+    const cropBtn = page.getByRole('button', { name: 'Cắt vùng số' });
+    await expect(cropBtn).toBeVisible();
+    await cropBtn.click();
+
+    const cropDialog = page.locator('dialog.modal.ocr-crop');
+    await expect(cropDialog).toBeVisible();
+    await assertNoOverflowAndCleanAxe(page, 'guest /ket-qua ocr crop 320px');
+    await cropDialog.getByRole('button', { name: 'Quét vùng đã chọn' }).click();
+    await expect(cropDialog).toBeHidden();
+    await expect(page.locator('.check__ocr-msg')).toBeVisible();
+  });
+
+  test('Signed-in 5 features: Today family PNG card, TicketSheet Bao7 + multi-draw, and /so-ve CSV export at 320px', async ({
+    page,
+  }) => {
+    // 2. Signed-in / & /so-ve: Today family PNG card, TicketSheet Bao7 + 2 draws, and /so-ve CSV export at 320px
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installRoadmapMocks(page, true);
+    await page.goto('/');
+    await expect(
+      page.getByRole('heading', { name: 'Hôm nay', exact: true }),
+    ).toBeVisible();
+
+    const [todayPngDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Gửi ảnh bộ số' }).click(),
+    ]);
+    expect(todayPngDownload.suggestedFilename()).toMatch(
+      /^vietlott-bo-so-.*\.png$/,
+    );
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Đã tải ảnh bộ số' }),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Ghi vé / Dán SMS' }).click();
+    const sheet = page.locator('dialog.modal.ticket-sheet');
+    await expect(sheet).toBeVisible();
+    await sheet.locator('select').first().selectOption('power655');
+    await sheet.getByRole('button', { name: 'Bao 7' }).click();
+    for (let idx = 0; idx < 7; idx++) {
+      await sheet.locator('.ball-chip').nth(idx).click();
+    }
+    await sheet
+      .locator('.ticket-sheet__draws')
+      .getByRole('button', { name: '2 kỳ' })
+      .click();
+    await expect(sheet).toContainText('Đang chọn Bao 7');
+    await expect(sheet.locator('button[type="submit"]')).toContainText(
+      /Lưu 2 vé/,
+    );
+    await assertNoOverflowAndCleanAxe(
+      page,
+      'signed-in ticket-sheet bao7 320px',
+    );
+    await sheet.getByRole('button', { name: 'Đóng' }).click();
+
+    await page.goto('/so-ve');
+    const csvBtn = page.getByRole('button', { name: 'Xuất CSV' });
+    await expect(csvBtn).toBeVisible();
+    const [csvDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      csvBtn.click(),
+    ]);
+    expect(csvDownload.suggestedFilename()).toMatch(/^so-ve-vietlott-.*\.csv$/);
+    await assertNoOverflowAndCleanAxe(page, 'signed-in /so-ve csv 320px');
+  });
 });
