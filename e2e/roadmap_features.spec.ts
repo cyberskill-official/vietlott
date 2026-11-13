@@ -130,6 +130,20 @@ async function installRoadmapMocks(
           { tier: 'G.1', winners: 12, value: 10_000_000 },
         ],
       },
+      {
+        game: 'mega645',
+        draw_id: 1585,
+        draw_date: '2026-11-08',
+        draw_time: '18:00:00',
+        draw_at: '2026-11-08T11:00:00.000Z',
+        numbers: [4, 12, 19, 25, 38, 40],
+        jackpot: 48_000_000_000,
+        status: 'verified',
+        prizes: [
+          { tier: 'J.pot', winners: 0, value: 48_000_000_000 },
+          { tier: 'G.1', winners: 8, value: 10_000_000 },
+        ],
+      },
     ],
     lotto535: [
       {
@@ -325,9 +339,19 @@ async function installRoadmapMocks(
     }
     if (url.includes('vietlott_draws')) {
       const gameMatch = url.match(/game=eq\.([a-z0-9]+)/);
-      const rows = gameMatch
+      const idMatch = url.match(/draw_id=eq\.(\d+)/);
+      const dateMatch = url.match(/draw_date=eq\.([0-9-]+)/);
+      let rows = gameMatch
         ? (mockDrawsByGame[gameMatch[1]] ?? [])
         : Object.values(mockDrawsByGame).flat();
+      if (idMatch) {
+        const targetId = Number(idMatch[1]);
+        rows = rows.filter((d) => d.draw_id === targetId);
+      }
+      if (dateMatch) {
+        const targetDate = dateMatch[1];
+        rows = rows.filter((d) => d.draw_date === targetDate);
+      }
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -351,7 +375,8 @@ async function createSyntheticTicketPng(
     const c = document.createElement('canvas');
     c.width = 640;
     c.height = Math.max(180, textLines.length * 64 + 64);
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d');
+    if (!ctx) return '';
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.fillStyle = '#000000';
@@ -578,6 +603,9 @@ test.describe('Roadmap Feature Verification (All 15 Deliverables)', () => {
     await expect(page.locator('.tk__group-split').first()).toContainText(
       'Mỗi người góp',
     );
+    await expect(
+      page.getByRole('button', { name: /Link dò chung/i }).first(),
+    ).toBeVisible();
     const downloadPromise = page.waitForEvent('download');
     await page
       .getByRole('button', { name: /Chia sẻ phiếu nhóm/i })
@@ -587,5 +615,48 @@ test.describe('Roadmap Feature Verification (All 15 Deliverables)', () => {
     expect(download.suggestedFilename()).toContain('.png');
 
     await assertNoOverflowAndCleanAxe(page, 'signed-in /so-ve group pool');
+  });
+
+  test('Stateless /nhom?v= Group Pool read-only view settles live wins and rejects tampered tokens', async ({
+    page,
+  }) => {
+    await installRoadmapMocks(page, false, {
+      nowIso: '2026-11-12T10:00:00+07:00',
+    });
+
+    const token = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        g: 'mega645',
+        d: '2026-11-08',
+        i: 1585,
+        p: ['04 12 19 25 38 44'],
+        s: 20_000,
+        m: 4,
+        n: 'Team Dev',
+      }),
+    ).toString('base64url');
+
+    await page.goto(`/nhom?v=${token}`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Phiếu mua chung' }),
+    ).toBeVisible();
+    await expect(page.locator('.group-tag')).toContainText(
+      'Nhóm 4 người · Team Dev',
+    );
+    await expect(page.locator('.group-view__summary')).toContainText(
+      'Nhóm trúng thưởng!',
+    );
+    await expect(page.locator('.group-view__stats')).toContainText(
+      '5.000.000 đ',
+    );
+    await assertNoOverflowAndCleanAxe(page, 'guest /nhom valid');
+
+    await page.goto('/nhom?v=corrupted_token');
+    await expect(page.locator('.notice.is-error')).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Về trang chủ' }),
+    ).toBeVisible();
+    await assertNoOverflowAndCleanAxe(page, 'guest /nhom invalid');
   });
 });

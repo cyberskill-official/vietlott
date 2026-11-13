@@ -1,4 +1,19 @@
 'use client';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+declare global {
+  interface Window {
+    __vfInstall?: BeforeInstallPromptEvent | null;
+  }
+  interface Navigator {
+    standalone?: boolean;
+  }
+}
+
 import type { Session } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -38,7 +53,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       isRestoringRef.current = false;
       const trigger = triggerRef.current;
       triggerRef.current = null;
-      if (trigger && trigger.isConnected) {
+      if (trigger?.isConnected) {
         focusElement(trigger);
       } else {
         const fallback =
@@ -90,7 +105,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     // Android/desktop Chrome offers installing once; keep the offer for "Cài ứng dụng" in Thiết lập (app/thiet-lap/push.tsx)
     const keep = (e: Event) => {
       e.preventDefault();
-      (window as any).__vfInstall = e;
+      window.__vfInstall = e as BeforeInstallPromptEvent;
       window.dispatchEvent(new Event('vf-installable'));
     };
     window.addEventListener('beforeinstallprompt', keep);
@@ -230,10 +245,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       {(registered || path !== '/') && (
-        <footer
-          className="meta fine links app-foot"
-          aria-label="Liên kết thông tin"
-        >
+        <footer className="meta fine links app-foot">
           <Link href="/phuong-phap">Phương pháp chọn vé</Link>
           <Link href="/ung-ho">Ủng hộ tác giả</Link>
           <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>

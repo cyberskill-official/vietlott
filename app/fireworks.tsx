@@ -17,9 +17,9 @@ const RAYS = Array.from({ length: 12 }, (_, i) => i * 30);
 export function Fireworks({ replayKey = 0 }: { replayKey?: number }) {
   return (
     <span key={replayKey} className="fw" aria-hidden="true">
-      {BURSTS.map((b, bi) => (
+      {BURSTS.map((b) => (
         <span
-          key={bi}
+          key={b.delay}
           className="fw__burst"
           style={
             {
@@ -30,10 +30,10 @@ export function Fireworks({ replayKey = 0 }: { replayKey?: number }) {
             } as React.CSSProperties
           }
         >
-          {RAYS.map((deg, ri) => (
+          {RAYS.map((deg) => (
             <i
-              key={ri}
-              className={`fw__ray c${ri % 4}`}
+              key={deg}
+              className={`fw__ray c${(deg / 30) % 4}`}
               style={{ '--r': `${deg}deg` } as React.CSSProperties}
             />
           ))}

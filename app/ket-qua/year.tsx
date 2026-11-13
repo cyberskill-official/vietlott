@@ -85,7 +85,7 @@ export function YearCard({
         Năm {y} của bạn{y === p.y && p.m < 12 ? ' (đến nay)' : ''}
       </summary>
       {years.length > 1 && (
-        <div className="chips" role="group" aria-label="Năm">
+        <fieldset className="chips" aria-label="Năm">
           {years.map((x) => (
             <button
               key={x}
@@ -96,7 +96,7 @@ export function YearCard({
               {x}
             </button>
           ))}
-        </div>
+        </fieldset>
       )}
       <dl className="year__list">
         {lines(s, hide).map(([k, v]) => (
@@ -163,7 +163,7 @@ async function picture(s: Y, hide: boolean): Promise<Blob | null> {
     x.fillStyle = ink;
     x.font = canvasFont(40, 700);
     x.textAlign = 'right';
-    x.fillText(val.length > 34 ? val.slice(0, 33) + '…' : val, 980, top);
+    x.fillText(val.length > 34 ? `${val.slice(0, 33)}…` : val, 980, top);
     x.textAlign = 'left';
     top += 82;
   }
@@ -178,7 +178,7 @@ async function picture(s: Y, hide: boolean): Promise<Blob | null> {
       ly += 42;
       line = '';
     }
-    line += w + ' ';
+    line += `${w} `;
   }
   x.fillText(line, 80, ly);
   x.fillStyle = accent;

@@ -18,7 +18,8 @@ export function upcoming(ctx: Ctx, now: number) {
     .map((g) => {
       const slot = slotsBetween(g, today, addDays(today, 7)).find(
         (s) => s.drawAt > now,
-      )!;
+      );
+      if (!slot) return null;
       const l = ctx.last[g];
       const id = expectedIdForSlot(
         g,
@@ -28,6 +29,7 @@ export function upcoming(ctx: Ctx, now: number) {
       );
       return { g, slot, id, jt: jackpotText(g, jk) };
     })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
     .sort((a, b) => a.slot.drawAt - b.slot.drawAt);
 }
 

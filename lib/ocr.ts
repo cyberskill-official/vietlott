@@ -93,6 +93,186 @@ const FONT_5X7: Record<string, string[]> = {
   '.': ['00000', '00000', '00000', '00000', '00000', '00100', '00100'],
 };
 
+// Narrow 5x9 condensed thermal POS receipt font variants commonly printed on Vietlott paper tickets
+const THERMAL_FONT_5X9: Record<string, string[]> = {
+  '0': [
+    '01110',
+    '10001',
+    '10011',
+    '10101',
+    '10101',
+    '10101',
+    '11001',
+    '10001',
+    '01110',
+  ],
+  '1': [
+    '00100',
+    '01100',
+    '10100',
+    '00100',
+    '00100',
+    '00100',
+    '00100',
+    '00100',
+    '11111',
+  ],
+  '2': [
+    '01110',
+    '10001',
+    '00001',
+    '00010',
+    '00100',
+    '01000',
+    '10000',
+    '10000',
+    '11111',
+  ],
+  '3': [
+    '01110',
+    '10001',
+    '00001',
+    '00001',
+    '00110',
+    '00001',
+    '00001',
+    '10001',
+    '01110',
+  ],
+  '4': [
+    '00010',
+    '00110',
+    '01010',
+    '01010',
+    '10010',
+    '11111',
+    '00010',
+    '00010',
+    '00010',
+  ],
+  '5': [
+    '11111',
+    '10000',
+    '10000',
+    '11110',
+    '00001',
+    '00001',
+    '00001',
+    '10001',
+    '01110',
+  ],
+  '6': [
+    '01110',
+    '10001',
+    '10000',
+    '10000',
+    '11110',
+    '10001',
+    '10001',
+    '10001',
+    '01110',
+  ],
+  '7': [
+    '11111',
+    '10001',
+    '00001',
+    '00010',
+    '00100',
+    '00100',
+    '01000',
+    '01000',
+    '01000',
+  ],
+  '8': [
+    '01110',
+    '10001',
+    '10001',
+    '10001',
+    '01110',
+    '10001',
+    '10001',
+    '10001',
+    '01110',
+  ],
+  '9': [
+    '01110',
+    '10001',
+    '10001',
+    '10001',
+    '01111',
+    '00001',
+    '00001',
+    '10001',
+    '01110',
+  ],
+  A: [
+    '00100',
+    '01010',
+    '10001',
+    '10001',
+    '10001',
+    '11111',
+    '10001',
+    '10001',
+    '10001',
+  ],
+  B: [
+    '11110',
+    '10001',
+    '10001',
+    '10001',
+    '11110',
+    '10001',
+    '10001',
+    '10001',
+    '11110',
+  ],
+  C: [
+    '01110',
+    '10001',
+    '10000',
+    '10000',
+    '10000',
+    '10000',
+    '10000',
+    '10001',
+    '01110',
+  ],
+  D: [
+    '11100',
+    '10010',
+    '10001',
+    '10001',
+    '10001',
+    '10001',
+    '10001',
+    '10010',
+    '11100',
+  ],
+  E: [
+    '11111',
+    '10000',
+    '10000',
+    '10000',
+    '11110',
+    '10000',
+    '10000',
+    '10000',
+    '11111',
+  ],
+  F: [
+    '11111',
+    '10000',
+    '10000',
+    '10000',
+    '11110',
+    '10000',
+    '10000',
+    '10000',
+    '10000',
+  ],
+};
+
 /** Converts RGBA pixel buffer to luminance GrayImage (ITU-R BT.601). */
 export function rgbaToGrayscale(
   rgba: Uint8ClampedArray | Uint8Array,
@@ -108,11 +288,33 @@ export function rgbaToGrayscale(
   return { width, height, data };
 }
 
-/** Adaptive integral-image thresholding; auto-inverts dark-mode UI screenshots into dark-ink-on-white. */
+/** Computes the local box mean from a prebuilt summed-area table `sat`. */
+function satMean(
+  sat: Float64Array,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  radius: number,
+): number {
+  const x0 = Math.max(0, x - radius);
+  const x1 = Math.min(w - 1, x + radius);
+  const y0 = Math.max(0, y - radius);
+  const y1 = Math.min(h - 1, y + radius);
+  const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+  const sum =
+    sat[(y1 + 1) * (w + 1) + (x1 + 1)] -
+    sat[y0 * (w + 1) + (x1 + 1)] -
+    sat[(y1 + 1) * (w + 1) + x0] +
+    sat[y0 * (w + 1) + x0];
+  return sum / area;
+}
+
+/** Adaptive dual-window integral-image thresholding; resilient to hand shadows and dark-mode UI screenshots. */
 export function binarizeGrayscale(img: GrayImage): BinaryImage {
   const { width: w, height: h, data } = img;
-  const out = new Uint8Array(w * h);
-  if (w === 0 || h === 0) return { width: w, height: h, data: out };
+  const raw = new Uint8Array(w * h);
+  if (w === 0 || h === 0) return { width: w, height: h, data: raw };
 
   // Estimate background luminance using image border samples
   let borderSum = 0;
@@ -142,23 +344,162 @@ export function binarizeGrayscale(img: GrayImage): BinaryImage {
     }
   }
 
-  const r = Math.max(7, Math.min(28, Math.round(Math.min(w, h) / 22)));
+  const rSmall = Math.max(5, Math.min(12, Math.round(Math.min(w, h) / 48)));
+  const rMed = Math.max(7, Math.min(28, Math.round(Math.min(w, h) / 22)));
   for (let y = 0; y < h; y++) {
-    const y0 = Math.max(0, y - r);
-    const y1 = Math.min(h - 1, y + r);
     for (let x = 0; x < w; x++) {
-      const x0 = Math.max(0, x - r);
-      const x1 = Math.min(w - 1, x + r);
-      const area = (x1 - x0 + 1) * (y1 - y0 + 1);
-      const sum =
-        sat[(y1 + 1) * (w + 1) + (x1 + 1)] -
-        sat[y0 * (w + 1) + (x1 + 1)] -
-        sat[(y1 + 1) * (w + 1) + x0] +
-        sat[y0 * (w + 1) + x0];
-      const localMean = sum / area;
-      const px = norm[y * w + x];
-      if (px < localMean * 0.88 && localMean - px >= 16) {
-        out[y * w + x] = 1;
+      const idx = y * w + x;
+      const px = norm[idx];
+      const meanMed = satMean(sat, w, h, x, y, rMed);
+      const meanSmall = satMean(sat, w, h, x, y, rSmall);
+      const sharpDrop =
+        meanSmall - px >= Math.max(9, meanSmall * 0.115) &&
+        meanMed - px >= Math.max(9, meanMed * 0.09);
+      const broadDrop =
+        px < meanMed * 0.88 &&
+        meanMed - px >= 16 &&
+        (meanSmall - px >= 6 || px <= 65);
+      if (sharpDrop || broadDrop) {
+        raw[idx] = 1;
+      }
+    }
+  }
+
+  // Strip isolated 1px noise specks outside glyph components
+  if (w < 20 || h < 20) return { width: w, height: h, data: raw };
+  const out = new Uint8Array(raw);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (!raw[idx]) continue;
+      const neighbors =
+        raw[idx - w - 1] +
+        raw[idx - w] +
+        raw[idx - w + 1] +
+        raw[idx - 1] +
+        raw[idx + 1] +
+        raw[idx + w - 1] +
+        raw[idx + w] +
+        raw[idx + w + 1];
+      if (neighbors === 0) out[idx] = 0;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+/** Corrects camera tilt up to ±maxDeg using row-projection variance maximization. */
+export function deskewBinaryImage(bin: BinaryImage, maxDeg = 10): BinaryImage {
+  const { width: w, height: h, data } = bin;
+  if (w < 30 || h < 20) return bin;
+
+  // Stride only X (keep Y unstrided) so 0 deg never suffers row-parity aliasing spikes.
+  const xStep = Math.max(1, Math.floor(w / 240));
+  const yStep = h > 900 ? 2 : 1;
+  const pts: number[] = [];
+  for (let y = 0; y < h; y += yStep) {
+    const base = y * w;
+    for (let x = 0; x < w; x += xStep) {
+      if (data[base + x]) pts.push(x, y);
+    }
+  }
+  if (pts.length < 50) return bin;
+
+  const cx = w / 2;
+  const cy = h / 2;
+  const pad = Math.ceil((w + h) * Math.sin((maxDeg * Math.PI) / 180)) + 4;
+  const hist = new Float64Array(h + pad * 2);
+
+  const scoreAngle = (deg: number): number => {
+    hist.fill(0);
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    for (let i = 0; i < pts.length; i += 2) {
+      const yr = (pts[i] - cx) * sin + (pts[i + 1] - cy) * cos + cy + pad;
+      const lo = Math.floor(yr);
+      const frac = yr - lo;
+      if (lo >= 0 && lo + 1 < hist.length) {
+        hist[lo] += 1 - frac;
+        hist[lo + 1] += frac;
+      }
+    }
+    let energy = 0;
+    for (let i = 0; i < hist.length; i++) {
+      const v = hist[i];
+      if (v > 0) energy += v * v;
+    }
+    return energy;
+  };
+
+  const zeroScore = scoreAngle(0);
+  let coarseBest = 0;
+  let bestScore = zeroScore;
+  for (let deg = -maxDeg; deg <= maxDeg; deg += 2) {
+    const s = deg === 0 ? zeroScore : scoreAngle(deg);
+    if (s > bestScore) {
+      bestScore = s;
+      coarseBest = deg;
+    }
+  }
+
+  let bestDeg = coarseBest;
+  const fineStart = Math.max(-maxDeg, coarseBest - 1.5);
+  const fineEnd = Math.min(maxDeg, coarseBest + 1.5);
+  for (let deg = fineStart; deg <= fineEnd + 1e-6; deg += 0.5) {
+    const s = Math.abs(deg) < 1e-6 ? zeroScore : scoreAngle(deg);
+    if (s > bestScore) {
+      bestScore = s;
+      bestDeg = deg;
+    }
+  }
+
+  if (Math.abs(bestDeg) < 0.5 || bestScore <= zeroScore * 1.05) {
+    return bin;
+  }
+
+  const rad = (bestDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const out = new Uint8Array(w * h);
+  for (let dy = 0; dy < h; dy++) {
+    const ry = dy - cy;
+    for (let dx = 0; dx < w; dx++) {
+      const rx = dx - cx;
+      const sx = Math.round(rx * cos + ry * sin + cx);
+      const sy = Math.round(-rx * sin + ry * cos + cy);
+      if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
+        out[dy * w + dx] = data[sy * w + sx];
+      }
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+/** Bridges 1px perforated gaps in dot-matrix thermal printer receipts without merging neighboring chars. */
+export function bridgeThermalDots(bin: BinaryImage): BinaryImage {
+  const { width: w, height: h, data } = bin;
+  const out = new Uint8Array(data);
+  if (w < 5 || h < 5) return { width: w, height: h, data: out };
+
+  for (let y = 1; y < h - 1; y++) {
+    const base = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const idx = base + x;
+      if (data[idx]) continue;
+      if (data[idx - w] && data[idx + w]) {
+        out[idx] = 1;
+        continue;
+      }
+      if (data[idx - 1] && data[idx + 1]) {
+        let localInk = 0;
+        const ny0 = Math.max(0, y - 2);
+        const ny1 = Math.min(h - 1, y + 2);
+        for (let ny = ny0; ny <= ny1; ny++) {
+          const nBase = ny * w;
+          localInk +=
+            data[nBase + x - 1] + data[nBase + x] + data[nBase + x + 1];
+        }
+        if (localInk <= 7) out[idx] = 1;
       }
     }
   }
@@ -252,7 +593,8 @@ export function segmentLinesAndChars(bin: BinaryImage): LineSegmentation[] {
     const splitRuns: { x0: number; x1: number }[] = [];
     const queue = [...colRuns];
     while (queue.length > 0) {
-      const run = queue.shift()!;
+      const run = queue.shift();
+      if (!run) break;
       const rw = run.x1 - run.x0 + 1;
       if (rw > Math.max(8, lineH * 1.35)) {
         const margin = Math.max(2, Math.floor(rw * 0.25));
@@ -345,7 +687,8 @@ function countEnclosedHoles(bitmap: Uint8Array): {
   const q: number[] = [0];
   visited[0] = 1;
   while (q.length > 0) {
-    const cur = q.pop()!;
+    const cur = q.pop();
+    if (cur === undefined) break;
     const cx = cur % pw;
     const cy = Math.floor(cur / pw);
     for (const [dx, dy] of [
@@ -377,7 +720,8 @@ function countEnclosedHoles(bitmap: Uint8Array): {
         const cq: number[] = [pi];
         visited[pi] = 1;
         while (cq.length > 0) {
-          const cur = cq.pop()!;
+          const cur = cq.pop();
+          if (cur === undefined) break;
           const cx = cur % pw;
           const cy = Math.floor(cur / pw);
           size++;
@@ -479,15 +823,14 @@ function tightInkBounds(
   return x1 >= x0 && y1 >= y0 ? { x0, y0, x1, y1 } : null;
 }
 
-/** Renders crisp procedural 5x7 font bitmaps (2x scaled & stroke-smoothed) for zero-DOM execution. */
-export function getDefaultGlyphTemplates(): GlyphTemplate[] {
-  if (cachedDefaultTemplates) return cachedDefaultTemplates;
+function compilePixelFontTemplates(
+  font: Record<string, string[]>,
+): GlyphTemplate[] {
   const out: GlyphTemplate[] = [];
-  for (const [ch, rows] of Object.entries(FONT_5X7)) {
+  const scale = 3;
+  for (const [ch, rows] of Object.entries(font)) {
     const h = rows.length;
     const w = rows[0].length;
-    // Scale 3x into binary image to get exact tight crop
-    const scale = 3;
     const bw = w * scale;
     const bh = h * scale;
     const bin: BinaryImage = {
@@ -511,8 +854,17 @@ export function getDefaultGlyphTemplates(): GlyphTemplate[] {
     norm.char = ch;
     out.push(norm);
   }
-  cachedDefaultTemplates = out;
   return out;
+}
+
+/** Renders crisp procedural 5x7 & condensed 5x9 thermal receipt font bitmaps for zero-DOM execution. */
+export function getDefaultGlyphTemplates(): GlyphTemplate[] {
+  if (cachedDefaultTemplates) return cachedDefaultTemplates;
+  cachedDefaultTemplates = [
+    ...compilePixelFontTemplates(FONT_5X7),
+    ...compilePixelFontTemplates(THERMAL_FONT_5X9),
+  ];
+  return cachedDefaultTemplates;
 }
 
 /** Browser-only helper that captures normalized 16x24 glyphs from actual system/Arial/monospace fonts. */
@@ -594,18 +946,17 @@ export function classifyGlyph(
   return { char: bestChar || '?', score: Math.max(0, bestScore) };
 }
 
-/** Runs connected/segmented OCR over a BinaryImage and returns line-delimited text + confidence. */
-export function recognizeBinaryImage(
+function recognizeSegmented(
   bin: BinaryImage,
-  extraTemplates: GlyphTemplate[] = [],
-): { text: string; confidence: number } {
-  const templates = [...extraTemplates, ...getDefaultGlyphTemplates()];
+  templates: GlyphTemplate[],
+): { text: string; confidence: number; digits: number } {
   const lines = segmentLinesAndChars(bin);
-  if (lines.length === 0) return { text: '', confidence: 0 };
+  if (lines.length === 0) return { text: '', confidence: 0, digits: 0 };
 
   const textLines: string[] = [];
   let sumConf = 0;
   let charCount = 0;
+  let digits = 0;
 
   for (const line of lines) {
     let lineStr = '';
@@ -616,6 +967,7 @@ export function recognizeBinaryImage(
       lineStr += pred.char;
       sumConf += pred.score;
       charCount++;
+      if (pred.char >= '0' && pred.char <= '9') digits++;
     }
     if (lineStr.trim()) textLines.push(lineStr.trim());
   }
@@ -623,7 +975,29 @@ export function recognizeBinaryImage(
   return {
     text: textLines.join('\n'),
     confidence: charCount > 0 ? sumConf / charCount : 0,
+    digits,
   };
+}
+
+/** Runs deskew + segmented OCR (with thermal dot-matrix closing fallback) and returns text + confidence. */
+export function recognizeBinaryImage(
+  bin: BinaryImage,
+  extraTemplates: GlyphTemplate[] = [],
+): { text: string; confidence: number } {
+  const templates = [...extraTemplates, ...getDefaultGlyphTemplates()];
+  const deskewed = deskewBinaryImage(bin);
+  const primary = recognizeSegmented(deskewed, templates);
+  if (primary.confidence >= 0.68 && primary.digits >= 4) {
+    return { text: primary.text, confidence: primary.confidence };
+  }
+
+  const bridged = recognizeSegmented(bridgeThermalDots(deskewed), templates);
+  const best =
+    bridged.confidence + Math.min(0.15, bridged.digits * 0.005) >
+    primary.confidence + Math.min(0.15, primary.digits * 0.005)
+      ? bridged
+      : primary;
+  return { text: best.text, confidence: best.confidence };
 }
 
 /** Repairs common OCR digit confusables in ball tokens while preserving explicit line markers A–F. */
@@ -849,6 +1223,12 @@ async function sourceToCanvas(
   }
 }
 
+interface BrowserTextDetector {
+  detect(
+    image: CanvasImageSource,
+  ): Promise<{ rawValue: string; boundingBox?: { y: number; x: number } }[]>;
+}
+
 /** Browser-side on-device ticket scanner: uses native TextDetector when present, with pure-TS Canvas OCR fallback. */
 export async function scanTicketImage(
   source: Blob | HTMLCanvasElement,
@@ -870,16 +1250,13 @@ export async function scanTicketImage(
   }
 
   // Try native browser TextDetector first when available (zero-weight hardware OCR on supported Chromium builds)
-  if (
-    !opts?.preferCanvas &&
-    typeof (globalThis as any).TextDetector === 'function'
-  ) {
+  const TextDetectorApi = (
+    globalThis as { TextDetector?: new () => BrowserTextDetector }
+  ).TextDetector;
+  if (!opts?.preferCanvas && typeof TextDetectorApi === 'function') {
     try {
-      const detector = new (globalThis as any).TextDetector();
-      const blocks: {
-        rawValue: string;
-        boundingBox?: { y: number; x: number };
-      }[] = await detector.detect(canvas);
+      const detector = new TextDetectorApi();
+      const blocks = await detector.detect(canvas);
       if (Array.isArray(blocks) && blocks.length > 0) {
         const sorted = blocks
           .slice()

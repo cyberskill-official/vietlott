@@ -158,7 +158,7 @@ export function Balls({
 
 /** Which of a ticket's numbers came out in draw r: lotto numbers among the main balls (Lotto 5/35's special number against
  *  the special ball), a Max 3D number in any prize tier, or any of the 6 Bingo18 bet types against the three dice. */
-export function hitsOf(g: DataGame, r: any[]): Hit {
+export function hitsOf(g: DataGame, r: readonly (number | string)[]): Hit {
   if (g === 'bingo18') {
     const d = r.map(Number);
     const total = d[0] + d[1] + d[2];
@@ -195,7 +195,7 @@ export function ResultBalls({
   mark = [],
 }: {
   game: DataGame;
-  r: any[];
+  r: readonly (number | string)[];
   mini?: boolean;
   mark?: string[];
 }) {
@@ -238,7 +238,9 @@ export function ResultBalls({
     return (
       <div className={cls}>
         {r.map((n, i) => b(String(n), i))}
-        <span className="cap">tổng {r[0] + r[1] + r[2]}</span>
+        <span className="cap">
+          tổng {Number(r[0]) + Number(r[1]) + Number(r[2])}
+        </span>
       </div>
     );
   const tier = (l: string, a: number, z: number) => {
@@ -246,12 +248,19 @@ export function ResultBalls({
       l === 'ĐB' || l === 'Đặc biệt'
         ? 'Giải đặc biệt'
         : `Giải ${l.toLowerCase()}`;
+    const slice = r.slice(a, z).map(String);
+    const seen = new Map<string, number>();
+    const items = slice.map((num) => {
+      const occ = seen.get(num) ?? 0;
+      seen.set(num, occ + 1);
+      return { num, key: `${num}#${occ}` };
+    });
     return (
       <div key={l} className={`tier${a ? ' sm' : ''}`}>
         <span className="cap">{l}</span>
         <div className="balls">
-          {r.slice(a, z).map((n, i) => (
-            <Fragment key={i}>
+          {items.map(({ num: n, key }) => (
+            <Fragment key={key}>
               <span className="visually-hidden">{`${tierName}: ${n}${mark.includes(n) ? ', khớp' : ''}`}</span>
               <span
                 className={`stub${mark.includes(n) ? ' is-hit' : ''}`}
@@ -357,9 +366,8 @@ export function NumberGrid({
           </button>
         </div>
 
-        <div
+        <fieldset
           className="chips plain bingo-bets"
-          role="group"
           aria-label="Kiểu cược Bingo18"
         >
           {BINGO_TABS.map((tab) => (
@@ -379,12 +387,11 @@ export function NumberGrid({
               {tab.label}
             </button>
           ))}
-        </div>
+        </fieldset>
 
         {effectiveTab === 'one' && (
-          <div
+          <fieldset
             className="number-grid__balls"
-            role="group"
             aria-label="Chọn 1 số Bingo18"
           >
             {[1, 2, 3, 4, 5, 6].map((n) => {
@@ -402,13 +409,12 @@ export function NumberGrid({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         )}
 
         {effectiveTab === 'two' && (
-          <div
+          <fieldset
             className="number-grid__balls is-special"
-            role="group"
             aria-label="Chọn 2 số trùng Bingo18"
           >
             {[1, 2, 3, 4, 5, 6].map((n) => {
@@ -425,13 +431,12 @@ export function NumberGrid({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         )}
 
         {effectiveTab === 'three' && (
-          <div
+          <fieldset
             className="number-grid__balls is-special"
-            role="group"
             aria-label="Chọn 3 số trùng Bingo18"
           >
             {[1, 2, 3, 4, 5, 6].map((n) => {
@@ -448,15 +453,11 @@ export function NumberGrid({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         )}
 
         {effectiveTab === 'triple_any' && (
-          <div
-            className="chips plain"
-            role="group"
-            aria-label="3 số trùng bất kỳ"
-          >
+          <fieldset className="chips plain" aria-label="3 số trùng bất kỳ">
             <button
               type="button"
               aria-pressed={activeBet?.type === 'triple_any'}
@@ -464,13 +465,12 @@ export function NumberGrid({
             >
               Bộ ba bất kỳ (111–666) · gấp 20 lần
             </button>
-          </div>
+          </fieldset>
         )}
 
         {effectiveTab === 'sum' && (
-          <div
+          <fieldset
             className="number-grid__balls is-special"
-            role="group"
             aria-label="Chọn tổng 3 số Bingo18"
           >
             {Array.from({ length: 16 }, (_, i) => i + 3).map((tot) => {
@@ -489,13 +489,12 @@ export function NumberGrid({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         )}
 
         {effectiveTab === 'size' && (
-          <div
+          <fieldset
             className="chips plain"
-            role="group"
             aria-label="Chọn Lớn Hòa Nhỏ Bingo18"
           >
             {(
@@ -517,7 +516,7 @@ export function NumberGrid({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         )}
 
         {showInput && (
@@ -564,11 +563,9 @@ export function NumberGrid({
     { length: cfg.max - cfg.min + 1 },
     (_, i) => cfg.min + i,
   );
-  const specialNumbers = cfg.special
-    ? Array.from(
-        { length: cfg.special.max - cfg.special.min + 1 },
-        (_, i) => cfg.special!.min + i,
-      )
+  const spCfg = cfg.special;
+  const specialNumbers = spCfg
+    ? Array.from({ length: spCfg.max - spCfg.min + 1 }, (_, i) => spCfg.min + i)
     : [];
 
   return (
@@ -593,11 +590,7 @@ export function NumberGrid({
         </button>
       </div>
 
-      <div
-        className="number-grid__balls"
-        role="group"
-        aria-label={`Chọn số ${game}`}
-      >
+      <fieldset className="number-grid__balls" aria-label={`Chọn số ${game}`}>
         {primaryNumbers.map((n) => {
           const isSel = selection.nums.includes(n);
           const canSelect = canSelectBall(game, selection, n, false);
@@ -615,23 +608,21 @@ export function NumberGrid({
             </button>
           );
         })}
-      </div>
+      </fieldset>
 
-      {cfg.special && (
+      {spCfg && (
         <div className="number-grid__sec">
           <div className="number-grid__bar">
             <span
-              className={`number-grid__badge${specialCount >= cfg.special.limit ? ' is-full' : ''}`}
+              className={`number-grid__badge${specialCount >= spCfg.limit ? ' is-full' : ''}`}
               role="status"
               aria-live="polite"
             >
-              Số đặc biệt (ĐB): <b>{`${specialCount}/${cfg.special.limit}`}</b>{' '}
-              số
+              Số đặc biệt (ĐB): <b>{`${specialCount}/${spCfg.limit}`}</b> số
             </span>
           </div>
-          <div
+          <fieldset
             className="number-grid__balls is-special"
-            role="group"
             aria-label="Chọn số đặc biệt"
           >
             {specialNumbers.map((n) => {
@@ -652,7 +643,7 @@ export function NumberGrid({
                 </button>
               );
             })}
-          </div>
+          </fieldset>
         </div>
       )}
 

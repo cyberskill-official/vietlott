@@ -3,7 +3,7 @@
 // For everyone, guests too; nothing is saved. Prize rules: lib/prizes.ts (same as the crawler's settlement).
 // "Dò với mọi kỳ" (bộ số ruột): the same numbers on every draw ever stored (Bingo18: the newest 5.000), against 20
 // random picks on the same draws (historyCheck in lib/backtest.ts).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type FavoritePick,
   fetchHistoricalDraws,
@@ -37,7 +37,7 @@ type Draw = {
   draw_id: number;
   draw_date?: string;
   draw_at: string;
-  numbers: any[];
+  numbers: (number | string)[];
   prizes?: { tier: string; winners?: number; value?: number }[] | null;
 };
 
@@ -136,6 +136,9 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     );
   }
 
+  const textRef = useRef(text);
+  textRef.current = text;
+
   useEffect(() => {
     let live = true;
     setDateFilter('');
@@ -160,7 +163,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
         }
         const rows = data ?? [];
         setDraws(rows);
-        const smsDid = parseSmsDrawId(text);
+        const smsDid = parseSmsDrawId(textRef.current);
         setId(
           (smsDid != null && rows.some((x) => x.draw_id === smsDid)
             ? smsDid
@@ -170,7 +173,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     return () => {
       live = false;
     };
-  }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [game]);
 
   async function handleDateChange(val: string) {
     setDateFilter(val);
@@ -226,7 +229,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     const raw = drawIdInput.trim();
     if (!raw) return;
     const targetId = parseInt(raw, 10);
-    if (isNaN(targetId) || targetId <= 0) {
+    if (Number.isNaN(targetId) || targetId <= 0) {
       setErr('Mã kỳ quay không hợp lệ.');
       return;
     }
@@ -441,7 +444,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
           </p>
         )}
         {gameFavorites.length > 0 && (
-          <div className="fav-picks" role="group" aria-label="Số ruột đã lưu">
+          <fieldset className="fav-picks" aria-label="Số ruột đã lưu">
             <span className="meta">Số ruột đã lưu:</span>
             <div className="chips plain">
               {gameFavorites.map((f) => {
@@ -464,7 +467,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                 );
               })}
             </div>
-          </div>
+          </fieldset>
         )}
         {showGrid && isMatrixGame(game) && (
           <NumberGrid
@@ -583,7 +586,10 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               </div>
             ) : (
               res.picks.map((p, i) => (
-                <div key={i} className="check__row">
+                <div
+                  key={`${'ABCDEF'[i] ?? i + 1}-${pickText(p.pick)}`}
+                  className="check__row"
+                >
                   <span className="meta">Dãy {'ABCDEF'[i] ?? i + 1}</span>
                   <Balls pick={p.pick} mini hit={hitsOf(g, res.d.numbers)} />
                   {p.prize.amount !== 0 && (

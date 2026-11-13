@@ -24,7 +24,7 @@ export type BtDraw = {
   draw_id: number;
   draw_date: string;
   draw_at: number;
-  numbers: any[];
+  numbers: (number | string)[];
   jackpot?: number | null;
   prizes?: { tier: string; winners?: number; value?: number }[] | null;
 };
@@ -220,7 +220,7 @@ export function backtest(
   const jk = jackpotsAt(draws, splits, causal ? causal.marketAt : market);
   const byTime = new Map<string, BtDraw>();
   for (const [g, list] of Object.entries(draws))
-    for (const d of list!) byTime.set(`${g}|${d.draw_at}`, d);
+    for (const d of list ?? []) byTime.set(`${g}|${d.draw_at}`, d);
   const bingo = draws.bingo18 ?? [];
   const drawFor = (g: GameCode, at: number) => {
     const dg = dataGameOf(g);

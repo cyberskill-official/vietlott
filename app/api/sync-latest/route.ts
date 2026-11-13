@@ -266,7 +266,8 @@ function computeConsensus(
       bestCount = srcs.length;
     }
   }
-  const bestSrc = votes.get(bestKey)![0];
+  const bestSrc = votes.get(bestKey)?.[0];
+  if (!bestSrc) throw new Error('No observations available to pick result');
   const best = canonObs[bestSrc];
   const official = Object.keys(canonObs).find((s) => s.startsWith('official:'));
   if (official) {

@@ -138,7 +138,6 @@ async function auditDomAndIcons(page: Page, label: string) {
       const heading = dlg.querySelector('h1, h2');
       if (closeBtn && heading) {
         const cr = closeBtn.getBoundingClientRect();
-        const hr = heading.getBoundingClientRect();
         // Close button sits inside padded heading box only if padding-right reserves space; check actual text range via Range
         const range = document.createRange();
         range.selectNodeContents(heading);

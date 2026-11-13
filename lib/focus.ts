@@ -35,16 +35,19 @@ export function focusElement(el: FocusableElement | null | undefined): boolean {
 export function resolveFocusTarget(
   target: FocusTarget,
   doc: {
-    querySelector: (sel: string) => any;
-    getElementById: (id: string) => any;
+    querySelector: (sel: string) => unknown;
+    getElementById: (id: string) => unknown;
   },
 ): { element: FocusableElement | null; description: string } {
   const { slotId, source, action, revert } = target;
+  const q = (sel: string) => doc.querySelector(sel) as FocusableElement | null;
+  const byId = (id: string) =>
+    doc.getElementById(id) as FocusableElement | null;
 
   if (source === 'next') {
     if (action === 'buy' && !revert) {
       // Look for the replacement buy button in the next card:
-      const nextBtn = doc.querySelector('.next:not(.is-clear) .buy button');
+      const nextBtn = q('.next:not(.is-clear) .buy button');
       if (nextBtn) {
         return {
           element: nextBtn,
@@ -52,11 +55,11 @@ export function resolveFocusTarget(
         };
       }
       // Final planned ticket bought: next card unmounted! Focus day heading.
-      const heading = doc.getElementById('day-h');
+      const heading = byId('day-h');
       return { element: heading, description: 'day list heading (#day-h)' };
     } else {
       // Revert on error: focus next card's original buy button
-      const nextBtn = doc.querySelector('.next .buy button');
+      const nextBtn = q('.next .buy button');
       return {
         element: nextBtn,
         description: 'original buy button in next card',
@@ -65,13 +68,15 @@ export function resolveFocusTarget(
   }
 
   if (source === 'split') {
-    const splitSec = doc.querySelector('section.split');
+    const splitSec = doc.querySelector('section.split') as {
+      querySelector?: (sel: string) => unknown;
+    } | null;
     if (!splitSec)
       return { element: null, description: 'split section not found' };
     if ((action === 'buy' && !revert) || (action === 'undo' && revert)) {
-      const undoBtn =
-        splitSec.querySelector('.act button.ghost') ??
-        splitSec.querySelector('.status.ok');
+      const undoBtn = (splitSec.querySelector?.('.act button.ghost') ??
+        splitSec.querySelector?.('.status.ok') ??
+        null) as FocusableElement | null;
       return {
         element: undoBtn,
         description:
@@ -80,9 +85,9 @@ export function resolveFocusTarget(
             : 'original undo button in split card',
       };
     } else {
-      const buyBtn =
-        splitSec.querySelector('.act button:not(.ghost)') ??
-        splitSec.querySelector('.act button');
+      const buyBtn = (splitSec.querySelector?.('.act button:not(.ghost)') ??
+        splitSec.querySelector?.('.act button') ??
+        null) as FocusableElement | null;
       return {
         element: buyBtn,
         description:
@@ -95,8 +100,7 @@ export function resolveFocusTarget(
 
   if (source === 'day-bulk') {
     if ((action === 'buy' && !revert) || (action === 'undo' && revert)) {
-      const undoBtn =
-        doc.querySelector('.day__head button') ?? doc.getElementById('day-h');
+      const undoBtn = q('.day__head button') ?? byId('day-h');
       return {
         element: undoBtn,
         description:
@@ -105,8 +109,7 @@ export function resolveFocusTarget(
             : 'day heading after failed batch undo',
       };
     } else {
-      const buyBtn =
-        doc.querySelector('.day__bulk button') ?? doc.getElementById('day-h');
+      const buyBtn = q('.day__bulk button') ?? byId('day-h');
       return {
         element: buyBtn,
         description:
@@ -118,13 +121,14 @@ export function resolveFocusTarget(
   }
 
   if (source === 'row') {
-    const rowEl = doc.querySelector(`li[data-slot="${slotId}"]`);
+    const rowEl = doc.querySelector(`li[data-slot="${slotId}"]`) as
+      | (FocusableElement & { querySelector?: (sel: string) => unknown })
+      | null;
     if (rowEl) {
       if ((action === 'buy' && !revert) || (action === 'undo' && revert)) {
-        const undoBtn =
-          rowEl.querySelector('.dayrow__act button') ??
-          rowEl.querySelector('.dayrow__act .status') ??
-          rowEl;
+        const undoBtn = (rowEl.querySelector?.('.dayrow__act button') ??
+          rowEl.querySelector?.('.dayrow__act .status') ??
+          rowEl) as FocusableElement;
         return {
           element: undoBtn,
           description:
@@ -133,7 +137,8 @@ export function resolveFocusTarget(
               : 'original undo button in day row',
         };
       } else {
-        const buyBtn = rowEl.querySelector('.dayrow__act button') ?? rowEl;
+        const buyBtn = (rowEl.querySelector?.('.dayrow__act button') ??
+          rowEl) as FocusableElement;
         return {
           element: buyBtn,
           description:
@@ -143,7 +148,7 @@ export function resolveFocusTarget(
         };
       }
     } else {
-      const heading = doc.getElementById('day-h');
+      const heading = byId('day-h');
       return { element: heading, description: 'day list heading fallback' };
     }
   }
@@ -151,24 +156,21 @@ export function resolveFocusTarget(
   if (source === 'claim') {
     if (revert) {
       const claimBtn =
-        doc.querySelector('.claim__item button') ??
-        doc.getElementById('claim-h') ??
-        doc.getElementById('day-h');
+        q('.claim__item button') ?? byId('claim-h') ?? byId('day-h');
       return { element: claimBtn, description: 'original claim button' };
     }
-    const nextBtn = doc.querySelector('.claim__item button');
+    const nextBtn = q('.claim__item button');
     if (nextBtn) {
       return { element: nextBtn, description: 'next claim button' };
     }
-    const claimHeading =
-      doc.getElementById('claim-h') ?? doc.querySelector('#claim-h');
+    const claimHeading = byId('claim-h') ?? q('#claim-h');
     if (claimHeading) {
       return {
         element: claimHeading,
         description: 'claim section heading (#claim-h)',
       };
     }
-    const heading = doc.getElementById('day-h') ?? doc.querySelector('#day-h');
+    const heading = byId('day-h') ?? q('#day-h');
     return { element: heading, description: 'day list heading (#day-h)' };
   }
 

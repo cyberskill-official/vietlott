@@ -79,8 +79,8 @@ export {
 };
 
 export const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
 );
 
 export type Settings = PlanSettings & {
@@ -143,7 +143,7 @@ export type FeedItem = {
   prize_label: string | null;
   amount: number | null;
   at: string;
-  numbers: any[] | null;
+  numbers: (number | string)[] | null;
   cheers: number;
   mine: boolean;
 };
@@ -280,9 +280,9 @@ export async function loadCtx(): Promise<Ctx> {
   ]);
   const settingsPromise = me
     ? (async () => {
-        let row: any = await q(
+        let row: Record<string, unknown> | null = (await q(
           supabase.from('vietlott_settings').select('*').maybeSingle(),
-        );
+        )) as Record<string, unknown> | null;
         if (!row) {
           // two pages (or React strict mode) can race here: DO NOTHING on conflict, then read whichever row won
           await q(
@@ -296,9 +296,9 @@ export async function loadCtx(): Promise<Ctx> {
               { onConflict: 'owner', ignoreDuplicates: true },
             ),
           );
-          row = await q(
+          row = (await q(
             supabase.from('vietlott_settings').select('*').single(),
-          );
+          )) as Record<string, unknown> | null;
         }
         return row;
       })()
@@ -340,12 +340,33 @@ export async function loadCtx(): Promise<Ctx> {
     [tickets, settlements, history, profile, favorites],
     srow,
   ] = await Promise.all([pub, mine, settingsPromise]);
+  type JackpotRunRow = {
+    ran_at: string;
+    jackpots: Jackpots;
+    signal?: JackpotRun['signal'];
+    market?: Market | null;
+    bingo?: { date: string; first_id: number } | null;
+  };
+  type SyncRunRow = { ran_at?: string | null };
+  type SignalRow = { signal?: Ctx['signal'] };
+  type RawSettingsRow = {
+    salt: string;
+    budget: number;
+    buy_time: string;
+    avoid_popular: boolean;
+    start_date: string | null;
+    email: string | null;
+    reminder_min: number;
+    pause_until?: string | null;
+    fee_pct?: number | null;
+    plan?: PlanSettings['plan'];
+  };
   setBingoRefs(
-    (jruns as any[]).flatMap((r) =>
+    (jruns as JackpotRunRow[]).flatMap((r) =>
       r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [],
     ),
   );
-  const s = srow as Record<string, any> | null;
+  const s = srow as RawSettingsRow | null;
   let hist = history as SettingsHistory;
   const lastFeePct = hist[hist.length - 1]?.settings.feePct;
   const fee = s?.fee_pct ?? lastFeePct;
@@ -359,7 +380,7 @@ export async function loadCtx(): Promise<Ctx> {
         email: s.email,
         reminderMin: s.reminder_min,
         pauseUntil: s.pause_until ?? null,
-        plan: s.plan,
+        plan: s.plan ?? DEFAULT_SETTINGS.plan,
         ...(fee != null ? { feePct: fee } : {}),
       }
     : DEFAULT_SETTINGS;
@@ -397,13 +418,23 @@ export async function loadCtx(): Promise<Ctx> {
         ),
       ];
       const byGameDates = new Map<DataGame, Set<string>>();
+      type FetchedDrawRow = {
+        game: DataGame;
+        draw_id: number;
+        draw_date: string;
+        draw_time?: string | null;
+        numbers: (number | string)[];
+        status: string;
+        prizes?: { tier: string; winners?: number; value?: number }[] | null;
+      };
       for (const t of pendingTickets) {
         if (t.game === 'bingo18' || !t.draw_date) continue;
         const dg = dataGameOf(t.game) as DataGame;
-        if (!byGameDates.has(dg)) byGameDates.set(dg, new Set());
-        byGameDates.get(dg)!.add(t.draw_date);
+        const dateSet = byGameDates.get(dg) ?? new Set<string>();
+        dateSet.add(t.draw_date);
+        byGameDates.set(dg, dateSet);
       }
-      const queries: Promise<any[]>[] = [];
+      const queries: Promise<FetchedDrawRow[]>[] = [];
       if (bingoIds.length > 0) {
         queries.push(
           q(
@@ -483,12 +514,12 @@ export async function loadCtx(): Promise<Ctx> {
         ([, v]) => v,
       ),
     ),
-    lastSync: (runs as any[])[0]?.ran_at ?? null,
-    signal: (sig as any[])[0]?.signal ?? { max3d: null, max3dpro: null },
-    jackpotRuns: (jruns as any[])
+    lastSync: (runs as SyncRunRow[])[0]?.ran_at ?? null,
+    signal: (sig as SignalRow[])[0]?.signal ?? { max3d: null, max3dpro: null },
+    jackpotRuns: (jruns as JackpotRunRow[])
       .map((r) => ({
         at: Date.parse(r.ran_at),
-        jackpots: r.jackpots as Jackpots,
+        jackpots: r.jackpots,
         signal: r.signal ?? null,
         market: r.market ?? null,
       }))
@@ -515,8 +546,10 @@ export function paidPrize(
   game: GameCode,
   pick: Pick,
   draw: {
-    numbers: any[];
-    prizes?: { tier: string; winners?: number; value?: number }[] | null;
+    numbers: (number | string)[];
+    prizes?:
+      | { tier: string; winners?: number | null; value?: number | null }[]
+      | null;
   },
   stake = GAMES[game].stake,
 ): Prize {
@@ -542,7 +575,7 @@ export function paidPrize(
 export function computeInstantSettlement(
   t: Pick_<Ticket, 'id' | 'game' | 'pick' | 'stake' | 'draw_date'>,
   draw: {
-    numbers: any[];
+    numbers: (number | string)[];
     status: string;
     prizes?: { tier: string; winners?: number; value?: number }[] | null;
   },
@@ -571,7 +604,9 @@ export function computeInstantSettlement(
   };
 }
 
-const planPart = (s: PlanSettings): PlanSettings => {
+const planPart = (
+  s: PlanSettings & { buy_time?: string; fee_pct?: number },
+): PlanSettings => {
   const mode = s.mode ?? s.plan?._mode;
   const smartFilter = s.smartFilter ?? s.plan?._smartFilter;
   const plan: PlanSettings['plan'] = {
@@ -580,17 +615,15 @@ const planPart = (s: PlanSettings): PlanSettings => {
     ...(smartFilter != null ? { _smartFilter: !!smartFilter } : {}),
   };
   if (mode !== 'free') delete plan._mode;
+  const rawBuyTime = s.buyTime ?? s.buy_time;
+  const feePct = s.feePct ?? s.fee_pct;
   return {
     budget: s.budget,
-    buyTime: s.buyTime ?? (s as any).buy_time,
+    buyTime: rawBuyTime ?? DEFAULT_SETTINGS.buyTime,
     plan,
     ...(mode === 'free' ? { mode: 'free' as const } : {}),
     ...(smartFilter != null ? { smartFilter: !!smartFilter } : {}),
-    ...(s.feePct != null
-      ? { feePct: s.feePct }
-      : (s as any).fee_pct != null
-        ? { feePct: (s as any).fee_pct }
-        : {}),
+    ...(feePct != null ? { feePct } : {}),
   };
 };
 /** Month -> plan settings in force, from the saved history (past months never re-plan). */
@@ -845,7 +878,8 @@ export function summarizeSplitSettlements(
   let firstWin: SplitSettlementSummary['firstWin'] = null;
 
   for (const r of boughtRows) {
-    const t = r.ticket!;
+    const t = r.ticket;
+    if (!t) continue;
     const s = settlements[t.id];
     const res = resultOf(
       s?.status ?? (r.slot.drawAt > now ? 'open' : 'unverified'),
@@ -1467,7 +1501,7 @@ export function filterTickets(
 // ---- formatting
 export const fmtVN = (ms: number, sec = false) => {
   const p = vnParts(ms);
-  return `${pad(p.d)}/${pad(p.m)}/${p.y} ${pad(p.h)}:${pad(p.mi)}${sec ? ':' + pad(p.s) : ''}`;
+  return `${pad(p.d)}/${pad(p.m)}/${p.y} ${pad(p.h)}:${pad(p.mi)}${sec ? `:${pad(p.s)}` : ''}`;
 };
 export const fmtTime = (ms: number) => fmtVN(ms).slice(11);
 export const fmtMoney = (v: number | null) =>
@@ -1477,11 +1511,11 @@ export const fmtMoney = (v: number | null) =>
       Math.round(Math.abs(v)).toLocaleString('vi-VN') +
       '\u00a0đ'; // no-break space: "đ" never wraps alone
 export const fmtId = (g: GameCode, id: number | null | undefined) =>
-  id == null ? '?' : '#' + (g === 'bingo18' ? id : String(id).padStart(5, '0'));
+  id == null ? '?' : `#${g === 'bingo18' ? id : String(id).padStart(5, '0')}`;
 export const fmtTy = (v: number) =>
-  (v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' tỷ';
+  `${(v / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tỷ`;
 export const fmtPct = (r: number) =>
-  (r * 100).toFixed(1).replace('.', ',') + '%';
+  `${(r * 100).toFixed(1).replace('.', ',')}%`;
 /** "Jackpot 45 tỷ" / "Jackpot 1: 45 tỷ, Jackpot 2: 3,2 tỷ", or null when no jackpot of the game is known. */
 export function jackpotText(g: GameCode, jk: Jackpots | null | undefined) {
   if (g === 'power655' && jk?.power655) {
@@ -1548,9 +1582,13 @@ export function spoken(game: GameCode, pick: Pick): string {
 
 /** A draw's result read aloud: the game, the draw, then the numbers as on the results page (Max 3D prize by prize, digit
  *  by digit; Bingo18 with its sum). */
-export function spokenResult(g: DataGame, id: number, r: any[]): string {
+export function spokenResult(
+  g: DataGame,
+  id: number,
+  r: readonly (number | string)[],
+): string {
   const name = GAMES[g].name.replace('/', ' trên '),
-    d = (x: string) => [...x].join(' ');
+    d = (x: number | string) => [...String(x)].join(' ');
   const body =
     g === 'power655'
       ? `${r.slice(0, 6).join(', ')}, số đặc biệt ${r[6]}`
@@ -1559,7 +1597,7 @@ export function spokenResult(g: DataGame, id: number, r: any[]): string {
         : g === 'lotto535'
           ? `${r.slice(0, 5).join(', ')}, số đặc biệt ${r[5]}`
           : g === 'bingo18'
-            ? `${r.join(', ')}, tổng ${r[0] + r[1] + r[2]}`
+            ? `${r.join(', ')}, tổng ${Number(r[0]) + Number(r[1]) + Number(r[2])}`
             : [
                 ['đặc biệt', 0, 2],
                 ['nhất', 2, 6],
@@ -1647,20 +1685,24 @@ export function readPlanLink(token: string | null): PlanSettings | null {
       ...(free && sf ? { _smartFilter: true } : {}),
     };
     let gameCount = 0;
-    for (const [g, v] of Object.entries(rawP)) {
+    for (const [g, val] of Object.entries(rawP)) {
       if (g === '_mode' || g === '_smartFilter') continue;
+      const v =
+        val && typeof val === 'object'
+          ? (val as Record<string, unknown>)
+          : null;
       if (
         !GAME_ORDER.includes(g as GameCode) ||
-        typeof (v as any)?.on !== 'boolean' ||
-        !((v as any).target == null || Number.isInteger((v as any).target))
+        typeof v?.on !== 'boolean' ||
+        !(v.target == null || Number.isInteger(v.target))
       )
         return null;
       gameCount++;
       plan[g as GameCode] = {
-        on: (v as any).on,
-        target: (v as any).target ?? null,
-        ...(Number.isInteger((v as any).splitTickets)
-          ? { splitTickets: (v as any).splitTickets }
+        on: v.on,
+        target: (v.target as number | null | undefined) ?? null,
+        ...(Number.isInteger(v.splitTickets)
+          ? { splitTickets: v.splitTickets as number }
           : {}),
       };
     }
@@ -1714,12 +1756,9 @@ export function myStats(
   const mine = rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const first = mine.map((r) => r.t.draw_date).sort()[0];
   let streak = 0;
-  if (first)
-    for (
-      let { y, m } = vnParts(now);
-      `${y}-${pad(m)}` >= first.slice(0, 7);
-      m === 1 ? (y--, (m = 12)) : m--
-    ) {
+  if (first) {
+    let { y, m } = vnParts(now);
+    while (`${y}-${pad(m)}` >= first.slice(0, 7)) {
       const key = `${y}-${pad(m)}`,
         spent = mine
           .filter((r) => r.t.draw_date.startsWith(key))
@@ -1727,7 +1766,14 @@ export function myStats(
         ms = settingsFor(ctx.history, y, m, ctx.settings);
       if (!isFreeMode(ms) && spent > ms.budget) break;
       streak++;
+      if (m === 1) {
+        y--;
+        m = 12;
+      } else {
+        m--;
+      }
     }
+  }
   const best = mine.reduce<(typeof mine)[number] | null>(
     (b, r) => (r.got > (b?.got ?? 0) ? r : b),
     null,
@@ -2092,7 +2138,7 @@ export function parseGridSelection(
   game: MatrixGame,
   text: string,
 ): GridSelection {
-  if (!text || !text.trim()) return { nums: [], special: null };
+  if (!text?.trim()) return { nums: [], special: null };
   const cfg = GRID_CONFIGS[game];
 
   if (game === 'bingo18') {
@@ -2382,7 +2428,7 @@ export type DrawQueryResult = {
   draw_id: number;
   draw_at: string;
   draw_date?: string;
-  numbers: any[];
+  numbers: (number | string)[];
   prizes?: { tier: string; winners?: number; value?: number }[] | null;
   status?: string;
 } | null;
@@ -2398,7 +2444,7 @@ export function resolveDrawResult(
         draw_id: number;
         draw_at: string;
         draw_date?: string;
-        numbers: any[];
+        numbers: (number | string)[];
         prizes?: { tier: string; winners?: number; value?: number }[] | null;
       };
     }
@@ -2489,7 +2535,7 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
       .map((m, i) =>
         cleaned
           .slice(
-            m.index! + m[0].length,
+            (m.index ?? 0) + m[0].length,
             sMatches[i + 1]?.index ?? cleaned.length,
           )
           .trim(),
@@ -2514,7 +2560,7 @@ export function parsePicks(g: GameCode, text: string): Pick[] | null {
     matches.length >= 1
       ? matches.map((m, i) =>
           cleaned.slice(
-            m.index! + m[0].length,
+            (m.index ?? 0) + m[0].length,
             matches[i + 1]?.index ?? cleaned.length,
           ),
         )
@@ -2574,8 +2620,15 @@ export function missingDraws(
 /** All historical draws of a game in descending draw_id order, fetched via bounded parallel pagination. Bingo18 is capped at 5,000 draws. */
 export async function fetchHistoricalDraws(
   g: DataGame,
-  client: any = supabase,
+  client: { from: typeof supabase.from } = supabase,
 ): Promise<BtDraw[]> {
+  type RawDrawRow = {
+    draw_id: number;
+    draw_date: string;
+    draw_at: number | string;
+    numbers: (number | string)[];
+    prizes?: BtDraw['prizes'];
+  };
   const { data, count, error } = await client
     .from('vietlott_draws')
     .select('draw_id,draw_date,draw_at,numbers,prizes', { count: 'exact' })
@@ -2585,7 +2638,7 @@ export async function fetchHistoricalDraws(
     .range(0, 999);
   if (error) throw new Error(error.message);
 
-  const all: BtDraw[] = (data ?? []).map((d: any) => ({
+  const all: BtDraw[] = ((data ?? []) as RawDrawRow[]).map((d) => ({
     ...d,
     draw_at: typeof d.draw_at === 'number' ? d.draw_at : Date.parse(d.draw_at),
   }));
@@ -2614,7 +2667,7 @@ export async function fetchHistoricalDraws(
     if (res.error) throw new Error(res.error.message);
     if (res.data) {
       all.push(
-        ...res.data.map((d: any) => ({
+        ...(res.data as RawDrawRow[]).map((d) => ({
           ...d,
           draw_at:
             typeof d.draw_at === 'number' ? d.draw_at : Date.parse(d.draw_at),
@@ -2693,8 +2746,7 @@ export function icsFeed(c: CalendarRow, now: number, days = 14): string {
     avoidPopular: c.avoid_popular,
     plan: c.plan,
   };
-  const stamp =
-    new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const stamp = `${new Date(now).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`;
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',

@@ -155,3 +155,80 @@ test('extractTicketFromOcrText repairs common OCR digit confusables in ball toke
   assert.deepEqual(out.drawDate, { date: '2026-11-14' });
   assert.equal(out.inputText, '05 14 22 31 44 52 ; 06 11 19 28 38 49');
 });
+
+test('deskew + shadow-resilient binarization reads tilted physical paper tickets', () => {
+  const base = renderSyntheticTextRgba(
+    [
+      'POWER 6/55',
+      'KY #01342 15/11/2026',
+      'A: 04 15 23 34 45 54',
+      'B: 07 12 29 38 41 51',
+    ],
+    { scale: 2 },
+  );
+  // Rotate +6 deg around center and apply a strong diagonal hand-shadow gradient (242 -> 98)
+  const w = base.width;
+  const h = base.height + 80;
+  const skewed = new Uint8ClampedArray(w * h * 4);
+  const rad = (-6 * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const cx = w / 2;
+  const cy = h / 2;
+  const srcCy = base.height / 2;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const rx = x - cx;
+      const ry = y - cy;
+      const sx = Math.round(rx * cos - ry * sin + cx);
+      const sy = Math.round(rx * sin + ry * cos + srcCy);
+      const isInk =
+        sx >= 0 &&
+        sx < base.width &&
+        sy >= 0 &&
+        sy < base.height &&
+        base.rgba[(sy * base.width + sx) * 4] < 120;
+      const paperL = Math.round(242 - ((x + y) / (w + h)) * 144);
+      const lum = isInk ? Math.max(12, paperL - 62) : paperL;
+      const p = (y * w + x) * 4;
+      skewed[p] = lum;
+      skewed[p + 1] = lum;
+      skewed[p + 2] = lum;
+      skewed[p + 3] = 255;
+    }
+  }
+
+  const bin = binarizeGrayscale(rgbaToGrayscale(skewed, w, h));
+  const rec = recognizeBinaryImage(bin);
+  const parsed = extractTicketFromOcrText(rec.text);
+  assert.equal(parsed.game, 'power655');
+  assert.equal(parsed.drawId, 1342);
+  assert.deepEqual(parsed.drawDate, { date: '2026-11-15' });
+  assert.equal(parsed.inputText, '04 15 23 34 45 54 ; 07 12 29 38 41 51');
+});
+
+test('bridgeThermalDots recovers dot-matrix perforated thermal printer digits', () => {
+  const base = renderSyntheticTextRgba(
+    ['MEGA 6/45', 'A: 03 11 19 26 35 42', 'B: 06 14 21 28 33 45'],
+    { scale: 2 },
+  );
+  // Punch periodic 1px horizontal/vertical perforations in ink strokes like low-DPI thermal heads
+  const dotMatrix = new Uint8ClampedArray(base.rgba);
+  for (let y = 0; y < base.height; y++) {
+    for (let x = 0; x < base.width; x++) {
+      const p = (y * base.width + x) * 4;
+      if (dotMatrix[p] < 120 && y % 3 === 1 && x % 2 === 1) {
+        dotMatrix[p] = 235;
+        dotMatrix[p + 1] = 235;
+        dotMatrix[p + 2] = 235;
+      }
+    }
+  }
+  const bin = binarizeGrayscale(
+    rgbaToGrayscale(dotMatrix, base.width, base.height),
+  );
+  const rec = recognizeBinaryImage(bin);
+  const parsed = extractTicketFromOcrText(rec.text);
+  assert.equal(parsed.game, 'mega645');
+  assert.equal(parsed.inputText, '03 11 19 26 35 42 ; 06 14 21 28 33 45');
+});

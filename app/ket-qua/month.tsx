@@ -98,11 +98,7 @@ export function MonthReport({
           <h3>Toàn bộ lịch sử</h3>
         )}
         {total && (
-          <div
-            className="seg month__scope"
-            role="group"
-            aria-label="Phạm vi tổng kết"
-          >
+          <fieldset className="seg month__scope" aria-label="Phạm vi tổng kết">
             <button
               type="button"
               aria-pressed={scope === 'month'}
@@ -117,7 +113,7 @@ export function MonthReport({
             >
               Tất cả
             </button>
-          </div>
+          </fieldset>
         )}
       </div>
       {scope === 'month' ? (

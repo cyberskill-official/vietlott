@@ -12,7 +12,7 @@ import {
 } from './picks.ts';
 import { afterTax } from './prizes.ts';
 
-export type Draw = { id: number; res: any[] }; // res in vietlott_draws.numbers format; conflicts already excluded
+export type Draw = { id: number; res: (number | string)[] }; // res in vietlott_draws.numbers format; conflicts already excluded
 export type Row = {
   key: string;
   name: string;
@@ -492,7 +492,8 @@ export function evalMax3dFamily(rowsByGame: {
   const ps = zStats(pooled.sum, pooled.n, 0.1, poolVarPer);
   for (const game of ['max3d', 'max3dpro']) {
     const r = res[game];
-    const row = r.table.find((x) => x.key === 'units_hot')!;
+    const row = r.table.find((x) => x.key === 'units_hot');
+    if (!row) continue;
     const own = row.z;
     row.pooledZ = ps.z;
     row.pass =
@@ -585,7 +586,9 @@ export function evalBingo(rows: Draw[]): Result {
     };
   const rnd = mulberry32(7);
   const tieRnd = mulberry32(20261110);
-  const sums = rows.map((d) => d.res[0] + d.res[1] + d.res[2]);
+  const sums = rows.map(
+    (d) => Number(d.res[0]) + Number(d.res[1]) + Number(d.res[2]),
+  );
   const win200 = new Float64Array(19);
   const num200 = new Float64Array(7);
   for (let t = 0; t < T; t++) {
@@ -671,7 +674,7 @@ export function evalBingo(rows: Draw[]): Result {
           hnJit = jn;
         }
       }
-      const c = rows[t].res.filter((x: number) => x === hn).length;
+      const c = rows[t].res.filter((x) => Number(x) === hn).length;
       const o = out.one_hot;
       o.sum += c ? 1 : 0;
       o.n++;
@@ -680,10 +683,10 @@ export function evalBingo(rows: Draw[]): Result {
       o.ret += ONE_PAY[c];
     }
     win200[s]++;
-    for (const x of rows[t].res) num200[x]++;
+    for (const x of rows[t].res) num200[Number(x)]++;
     if (t >= 200) {
       win200[sums[t - 200]]--;
-      for (const x of rows[t - 200].res) num200[x]--;
+      for (const x of rows[t - 200].res) num200[Number(x)]--;
     }
   }
   const table: Row[] = S.map((s) => {
@@ -745,7 +748,7 @@ export function signalOf(_fam: { max3d: Result; max3dpro: Result }) {
 // ---- Market: what the planner and split-draw picks read (rules, not predictions). Fitted on vietlott_draws.prizes.
 export type PrizeDraw = {
   id: number;
-  res: any[];
+  res: (number | string)[];
   date?: string;
   time?: string;
   prizes: { tier: string; winners: number; value: number }[] | null;
@@ -816,7 +819,9 @@ function fitDowFactor(
     const pred = fit[0] * o.j ** fit[1];
     if (!(pred > 0)) continue;
     const dow = new Date(ms).getUTCDay();
-    (byDow[dow] ??= []).push(o.s / pred);
+    const dowList = byDow[dow] ?? [];
+    dowList.push(o.s / pred);
+    byDow[dow] = dowList;
   }
   const active = Object.entries(byDow).filter(([, v]) => v.length >= 10);
   if (active.length < 2) return null;
@@ -877,7 +882,7 @@ export function evalMarket(d: {
   let cross: string | null = null;
   let carryPool = 0;
   const nextDay = (day: string) =>
-    new Date(Date.parse(day + 'T00:00:00Z') + 86400_000)
+    new Date(Date.parse(`${day}T00:00:00Z`) + 86400_000)
       .toISOString()
       .slice(0, 10);
   for (const x of d.lotto535) {
@@ -885,14 +890,19 @@ export function evalMarket(d: {
       k = tierOf(x, 'KK'),
       j = tierOf(x, 'J.pot');
     const S = g5?.winners ? g5.winners / P_G5 : 0;
-    if (S && k) (kk[x.res[5]] ??= []).push(k.winners / (S * P_KK));
+    if (S && k) {
+      const sp = Number(x.res[5]);
+      const list = kk[sp] ?? [];
+      list.push(k.winners / (S * P_KK));
+      kk[sp] = list;
+    }
     const splitDay: boolean =
       cross != null && x.date === nextDay(cross) && !!x.time?.startsWith('21');
     if (S && !splitDay && j && j.winners === 0 && j.value > 0)
       lottoObs.push({ j: j.value, s: S, date: x.date });
     if (S && splitDay) {
       rets.push(
-        x.prizes!.reduce(
+        (x.prizes ?? []).reduce(
           (a, t) =>
             a + (t.winners || 0) * afterTax(t.value || 0, false, x.date),
           0,
@@ -1134,7 +1144,8 @@ function fitCrowdSubset(obs: CrowdObs[]): {
   for (const o of obs) {
     gameW[o.game] = (gameW[o.game] ?? 0) + o.w;
     gameMeanY[o.game] = (gameMeanY[o.game] ?? 0) + o.w * o.y;
-    const gx = (gameMeanX[o.game] ??= new Array<number>(K).fill(0));
+    const gx = gameMeanX[o.game] ?? new Array<number>(K).fill(0);
+    gameMeanX[o.game] = gx;
     for (let j = 0; j < K; j++) gx[j] += o.w * o.x[j];
   }
   for (const g of Object.keys(gameW)) {

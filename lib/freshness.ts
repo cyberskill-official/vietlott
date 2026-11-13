@@ -20,6 +20,6 @@ export function isJackpotStale(
   if (!telemetry) return false;
   if (!telemetry.fetched_at) return true;
   const t = Date.parse(telemetry.fetched_at);
-  if (isNaN(t)) return true;
+  if (Number.isNaN(t)) return true;
   return (now - t) / 3600_000 > thresholdHours;
 }

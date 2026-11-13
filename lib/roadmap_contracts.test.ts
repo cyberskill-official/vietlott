@@ -22,7 +22,13 @@ test('Theme color meta & dynamic sync match light/dark surface tokens', () => {
 
 test('OpenGraph image and route metadata layouts exist', () => {
   assert.equal(existsSync(join(ROOT, 'app/opengraph-image.tsx')), true);
-  for (const route of ['ket-qua', 'so-ve', 'phuong-phap', 'thiet-lap']) {
+  for (const route of [
+    'ket-qua',
+    'so-ve',
+    'phuong-phap',
+    'thiet-lap',
+    'nhom',
+  ]) {
     const file = join(ROOT, 'app', route, 'layout.tsx');
     assert.equal(
       existsSync(file),

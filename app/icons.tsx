@@ -44,6 +44,7 @@ export const PATHS = {
   camera:
     'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
+  refresh: 'M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6',
 } as const;
 
 /** Google's four-colour "G", only on the "Đăng nhập bằng Google" / "Liên kết Google" buttons. */

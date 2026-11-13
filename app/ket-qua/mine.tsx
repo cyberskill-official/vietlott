@@ -5,6 +5,7 @@ import {
   type Ctx,
   canDeleteTicket,
   canEditTicketCore,
+  copyText,
   type DataGame,
   filterTickets,
   fmtId,
@@ -20,6 +21,7 @@ import {
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 import {
+  buildGroupShareUrl,
   clampGroupMembers,
   formatGroupNote,
   parseGroupNote,
@@ -75,7 +77,9 @@ export const MyTickets = memo(function MyTickets({
   const [gameFilter, setGameFilter] = useState<'all' | GameCode>('all');
   const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [drawn, setDrawn] = useState<Record<string, any[]>>({});
+  const [drawn, setDrawn] = useState<
+    Record<string, (number | string)[] | null>
+  >({});
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
   const [sheetTarget, setSheetTarget] = useState<TicketSheetTarget | null>(
@@ -87,6 +91,7 @@ export const MyTickets = memo(function MyTickets({
   const [groupEditId, setGroupEditId] = useState<string | null>(null);
   const [groupEditMembers, setGroupEditMembers] = useState(4);
   const [groupEditName, setGroupEditName] = useState('');
+  const [copiedLinkId, setCopiedLinkId] = useState('');
 
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
@@ -116,38 +121,47 @@ export const MyTickets = memo(function MyTickets({
     .join(';');
 
   useEffect(() => {
-    if (!uniqueNeeded.length) return;
+    if (!neededKey) return;
     let live = true;
+    const items = neededKey.split(';').map((k) => {
+      const [g, idStr] = k.split('_');
+      return { g: g as DataGame, id: Number(idStr) };
+    });
 
     const byGame = new Map<DataGame, number[]>();
-    for (const { g, id } of uniqueNeeded) {
+    for (const { g, id } of items) {
       const list = byGame.get(g) ?? [];
       if (!list.includes(id)) list.push(id);
       byGame.set(g, list);
     }
 
-    const queries: Promise<{
-      data: { game: DataGame; draw_id: number; numbers: any[] }[] | null;
-    }>[] = [];
+    type DrawNumRow = {
+      game: DataGame;
+      draw_id: number;
+      numbers: (number | string)[];
+    };
+    const queries: Promise<{ data: DrawNumRow[] | null }>[] = [];
     for (const [g, ids] of byGame) {
       for (let i = 0; i < ids.length; i += PAGE_SIZE) {
         const chunk = ids.slice(i, i + PAGE_SIZE);
         queries.push(
-          supabase
-            .from('vietlott_draws')
-            .select('game,draw_id,numbers')
-            .eq('game', g)
-            .in('draw_id', chunk)
-            .neq('status', 'conflict') as any,
+          Promise.resolve(
+            supabase
+              .from('vietlott_draws')
+              .select('game,draw_id,numbers')
+              .eq('game', g)
+              .in('draw_id', chunk)
+              .neq('status', 'conflict'),
+          ) as Promise<{ data: DrawNumRow[] | null }>,
         );
       }
     }
 
     Promise.all(queries).then((results) => {
       if (!live) return;
-      const fetched: Record<string, any[]> = {};
-      for (const item of uniqueNeeded) {
-        fetched[`${item.g}_${item.id}`] = null as any;
+      const fetched: Record<string, (number | string)[] | null> = {};
+      for (const item of items) {
+        fetched[`${item.g}_${item.id}`] = null;
       }
       for (const res of results) {
         for (const row of res.data ?? []) {
@@ -241,7 +255,7 @@ export const MyTickets = memo(function MyTickets({
       />
 
       <div className="mine-filters">
-        <div className="chips" role="group" aria-label="Trạng thái">
+        <fieldset className="chips" aria-label="Trạng thái">
           {STATUS_FILTERS.map((s) => (
             <button
               key={s.id}
@@ -257,7 +271,7 @@ export const MyTickets = memo(function MyTickets({
               {s.label}
             </button>
           ))}
-        </div>
+        </fieldset>
         <select
           className="input sm mine__game-select"
           aria-label="Lọc theo trò chơi"
@@ -337,7 +351,11 @@ export const MyTickets = memo(function MyTickets({
               </div>
               <div className="tk__body">
                 <span className="tk__pick">
-                  <Balls pick={r.t.pick} mini hit={out && hitsOf(g, out)} />
+                  <Balls
+                    pick={r.t.pick}
+                    mini
+                    hit={out ? hitsOf(g, out) : undefined}
+                  />
                   {r.t.method === 'Tự chọn' ? (
                     <span className="meta">(tự chọn)</span>
                   ) : null}
@@ -367,31 +385,73 @@ export const MyTickets = memo(function MyTickets({
                     </span>
                   )}
                   {group && (
-                    <button
-                      className="linkish tk__group-share"
-                      type="button"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
-                        const msg = await shareGroupTicketCard({
-                          id: r.t.id,
-                          game: r.t.game,
-                          drawId: r.t.draw_id,
-                          at: r.at,
-                          picks: [r.t.pick],
-                          totalCost,
-                          statusText: b.text,
-                          got: effGot,
-                          won,
-                          group,
-                          cleanNote,
-                        });
-                        if (msg) setShareMsg((m) => ({ ...m, [r.t.id]: msg }));
-                      }}
-                    >
-                      <Icon name="users" />
-                      Chia sẻ phiếu nhóm
-                    </button>
+                    <>
+                      <button
+                        className="linkish tk__group-share"
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
+                          const msg = await shareGroupTicketCard({
+                            id: r.t.id,
+                            game: r.t.game,
+                            drawId: r.t.draw_id,
+                            at: r.at,
+                            picks: [r.t.pick],
+                            totalCost,
+                            statusText: b.text,
+                            got: effGot,
+                            won,
+                            group,
+                            cleanNote,
+                          });
+                          if (msg)
+                            setShareMsg((m) => ({ ...m, [r.t.id]: msg }));
+                        }}
+                      >
+                        <Icon name="users" />
+                        Chia sẻ phiếu nhóm
+                      </button>
+                      <button
+                        className="linkish tk__group-link"
+                        type="button"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (typeof window === 'undefined') return;
+                          const url = buildGroupShareUrl(
+                            window.location.origin,
+                            {
+                              game: r.t.game,
+                              drawDate: r.t.draw_date,
+                              drawTime: fmtVN(r.at).slice(0, 5),
+                              drawId: r.t.draw_id,
+                              picks: [r.t.pick],
+                              stake: r.t.stake,
+                              fee: r.t.fee ?? 0,
+                              members: group.members,
+                              name: group.name,
+                            },
+                          );
+                          const ok = await copyText(url);
+                          if (ok) {
+                            setCopiedLinkId(r.t.id);
+                            setShareMsg((m) => ({
+                              ...m,
+                              [r.t.id]:
+                                'Đã chép link dò chung chỉ-đọc để gửi vào nhóm chat.',
+                            }));
+                            setTimeout(() => setCopiedLinkId(''), 2000);
+                          }
+                        }}
+                      >
+                        <Icon
+                          name={copiedLinkId === r.t.id ? 'check' : 'copy'}
+                        />
+                        {copiedLinkId === r.t.id
+                          ? 'Đã chép link nhóm'
+                          : 'Link dò chung'}
+                      </button>
+                    </>
                   )}
                   {won && (
                     <>
@@ -626,7 +686,7 @@ function Drawn({
   won,
 }: {
   g: DataGame;
-  r: any[];
+  r: (number | string)[];
   pick: Pick;
   won: boolean;
 }) {
@@ -681,10 +741,13 @@ function Received({
   const [v, setV] = useState(actual == null ? '' : String(actual));
   const [err, setErr] = useState('');
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const wasEditingRef = useRef(false);
 
   useEffect(() => {
-    if (wasEditingRef.current && !edit) {
+    if (edit) {
+      focusElement(inputRef.current);
+    } else if (wasEditingRef.current) {
       focusElement(triggerRef.current);
     }
     wasEditingRef.current = edit;
@@ -710,9 +773,9 @@ function Received({
     return (
       <span className="received">
         <input
+          ref={inputRef}
           className="input num w-s"
           inputMode="numeric"
-          autoFocus
           aria-label="Số tiền thực nhận (đ)"
           value={v}
           placeholder={unknown ? 'số tiền' : String(got)}

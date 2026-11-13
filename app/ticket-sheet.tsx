@@ -6,7 +6,6 @@ import {
   buy,
   buyMany,
   type Ctx,
-  copyText,
   detectSmsSlotMismatch,
   fmtId,
   fmtMoney,
@@ -172,8 +171,15 @@ export function TicketSheet({
   const [favSaving, setFavSaving] = useState(false);
   const [favSavedMsg, setFavSavedMsg] = useState('');
   const [favLabel, setFavLabel] = useState('');
+  const initSnapRef = useRef({ ctx, today, now });
+  initSnapRef.current = { ctx, today, now };
 
   useEffect(() => {
+    const {
+      ctx: latestCtx,
+      today: latestToday,
+      now: latestNow,
+    } = initSnapRef.current;
     const dlg = dlgRef.current;
     if (!dlg) return;
     if (!target) {
@@ -218,7 +224,7 @@ export function TicketSheet({
       setNote(parsedNote.cleanNote);
     } else if (target.kind === 'slot') {
       setK(1);
-      setMomo(lastPaidByMomo(ctx));
+      setMomo(lastPaidByMomo(latestCtx));
       setFee('0');
       setNote('');
       setGroupOn(false);
@@ -256,7 +262,7 @@ export function TicketSheet({
       }
     } else {
       setK(1);
-      setMomo(lastPaidByMomo(ctx));
+      setMomo(lastPaidByMomo(latestCtx));
       setFee('0');
       setOwn('');
       setNote('');
@@ -265,12 +271,12 @@ export function TicketSheet({
       setGroupName('');
       const defG = target.defaultGame ?? 'bingo18';
       setGame(defG);
-      setDrawDate(today);
+      setDrawDate(latestToday);
       setTi(1);
       const liveB =
-        bingoSlotAt(now, BINGO_SAFE_LEAD_MS)?.expectedId ??
-        bingoSlotAt(now)?.expectedId;
-      const lastB = ctx.last.bingo18?.draw_id;
+        bingoSlotAt(latestNow, BINGO_SAFE_LEAD_MS)?.expectedId ??
+        bingoSlotAt(latestNow)?.expectedId;
+      const lastB = latestCtx.last.bingo18?.draw_id;
       setBingoId(
         liveB != null ? String(liveB) : lastB != null ? String(lastB) : '',
       );
@@ -279,7 +285,7 @@ export function TicketSheet({
     if (!dlg.open) {
       dlg.showModal();
     }
-  }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target]);
 
   function closeAndRestore() {
     const dlg = dlgRef.current;
@@ -392,11 +398,6 @@ export function TicketSheet({
       baseSlotKey(resolvedSlot.key),
     ).length;
   }, [ctx.tickets, activeGame, resolvedSlot, target]);
-
-  const activeSinglePick = useMemo(() => {
-    if (own.trim()) return parsePick(activeGame, own);
-    return suggested?.pick ?? null;
-  }, [activeGame, own, suggested]);
 
   const gameFavorites =
     ctx.favorites?.filter((f) => f.game === activeGame) ?? [];
@@ -627,8 +628,8 @@ export function TicketSheet({
       setOcrMsg(
         `Đã đọc ${scan.picks.length} dãy ${GAMES[nextGame].name}${scan.drawId != null ? ` · kỳ #${scan.drawId}` : ''} — kiểm tra lại số trước khi lưu.`,
       );
-    } catch (ex: any) {
-      setBad(ex?.message ?? 'Không đọc được ảnh vé.');
+    } catch (ex: unknown) {
+      setBad(ex instanceof Error ? ex.message : 'Không đọc được ảnh vé.');
     } finally {
       setOcrBusy(false);
     }
@@ -667,8 +668,8 @@ export function TicketSheet({
       setFavSavedMsg('Đã lưu vào bộ số ruột');
       setFavLabel('');
       onSaved();
-    } catch (e: any) {
-      setBad(e.message ?? 'Không thể lưu bộ số yêu thích.');
+    } catch (e: unknown) {
+      setBad(e instanceof Error ? e.message : 'Không thể lưu bộ số yêu thích.');
     } finally {
       setFavSaving(false);
     }
@@ -742,8 +743,8 @@ export function TicketSheet({
         });
         onSaved();
         closeAndRestore();
-      } catch (err: any) {
-        setBad(err.message ?? 'Không cập nhật được vé.');
+      } catch (err: unknown) {
+        setBad(err instanceof Error ? err.message : 'Không cập nhật được vé.');
       } finally {
         setBusy(false);
       }
@@ -833,12 +834,13 @@ export function TicketSheet({
         actual_won: null,
         note: finalNote,
       };
+      const userId = ctx.user.id;
       closeAndRestore();
       act(
         slotId,
         async () => {
           await buy(
-            ctx.user!.id,
+            userId,
             {
               game: activeGame,
               slot: targetSlot,
@@ -877,8 +879,8 @@ export function TicketSheet({
       );
       onSaved();
       closeAndRestore();
-    } catch (err: any) {
-      setBad(err.message ?? 'Không lưu được vé.');
+    } catch (err: unknown) {
+      setBad(err instanceof Error ? err.message : 'Không lưu được vé.');
     } finally {
       setBusy(false);
     }
@@ -1005,11 +1007,7 @@ export function TicketSheet({
                 {activeGame === 'lotto535' && (
                   <div className="field">
                     <span>Giờ quay</span>
-                    <div
-                      className="seg"
-                      role="group"
-                      aria-label="Giờ quay Lotto 5/35"
-                    >
+                    <fieldset className="seg" aria-label="Giờ quay Lotto 5/35">
                       <button
                         type="button"
                         aria-pressed={ti === 0}
@@ -1024,7 +1022,7 @@ export function TicketSheet({
                       >
                         21:00
                       </button>
-                    </div>
+                    </fieldset>
                   </div>
                 )}
               </div>
@@ -1077,11 +1075,7 @@ export function TicketSheet({
                 {activeGame === 'lotto535' && (
                   <div className="field">
                     <span>Giờ quay</span>
-                    <div
-                      className="seg"
-                      role="group"
-                      aria-label="Giờ quay Lotto 5/35"
-                    >
+                    <fieldset className="seg" aria-label="Giờ quay Lotto 5/35">
                       <button
                         type="button"
                         aria-pressed={ti === 0}
@@ -1096,7 +1090,7 @@ export function TicketSheet({
                       >
                         21:00
                       </button>
-                    </div>
+                    </fieldset>
                   </div>
                 )}
               </div>
@@ -1236,9 +1230,8 @@ export function TicketSheet({
           )}
 
           {slotCandidates.length > 1 && (
-            <div
+            <fieldset
               className="cand-sheet"
-              role="group"
               aria-label="Gợi ý bộ số cho kỳ này"
             >
               <div className="cand-sheet__head">
@@ -1264,7 +1257,7 @@ export function TicketSheet({
                   const isChecked = checkedCands.includes(idx);
                   return (
                     <li
-                      key={idx}
+                      key={candInput}
                       className={`cand-item${isSingleActive || isChecked ? ' is-sel' : ''}`}
                     >
                       <input
@@ -1301,7 +1294,7 @@ export function TicketSheet({
                   </button>
                 </div>
               )}
-            </div>
+            </fieldset>
           )}
 
           {checkedCands.length >= 2 ? null : multiPicks &&
@@ -1314,7 +1307,7 @@ export function TicketSheet({
               </span>
               <ul className="plain ticket-sheet__lines">
                 {multiPicks.map((p, i) => (
-                  <li key={i}>
+                  <li key={`${'ABCDEF'[i] ?? i + 1}-${pickToInputText(p)}`}>
                     <span className="meta">Dãy {'ABCDEF'[i] ?? i + 1}</span>
                     <Balls pick={p} mini />
                   </li>
@@ -1334,11 +1327,7 @@ export function TicketSheet({
           ) : (
             <>
               {gameFavorites.length > 0 && (
-                <div
-                  className="fav-picks"
-                  role="group"
-                  aria-label="Bộ số yêu thích"
-                >
+                <fieldset className="fav-picks" aria-label="Bộ số yêu thích">
                   <span className="meta">Số ruột đã lưu:</span>
                   <div className="chips plain">
                     {gameFavorites.map((f) => {
@@ -1364,7 +1353,7 @@ export function TicketSheet({
                       );
                     })}
                   </div>
-                </div>
+                </fieldset>
               )}
 
               {isMatrixGame(activeGame) ? (
@@ -1451,7 +1440,7 @@ export function TicketSheet({
 
           <div className="ticket-sheet__pay">
             {multi && (
-              <div className="seg" role="group" aria-label="Mệnh giá">
+              <fieldset className="seg" aria-label="Mệnh giá">
                 {[1, 2, 5, 10].map((x) => (
                   <button
                     key={x}
@@ -1462,9 +1451,9 @@ export function TicketSheet({
                     {x * 10}k
                   </button>
                 ))}
-              </div>
+              </fieldset>
             )}
-            <div className="seg" role="group" aria-label="Cách trả tiền">
+            <fieldset className="seg" aria-label="Cách trả tiền">
               <button
                 type="button"
                 aria-pressed={momo}
@@ -1479,7 +1468,7 @@ export function TicketSheet({
               >
                 Cách khác
               </button>
-            </div>
+            </fieldset>
             {!momo && (
               <label className="buy__k">
                 <span className="meta">Phí</span>

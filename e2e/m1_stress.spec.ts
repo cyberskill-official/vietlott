@@ -108,7 +108,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
       const geometries = await page.evaluate(() => {
         const chips = Array.from(
           document.querySelectorAll(
-            '.number-grid__balls:first-of-type .ball-chip',
+            '.number-grid__balls:not(.is-special) .ball-chip',
           ),
         );
         return chips.map((c) => {
@@ -117,6 +117,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
         });
       });
 
+      expect(geometries.length).toBe(35);
       for (const g of geometries) {
         // Must maintain circular aspect ratio (1:1, allowing subpixel tolerance)
         expect(Math.abs(g.w - g.h)).toBeLessThanOrEqual(1.0);

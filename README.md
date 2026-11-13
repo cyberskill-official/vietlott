@@ -13,34 +13,14 @@ Design system: [design/notes.md](design/notes.md). This README describes the app
 decisions that changed it along the way.
 
 ## What players see
-- **Lịch chơi** (`/`): the next ticket to buy (game, draw, numbers, countdown to sale close, "Tôi đã mua" with price,
-  payment and own numbers behind the options button), the month in one line, a 14-day strip with one dot per game, and
-  the chosen day's tickets (numbers can be copied or read aloud): buy, undo, bought, missed, or a greyed "Không mua" card with the jackpot now against the
-  size that would make it worth buying. A Lotto 5/35 split day gets one card for all its tickets. On top, "Bạn có vé
-  trúng cần lĩnh thưởng" (`claims()`): a won ticket the player must still claim (any prize of a shop ticket, over
-  10 triệu via MoMo), with the days left of Vietlott's 60, where to go and what to bring (vietlott.vn quy định lĩnh
-  thưởng, 11/2026), until "Đã nhận tiền" records the amount. Email/push at 15 and 3 days left (`claim_alerts`).
-- **Kết quả** (`/ket-qua`): Vé của tôi (net first, then spent and received; each ticket with the draw's numbers and its
-  own numbers that did not come out faded; "Tổng kết tháng" month by month; "Thống kê của tôi"; "Năm … của bạn", open in
-  December and January, shareable as a picture with money hidden or not), "Dò vé" (any ticket against one of the last
-  30 draws, guests too; "Dò với mọi kỳ" sets a favourite set of numbers against every stored draw and 20 random picks,
-  `historyCheck` in `lib/backtest.ts`), "Cả nhà trúng thưởng" (shared wins, once anyone has one), and every draw of
-  every game, 30 at a time with "Xem thêm". `/so-ve` redirects here.
-- **Phương pháp**: money back per 10.000 đ for each game, the four things the app does about it (with 3 years of
-  Power and Mega jackpots against the size worth buying), "Nếu 22 tháng qua chơi theo từng kiểu" (each strategy
-  replayed on the real draws: money back against the expected level), the number-picking
-  methods tested and rejected, and the full statistics folded.
-- **Thiết lập**: the plan wizard (budget, buying time, strategy, per-game switches; the "Áp dụng kế hoạch" bar follows
-  the screen while there are unapplied changes; "Nếu chơi như vậy 1 năm thì sao?" plays the plan's year 400 times),
-  "Tạm nghỉ chơi" (no tickets or buying alerts until a date), alert email, reminders and phone notifications, nickname and "Chia sẻ khi trúng", password,
-  login email, Google link, "Lịch tự cập nhật", backup and restore, sign-out.
-- **Guests** get a public home page (how it works, next draws, money back per game), Kết quả and Phương pháp.
-- `/chinh-sach-rieng-tu` is the privacy policy (Google sign-in needs it) and `/ung-ho` is "Ủng hộ tác giả" (the author's
-  personal MoMo / VietQR card, `public/momo-qr.jpg`). Both are linked at the bottom of the guest home page and of Thiết lập.
-- With no connection, the app opens today's and tomorrow's tickets as Lịch chơi last saved them on the device
-  (`public/sw.js`, Cache API `/__vf-today`). Thiết lập can share the plan as a link (`?ke-hoach=`) that opens ready to apply.
-- Phones get a bottom tab bar, and the app installs to the home screen (manifest plus icons drawn from the logo,
-  shortcuts Vé hôm nay / Dò vé / Kết quả on a long press).
+- **4-tab navigation** (`app/shell.tsx`): `Hôm nay` (`/`), `Sổ vé` (`/so-ve`), `Kết quả` (`/ket-qua`), and `Kế hoạch` (`/thiet-lap`), plus `Phương pháp` (`/phuong-phap`) and stateless `Phiếu mua chung` (`/nhom?v=...`).
+- **Hôm nay** (`/`): the next ticket to buy (`Next`), monthly `BudgetStatusBar`, 14-day calendar strip (`Strip`), `Ghi vé / Dán SMS` unified `TicketSheet` modal (manual `NumberGrid`, SMS/9969 paste, saved favorites, 100% on-device camera/screenshot OCR via `lib/ocr.ts`, and `Mua chung nhóm bạn`), plus the chosen day's tickets (copy/read aloud, buy, undo, bought, missed, or greyed `Không mua` card with jackpot progress meter). A Lotto 5/35 split day renders `SplitCard` (groups of 6 lines A–F, per-group `Chép cụm`, `Đọc`, app handoff with pre-13:00 guardrail, and inline `Mua chung nhóm bạn` PNG card + read-only share link). On top, `Bạn có vé trúng cần lĩnh thưởng` (`claims()`) tracks shop claims and >10M MoMo claims within Vietlott's 60-day window.
+- **Sổ vé** (`/so-ve`): personal ticket ledger (`app/ket-qua/mine.tsx`; signed-out visitors see a visual sample ledger preview in `app/so-ve/page.tsx`): spent/received/net totals, single-row filter bar (`Tất cả`, `Trúng thưởng`, `Chờ quay`, `Đã có kết quả`, plus game chips), ball-hit highlights, `Thống kê tháng`, `Thống kê của tôi`, `Năm … của bạn` shareable card, and Group Pool controls (`Nhóm N người`, `Mỗi người góp / nhận`, `Chia sẻ phiếu nhóm` 1080×1350 PNG card, and `Link dò chung` pointing to `/nhom?v=...`).
+- **Kết quả** (`/ket-qua`): `Dò vé` (check any numbers/SMS/photo against recent or historical draws via ID/date lookup, saved favorite chips, and `Dò với mọi kỳ` via `historyCheck`), `Tổng hợp kỳ mới nhất`, `Cả nhà trúng thưởng` (shared wins), paginated draw history with expandable per-draw `Xem bảng giải thưởng` (`DrawPrizes`), and collapsible `Cơ cấu giải & thuế TNCN` (`PrizeGuide`: fixed prizes and 10% PIT above `20.000.000 đ` per Luật 109/2025/QH15).
+- **Phiếu mua chung** (`/nhom?v=...`): stateless, `noindex` read-only page decoding Base64URL group tickets (`lib/group.ts`) with zero account/email/ticket-ID exposure; queries public `vietlott_draws` to settle per-line prizes & 20M PIT tax live and compute equal `Mỗi người góp` / `Mỗi người nhận`.
+- **Phương pháp** (`/phuong-phap`): money back per 10.000 đ for each game, flattened 2-level strategy comparison tables, 3-year Power/Mega jackpot charts, 22-month causal backtest ("Nếu 22 tháng qua chơi theo từng kiểu"), tested/rejected selection methods, and full statistics.
+- **Kế hoạch** (`/thiet-lap`): plan wizard (budget, buying time, strategy, per-game switches, avoid-popular toggle, saved favorite picks, "Nếu chơi như vậy 1 năm thì sao?" 400-run simulation), `Tạm nghỉ chơi`, alert email, push notifications, nickname & `Chia sẻ khi trúng`, password / email / Google linking, `.ics` auto-updating calendar, `?ke-hoach=` link sharing, backup/restore, and account deletion.
+- **Guests, social preview & offline**: guests get the interactive preview home page (calculator, next draws, expected returns), `/so-ve` sample ledger, `/ket-qua`, `/phuong-phap`, `/nhom?v=...`, `/chinh-sach-rieng-tu`, and `/ung-ho` (`public/momo-qr.jpg`). `app/opengraph-image.tsx` serves the 1200×630 OpenGraph/Twitter card and `app/theme.tsx` syncs dynamic `<meta name="theme-color">` between `#f8f6f2` (light) and `#121318` (dark). Offline, `public/sw.js` (`/__vf-today`) serves today's & tomorrow's tickets including split-day `splitGroups` and tap-to-copy numbers.
 
 ## Run it
 Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
@@ -50,8 +30,10 @@ npm run dev                              # web app on http://localhost:3000
 npm run lint                             # static analysis: Biome (TS/JS) and Ruff (Python)
 npm run format                           # format files: Biome and Ruff
 npm run check                            # check format and lint: Biome and Ruff
-npm test                                 # picks, schedule, planner, ledger, prizes, state machines
-npm run e2e                              # browser tests (Playwright): a signed-out visitor on phone and desktop, prod build
+npx tsc --noEmit -p .                    # TypeScript typecheck
+npm test                                 # unit, OCR, group codec & contract tests
+npm run e2e                              # browser tests (Playwright) on phone & desktop (prod build)
+node scripts/verify_m1_boundaries.mjs    # viewport boundary audit (320px/375px/390px/1280px)
 python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
 python3 crawler/crawl.py --selftest      # offline crawler checks (parsers, consensus, settlement, alerts)
 python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, email alerts, log sync_runs
@@ -67,12 +49,12 @@ If the dev server keeps serving an old version of a file after an edit, stop and
 ## How it fits together
 - **Web app** (`app/`): client-only Next.js with the anon key; RLS in Postgres is the security boundary.
   `app/brand-icon.tsx` draws the logo (five lottery balls in the five game colours on the indigo tile) once, for the
-  header, the favicon, the apple-touch icon and the 192/512 manifest icons (PNG via next/og); `public/logo.svg` is a copy
+  header, favicon, apple-touch icon, OpenGraph card (`app/opengraph-image.tsx`), and 192/512 manifest icons (PNG via `next/og`); `public/logo.svg` is a copy
   for documents.
 - **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/picks_reference.js` and its test vectors),
   `schedule.ts` (VN-time calendar, expected draw ids, Bingo18 ids), `planner.ts` (monthly budget plan, expected return,
-  jackpot rules, `breakEven`), `methods.ts` (strategy evaluation), `prizes.ts` (prize rules, checked against the crawler's), `simulate.ts` (the
-  one-year simulation), `app.ts` (data loading, ledger, formatting).
+  jackpot rules, `breakEven`), `methods.ts` (strategy evaluation), `prizes.ts` (prize rules & date-aware 20M PIT rules, checked against the crawler's), `simulate.ts` (the
+  one-year simulation), `ocr.ts` (pure-TS Canvas OCR with dual-window shadow binarization, projection deskew & dot-matrix closing), `group.ts` (group note metadata, split math & stateless Base64URL link codecs), `app.ts` (data loading, ledger, formatting).
 - **Crawler** (`crawler/`, Python): fetches results, reconciles sources, settles tickets, emails alerts. GitHub Actions
   runs it 3×/day (`.github/workflows/crawl.yml`, secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, optional
   `RESEND_API_KEY`, `RESEND_FROM`; `NOTIFY_EMAIL` is written in the workflow files), then `scripts/methods.ts`.

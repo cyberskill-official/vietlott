@@ -2,7 +2,7 @@
 import Link from 'next/link';
 // Hôm nay: 1-line budget bar, compact quick date bar (with optional 14-day strip), and ONE unified ticket list (no duplicate hero/day ticket),
 // backed by the shared TicketSheet modal for custom picks, SMS paste, and late ticket recording.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   baseSlotKey,
   buy,
@@ -57,6 +57,7 @@ import {
   resolveFocusTarget,
 } from '@/lib/focus';
 import {
+  buildGroupShareUrl,
   clampGroupMembers,
   formatGroupNote,
   splitGroupMoney,
@@ -76,7 +77,6 @@ import {
   addDays,
   bingoSlotById,
   GAMES,
-  msFromVN,
   pad,
   type Slot,
   vnDate,
@@ -150,7 +150,7 @@ function Pay({
 }) {
   return (
     <div className="pay">
-      <div className="seg" role="group" aria-label="Cách trả tiền">
+      <fieldset className="seg" aria-label="Cách trả tiền">
         <button type="button" aria-pressed={momo} onClick={() => setMomo(true)}>
           MoMo +3%
         </button>
@@ -161,7 +161,7 @@ function Pay({
         >
           Cách khác
         </button>
-      </div>
+      </fieldset>
       {!momo && (
         <label className="buy__k">
           <span className="meta">
@@ -262,7 +262,10 @@ function CandidatePicker({
               const isSel = selIdx === idx;
               const isChecked = checked.includes(idx);
               return (
-                <li key={idx} className={`cand-item${isSel ? ' is-sel' : ''}`}>
+                <li
+                  key={pickToInputText(c.pick)}
+                  className={`cand-item${isSel ? ' is-sel' : ''}`}
+                >
                   {!guest && onOpenSheet && (
                     <input
                       type="checkbox"
@@ -374,14 +377,12 @@ function QuickBuyBar({
       actual_won: null,
       note: null,
     };
+    const userId = ctx.user?.id;
+    if (!userId) return;
     act(
       slotId,
       async () => {
-        await buy(
-          ctx.user!.id,
-          { game, slot, pick, method, stake },
-          () => paidFee,
-        );
+        await buy(userId, { game, slot, pick, method, stake }, () => paidFee);
       },
       {
         apply: (tickets) => [newTicket, ...tickets],
@@ -594,7 +595,11 @@ export default function Plan() {
   const start = effectiveCtx?.settings.startDate ?? first ?? today;
   const strip = useMemo(() => {
     const earliest = addDays(today, -3);
-    const from = start < today ? (start > earliest ? start : earliest) : today;
+    let from = today;
+    if (start < today) {
+      from = earliest;
+      if (start > earliest) from = start;
+    }
     const end = addDays(today, 13);
     const out: string[] = [];
     for (let d = from; d <= end; d = addDays(d, 1)) out.push(d);
@@ -708,9 +713,8 @@ export default function Plan() {
   const nextConflict = nextIsJackpot && nextEntry?.status === 'conflict';
   const nextStale =
     nextIsJackpot &&
-    (!nextEntry ||
-      !nextEntry.fetched_at ||
-      isNaN(Date.parse(nextEntry.fetched_at)) ||
+    (!nextEntry?.fetched_at ||
+      Number.isNaN(Date.parse(nextEntry.fetched_at)) ||
       isTelemetryStale(nextEntry, 12, now));
   const nextBlocked = nextIsJackpot && (nextConflict || nextStale);
 
@@ -801,7 +805,8 @@ export default function Plan() {
     handoffRow?.method ?? pendingHandoff?.method ?? 'Tối ưu hoàn trả';
 
   const confirmBingoHandoffSlot = (targetSlot: Slot) => {
-    if (!bingoHandoffPick || !effectiveCtx.user) return;
+    const userId = effectiveCtx.user?.id;
+    if (!bingoHandoffPick || !userId) return;
     const momo = lastPaidByMomo(effectiveCtx);
     const stake = GAMES.bingo18.stake;
     const fee = momo ? momoFee(stake) : 0;
@@ -809,7 +814,7 @@ export default function Plan() {
     clearHandoff();
     act(slotId, async () => {
       await buy(
-        effectiveCtx.user!.id,
+        userId,
         {
           game: 'bingo18',
           slot: targetSlot,
@@ -856,9 +861,8 @@ export default function Plan() {
       pendingHandoff &&
       bingoOrigSlot &&
       bingoHandoffPick ? (
-        <div
+        <section
           className="handoff-banner"
-          role="region"
           aria-label="Xác nhận mua vé sau khi mở ứng dụng"
         >
           <span>
@@ -924,13 +928,12 @@ export default function Plan() {
               Đóng
             </button>
           </span>
-        </div>
+        </section>
       ) : (
         handoffRow &&
         pendingHandoff && (
-          <div
+          <section
             className="handoff-banner"
-            role="region"
             aria-label="Xác nhận mua vé sau khi mở ứng dụng"
           >
             <span>
@@ -951,6 +954,8 @@ export default function Plan() {
                 type="button"
                 disabled={!!busy}
                 onClick={() => {
+                  const userId = effectiveCtx.user?.id;
+                  if (!userId) return;
                   const momo = lastPaidByMomo(effectiveCtx);
                   const stake = GAMES[handoffRow.game].stake;
                   const fee = momo ? momoFee(stake) : 0;
@@ -958,7 +963,7 @@ export default function Plan() {
                   clearHandoff();
                   act(slotId, async () => {
                     await buy(
-                      effectiveCtx.user!.id,
+                      userId,
                       {
                         game: handoffRow.game,
                         slot: handoffRow.slot,
@@ -996,7 +1001,7 @@ export default function Plan() {
                 Đóng
               </button>
             </span>
-          </div>
+          </section>
         )
       )}
 
@@ -1055,7 +1060,7 @@ export default function Plan() {
           >
             <Icon name="left" />
           </button>
-          <div className="seg" role="group" aria-label="Ngày nhanh">
+          <fieldset className="seg" aria-label="Ngày nhanh">
             {[
               [yesterday, 'Hôm qua'],
               [today, 'Hôm nay'],
@@ -1070,7 +1075,7 @@ export default function Plan() {
                 {label}
               </button>
             ))}
-          </div>
+          </fieldset>
           <button
             className="iconbtn sm"
             type="button"
@@ -1139,7 +1144,7 @@ export default function Plan() {
             <div>
               <span className="next__t">
                 Bạn đang tạm nghỉ đến ngày{' '}
-                {pausedUntil!.split('-').reverse().slice(0, 2).join('/')}
+                {(pausedUntil ?? '').split('-').reverse().slice(0, 2).join('/')}
               </span>
               <p className="meta">
                 Ứng dụng không gợi ý mua vé trong thời gian này.{' '}
@@ -1367,8 +1372,10 @@ function HowTo({ row }: { row: Row }) {
     <details className="more howto">
       <summary>Cách mua vé này</summary>
       <ol className="howto__steps">
-        {howTo(row).map((x, i) => (
-          <li key={i}>{renderHowToStep(x)}</li>
+        {howTo(row).map((x) => (
+          <li key={typeof x === 'string' ? x : JSON.stringify(x)}>
+            {renderHowToStep(x)}
+          </li>
         ))}
       </ol>
     </details>
@@ -1421,8 +1428,10 @@ function Info({ row }: { row: Row }) {
       </div>
       {open === 'how' && (
         <ol className="howto__steps">
-          {howTo(row).map((x, i) => (
-            <li key={i}>{renderHowToStep(x)}</li>
+          {howTo(row).map((x) => (
+            <li key={typeof x === 'string' ? x : JSON.stringify(x)}>
+              {renderHowToStep(x)}
+            </li>
           ))}
         </ol>
       )}
@@ -1441,14 +1450,14 @@ function Strip({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLOListElement>(null);
   const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
   const [edge, setEdge] = useState({ start: true, end: false });
-  const measure = () => {
+  const measure = useCallback(() => {
     const el = ref.current;
     if (el)
       setEdge({
         start: el.scrollLeft <= 2,
         end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2,
       });
-  };
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (el && el.scrollWidth > el.clientWidth) {
@@ -1467,7 +1476,7 @@ function Strip({ children }: { children: React.ReactNode }) {
     measure();
     addEventListener('resize', measure);
     return () => removeEventListener('resize', measure);
-  }, []);
+  }, [measure]);
   const by = (dir: number) =>
     ref.current?.scrollBy({
       left: dir * ref.current.clientWidth * 0.8,
@@ -1489,10 +1498,10 @@ function Strip({ children }: { children: React.ReactNode }) {
         className={`strip__days${!edge.start ? ' is-fade-left' : ''}${!edge.end ? ' is-fade-right' : ''}`}
         onScroll={measure}
         onPointerDown={(e) => {
-          if (e.pointerType === 'mouse')
+          if (e.pointerType === 'mouse' && ref.current)
             drag.current = {
               x: e.clientX,
-              left: ref.current!.scrollLeft,
+              left: ref.current.scrollLeft,
               moved: false,
             };
         }}
@@ -1501,7 +1510,7 @@ function Strip({ children }: { children: React.ReactNode }) {
           if (!d) return;
           const dx = e.clientX - d.x;
           if (Math.abs(dx) > 4) d.moved = true;
-          ref.current!.scrollLeft = d.left - dx;
+          if (ref.current) ref.current.scrollLeft = d.left - dx;
         }}
         onPointerUp={() =>
           setTimeout(() => {
@@ -1718,6 +1727,7 @@ function SaveOffline({
     )
     .join('|');
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recompute offline snapshot only when rowKey or pausedUntil changes
   const { days, json } = useMemo(() => {
     const d = [...new Set(rows.map((r) => r.slot.date))].sort().map((date) => {
       const splitList = rows.filter(
@@ -1781,7 +1791,10 @@ function SaveOffline({
       };
     });
     return { days: d, json: JSON.stringify(d) };
-  }, [rowKey, pausedUntil]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rowKey, pausedUntil]);
+
+  const daysRef = useRef(days);
+  daysRef.current = days;
 
   useEffect(() => {
     if (!('caches' in window) || json === lastJsonRef.current) return;
@@ -1792,13 +1805,16 @@ function SaveOffline({
       .then((c) =>
         c.put(
           '/__vf-today',
-          new Response(JSON.stringify({ savedAt: nowTime, days }), {
-            headers: { 'content-type': 'application/json' },
-          }),
+          new Response(
+            JSON.stringify({ savedAt: nowTime, days: daysRef.current }),
+            {
+              headers: { 'content-type': 'application/json' },
+            },
+          ),
         ),
       )
       .catch(() => {});
-  }, [json]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [json]);
   return null;
 }
 
@@ -1820,7 +1836,7 @@ function BudgetStatusBar({
   const live = rows.filter((r) => r.ticket || !r.slot.released),
     bought = live.filter((r) => r.ticket);
   const spent = bought.reduce(
-    (a, r) => a + r.ticket!.stake + (r.ticket!.fee ?? 0),
+    (a, r) => (r.ticket ? a + r.ticket.stake + (r.ticket.fee ?? 0) : a),
     0,
   );
   const left = Math.max(0, mSettings.budget - spent);
@@ -1911,13 +1927,15 @@ function DayBulkBar({
 
   function submitBulk() {
     if (budgetExceeded) return setBad(budgetMsg);
+    const userId = ctx.user?.id;
+    if (!userId) return;
     setBad('');
     if (setActiveSlot) setActiveSlot('day-bulk');
     const newTickets: Ticket[] = pending.map((r) => {
       const stake = GAMES[r.game].stake;
       const fee = momo ? momoFee(stake) : 0;
       return {
-        id: `${r.game}_${r.slot.key}_${ctx.user!.id}`,
+        id: `${r.game}_${r.slot.key}_${userId}`,
         game: r.game,
         draw_key: r.slot.key,
         draw_date: r.slot.date,
@@ -1937,7 +1955,7 @@ function DayBulkBar({
       'day-bulk',
       () =>
         buyMany(
-          ctx.user!.id,
+          userId,
           pending.map((r) => ({
             game: r.game,
             slot: r.slot,
@@ -1957,11 +1975,7 @@ function DayBulkBar({
   }
 
   return (
-    <div
-      className="day__bulk"
-      role="region"
-      aria-label="Xác nhận mua tất cả vé"
-    >
+    <section className="day__bulk" aria-label="Xác nhận mua tất cả vé">
       <div className="day__bulk-row">
         <button
           className="btn ghost"
@@ -1991,7 +2005,7 @@ function DayBulkBar({
           <span>{bad || budgetMsg}</span>
         </p>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -2063,7 +2077,7 @@ function Day({
 
   function undoAll() {
     if (setActiveSlot) setActiveSlot('day-bulk');
-    const ids = eligibleUndo.map((r) => r.ticket!.id);
+    const ids = eligibleUndo.flatMap((r) => (r.ticket ? [r.ticket.id] : []));
     const keys = new Set(eligibleUndo.map((r) => r.slot.key));
     act('day-bulk', () => undoMany(ids), {
       apply: (tickets) =>
@@ -2178,6 +2192,22 @@ function Day({
                       }))
                   : undefined
               }
+              onKeyDown={
+                won && t
+                  ? (e) => {
+                      if (
+                        e.target === e.currentTarget &&
+                        (e.key === 'Enter' || e.key === ' ')
+                      ) {
+                        e.preventDefault();
+                        setFwKey((prev) => ({
+                          ...prev,
+                          [t.id]: (prev[t.id] ?? 0) + 1,
+                        }));
+                      }
+                    }
+                  : undefined
+              }
             >
               {won && t && <Fireworks replayKey={fwKey[t.id] ?? 0} />}
               <span className="game">{GAMES[r.game].name}</span>
@@ -2209,7 +2239,7 @@ function Day({
                       <>
                         <span className="tag win">
                           <span aria-hidden="true">🎉 </span>
-                          {res!.text}
+                          {res?.text ?? ''}
                           {got > 0 ? ` (+${fmtMoney(got)})` : ''}
                         </span>
                         <button
@@ -2423,6 +2453,22 @@ function Day({
                           ...prev,
                           [splitFwId]: (prev[splitFwId] ?? 0) + 1,
                         }))
+                    : undefined
+                }
+                onKeyDown={
+                  splitWon
+                    ? (e) => {
+                        if (
+                          e.target === e.currentTarget &&
+                          (e.key === 'Enter' || e.key === ' ')
+                        ) {
+                          e.preventDefault();
+                          setFwKey((prev) => ({
+                            ...prev,
+                            [splitFwId]: (prev[splitFwId] ?? 0) + 1,
+                          }));
+                        }
+                      }
                     : undefined
                 }
               >
@@ -2645,7 +2691,7 @@ function Skip({
 function Later({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return open ? (
-    <>{children}</>
+    <div>{children}</div>
   ) : (
     <button className="linkish" type="button" onClick={() => setOpen(true)}>
       Tôi đã mua trước
@@ -2686,6 +2732,7 @@ function SplitCard({
   const [groupMembers, setGroupMembers] = useState(4);
   const [groupName, setGroupName] = useState('');
   const [shareMsg, setShareMsg] = useState('');
+  const [copiedGroupLink, setCopiedGroupLink] = useState(false);
   const each = momo ? momoFee(GAMES.lotto535.stake) : Number(fee) || 0;
   const handoff = getAppHandoff('lotto535', momo);
   const groups = Array.from({ length: Math.ceil(rows.length / 6) }, (_, i) =>
@@ -2706,11 +2753,13 @@ function SplitCard({
     : null;
   function buySplit() {
     if (budgetExceeded) return setBad(budgetMsg);
+    const userId = ctx.user?.id;
+    if (!userId) return setBad('Vui lòng đăng nhập.');
     setBad('');
     if (setActiveSlot) setActiveSlot('split');
     const buyItems = todo.slice(0, k);
     const newSplitTickets: Ticket[] = buyItems.map((r) => ({
-      id: `lotto535_${r.slot.key}_${ctx.user!.id}`,
+      id: `lotto535_${r.slot.key}_${userId}`,
       game: 'lotto535',
       draw_key: r.slot.key,
       draw_date: r.slot.date,
@@ -2729,7 +2778,7 @@ function SplitCard({
       'split',
       () =>
         buyMany(
-          ctx.user!.id,
+          userId,
           buyItems.map((r) => ({
             game: r.game,
             slot: r.slot,
@@ -2776,7 +2825,10 @@ function SplitCard({
     <>
       <div className="split__groups">
         {groups.map((g, i) => (
-          <div key={i} className="split__group">
+          <div
+            key={g[0]?.slot.key ?? `split-group-${g.length}`}
+            className="split__group"
+          >
             <div className="split__head">
               <span className="cap">Lần đặt {i + 1}</span>
               <div className="split__tools">
@@ -2943,6 +2995,35 @@ function SplitCard({
                   >
                     <Icon name="upload" />
                     Chia sẻ phiếu nhóm
+                  </button>
+                  <button
+                    type="button"
+                    className="linkish"
+                    onClick={async () => {
+                      if (typeof window === 'undefined') return;
+                      const url = buildGroupShareUrl(window.location.origin, {
+                        game: 'lotto535',
+                        drawDate: s.date,
+                        drawTime: '21:00',
+                        drawId: s.expectedId ?? null,
+                        picks: todo.slice(0, k).map((r) => r.pick),
+                        stake: GAMES.lotto535.stake,
+                        fee: each * k,
+                        members: clampGroupMembers(groupMembers),
+                        name: groupName.trim() || null,
+                      });
+                      const ok = await copyText(url);
+                      if (ok) {
+                        setCopiedGroupLink(true);
+                        setShareMsg(
+                          'Đã chép link dò chung chỉ-đọc để gửi vào nhóm chat.',
+                        );
+                        setTimeout(() => setCopiedGroupLink(false), 2000);
+                      }
+                    }}
+                  >
+                    <Icon name={copiedGroupLink ? 'check' : 'copy'} />
+                    {copiedGroupLink ? 'Đã chép link nhóm' : 'Link dò chung'}
                   </button>
                 </div>
               )}
@@ -3218,7 +3299,7 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
     <section className="section guest-preview" aria-labelledby="preview-h">
       <div className="start-head">
         <h2 id="preview-h">Xem thử gợi ý vé hôm nay</h2>
-        <div className="chips" role="group" aria-label="Mức chi thử nghiệm">
+        <fieldset className="chips" aria-label="Mức chi thử nghiệm">
           {[300_000, 500_000, 1_000_000].map((b) => (
             <button
               key={b}
@@ -3229,7 +3310,7 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
               {fmtMoney(b)}
             </button>
           ))}
-        </div>
+        </fieldset>
       </div>
       <p className="meta">
         Với ngân sách <b className="num">{fmtMoney(budget)}/tháng</b>, kế hoạch

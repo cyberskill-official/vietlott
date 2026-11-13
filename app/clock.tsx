@@ -12,6 +12,8 @@ export type ClockProps = {
 };
 
 /** Countdown to the second. Each digit is keyed by its value, so only the digit that changed remounts and plays the tick. */
+const HMS_SLOTS = ['h1', 'h2', 'c1', 'm1', 'm2', 'c2', 's1', 's2'] as const;
+
 export function Clock({
   target,
   closeAt,
@@ -90,11 +92,14 @@ export function Clock({
     >
       {d > 0 && <span className="count__d">{d} ngày</span>}
       <span className="count__hms" aria-hidden="true">
-        {[...hms].map((c, i) => (
-          <span key={`${i}${c}`} className={c === ':' ? 'sep' : 'dg'}>
-            {c}
-          </span>
-        ))}
+        {HMS_SLOTS.map((slotKey, pos) => {
+          const c = hms[pos] ?? '';
+          return (
+            <span key={slotKey} className={c === ':' ? 'sep' : 'dg'}>
+              {c}
+            </span>
+          );
+        })}
       </span>
     </span>
   );

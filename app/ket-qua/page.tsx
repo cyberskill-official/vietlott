@@ -25,7 +25,7 @@ type Draw = {
   draw_date: string;
   draw_at: string;
   draw_time?: string;
-  numbers: any[];
+  numbers: (number | string)[];
   status: string;
   prizes?: DrawPrizeItem[] | null;
   jackpot?: number | null;
@@ -95,6 +95,7 @@ export default function Results() {
   }
 
   // Load 1 newest draw per game for the 6-game overview grid
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshNonce explicitly triggers re-fetch after sync
   useEffect(() => {
     let live = true;
     Promise.all(
@@ -162,6 +163,7 @@ export default function Results() {
     }
   }
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshNonce explicitly triggers re-fetch after sync
   useEffect(() => {
     let live = true;
     setBusy(true);
@@ -170,7 +172,7 @@ export default function Results() {
       try {
         if (debouncedDrawId) {
           const targetId = parseInt(debouncedDrawId, 10);
-          if (isNaN(targetId) || targetId <= 0) {
+          if (Number.isNaN(targetId) || targetId <= 0) {
             if (!live) return;
             setDraws([]);
             setEnd(true);
@@ -275,14 +277,16 @@ export default function Results() {
     }
   }, [ctx?.lastSync, game, debouncedDrawId, debouncedDate]);
 
+  const hasCtx = Boolean(ctx);
   useEffect(() => {
+    if (!hasCtx) return;
     if (location.hash === '#check-h' || location.hash === '#draws-h') {
       const targetId = location.hash.slice(1);
       requestAnimationFrame(() =>
         document.getElementById(targetId)?.scrollIntoView({ block: 'start' }),
       );
     }
-  }, [!!ctx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hasCtx]);
 
   if (err) {
     return (
@@ -396,9 +400,8 @@ export default function Results() {
             : ''}
           .
         </p>
-        <div
+        <fieldset
           className="chips"
-          role="group"
           aria-label="Trò chơi"
           style={{ marginTop: 'var(--space-sm)' }}
         >
@@ -414,13 +417,9 @@ export default function Results() {
               {g === 'max3d' ? ', 3D+' : ''}
             </button>
           ))}
-        </div>
+        </fieldset>
 
-        <div
-          className="draws__search"
-          role="search"
-          aria-label="Tra cứu kỳ quay"
-        >
+        <search className="draws__search" aria-label="Tra cứu kỳ quay">
           <label className="field">
             <span>Tìm theo mã kỳ</span>
             <input
@@ -455,7 +454,7 @@ export default function Results() {
           >
             Xóa bộ lọc
           </button>
-        </div>
+        </search>
 
         {searchErr && (
           <p className="notice is-error" role="alert">

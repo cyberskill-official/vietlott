@@ -50,11 +50,14 @@ export function PushToggle() {
         applicationServerKey: bytes(KEY),
       });
       const j = sub.toJSON();
+      if (!j.keys?.p256dh || !j.keys?.auth) {
+        throw new Error('Trình duyệt không cung cấp đủ khóa đẩy.');
+      }
       const { error } = await supabase.from('vietlott_push').upsert(
         {
           endpoint: sub.endpoint,
-          p256dh: j.keys!.p256dh,
-          auth: j.keys!.auth,
+          p256dh: j.keys.p256dh,
+          auth: j.keys.auth,
         },
         { onConflict: 'endpoint' },
       );
@@ -163,20 +166,20 @@ export function InstallApp() {
   useEffect(() => {
     const installed =
       matchMedia('(display-mode: standalone)').matches ||
-      (navigator as any).standalone;
+      Boolean(navigator.standalone);
     if (installed) return;
     if (isAppleMobile()) return setSt('ios');
-    const ready = () => (window as any).__vfInstall && setSt('prompt');
+    const ready = () => window.__vfInstall && setSt('prompt');
     ready();
     window.addEventListener('vf-installable', ready);
     return () => window.removeEventListener('vf-installable', ready);
   }, []);
   async function install() {
-    const e = (window as any).__vfInstall;
+    const e = window.__vfInstall;
     if (!e) return;
     e.prompt();
     const { outcome } = await e.userChoice;
-    (window as any).__vfInstall = null;
+    window.__vfInstall = null;
     if (outcome === 'accepted') setSt('hidden');
   }
   if (st === 'hidden') return null;

@@ -9,7 +9,6 @@ import {
   supabase,
 } from '@/lib/app';
 import type { CrowdAuditReport, Result } from '@/lib/methods';
-import type { GameCode } from '@/lib/picks';
 import {
   breakEven,
   expectedReturn,
@@ -32,7 +31,7 @@ const ORDER = [
   'max3dpro',
   'bingo18',
 ] as const;
-const pct = (v: number) => (v * 100).toFixed(2).replace('.', ',') + '%';
+const pct = (v: number) => `${(v * 100).toFixed(2).replace('.', ',')}%`;
 const dec = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
 
 /** A jackpot draw by draw over the last 3 years, against the size worth buying now (dashed), and how often it got there. */
@@ -76,8 +75,8 @@ function JackpotChart({
       </svg>
       <figcaption className="meta">
         Từ {d(first)}/{first.slice(0, 4)}:{' '}
-        {c.n
-          ? `vượt mức đáng mua ${c.n} lần, gần nhất ${d(c.last!)}`
+        {c.n && c.last
+          ? `vượt mức đáng mua ${c.n} lần, gần nhất ${d(c.last)}`
           : 'chưa lần nào vượt mức đáng mua'}
         . Nét đứt là mức cần hiện nay.
       </figcaption>
@@ -141,11 +140,13 @@ function Backtest({ bt }: { bt: BacktestData }) {
         {(['return', 'steady', 'jackpot'] as const).map((k) => {
           const r = bt.results[k],
             mainGot = r.median ?? r.got,
-            hasBand = r.p5 != null && r.p95 != null,
+            p5 = r.p5,
+            p95 = r.p95,
+            hasBand = p5 != null && p95 != null,
             pctVal = mainGot / r.spent,
             exp = r.expected / r.spent,
-            p5Pct = hasBand ? Math.min(100, (r.p5! / r.spent) * 100) : 0,
-            p95Pct = hasBand ? Math.min(100, (r.p95! / r.spent) * 100) : 0;
+            p5Pct = hasBand ? Math.min(100, (p5 / r.spent) * 100) : 0,
+            p95Pct = hasBand ? Math.min(100, (p95 / r.spent) * 100) : 0;
           return (
             <li key={k}>
               <div className="bt__head">
@@ -183,9 +184,7 @@ function Backtest({ bt }: { bt: BacktestData }) {
                 {r.median != null ? 'Trung vị tái hiện' : 'Thực nhận lịch sử'}{' '}
                 <b className="num">{trieu(mainGot)}</b> (
                 {Math.round(pctVal * 100)}% tiền vé
-                {hasBand
-                  ? `, dải P5–P95: ${trieu(r.p5!)} đến ${trieu(r.p95!)}`
-                  : ''}
+                {hasBand ? `, dải P5–P95: ${trieu(p5)} đến ${trieu(p95)}` : ''}
                 ), lỗ {r.median != null ? 'trung vị' : 'thực tế'}{' '}
                 {trieu(r.spent - mainGot)}. Kỳ vọng lý thuyết{' '}
                 {Math.round(exp * 100)}% ({trieu(r.expected)}).
@@ -227,7 +226,10 @@ export default function MethodsPage() {
       .then(({ data, error }) =>
         error
           ? setErr(error.message)
-          : setM((data?.[0] as any)?.methods ?? null),
+          : setM(
+              (data?.[0] as { methods?: Methods | null } | undefined)
+                ?.methods ?? null,
+            ),
       );
   }, []);
   // "Nếu 2 năm qua chơi theo từng kiểu": the newest weekly backtest (scripts/backtest.ts)
@@ -240,7 +242,10 @@ export default function MethodsPage() {
       .order('id', { ascending: false })
       .limit(1)
       .then(({ data }) =>
-        setBt(((data?.[0] as any)?.backtest as BacktestData) ?? null),
+        setBt(
+          ((data?.[0] as { backtest?: BacktestData | null } | undefined)
+            ?.backtest as BacktestData) ?? null,
+        ),
       );
   }, []);
   // the last 3 years of Power and Mega jackpots, one value per draw, for the charts under the meters
@@ -293,18 +298,6 @@ export default function MethodsPage() {
   const floor = returnFloor(ctx.settings, cur);
   const split = expectedReturn('lotto535', cur, true);
   const special = ctx.signal.lotto535;
-  const need = (g: 'power655' | 'mega645', now: number | null | undefined) => {
-    const be = breakEven(g, cur, floor);
-    const telem = gameJackpotEntry(g, cur);
-    return be == null ? (
-      `${GAMES[g].name}: không mức jackpot nào đủ`
-    ) : (
-      <>
-        {GAMES[g].name} cần jackpot khoảng {fmtTy(be)} (đang{' '}
-        {now ? fmtTy(now) : 'chưa rõ'}) <FreshnessBadge telemetry={telem} />
-      </>
-    );
-  };
   const tested = m
     ? (['power655', 'mega645', 'lotto535'] as const).reduce(
         (a, g) => a + (m[g]?.tested ?? 0),

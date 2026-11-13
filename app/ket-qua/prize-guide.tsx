@@ -93,9 +93,9 @@ export function DrawPrizes({
             </tr>
           </thead>
           <tbody>
-            {prizes.map((p, idx) => (
+            {prizes.map((p) => (
               <tr
-                key={`${p.tier}-${idx}`}
+                key={`${p.tier}:${p.value ?? 'none'}`}
                 className={
                   (p.tier === 'J.pot' || p.tier === 'Jpot2') &&
                   (p.winners ?? 0) > 0

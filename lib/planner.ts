@@ -167,8 +167,9 @@ export function suggestCustomPlan(
   let remCap = totalCap;
   const pinned = opts?.keepTargets ?? {};
   for (const g of active) {
-    if (pinned[g] && plan[g]?.target != null) {
-      remCap = Math.max(0, remCap - Math.min(elig[g], plan[g]!.target!));
+    const pinnedTarget = pinned[g] ? plan[g]?.target : null;
+    if (pinnedTarget != null) {
+      remCap = Math.max(0, remCap - Math.min(elig[g], pinnedTarget));
     }
   }
 
@@ -207,7 +208,7 @@ export function suggestCustomPlan(
         );
         for (const { g } of trimOrder) {
           while (used > remCap && (alloc.get(g) ?? 0) > 1) {
-            alloc.set(g, alloc.get(g)! - 1);
+            alloc.set(g, (alloc.get(g) ?? 0) - 1);
             used--;
           }
         }
@@ -239,12 +240,8 @@ export function suggestCustomPlan(
     PLAN_GAMES.map((g) => {
       const prev = plan[g];
       const on = !!prev?.on;
-      const keepT = !!(pinned[g] && prev?.target != null);
-      const target = !on
-        ? null
-        : keepT
-          ? prev!.target!
-          : (autoTargets[g] ?? null);
+      const keepTarget = pinned[g] ? prev?.target : null;
+      const target = !on ? null : (keepTarget ?? autoTargets[g] ?? null);
       const splitPart =
         g === 'lotto535'
           ? {
@@ -349,7 +346,7 @@ export function telemetryAgeHours(
 ): number | null {
   if (!entry?.fetched_at) return null;
   const t = Date.parse(entry.fetched_at);
-  if (isNaN(t)) return null;
+  if (Number.isNaN(t)) return null;
   return Math.max(0, (nowMs - t) / 3600_000);
 }
 
@@ -411,12 +408,12 @@ export function isSplitDraw(
   j: Jackpots | null | undefined,
 ): boolean {
   const L = j?.lotto535;
-  if (game !== 'lotto535' || ti !== 1 || !L) return false;
+  if (game !== 'lotto535' || ti !== 1 || !L || !j) return false;
   if (L.split_date !== undefined) return L.split_date === date;
   return (
     !!L.split_next &&
-    (j!.at == null ||
-      (j!.at > msFromVN(addDays(date, -1), 21) && j!.at <= closeAt))
+    (j.at == null ||
+      (j.at > msFromVN(addDays(date, -1), 21) && j.at <= closeAt))
   );
 }
 
@@ -627,11 +624,11 @@ export function monthPlan(
   if (free) {
     const smart = isSmartFilter(s);
     for (const g of order) {
-      const e = (E[g] = freeSlots(g, y, m, s.buyTime || '17:30'));
+      const e = freeSlots(g, y, m, s.buyTime || '17:30');
+      E[g] = e;
+      const gTarget = s.plan[g]?.target;
       const n =
-        s.plan[g]!.target != null
-          ? Math.max(0, Math.min(s.plan[g]!.target!, e.length))
-          : e.length;
+        gTarget != null ? Math.max(0, Math.min(gTarget, e.length)) : e.length;
       plan.games[g] = {
         slots: pickEven(e, n),
         eligible: e.length,
@@ -643,7 +640,7 @@ export function monthPlan(
       const lp = s.plan.lotto535,
         L = plan.games.lotto535;
       if (lp?.on && L) {
-        for (const sl of E.lotto535!) {
+        for (const sl of E.lotto535 ?? []) {
           if (!isSplit(sl)) continue;
           const base = L.slots.find((x) => x.key === sl.key);
           if (base) base.split = true;
@@ -656,7 +653,7 @@ export function monthPlan(
       if (smart) {
         for (const g of order)
           if (JACKPOT.includes(g))
-            for (const sl of plan.games[g]!.slots) {
+            for (const sl of plan.games[g]?.slots ?? []) {
               if (sl.split) continue;
               const j = at(sl.closeAt);
               const floor = Math.max(GAMES.bingo18.rtp, returnFloor(s, j));
@@ -668,10 +665,11 @@ export function monthPlan(
     }
   } else {
     for (const g of order) {
-      const e = (E[g] = eligibleSlots(g, y, m, s.buyTime));
+      const e = eligibleSlots(g, y, m, s.buyTime);
+      E[g] = e;
       const n = Math.max(
         0,
-        Math.min(s.plan[g]!.target ?? e.length, e.length, remaining),
+        Math.min(s.plan[g]?.target ?? e.length, e.length, remaining),
       );
       remaining -= n;
       plan.games[g] = {
@@ -692,7 +690,7 @@ export function monthPlan(
       const freed: number[] = []; // sale-close times of released tickets: that budget can only buy draws closing later
       for (const g of order)
         if (JACKPOT.includes(g))
-          for (const sl of plan.games[g]!.slots)
+          for (const sl of plan.games[g]?.slots ?? [])
             if (!beats(g, sl)) {
               sl.released = true;
               freed.push(sl.closeAt);
@@ -713,7 +711,7 @@ export function monthPlan(
         // the lowest-return planned ticket closing after t (latest among equals), if it returns less than r
         let w: { g: GameCode; i: number; r: number; at: number } | null = null;
         for (const g of order) {
-          const sl = plan.games[g]!.slots;
+          const sl = plan.games[g]?.slots ?? [];
           for (let i = 0; i < sl.length; i++) {
             const x = sl[i];
             if (x.released || x.closeAt <= t) continue;
@@ -722,13 +720,15 @@ export function monthPlan(
               w = { g, i, r: rx, at: x.closeAt };
           }
         }
-        return w ? plan.games[w.g]!.slots.splice(w.i, 1).length > 0 : false;
+        return w
+          ? (plan.games[w.g]?.slots.splice(w.i, 1).length ?? 0) > 0
+          : false;
       };
       const pay = (t: number, r: number) => take(t) || drop(t, r);
       const lp = s.plan.lotto535,
         L = plan.games.lotto535;
       if (lp?.on && L)
-        for (const sl of E.lotto535!) {
+        for (const sl of E.lotto535 ?? []) {
           if (!isSplit(sl) || !beats('lotto535', sl)) continue;
           const r = ret('lotto535', sl),
             base = L.slots.find((x) => x.key === sl.key);
@@ -743,13 +743,14 @@ export function monthPlan(
             L.slots.push({ ...sl, key: `${sl.key}#${n}`, split: true });
         }
       const cands = order
-        .flatMap((g) => E[g]!.map((sl) => ({ g, sl })))
+        .flatMap((g) => (E[g] ?? []).map((sl) => ({ g, sl })))
         .sort((a, b) => a.sl.closeAt - b.sl.closeAt);
       for (const { g, sl } of cands) {
-        const G = plan.games[g]!;
+        const G = plan.games[g];
+        if (!G) continue;
         if (G.slots.some((x) => x.key === sl.key)) continue;
-        if (s.plan[g]!.target != null && live(g) >= s.plan[g]!.target!)
-          continue;
+        const gTarget = s.plan[g]?.target;
+        if (gTarget != null && live(g) >= gTarget) continue;
         if (!JACKPOT.includes(g)) {
           if (take(sl.closeAt)) G.slots.push({ ...sl });
           continue;
@@ -765,7 +766,8 @@ export function monthPlan(
   }
 
   for (const g of order) {
-    const G = plan.games[g]!;
+    const G = plan.games[g];
+    if (!G) continue;
     G.slots.sort(
       (a, b) =>
         a.closeAt - b.closeAt ||

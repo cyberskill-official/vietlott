@@ -80,7 +80,7 @@ export const BINGO_SUM_MULT: Record<number, number> = {
 export function settle(
   game: GameCode,
   pick: Pick,
-  r: any[],
+  r: readonly (number | string)[],
   stake = 10000,
 ): Prize {
   if (game === 'bingo18' && 'bet' in pick) {
@@ -155,19 +155,23 @@ function formatMultiPrize(won: [string, number, number][]): Prize {
   return { label: `${top} (+${totalCount - 1} giải)`, amount: totalAmt };
 }
 
-function cnt(g: any[], x: string): number {
+function cnt(g: readonly (number | string)[], x: string): number {
   let c = 0;
   for (let i = 0; i < g.length; i++) if (g[i] === x) c++;
   return c;
 }
 
-function base(game: GameCode, pick: Pick, r: any[]): Prize {
+function base(
+  game: GameCode,
+  pick: Pick,
+  r: readonly (number | string)[],
+): Prize {
   if ((game === 'power655' || game === 'mega645') && 'nums' in pick) {
     const main = r.slice(0, 6),
       m = pick.nums.filter((x) => main.includes(x)).length;
     if (game === 'power655' && m === 6)
       return { label: 'Jackpot 1', amount: null };
-    if (game === 'power655' && m === 5 && pick.nums.includes(r[6]))
+    if (game === 'power655' && m === 5 && pick.nums.includes(Number(r[6])))
       return { label: 'Jackpot 2', amount: null };
     if (game === 'mega645' && m === 6)
       return { label: 'Jackpot', amount: null };
@@ -218,7 +222,7 @@ function base(game: GameCode, pick: Pick, r: any[]): Prize {
       P = game === 'max3dpro' ? PRIZES.max3dpro : PRIZES.max3dplus,
       ALL = r.slice(0, 20),
       G123 = r.slice(2, 20);
-    const pairHits = (g: any[]) => {
+    const pairHits = (g: readonly (number | string)[]) => {
       const ca = cnt(g, a);
       return a === b ? ca * (ca - 1) : ca * cnt(g, b);
     };

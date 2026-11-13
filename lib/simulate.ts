@@ -72,7 +72,11 @@ const PICK: Record<GameCode, Pick> = {
 };
 
 /** A random draw in the stored format (any fixed pick is as good as any other against a random draw). */
-function draw(g: GameCode, rnd: () => number, buf3d: string[]): any[] {
+function draw(
+  g: GameCode,
+  rnd: () => number,
+  buf3d: string[],
+): (number | string)[] {
   if (g === 'power655') {
     const s = sampleK(55, 7, rnd),
       i = Math.floor(rnd() * 7);

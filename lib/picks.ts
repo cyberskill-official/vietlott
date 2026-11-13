@@ -373,7 +373,7 @@ function lottoBaseLine(
         best = nums;
         bestScore = sc;
       }
-      if (++valid >= 6) return best!;
+      if (++valid >= 6) return best ?? nums;
     }
     if (nonce >= 99) return best ?? nums; // reference gives up after 100 tries
   }

@@ -106,8 +106,8 @@ export default function Privacy() {
           <li>
             <b>Xóa tài khoản và toàn bộ dữ liệu:</b> Thiết lập → Xóa tài khoản,
             xóa ngay lập tức. Không đăng nhập được nữa? Gửi email từ địa chỉ bạn
-            dùng để đăng nhập tới <a href={`mailto:${CONTACT}`}>{CONTACT}</a>;
-            chúng tôi xóa trong vòng 30 ngày và trả lời khi đã xóa xong.
+            dùng để đăng nhập tới <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
+            {';'} chúng tôi xóa trong vòng 30 ngày và trả lời khi đã xóa xong.
           </li>
         </ul>
         <p className="meta">Dữ liệu được giữ tới khi bạn yêu cầu xóa.</p>

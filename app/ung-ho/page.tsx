@@ -30,6 +30,7 @@ export default function Support() {
             Mở MoMo hoặc ứng dụng ngân hàng bất kỳ, chọn <b>Quét mã</b> rồi quét
             mã dưới đây.
           </p>
+          {/* biome-ignore lint/performance/noImgElement: static downloadable QR image */}
           <img
             className="support__qr"
             src="/momo-qr.jpg"

@@ -24,6 +24,7 @@ import {
   saveHistory,
   supabase,
 } from '@/lib/app';
+import { focusElement } from '@/lib/focus';
 import type { GameCode } from '@/lib/picks';
 import {
   breakEven,
@@ -106,15 +107,16 @@ export default function SettingsPage() {
   const pinnedSplit = useRef(false);
   const [prov, setProv] = useState<string[] | null>(null);
 
+  const userId = ctx?.user?.id;
   useEffect(() => {
-    if (ctx?.user) {
+    if (userId) {
       supabase.auth
         .getUserIdentities()
         .then(({ data }) =>
           setProv(data?.identities.map((i) => i.provider) ?? []),
         );
     }
-  }, [ctx?.user?.id]);
+  }, [userId]);
 
   const shared = useRef<PlanSettings | null | 'unread'>('unread');
   const [hasSharedPreview, setHasSharedPreview] = useState(false);
@@ -260,7 +262,7 @@ export default function SettingsPage() {
     let n = 0,
       r = 0;
     for (const [g, G] of Object.entries(m.games))
-      for (const sl of G!.slots)
+      for (const sl of G?.slots ?? [])
         if (!sl.released && sl.closeAt > now) {
           n++;
           r += expectedReturn(g as GameCode, jk(sl.closeAt), sl.split);
@@ -282,7 +284,7 @@ export default function SettingsPage() {
   const first = ctx.tickets.map((t) => t.draw_date).sort()[0];
   const start = d.startDate ?? first ?? today;
   const sched = Object.entries(mp.games).flatMap(([g, G]) =>
-    G!.slots
+    (G?.slots ?? [])
       .filter((x) => !x.released && x.date >= start)
       .map((x) => ({ g: g as GameCode, x })),
   );
@@ -292,7 +294,7 @@ export default function SettingsPage() {
     Object.values(mp.games).reduce(
       (a, G) =>
         a +
-        G!.slots.filter(
+        (G?.slots ?? []).filter(
           (x) =>
             !x.released &&
             x.date < start &&
@@ -570,10 +572,12 @@ export default function SettingsPage() {
     );
 
   async function share() {
-    const url = `${location.origin}/thiet-lap?ke-hoach=${planLink({ budget: d!.budget, buyTime: d!.buyTime, plan: d!.plan, feePct: d!.feePct }, st)}`;
+    if (!d) return;
+    const url = `${location.origin}/thiet-lap?ke-hoach=${planLink({ budget: d.budget, buyTime: d.buyTime, plan: d.plan, feePct: d.feePct }, st)}`;
+    const stName = st ? STRATEGIES.find((x) => x.st === st)?.name : undefined;
     const text = freeMode
       ? 'Kế hoạch chơi Vietlott của mình (chế độ Tự do theo trò). Mở link để dùng thử trên Vietlott Fortune:'
-      : `Kế hoạch chơi Vietlott của mình: tối đa ${fmtMoney(d!.budget)} mỗi tháng${st ? `, kiểu “${STRATEGIES.find((x) => x.st === st)!.name}”` : ''}. Mở link để dùng thử trên Vietlott Fortune:`;
+      : `Kế hoạch chơi Vietlott của mình: tối đa ${fmtMoney(d.budget)} mỗi tháng${stName ? `, kiểu “${stName}”` : ''}. Mở link để dùng thử trên Vietlott Fortune:`;
     if (navigator.share) {
       try {
         await navigator.share({ title: 'Vietlott Fortune', text, url });
@@ -591,9 +595,10 @@ export default function SettingsPage() {
   }
 
   async function applyPlanAndNotify(extraSettings?: Partial<Settings>) {
+    if (!d) return;
     setSavingRow(true);
     try {
-      const merged = { ...d!, ...extraSettings };
+      const merged = { ...d, ...extraSettings };
       const { error } = await saveSettings({
         budget: merged.budget,
         buyTime: merged.buyTime,
@@ -644,6 +649,7 @@ export default function SettingsPage() {
   }
 
   async function exportJson() {
+    if (!ctx) return;
     const { data: manual } = await supabase
       .from('vietlott_draw_sources')
       .select('*')
@@ -653,10 +659,10 @@ export default function SettingsPage() {
       JSON.stringify(
         {
           exportedAt: new Date().toISOString(),
-          tickets: ctx!.tickets,
+          tickets: ctx.tickets,
           manual,
           settings: d,
-          favorites: ctx!.favorites,
+          favorites: ctx.favorites,
         },
         null,
         1,
@@ -670,7 +676,7 @@ export default function SettingsPage() {
       say('account', await importBackup(JSON.parse(await file.text())));
       reload();
     } catch (e) {
-      say('account', 'Không nhập được: ' + (e as Error).message, true);
+      say('account', `Không nhập được: ${(e as Error).message}`, true);
     }
   }
 
@@ -682,9 +688,8 @@ export default function SettingsPage() {
     new Date(Date.parse(today) + n * 86400_000).toISOString().slice(0, 10);
 
   const modeSwitchBlock = (
-    <div
+    <fieldset
       className="seg"
-      role="group"
       aria-label="Chế độ lập kế hoạch"
       style={{ marginBottom: 'var(--space-sm)' }}
     >
@@ -702,7 +707,7 @@ export default function SettingsPage() {
       >
         Tự do theo trò
       </button>
-    </div>
+    </fieldset>
   );
 
   const strategyPickerBlock = (
@@ -759,7 +764,7 @@ export default function SettingsPage() {
           </span>
         ) : st ? (
           <span className="tag ok">
-            Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)!.name}”
+            Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)?.name ?? ''}”
           </span>
         ) : (
           <>
@@ -782,7 +787,8 @@ export default function SettingsPage() {
               type="button"
               onClick={() => choose(base)}
             >
-              Dùng lại gợi ý “{STRATEGIES.find((x) => x.st === base)!.name}”
+              Dùng lại gợi ý “
+              {STRATEGIES.find((x) => x.st === base)?.name ?? ''}”
             </button>
           </>
         )}
@@ -799,6 +805,7 @@ export default function SettingsPage() {
             <input
               type="checkbox"
               role="switch"
+              aria-checked={smartFilter}
               checked={smartFilter}
               onChange={(e) => setSmartFilter(e.target.checked)}
               aria-label="Chỉ mở mua khi Jackpot cao hoặc Chia giải"
@@ -846,6 +853,7 @@ export default function SettingsPage() {
                 <input
                   type="checkbox"
                   role="switch"
+                  aria-checked={ps.on}
                   checked={ps.on}
                   onChange={(e) => toggleGame(g, e.target.checked)}
                   aria-label={`Chơi ${GAMES[g].name}`}
@@ -928,11 +936,7 @@ export default function SettingsPage() {
           cần bật trò đó ở mục trò chơi, hệ thống sẽ gợi ý số cho mọi kỳ quay.
         </p>
       ) : (
-        <div
-          className="chips plain"
-          role="group"
-          aria-label="Ngân sách mỗi tháng"
-        >
+        <fieldset className="chips plain" aria-label="Ngân sách mỗi tháng">
           {BUDGETS.map((b) => (
             <button
               key={b}
@@ -956,15 +960,11 @@ export default function SettingsPage() {
             />
             <span className="meta">đ</span>
           </label>
-        </div>
+        </fieldset>
       )}
       <div className="pay" style={{ marginTop: 'var(--space-xs)' }}>
         <span className="meta">Cách trả tiền thường dùng:</span>
-        <div
-          className="seg"
-          role="group"
-          aria-label="Phí thanh toán trong kế hoạch"
-        >
+        <fieldset className="seg" aria-label="Phí thanh toán trong kế hoạch">
           <button
             type="button"
             aria-pressed={(d.feePct ?? 0) === 3}
@@ -979,7 +979,7 @@ export default function SettingsPage() {
           >
             Không mất phí (10.000 đ/vé)
           </button>
-        </div>
+        </fieldset>
       </div>
       {!isGuest && (
         <div className="pay" style={{ marginTop: 'var(--space-2xs)' }}>
@@ -999,7 +999,7 @@ export default function SettingsPage() {
 
   const timeControlsBlock = (
     <>
-      <div className="chips plain" role="group" aria-label="Giờ mua">
+      <fieldset className="chips plain" aria-label="Giờ mua">
         {TIMES.map(([t, l]) => (
           <button
             key={t}
@@ -1020,14 +1020,17 @@ export default function SettingsPage() {
             aria-label="Giờ mua khác"
           />
         </label>
-      </div>
-      <div className="reach" aria-label={`Số kỳ mua được trong tháng ${p.m}`}>
+      </fieldset>
+      <section
+        className="reach"
+        aria-label={`Số kỳ mua được trong tháng ${p.m}`}
+      >
         {reach.map(([g, n]) => (
           <span key={g} className="game" data-game={g}>
             {GAMES[g].name} <b className="num">{n} kỳ</b>
           </span>
         ))}
-      </div>
+      </section>
       {!freeMode && minutesOf(d.buyTime) > 17 * 60 + 43 && (
         <p className="notice" role="status">
           <Icon name="clock" />
@@ -1171,7 +1174,7 @@ export default function SettingsPage() {
                       />
                     </label>
                   </div>
-                  <CalendarLink owner={ctx.user!.id} />
+                  {ctx.user && <CalendarLink owner={ctx.user.id} />}
                   <InstallApp />
                   <PushToggle />
                   <div
@@ -1208,7 +1211,8 @@ export default function SettingsPage() {
                       {freeMode
                         ? `Tự do theo trò${smartFilter ? ' (lọc Jackpot cao)' : ''}`
                         : st
-                          ? STRATEGIES.find((x) => x.st === st)!.name
+                          ? (STRATEGIES.find((x) => x.st === st)?.name ??
+                            'Tự chọn trò')
                           : 'Tự chọn trò'}
                     </b>{' '}
                     · còn <b className="num">{sched.length} vé</b> tháng {p.m} (
@@ -1270,7 +1274,10 @@ export default function SettingsPage() {
                     {paused ? (
                       <span className="tag wait">
                         Đang tạm nghỉ đến{' '}
-                        {saved.pauseUntil!.split('-').reverse().join('/')}
+                        {(saved.pauseUntil ?? '')
+                          .split('-')
+                          .reverse()
+                          .join('/')}
                       </span>
                     ) : (
                       <span className="tag ok">Đang hoạt động</span>
@@ -1296,9 +1303,8 @@ export default function SettingsPage() {
                     Khi tạm nghỉ, ứng dụng không gợi ý mua vé và không nhắc giờ
                     mua tới ngày bạn chọn; các vé đã mua vẫn tự động dò thưởng.
                   </p>
-                  <div
+                  <fieldset
                     className="chips plain"
-                    role="group"
                     aria-label="Mốc tạm nghỉ"
                     style={{ marginTop: 'var(--space-xs)' }}
                   >
@@ -1333,7 +1339,7 @@ export default function SettingsPage() {
                         onChange={(e) => setPauseDraft(e.target.value || null)}
                       />
                     </label>
-                  </div>
+                  </fieldset>
                   <div
                     className="done"
                     style={{ marginTop: 'var(--space-sm)' }}
@@ -1545,7 +1551,9 @@ export default function SettingsPage() {
             </summary>
             <div className="account-sec__body">
               <div className="done signout" style={{ marginTop: 0 }}>
-                <span className="meta">Đang đăng nhập: {ctx.user!.email}</span>
+                <span className="meta">
+                  Đang đăng nhập: {ctx.user?.email ?? ''}
+                </span>
                 {prov && <GoogleLink linked={prov.includes('google')} />}
                 <button
                   className="btn ghost sm"
@@ -1599,7 +1607,7 @@ export default function SettingsPage() {
 
               <details className="more">
                 <summary>Xóa tài khoản</summary>
-                <DeleteAccount email={ctx.user!.email} />
+                <DeleteAccount email={ctx.user?.email ?? ''} />
               </details>
             </div>
           </details>
@@ -1697,8 +1705,12 @@ function ChangePassword({ hasPassword }: { hasPassword: boolean }) {
       const {
         data: { user },
       } = await supabase.auth.getUser();
+      if (!user?.email) {
+        setBusy(false);
+        return setMsg({ ok: false, text: 'Không tìm thấy email đăng nhập.' });
+      }
       const check = await supabase.auth.signInWithPassword({
-        email: user!.email!,
+        email: user.email,
         password: old,
       });
       if (check.error) {
@@ -1836,7 +1848,7 @@ function YearSim({
   const [r, setR] = useState<YearResult | null>(null);
   const plan: YearPlan = Object.fromEntries(
     Object.entries(mp.games).map(([g, G]) => {
-      const s = G!.slots.filter((x) => !x.released);
+      const s = (G?.slots ?? []).filter((x) => !x.released);
       return [
         g,
         { n: s.length * 12, split: s.filter((x) => x.split).length * 12 },
@@ -1844,14 +1856,17 @@ function YearSim({
     }),
   );
   const key = JSON.stringify(plan);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run Monte Carlo only when open or serialized plan key changes
   useEffect(() => {
     if (!open) return;
     setR(null);
     const t = setTimeout(() => setR(simulateYear(plan, cur, 400, 7)), 30);
     return () => clearTimeout(t);
-  }, [open, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, key]);
   const q = (f: number) =>
-    r!.got[Math.min(r!.got.length - 1, Math.floor(f * r!.got.length))];
+    r
+      ? (r.got[Math.min(r.got.length - 1, Math.floor(f * r.got.length))] ?? 0)
+      : 0;
   const times = (p: number) =>
     p >= 0.995
       ? 'gần như chắc chắn'
@@ -2005,30 +2020,51 @@ function ChangeLoginEmail() {
   );
 }
 
-async function saveSettings(s: Partial<Settings>) {
+type LegacySettingsFields = Partial<Settings> & {
+  buy_time?: string;
+  avoid_popular?: boolean;
+  start_date?: string | null;
+  reminder_min?: number;
+  pause_until?: string | null;
+  fee_pct?: number;
+};
+
+interface BackupPayload {
+  settings?: LegacySettingsFields;
+  tickets?: Array<Record<string, unknown>>;
+  manual?: Array<Record<string, unknown>>;
+  favorites?: Array<{
+    id?: string;
+    game?: GameCode;
+    pick?: FavoritePick['pick'];
+    label?: string | null;
+  }>;
+}
+
+async function saveSettings(s: LegacySettingsFields) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user) return { error: { message: 'Chưa đăng nhập.' } };
   const row: Record<string, unknown> = {};
   if (s.budget != null) row.budget = s.budget;
-  if (s.buyTime || (s as any).buy_time)
-    row.buy_time = s.buyTime ?? (s as any).buy_time;
-  if (s.avoidPopular != null || (s as any).avoid_popular != null)
-    row.avoid_popular = s.avoidPopular ?? (s as any).avoid_popular;
-  if (s.startDate !== undefined || (s as any).start_date !== undefined)
-    row.start_date = s.startDate ?? (s as any).start_date;
+  if (s.buyTime || s.buy_time) row.buy_time = s.buyTime ?? s.buy_time;
+  if (s.avoidPopular != null || s.avoid_popular != null)
+    row.avoid_popular = s.avoidPopular ?? s.avoid_popular;
+  if (s.startDate !== undefined || s.start_date !== undefined)
+    row.start_date = s.startDate ?? s.start_date;
   if (s.email !== undefined) row.email = s.email;
-  if (s.reminderMin != null || (s as any).reminder_min != null)
-    row.reminder_min = s.reminderMin ?? (s as any).reminder_min;
-  if (s.pauseUntil !== undefined || (s as any).pause_until !== undefined)
-    row.pause_until = s.pauseUntil ?? (s as any).pause_until;
+  if (s.reminderMin != null || s.reminder_min != null)
+    row.reminder_min = s.reminderMin ?? s.reminder_min;
+  if (s.pauseUntil !== undefined || s.pause_until !== undefined)
+    row.pause_until = s.pauseUntil ?? s.pause_until;
   if (s.plan) row.plan = s.plan;
-  const fee = s.feePct ?? (s as any).fee_pct;
+  const fee = s.feePct ?? s.fee_pct;
   if (fee != null) row.fee_pct = fee;
-  return supabase.from('vietlott_settings').update(row).eq('owner', user!.id);
+  return supabase.from('vietlott_settings').update(row).eq('owner', user.id);
 }
 
-async function importBackup(j: any): Promise<string> {
+async function importBackup(j: BackupPayload): Promise<string> {
   const out: string[] = [];
   if (j.settings) {
     const { error } = await saveSettings(j.settings);
@@ -2038,7 +2074,7 @@ async function importBackup(j: any): Promise<string> {
       try {
         const from =
           j.settings.startDate ?? j.settings.start_date ?? vnDate(Date.now());
-        await saveHistory(j.settings, from);
+        await saveHistory(j.settings as Settings, from);
         out.push('đã nhập thiết lập');
       } catch (e) {
         out.push(`thiết lập lỗi (${(e as Error).message})`);
@@ -2048,9 +2084,9 @@ async function importBackup(j: any): Promise<string> {
   let ok = 0,
     closed = 0;
   for (const t of j.tickets ?? []) {
-    const iso = (v: any) =>
+    const iso = (v: unknown) =>
       typeof v === 'number' ? new Date(v).toISOString() : v;
-    const row = t.draw_key
+    const row: Record<string, unknown> = t.draw_key
       ? { ...t, owner: undefined }
       : {
           id: t.id,
@@ -2119,7 +2155,7 @@ async function importBackup(j: any): Promise<string> {
   }
   if (j.favorites?.length) out.push(`${favCount} bộ số yêu thích`);
   return out.length
-    ? out.join('; ') + '.'
+    ? `${out.join('; ')}.`
     : 'Tệp không có vé, kết quả hay thiết lập.';
 }
 
@@ -2135,7 +2171,9 @@ function FavoritePicksManager({
 
   const byGame = favorites.reduce<Partial<Record<GameCode, FavoritePick[]>>>(
     (acc, fav) => {
-      (acc[fav.game] ??= []).push(fav);
+      const list = acc[fav.game] ?? [];
+      list.push(fav);
+      acc[fav.game] = list;
       return acc;
     },
     {},
@@ -2212,6 +2250,11 @@ function FavoriteItem({
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(fav.label ?? '');
   const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editing) focusElement(inputRef.current);
+  }, [editing]);
 
   async function handleRename(e: React.FormEvent) {
     e.preventDefault();
@@ -2223,8 +2266,8 @@ function FavoriteItem({
       setMsg(`Đã đổi tên bộ số ${pickText(fav.pick)}.`);
       setTimeout(() => setMsg(''), 3000);
       onReload();
-    } catch (err: any) {
-      setErr(err.message ?? 'Không thể đổi tên bộ số.');
+    } catch (err: unknown) {
+      setErr(err instanceof Error ? err.message : 'Không thể đổi tên bộ số.');
     } finally {
       setBusy(false);
     }
@@ -2238,8 +2281,8 @@ function FavoriteItem({
       setMsg(`Đã xóa bộ số ${pickText(fav.pick)} khỏi danh sách yêu thích.`);
       setTimeout(() => setMsg(''), 3000);
       onReload();
-    } catch (err: any) {
-      setErr(err.message ?? 'Không thể xóa bộ số.');
+    } catch (err: unknown) {
+      setErr(err instanceof Error ? err.message : 'Không thể xóa bộ số.');
     } finally {
       setBusy(false);
     }
@@ -2250,12 +2293,12 @@ function FavoriteItem({
       {editing ? (
         <form className="fav-item__edit" onSubmit={handleRename}>
           <input
+            ref={inputRef}
             className="input sm"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Tên gợi nhớ (ví dụ: Vé may mắn)"
             maxLength={30}
-            autoFocus
             aria-label="Tên gợi nhớ"
           />
           <button type="submit" className="btn sm" disabled={busy}>
