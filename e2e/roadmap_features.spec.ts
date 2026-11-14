@@ -1951,13 +1951,53 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         settlements: {},
         cachedAt: Date.now(),
       };
-      await installRoadmapMocks(page, true, { soVeCache: cachedPayload });
+      // The server returns the same ticket, so whichever offline path answers the reload (the real app booted from the
+      // SW shell cache, or the SW's plain /__vf-sove fallback page) has the same row to show.
+      await installRoadmapMocks(page, true, {
+        soVeCache: cachedPayload,
+        tickets: cachedPayload.tickets,
+      });
       await page.goto('/so-ve');
+      await expect(page.locator('ul.tks li').first()).toBeVisible();
+
+      // Going offline before the service worker is active and /so-ve has warmed its caches made the reload hit the
+      // generic "Không có mạng" page (F-02 flake). Wait until the SW controls the page, the /so-ve HTML and every
+      // same-origin /_next/static asset of this document are in the shell cache, and the ticket mirror is in place.
+      await page.evaluate(async () => {
+        if ('serviceWorker' in navigator) await navigator.serviceWorker.ready;
+      });
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              if (!navigator.serviceWorker?.controller) return 'no controller';
+              const shell = await caches.open('vf-shell-v1');
+              if (!(await shell.match('/so-ve'))) return 'no /so-ve shell';
+              const assets = Array.from(
+                document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
+                  'script[src*="/_next/static/"], link[rel="stylesheet"][href*="/_next/static/"]',
+                ),
+              )
+                .map((el) =>
+                  el instanceof HTMLScriptElement ? el.src : el.href,
+                )
+                .filter((u) => u && new URL(u).origin === location.origin);
+              for (const u of assets)
+                if (!(await shell.match(u))) return `missing ${u}`;
+              const mirror = await caches.match('/__vf-sove');
+              if (!mirror) return 'no /__vf-sove mirror';
+              return 'ready';
+            }),
+          { timeout: 20_000 },
+        )
+        .toBe('ready');
+
       await page.context().setOffline(true);
       await page.reload();
-      const cachedRow = page.locator(
-        'ul.tks li:has-text("3 14 23 37 43 52"), ul.tks li:has-text("Offline cache"), ul.tks li.tk',
-      );
+      await expect(page.locator('.offline-banner').first()).toBeVisible();
+      const cachedRow = page
+        .locator('ul.tks li')
+        .filter({ hasText: /Offline cache|0?3\D+14\D+23\D+37\D+43\D+52/ });
       await expect(cachedRow.first()).toBeVisible();
       await page.context().setOffline(false);
     });
