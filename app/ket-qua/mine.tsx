@@ -140,6 +140,16 @@ export const MyTickets = memo(function MyTickets({
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
   const filtered = filterTickets(L.rows, gameFilter, statusFilter, searchQuery);
+  const statusCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        STATUS_FILTERS.map((s) => [
+          s.id,
+          filterTickets(L.rows, gameFilter, s.id, searchQuery).length,
+        ]),
+      ) as Record<TicketStatusFilter, number>,
+    [L.rows, gameFilter, searchQuery],
+  );
   // Today's waiting tickets are pinned on top (unless searching), so the list below skips them.
   const showPinned = todayWaitingTickets.length > 0 && !searchQuery.trim();
   const pinnedIds = new Set(
@@ -685,7 +695,7 @@ export const MyTickets = memo(function MyTickets({
       <div className="mine-head">
         <h2 id="mine-h">Vé đã mua</h2>
         <button
-          className="btn sm"
+          className="btn ghost sm"
           type="button"
           onClick={() =>
             setSheetTarget({
@@ -813,14 +823,14 @@ export const MyTickets = memo(function MyTickets({
                 key={s.id}
                 type="button"
                 data-status={s.id}
-                aria-label={s.ariaLabel}
+                aria-label={`${s.ariaLabel} (${statusCounts[s.id]})`}
                 aria-pressed={statusFilter === s.id}
                 onClick={() => {
                   setStatusFilter(s.id);
                   setLimit(PAGE_SIZE);
                 }}
               >
-                {s.label}
+                {s.label} ({statusCounts[s.id]})
               </button>
             ))}
           </fieldset>
