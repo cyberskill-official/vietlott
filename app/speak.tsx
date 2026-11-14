@@ -13,24 +13,27 @@ export function say(text: string) {
   speechSynthesis.speak(u);
 }
 
+/** Icon button by default; with children it is a text link (inside a "Thêm" disclosure). */
 export function SpeakButton({
   text,
   label,
+  children,
 }: {
   text: () => string;
   label: string;
+  children?: React.ReactNode;
 }) {
   const [can, setCan] = useState(false);
   useEffect(() => setCan('speechSynthesis' in window), []);
   return can ? (
     <button
-      className="iconbtn sm"
+      className={children ? 'linkish' : 'iconbtn sm'}
       type="button"
       onClick={() => say(text())}
       aria-label={label}
       title={label}
     >
-      <Icon name="speak" />
+      {children ?? <Icon name="speak" />}
     </button>
   ) : null;
 }

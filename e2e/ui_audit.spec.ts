@@ -2,6 +2,11 @@
 // for both Signed-In (SplitCard with bought checkmarks, Claims trophy banner, Next buy card, TicketSheet,
 // Sổ vé, Kết quả, Phương pháp, Thiết lập, Ủng hộ, Chính sách) and Dark / Chữ to modes.
 import { expect, type Page, test } from '@playwright/test';
+import { autoExpandTicketSheet } from './sheet_helpers';
+
+test.beforeEach(async ({ page }) => {
+  await autoExpandTicketSheet(page);
+});
 
 async function auditDomAndIcons(page: Page, label: string) {
   const report = await page.evaluate(() => {
@@ -664,8 +669,10 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     expect(trophyBox.height).toBeLessThanOrEqual(26);
 
     // Verify SplitCard pre-13:00 guardrail banner & midday countdown at 10:00 AM ICT
-    await expect(splitSection).toContainText('Chưa đặt vội trước 13:00!');
-    await expect(splitSection).toContainText('Chờ qua kỳ 13:00, còn');
+    await expect(splitSection).toContainText('Đợi sau 13:05 hãy đặt.');
+    // one countdown on the screen: the next ticket's. The split card states its time.
+    await expect(page.locator('[role="timer"]')).toHaveCount(1);
+    await expect(splitSection).toContainText('hạn mua 20:30');
 
     // Verify Hero Next card for Bingo18 shows the LIVE 6-minute draw (10:06 #195779), not 17:36, and has NO Web -> Phone sms:9969 link
     const nextSection = page.locator('section.next').first();
@@ -687,7 +694,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     });
 
     // 4. Open TicketSheet modal ("Ghi vé / Dán SMS"), verify opaque surface, test all real MoMo SMS strings + 30-line batch + NumberGrid
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
     await expect(sheetDlg.locator('a[href^="sms:"]')).toHaveCount(0);
@@ -723,13 +730,13 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       ].join('\n'),
     );
     await expect(sheetDlg.locator('select').first()).toHaveValue('lotto535');
-    await expect(sheetDlg).toContainText('Đã nhận diện 30 dãy số từ SMS');
+    await expect(sheetDlg).toContainText('Đã đọc 30 bộ số từ tin nhắn');
 
     // Switch to Lotto 5/35 inside TicketSheet at 10:00 AM to audit NumberGrid .ball-chip + pre-13:00 warning
     await smsBox.fill('');
     await sheetDlg.locator('select').first().selectOption('lotto535');
     await expect(sheetDlg.locator('.number-grid')).toBeVisible();
-    await expect(sheetDlg).toContainText('kỳ 13:00 trưa nay');
+    await expect(sheetDlg).toContainText('còn bán kỳ 13:00');
     await auditDomAndIcons(
       page,
       `TicketSheet Lotto 5/35 NumberGrid (${testInfo.project.name})`,
@@ -738,11 +745,14 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(sheetDlg).toHaveCount(0);
 
     // Also audit "Đổi số" slot-mode TicketSheet (candidate list + checkboxes)
-    await page
+    const heroMore = page
       .locator('section.next')
       .first()
-      .getByRole('button', { name: /Đổi số/i })
-      .click();
+      .locator('.ticket-more');
+    await heroMore.locator('summary').click();
+    for (const name of ['Sao chép bộ số', 'Cách mua', 'Vì sao'])
+      await expect(heroMore.getByRole('button', { name })).toBeVisible();
+    await heroMore.getByRole('button', { name: /Đổi số/i }).click();
     await expect(sheetDlg).toBeVisible();
     await auditDomAndIcons(
       page,
@@ -821,9 +831,9 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     ).toBeVisible();
 
     // SMS box: a kỳ with no date resolves the upcoming draw; unreadable text says so and drops the pasted numbers.
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const dlg = page.locator('dialog[open]');
-    const sms = dlg.locator('#sheet-sms-free');
+    const sms = dlg.locator('#sheet-sms');
     await sms.fill('MEGA 6/45\nKY #01589\nA: 04 12 19 25 38 44');
     await expect(dlg.locator('input[type="date"]')).toHaveValue('2026-11-18');
     const picked = dlg.locator('button[aria-pressed="true"]', {
@@ -1003,7 +1013,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     // 1. Verify Chia giải summary row on Hôm nay shows draw ID #01004, Giải Năm (+30.000 đ), and link to /so-ve
     const splitDayRow = page
       .locator('.dayrow[data-game="lotto535"]')
-      .filter({ hasText: 'Chia giải:' });
+      .filter({ hasText: 'Chia giải,' });
     await expect(splitDayRow).toBeVisible();
     await expect(splitDayRow).toContainText('21:00, kỳ #01004');
     await expect(splitDayRow).toContainText('Trúng 1/3 vé · Giải Năm');
@@ -1015,8 +1025,8 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     // 2. Verify Bingo18 dual-draw post-handoff banner offers both #195895 (21:42) and #195896 (21:48)
     const handoffBanner = page.locator('.handoff-banner');
     await expect(handoffBanner).toBeVisible();
-    await expect(handoffBanner).toContainText('Đã mua kỳ #195895 (21:42)');
-    await expect(handoffBanner).toContainText('Lệch sang kỳ #195896 (21:48)');
+    await expect(handoffBanner).toContainText('Kỳ #195895, 21:42');
+    await expect(handoffBanner).toContainText('Kỳ #195896, 21:48');
 
     await auditDomAndIcons(
       page,
@@ -1024,9 +1034,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     );
 
     // 3. Click "Mã kỳ khác / Dán SMS" on handoff banner -> opens slot-mode TicketSheet with SMS box open -> paste #01003 SMS -> verify 1-tap switch
-    await handoffBanner
-      .getByRole('button', { name: /Mã kỳ khác \/ Dán SMS/i })
-      .click();
+    await handoffBanner.getByRole('button', { name: 'Mã kỳ khác' }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
     await expect(sheetDlg).toContainText('kỳ #195895');

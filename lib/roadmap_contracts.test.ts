@@ -87,7 +87,7 @@ test('Service worker caches splitGroups and exposes offline clipboard helper', (
   assert.match(sw, /splitGroups/);
   assert.match(sw, /data-copy/);
   assert.match(page, /splitGroups/);
-  assert.match(page, /Chép cụm/);
+  assert.match(page, /Chép \${g\.length} bộ số/);
   assert.match(page, /is-fade-left/);
   assert.match(page, /is-fade-right/);
 });

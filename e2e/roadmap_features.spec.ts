@@ -1,5 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { autoExpandTicketSheet } from './sheet_helpers';
+
+test.beforeEach(async ({ page }) => {
+  await autoExpandTicketSheet(page);
+});
 
 export interface MockUser {
   id: string;
@@ -825,7 +830,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -847,7 +854,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const footer = page.locator(
         '.ticket-sheet__actions, .done.ticket-sheet__actions',
@@ -865,7 +874,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -910,7 +921,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.setViewportSize({ width: 1280, height: 900 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -942,7 +955,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const textarea = page.locator(
         'textarea.ticket-sheet__sms, textarea#sheet-sms-free, textarea',
@@ -985,7 +1000,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -1004,12 +1021,14 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await expect(pasteBtn).toBeVisible();
     });
@@ -1020,12 +1039,14 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await mockClipboard(page, 'Mega 6/45 04 12 19 25 38 44');
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       const textarea = sheet.locator(
@@ -1058,12 +1079,14 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await mockClipboard(page, 'Power 6/55: 05 15 25 35 45 55');
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       const val = await sheet
@@ -1081,12 +1104,14 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await mockClipboard(page, 'Mega 6/45 01 02 03 04 05 06');
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       const feedback = page.locator(
@@ -1455,7 +1480,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.goto('/ket-qua#check-h');
       await page.locator('.check input').fill('04 12 19 25 38 40');
 
-      const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+      const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
       await expect(saveBtn.first()).toBeVisible();
       await saveBtn.first().click();
       await expect(
@@ -1473,7 +1498,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.goto('/ket-qua#check-h');
       await page.locator('.check input').fill('03 14 22 35 44 50 51');
 
-      const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+      const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
       await expect(saveBtn.first()).toBeVisible();
       await saveBtn.first().click();
       await page.goto('/so-ve');
@@ -1497,7 +1522,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await drawCountBtn.first().click();
 
       await page.locator('.check input').fill('04 12 19 25 38 40');
-      const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+      const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
       await expect(saveBtn.first()).toBeVisible();
       await saveBtn.first().click();
       await page.goto('/so-ve');
@@ -1512,7 +1537,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const familyTags = page.locator(
         '.ticket-sheet__family-tags, .family-chips',
@@ -1530,7 +1557,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const chip = page.locator(
         '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
@@ -1550,7 +1579,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const chip = page.locator(
         '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
@@ -1566,7 +1597,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const boChip = page.locator(
         '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
@@ -1592,7 +1625,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const noteInput = page.locator(
         'input[maxLength="200"], input[name="note"], label:has-text("Ghi chú") input',
@@ -2054,7 +2089,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       await page.context().setOffline(true);
       await page.evaluate(() => window.dispatchEvent(new Event('offline')));
@@ -2330,7 +2367,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.setViewportSize({ width: 844, height: 390 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2353,7 +2392,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2372,7 +2413,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2390,7 +2433,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2404,7 +2449,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2467,7 +2514,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2486,7 +2535,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2533,7 +2584,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await mockClipboard(page, '');
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -2542,7 +2595,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         .first();
       await textarea.fill('Original text');
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       expect(await textarea.inputValue()).toBe('Original text');
@@ -2568,12 +2621,14 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       });
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       expect(unhandled).toBe(false);
@@ -2586,12 +2641,14 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await mockClipboard(page, 'Hello world non-lottery random string 123456');
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       const textarea = sheet
@@ -2607,12 +2664,14 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await mockClipboard(page, giant);
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       const t0 = Date.now();
       await pasteBtn.click();
@@ -2631,12 +2690,14 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await mockClipboard(page, 'Mega 6/45 04 12 19 25 38 44');
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       const pasteBtn = sheet.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+        name: 'Dán tin nhắn',
       });
       await pasteBtn.click();
       await pasteBtn.click();
@@ -2891,7 +2952,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.goto('/ket-qua#check-h');
       await page.locator('.check input').fill('04 12 19 25 38 40');
 
-      const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+      const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
       await expect(saveBtn.first()).toBeVisible();
       await saveBtn.first().click();
       const authDlg = page.locator('dialog.modal:has-text("Đăng nhập")');
@@ -2907,7 +2968,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.evaluate(() => window.dispatchEvent(new Event('offline')));
 
       await page.locator('.check input').fill('04 12 19 25 38 40');
-      const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+      const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
       await expect(saveBtn.first()).toBeVisible();
       await saveBtn.first().click();
 
@@ -2927,7 +2988,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.goto('/ket-qua#check-h');
       await page.locator('.check input').fill('99 99 99');
 
-      const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+      const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
       await expect(saveBtn.first()).toBeVisible();
       await expect(saveBtn.first()).toBeDisabled();
     });
@@ -2940,7 +3001,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.locator('.check input').fill('04 12 19 25 38 40');
 
       const saveBtn = page
-        .getByRole('button', { name: /Lưu vào Sổ vé/i })
+        .getByRole('button', { name: /Lưu (vào Sổ )?vé/i })
         .first();
       await expect(saveBtn).toBeVisible();
       await saveBtn.click();
@@ -2971,7 +3032,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         .locator('.check input')
         .fill('01 02 03 04 05 06 ; 07 08 09 10 11 12');
       const saveBtn = page
-        .getByRole('button', { name: /Lưu vào Sổ vé/i })
+        .getByRole('button', { name: /Lưu (vào Sổ )?vé/i })
         .first();
       await expect(saveBtn).toBeVisible();
       await saveBtn.click();
@@ -2987,7 +3048,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -3010,7 +3073,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -3032,7 +3097,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -3056,7 +3123,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
@@ -3486,7 +3555,9 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await buyBtn.click();
       await page.waitForTimeout(50);
 
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
       await sheet
@@ -3794,7 +3865,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoadmapMocks(page, true);
     await page.goto('/');
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
@@ -3816,7 +3887,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoadmapMocks(page, true);
     await page.goto('/');
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
@@ -3830,7 +3901,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await installRoadmapMocks(page, true);
     await page.goto('/');
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
@@ -3898,7 +3969,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await expect(pasteBtn).toBeVisible();
     await pasteBtn.click();
 
-    const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+    const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
     await expect(saveBtn.first()).toBeVisible();
     await expect(saveBtn.first()).toBeEnabled();
   });
@@ -3910,13 +3981,13 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await mockClipboard(page, 'Mega 6/45 04 12 19 25 38 44');
     await installRoadmapMocks(page, true);
     await page.goto('/');
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
 
     const pasteBtn = sheet.getByRole('button', {
-      name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+      name: 'Dán tin nhắn',
     });
     await expect(pasteBtn).toBeVisible();
     await pasteBtn.click();
@@ -3931,7 +4002,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoadmapMocks(page, true);
     await page.goto('/');
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
@@ -3945,7 +4016,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
   }) => {
     await installRoadmapMocks(page, true);
     await page.goto('/');
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
@@ -4034,7 +4105,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await page.goto('/ket-qua#check-h');
 
     await page.locator('.check input').fill('03 14 23 37 43 52');
-    const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+    const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
     await expect(saveBtn).toBeVisible();
     await saveBtn.click();
 
@@ -4124,7 +4195,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await expect(closeBtn.first()).toBeVisible();
     await closeBtn.first().click();
 
-    const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+    const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
     await expect(saveBtn.first()).toBeVisible();
   });
 
@@ -4147,12 +4218,12 @@ test.describe('Tier 4: Real-World Application Scenarios', () => {
     await installRoadmapMocks(page, true);
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
 
     const pasteBtn = sheet.getByRole('button', {
-      name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+      name: 'Dán tin nhắn',
     });
     await expect(pasteBtn).toBeVisible();
     await pasteBtn.click();
@@ -4288,7 +4359,7 @@ test.describe('Tier 4: Real-World Application Scenarios', () => {
     await expect(page.locator('.check__ocr-msg')).toBeVisible();
     await expect(page.locator('.check input')).toHaveValue(/03 14 23 37 43 52/);
 
-    const saveBtn = page.getByRole('button', { name: /Lưu vào Sổ vé/i });
+    const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
     await expect(saveBtn.first()).toBeVisible();
     await saveBtn.first().click();
     await assertNoOverflowAndCleanAxe(page, 'SC-04 thermal OCR save');
@@ -4463,7 +4534,7 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     const deferSummary = page.locator('details.split__defer > summary');
     await expect(deferSummary).toBeVisible({ timeout: 10_000 });
     await deferSummary.click();
-    const splitHead = page.locator('.split__head').first();
+    const splitHead = page.locator('.split__tools').first();
     await expect(splitHead).toBeVisible();
     await expect(
       splitHead.getByRole('button', { name: /chép cụm/i }),
@@ -4471,13 +4542,16 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     const momoBtn = splitHead.getByRole('button', { name: /Mở MoMo/i });
     await expect(momoBtn).toBeDisabled();
 
+    await page
+      .locator('section.split details.more:not(.split__defer) > summary')
+      .click();
     await page.getByRole('button', { name: 'Mua chung nhóm bạn' }).click();
     await expect(page.locator('.split__group-pool')).toBeVisible();
     await expect(
       page.getByRole('button', { name: /Chia sẻ phiếu nhóm/ }),
     ).toBeVisible();
 
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const dlg = page.locator('dialog[open]');
     await expect(dlg).toBeVisible();
     const sheetPng = await createSyntheticTicketPng(page, [
@@ -4489,11 +4563,11 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
       mimeType: 'image/png',
       buffer: sheetPng,
     });
-    await expect(dlg).toContainText('Đã đọc 1 dãy Lotto 5/35');
+    await expect(dlg).toContainText('Đã đọc 1 bộ số Lotto 5/35');
 
     await dlg.getByRole('button', { name: 'Mua chung nhóm bạn' }).click();
     await expect(dlg.locator('.group-pool__fields')).toBeVisible();
-    await expect(dlg).toContainText('Mỗi người góp:');
+    await expect(dlg).toContainText('Mỗi người góp');
     await dlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(dlg).toHaveCount(0);
 

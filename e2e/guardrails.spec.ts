@@ -152,15 +152,13 @@ test.describe('Telemetry staleness and conflict recommendation guardrails', () =
       hasText: 'Power 6/55',
     });
     await expect(conflictNotice).toBeVisible();
-    await expect(conflictNotice).toContainText(
-      'đang có sai lệch giữa các nguồn',
-    );
+    await expect(conflictNotice).toContainText('đang lệch giữa các nguồn');
 
     const staleNotice = page.locator('p.notice[role="status"]', {
       hasText: 'Mega 6/45',
     });
     await expect(staleNotice).toBeVisible();
-    await expect(staleNotice).toContainText('đang chờ cập nhật mới');
+    await expect(staleNotice).toContainText('đang chờ cập nhật');
 
     // Next ticket card guardrails
     const nextCard = page.locator('section.next');

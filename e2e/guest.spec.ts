@@ -179,7 +179,7 @@ test('home: next draws and money back per game', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.up li').first()).toBeVisible();
   await expect(
-    page.getByText('Mỗi 10.000 đ tiền vé trả lại bao nhiêu'),
+    page.getByRole('heading', { name: 'Nhận lại bao nhiêu' }),
   ).toBeVisible();
 });
 

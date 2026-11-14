@@ -4052,10 +4052,10 @@ export function slotTimingNotice(
   const today = vnDate(now);
   if (game === 'bingo18') {
     if (slot.date > today) {
-      return 'Bingo18 chỉ mở bán từng kỳ 6 phút trong ngày (06:00–21:53) — không thể đặt trước sang ngày hôm sau.';
+      return 'Bingo18 không đặt trước được cho ngày hôm sau. Vé chỉ bán trong ngày, từ 06:00 đến 21:53.';
     }
     if (now < msFromVN(slot.date, 6, 0)) {
-      return 'Bingo18 mở bán từ 06:00 đến 21:53 hàng ngày — vui lòng đặt vé từ 06:00 sáng.';
+      return 'Đợi đến 06:00 hãy đặt. Bingo18 bán từ 06:00 đến 21:53 mỗi ngày.';
     }
     const liveNow = bingoSlotAt(now);
     if (
@@ -4064,7 +4064,7 @@ export function slotTimingNotice(
       liveNow.expectedId != null &&
       liveNow.expectedId < slot.expectedId
     ) {
-      return `Kỳ ${fmtId('bingo18', liveNow.expectedId)} sắp đóng sổ (<90 giây) nên hệ thống dời gợi ý sang kỳ ${fmtId('bingo18', slot.expectedId)} (${fmtTime(slot.drawAt)}) — hãy kiểm tra đúng mã kỳ trên vé trước khi xác nhận.`;
+      return `Xem đúng mã kỳ trên vé trước khi xác nhận. Kỳ ${fmtId('bingo18', liveNow.expectedId)} sắp hết hạn nên gợi ý chuyển sang kỳ ${fmtId('bingo18', slot.expectedId)}, quay ${fmtTime(slot.drawAt)}.`;
     }
     return null;
   }
@@ -4073,19 +4073,19 @@ export function slotTimingNotice(
     return null;
   }
   const targetIdText =
-    slot.expectedId != null ? ` (${fmtId(game, slot.expectedId)})` : '';
+    slot.expectedId != null ? `, kỳ ${fmtId(game, slot.expectedId)}` : '';
   if (slot.date === active.date) {
     if (now < active.closeAt) {
-      return `Trước 12:30, ứng dụng Vietlott SMS / MoMo mặc định mở bán kỳ 13:00 trưa nay. Nút mua nhanh đang tạm khóa để tránh mua nhầm — hãy đợi sau 13:05 để mở bán kỳ 21:00${targetIdText}.`;
+      return `Đợi sau 13:05 hãy đặt vé 21:00${targetIdText}. Trước giờ đó ứng dụng Vietlott còn bán kỳ 13:00.`;
     }
-    return `Kỳ 13:00 trưa nay vừa đóng sổ và đang chờ quay thưởng — hãy đợi sau 13:05 để hệ thống mở bán kỳ 21:00 tối nay${targetIdText}.`;
+    return `Đợi sau 13:05 hãy đặt vé 21:00${targetIdText}. Kỳ 13:00 đang chờ quay.`;
   }
   const activeDay =
     active.date === today
       ? 'hôm nay'
       : `ngày ${active.date.split('-').reverse().slice(0, 2).join('/')}`;
   const targetDay = slot.date.split('-').reverse().slice(0, 2).join('/');
-  return `Hiện tại ứng dụng mặc định mở bán kỳ ${fmtTime(active.drawAt)} ${activeDay} — nút mua nhanh đang tạm khóa để tránh mua nhầm sang kỳ hiện tại (kỳ đang xem: ${fmtTime(slot.drawAt)} ngày ${targetDay}${targetIdText}).`;
+  return `Chưa đặt được vé ${fmtTime(slot.drawAt)} ngày ${targetDay}${targetIdText}. Ứng dụng Vietlott đang bán kỳ ${fmtTime(active.drawAt)} ${activeDay}.`;
 }
 
 export type SmsSlotMismatch = {
@@ -4223,7 +4223,7 @@ export function howToSteps({
 
   return [
     {
-      text: 'Mở ứng dụng Vietlott SMS (hoặc MoMo → Vietlott).',
+      text: 'Mở ứng dụng Vietlott SMS hoặc MoMo.',
       links: [
         {
           target: 'vietlottsms',

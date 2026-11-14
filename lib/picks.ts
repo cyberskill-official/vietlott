@@ -688,7 +688,7 @@ export function derivePickCandidates(
     return [
       {
         pick: primary,
-        note: 'Ngẫu nhiên đều (giải cố định, mọi bộ số ngang tỷ lệ)',
+        note: 'Chọn ngẫu nhiên, bộ số nào cũng ngang nhau',
       },
     ];
   }
@@ -697,12 +697,12 @@ export function derivePickCandidates(
     return [
       {
         pick: primary,
-        note: 'Cửa 1 số: bỏ 10.000 đ, nhận lại trung bình 5.690 đ (cao nhất)',
+        note: 'Cửa 1 số, nhận lại khoảng 5.690 đ, cao nhất',
         rtp: 205 / 360,
       },
       {
         pick: { bet: { type: 'size', size: 'draw' } },
-        note: 'Cửa Hòa 10–11: bỏ 10.000 đ, nhận lại trung bình 5.630 đ (cao thứ nhì)',
+        note: 'Cửa Hòa 10 đến 11, nhận lại khoảng 5.630 đ',
         rtp: 202.5 / 360,
       },
     ];
@@ -720,10 +720,10 @@ export function derivePickCandidates(
       {
         pick: primary,
         note: p1Match
-          ? `Số ĐB ${fmtSp(p1.special)} ít người chọn (~${Math.round(p1Match.ratio * 100)}% mức TB)`
+          ? `Số đặc biệt ${fmtSp(p1.special)} ít người chọn`
           : opts.special != null
-            ? `Số ĐB ${fmtSp(p1.special)} ít người chọn nhất`
-            : 'Dãy chính ngẫu nhiên',
+            ? `Số đặc biệt ${fmtSp(p1.special)} ít người chọn nhất`
+            : 'Bộ chính, chọn ngẫu nhiên',
         ...(p1Match ? { crowdRatio: p1Match.ratio } : {}),
       },
     ];
@@ -761,7 +761,7 @@ export function derivePickCandidates(
       for (const x of chosen) usedMain.add(x);
       out.push({
         pick: { nums: chosen, special: sp.special },
-        note: `Số ĐB ${fmtSp(sp.special)} ít người chọn (~${Math.round(sp.ratio * 100)}% mức TB), phủ 5 số mới`,
+        note: `Số đặc biệt ${fmtSp(sp.special)} ít người chọn, 5 số mới`,
         crowdRatio: sp.ratio,
       });
     });
@@ -778,12 +778,11 @@ export function derivePickCandidates(
   const N = game === 'power655' ? 55 : 45;
   const maxLines = game === 'power655' ? 4 : 3;
   const minHigh = game === 'power655' ? 5 : 4;
-  const countHigh = (ns: number[]) => ns.filter((x) => x > 31).length;
 
   const out: CandidatePick[] = [
     {
       pick: primary,
-      note: `Dãy chính né đám đông (${countHigh(p1.nums)}/6 bóng > 31)`,
+      note: 'Bộ chính, tránh số nhiều người chọn',
     },
   ];
 
@@ -841,7 +840,7 @@ export function derivePickCandidates(
     for (const x of picked) used.add(x);
     out.push({
       pick: { nums: picked },
-      note: `Phủ 6 bóng mới không trùng (${countHigh(picked)}/6 bóng > 31 né ngày sinh)`,
+      note: '6 số mới, tránh số ngày sinh',
     });
   }
 
