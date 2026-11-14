@@ -2883,8 +2883,8 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
 
       const activeTab = page.locator('nav.tabs a[aria-current="page"]');
       await activeTab.click();
-      await page.waitForTimeout(200);
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      // smooth scroll: poll instead of a fixed 200ms sleep (read 12px mid-animation on a loaded phone run)
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     });
 
     test('BC-F5-03: Tickets past closeAt do not trigger unbought badge', async ({

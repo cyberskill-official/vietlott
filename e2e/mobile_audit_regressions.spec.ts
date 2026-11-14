@@ -72,6 +72,15 @@ interface Opts {
   expiresIn?: number;
   /** Called on every token refresh request. */
   onRefresh?: () => void;
+  settlements?: {
+    ticket_id: string;
+    status: string;
+    prize_label: string | null;
+    prize_rule: number | null;
+    prize_after_tax: number | null;
+  }[];
+  /** Lotto 5/35 jackpot rolls over into a split draw today (Chia giải). */
+  lottoSplit?: boolean;
 }
 
 const powerTicket = (
@@ -249,6 +258,8 @@ async function installMocks(page: Page, opts: Opts = {}) {
           })),
         ),
       );
+    if (url.includes('vietlott_settlements'))
+      return route.fulfill(json(opts.settlements ?? []));
     if (url.includes('vietlott_tickets'))
       return route.fulfill(
         req.method() === 'GET' ? json(tickets) : { status: 201, body: '[]' },
@@ -273,13 +284,39 @@ async function installMocks(page: Page, opts: Opts = {}) {
           },
           lotto535: {
             jackpot: 15_200_000_000,
+            ...(opts.lottoSplit
+              ? { split_next: true, split_date: nowIso.slice(0, 10) }
+              : {}),
             fetched_at: freshIso,
             sources: ['html:kqdt', 'html:xskt'],
             status: 'verified',
           },
         },
-        signal: null,
-        market: null,
+        signal: opts.lottoSplit
+          ? {
+              lotto535: {
+                special: 4,
+                ratio: 0.62,
+                specials: [
+                  { special: 4, ratio: 0.62 },
+                  { special: 7, ratio: 0.71 },
+                  { special: 11, ratio: 0.79 },
+                ],
+              },
+            }
+          : null,
+        market: opts.lottoSplit
+          ? {
+              sales: {
+                power655: [0.127, 0.655],
+                mega645: [2.597, 0.536],
+                lotto535: [0.075, 0.71],
+              },
+              splitReturn: 1.04,
+              splitJackpot: 14_500_000_000,
+              splitN: 8,
+            }
+          : null,
         bingo: null,
         summary: { methods: null },
       };
@@ -635,4 +672,245 @@ test.describe('F-08: one loadCtx batch per page load', () => {
       expect(hits).toHaveLength(1);
     });
   }
+});
+
+// ---- Round 2 (review #16): split days, won multi-ticket rows, offline pick formatting, sign-out privacy ----
+
+test.describe('Round 2: Hôm nay on a Lotto 5/35 split day and with a winning ticket', () => {
+  test('open split rows: no "Không còn vé nào cần mua lúc này" above the SplitCard, and the badge shows', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      lottoSplit: true,
+      plan: {
+        ...onlyGame('lotto535'),
+        lotto535: { on: true, target: 0, splitTickets: 3 },
+      },
+    });
+    await page.goto('/');
+    await expect(page.locator('section.next.split')).toBeVisible();
+    await expect(
+      page.getByText('Không còn vé nào cần mua lúc này'),
+    ).toHaveCount(0);
+    await expect(homTab(page).locator('.tab-badge')).toHaveCount(1);
+  });
+
+  test('three tickets for one draw, the 2nd won: every row still reads vé i/3', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      nowIso: '2026-11-12T20:00:00+07:00',
+      plan: POWER_ONLY,
+      tickets: [
+        powerTicket('p1', '2026-11-12', [1, 11, 21, 31, 41, 51]),
+        powerTicket('p2', '2026-11-12#2', [2, 12, 22, 32, 42, 52]),
+        powerTicket('p3', '2026-11-12#3', [7, 17, 27, 37, 47, 55]),
+      ],
+      settlements: [
+        {
+          ticket_id: 'p2',
+          status: 'settled',
+          prize_label: 'Giải Ba',
+          prize_rule: 50_000,
+          prize_after_tax: 50_000,
+        },
+      ],
+    });
+    await page.goto('/');
+    const rows = page.locator('li.dayrow[data-game="power655"]');
+    await expect(rows).toHaveCount(3);
+    await expect(rows).toHaveText([/vé 1\/3/, /vé 2\/3/, /vé 3\/3/]);
+    await expect(rows.nth(1).locator('.tag.win')).toBeVisible();
+    await expect(rows.nth(1)).not.toContainText('Đã mua');
+  });
+});
+
+/** Wait until the service worker is active and controls the page. */
+async function swReady(page: Page) {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await expect
+    .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), {
+      timeout: 15_000,
+    })
+    .toBe(true);
+}
+
+const OFFLINE_PICKS = [
+  {
+    id: 'o_power',
+    game: 'power655',
+    pick: { nums: [3, 14, 23, 37, 43, 52], special: 11 },
+    numbers: /03 14 23 37 43 52 ĐB 11/,
+    copy: '03 14 23 37 43 52 ĐB 11',
+  },
+  {
+    id: 'o_lotto',
+    game: 'lotto535',
+    pick: { nums: [4, 13, 19, 28, 34], specials: [3, 8] },
+    numbers: /^Bao ĐB: 04 13 19 28 34 ĐB 03 08$/,
+    copy: '04 13 19 28 34 ĐB 03 08',
+  },
+  {
+    id: 'o_max3d',
+    game: 'max3d',
+    pick: { num: '123' },
+    numbers: /^123$/,
+    copy: '123',
+  },
+  {
+    id: 'o_max3dpro',
+    game: 'max3dpro',
+    pick: { a: '123', b: '456' },
+    numbers: /^123 456$/,
+    copy: '123 456',
+  },
+  {
+    id: 'o_bingo',
+    game: 'bingo18',
+    pick: { bet: { type: 'sum', total: 11 } },
+    numbers: /^Cộng tổng: 11$/,
+    copy: 'Tổng 11',
+  },
+];
+
+async function expectOfflineSoveRows(page: Page) {
+  await expect(page.locator('.offline-banner')).toBeVisible();
+  for (const t of OFFLINE_PICKS) {
+    const li = page.locator(`ul.tks li.tk[data-game="${t.game}"]`);
+    await expect(li, t.game).toHaveCount(1);
+    await expect(li.locator('.num'), t.game).toHaveText(t.numbers);
+    await expect(li.locator('button.cp'), t.game).toHaveAttribute(
+      'data-copy',
+      t.copy,
+    );
+  }
+}
+
+test.describe('Round 2: offline /__vf-sove fallback formats every game', () => {
+  test('raw pick shapes in the mirror are formatted by the service worker', async ({
+    page,
+  }) => {
+    await installMocks(page);
+    await page.goto('/ket-qua');
+    await swReady(page);
+    await page.evaluate(
+      async (picks) => {
+        const tickets = picks.map((t, i) => ({
+          id: t.id,
+          game: t.game,
+          draw_key: '2026-11-12',
+          draw_date: '2026-11-12',
+          draw_id: 1000 + i,
+          pick: t.pick,
+        }));
+        const c = await caches.open('vf-offline-v1');
+        await c.put(
+          '/__vf-sove',
+          new Response(
+            JSON.stringify({ tickets, settlements: {}, cachedAt: Date.now() }),
+            { headers: { 'content-type': 'application/json; charset=utf-8' } },
+          ),
+        );
+        await (await caches.open('vf-shell-v1')).delete('/so-ve');
+      },
+      OFFLINE_PICKS.map(({ id, game, pick }) => ({ id, game, pick })),
+    );
+    await page.context().setOffline(true);
+    await page.goto('/so-ve');
+    await expectOfflineSoveRows(page);
+    await page.context().setOffline(false);
+  });
+
+  test('/so-ve mirrors precomputed numbers that the fallback page shows', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      tickets: OFFLINE_PICKS.map((t, i) => ({
+        id: t.id,
+        game: t.game,
+        draw_key: '2026-11-12',
+        draw_date: '2026-11-12',
+        draw_id: 1000 + i,
+        draw_at: '2026-11-12T11:00:00.000Z',
+        pick: t.pick as Ticket['pick'],
+      })),
+    });
+    await page.goto('/so-ve');
+    await swReady(page);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const r = await caches.match('/__vf-sove');
+            const j = r ? await r.json() : null;
+            return (j?.tickets ?? []).filter(
+              (t: { numbers?: string }) => typeof t.numbers === 'string',
+            ).length;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(OFFLINE_PICKS.length);
+    // drop the app shell (as if it were never cached) so the SW answers with the plain fallback page
+    await expect
+      .poll(() =>
+        page.evaluate(async () =>
+          (await caches.open('vf-shell-v1')).delete('/so-ve'),
+        ),
+      )
+      .toBe(true);
+    await page.context().setOffline(true);
+    await page.goto('/so-ve');
+    await expectOfflineSoveRows(page);
+    await page.context().setOffline(false);
+  });
+});
+
+test.describe('Round 2: signing out wipes cached tickets', () => {
+  test('after Đăng xuất, offline /so-ve no longer shows the previous user’s tickets', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      tickets: [powerTicket('p_mine', '2026-11-12', [3, 14, 23, 37, 43, 52])],
+    });
+    await page.goto('/so-ve');
+    await swReady(page);
+    const cached = () =>
+      page.evaluate(async () => ({
+        ls: localStorage.getItem('vf_sove_cache_v1') !== null,
+        mine: localStorage.getItem('vf_mine_cache_v1') !== null,
+        sove: !!(await caches.match('/__vf-sove')),
+        shell: !!(await (await caches.open('vf-shell-v1')).match('/so-ve')),
+      }));
+    await expect
+      .poll(cached, { timeout: 15_000 })
+      .toEqual({ ls: true, mine: true, sove: true, shell: true });
+
+    // Thiết lập → Tài khoản → Đăng xuất works on every viewport (the header link is hidden on phones)
+    await page.goto('/thiet-lap');
+    const fold = page.locator('details#account-fold');
+    await expect(fold).toBeVisible();
+    if ((await fold.getAttribute('open')) === null)
+      await fold.locator('> summary').click();
+    await page
+      .getByRole('button', { name: 'Đăng xuất', exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole('button', { name: 'Đăng nhập', exact: true }).first(),
+    ).toBeVisible();
+    await expect
+      .poll(cached)
+      .toEqual({ ls: false, mine: false, sove: false, shell: false });
+
+    await page.context().setOffline(true);
+    await page.goto('/so-ve');
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Không có mạng' }),
+    ).toBeVisible();
+    await expect(page.getByText(/0?3\D+14\D+23\D+37\D+43\D+52/)).toHaveCount(0);
+    await page.context().setOffline(false);
+  });
 });
