@@ -3471,9 +3471,9 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         <ReturnBars cur={jackpotsAt(ctx)(now)} />
       </section>
       <p className="meta fine links">
-        <Link href="/phuong-phap">Phương pháp chọn vé</Link>
-        <Link href="/ung-ho">Ủng hộ tác giả</Link>
-        <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>
+        <Link href="/phuong-phap">Phương pháp</Link>
+        <Link href="/ung-ho">Ủng hộ</Link>
+        <Link href="/chinh-sach-rieng-tu">Quyền riêng tư</Link>
       </p>
     </>
   );
