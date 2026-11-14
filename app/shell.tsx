@@ -244,7 +244,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <Link
                 className="topbar__email"
                 href="/thiet-lap#account-h"
-                title={`Tài khoản: ${displayLabel}`}
+                title={displayLabel}
               >
                 {displayLabel}
               </Link>
@@ -252,7 +252,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 className="iconbtn sm topbar__acct"
                 href="/thiet-lap#account-h"
                 aria-label="Tài khoản"
-                title={`Tài khoản: ${displayLabel}`}
+                title={displayLabel}
               >
                 <Icon name="user" />
               </Link>
@@ -312,9 +312,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </main>
       {(registered || path !== '/') && (
         <footer className="meta fine links app-foot">
-          <Link href="/phuong-phap">Phương pháp chọn vé</Link>
-          <Link href="/ung-ho">Ủng hộ tác giả</Link>
-          <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>
+          <Link href="/phuong-phap">Phương pháp</Link>
+          <Link href="/ung-ho">Ủng hộ</Link>
+          <Link href="/chinh-sach-rieng-tu">Quyền riêng tư</Link>
         </footer>
       )}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click only dismisses on the backdrop; the keyboard has Esc (onCancel) */}
@@ -390,34 +390,33 @@ export function NeedsLogin({ text }: { text: string }) {
       <p className="meta">{text}</p>
       <div className="done">
         <button className="btn" type="button" onClick={openAuth}>
-          Đăng nhập hoặc tạo tài khoản
+          Đăng nhập
         </button>
       </div>
     </div>
   );
 }
 
-/** Supabase's English auth messages, in the user's words. Anything unlisted is shown as received. */
+/** Supabase's English auth messages, in the user's words. */
 export const AUTH_VI: Record<string, string> = {
-  'Invalid login credentials': 'Email hoặc mật khẩu không đúng.',
-  'Email not confirmed':
-    'Email chưa được xác nhận: mở email xác nhận rồi đăng nhập lại.',
-  'User already registered': 'Email này đã có tài khoản: hãy đăng nhập.',
+  'Invalid login credentials': 'Email hoặc mật khẩu chưa đúng.',
+  'Email not confirmed': 'Hãy bấm liên kết trong email xác nhận trước.',
+  'User already registered': 'Email này đã có tài khoản. Hãy đăng nhập.',
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
   'For security purposes, you can only request this once every 60 seconds':
-    'Vì lý do bảo mật, bạn chỉ có thể yêu cầu lại sau 60 giây.',
-  'Email rate limit exceeded':
-    'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
-  'Over email send rate limit':
-    'Đã vượt quá giới hạn gửi email. Vui lòng thử lại sau.',
-  'Unable to validate email address: invalid format':
-    'Địa chỉ email không hợp lệ.',
+    'Hãy đợi 60 giây rồi thử lại.',
+  'Email rate limit exceeded': 'Gửi email quá nhiều lần. Hãy thử lại sau.',
+  'Over email send rate limit': 'Gửi email quá nhiều lần. Hãy thử lại sau.',
+  'Unable to validate email address: invalid format': 'Email chưa đúng.',
   'New password should be different from the old password':
     'Mật khẩu mới phải khác mật khẩu cũ.',
   'Auth session missing!':
-    'Phiên làm việc đã hết hạn. Vui lòng yêu cầu lại liên kết khôi phục.',
-  'User not found': 'Không tìm thấy tài khoản với email này.',
+    'Liên kết đã hết hạn. Hãy bấm Quên mật khẩu để nhận liên kết mới.',
+  'User not found': 'Chưa có tài khoản với email này.',
+  'Failed to fetch': 'Không có mạng. Hãy thử lại.',
 };
+/** What the dialog shows for an auth error: the listed wording, else one plain line (never the raw English). */
+const authMsg = (m: string) => AUTH_VI[m] ?? 'Chưa làm được. Hãy thử lại sau.';
 
 /** Google sign-in: back on this page afterwards, a new account is registered (Shell) and one with the same email is the same
  *  account (Supabase links identities by confirmed email). Rejects only when the request cannot start. */
@@ -470,19 +469,17 @@ function Login() {
       window.dispatchEvent(new CustomEvent('vf-name', { detail: cleanName }));
     }
     setBusy(false);
-    if (error) setMsg(error.message);
+    if (error) setMsg(authMsg(error.message));
     else if (kind === 'up' && data.user?.identities?.length === 0)
-      setMsg(
-        'Email này đã có tài khoản ở một ứng dụng khác của chúng tôi. Hãy chuyển sang “Đăng nhập” bằng mật khẩu của tài khoản đó, rồi bấm “Dùng tài khoản này”.',
-      );
+      setMsg('Email này đã có tài khoản. Hãy đăng nhập bằng mật khẩu cũ.');
     else if (kind === 'up' && !data.session)
       setMsg(
-        'Đã tạo tài khoản. Mở email và bấm liên kết xác nhận (trang mở ra sau đó có thể trông lạ, cứ bỏ qua), rồi quay lại đây đăng nhập.',
+        'Đã tạo tài khoản. Mở email, bấm liên kết xác nhận rồi quay lại đăng nhập.',
       );
   }
   async function reset() {
     if (!email.trim()) {
-      setMsg('Vui lòng nhập email để đặt lại mật khẩu.');
+      setMsg('Hãy nhập email trước, rồi bấm Quên mật khẩu.');
       return;
     }
     setBusy(true);
@@ -494,11 +491,8 @@ function Login() {
           : undefined,
     });
     setBusy(false);
-    if (error) setMsg(error.message);
-    else
-      setMsg(
-        'Đã gửi email khôi phục mật khẩu. Vui lòng kiểm tra hộp thư của bạn.',
-      );
+    if (error) setMsg(authMsg(error.message));
+    else setMsg('Đã gửi email đặt lại mật khẩu. Hãy mở hộp thư của bạn.');
   }
   const bad = !!msg && !msg.startsWith('Đã tạo') && !msg.startsWith('Đã gửi');
   return (
@@ -509,33 +503,11 @@ function Login() {
         run(mode);
       }}
     >
-      <div className="balls" aria-hidden="true">
-        <span className="ball" data-game="power655">
-          6
-        </span>
-        <span className="ball" data-game="mega645">
-          4
-        </span>
-        <span className="ball" data-game="lotto535">
-          5
-        </span>
-        <span className="ball" data-game="max3d">
-          3
-        </span>
-        <span className="ball" data-game="bingo18">
-          18
-        </span>
-      </div>
       <h1>{mode === 'in' ? 'Đăng nhập' : 'Tạo tài khoản'}</h1>
-      <p className="meta">
-        {mode === 'in'
-          ? 'Đăng nhập để lưu vé và kế hoạch của bạn.'
-          : 'Tạo tài khoản miễn phí để lưu kế hoạch chơi và tự dò kết quả.'}
-      </p>
       <div
         className="seg auth__tabs"
         role="tablist"
-        aria-label="Chế độ tài khoản"
+        aria-label="Đăng nhập hay tạo tài khoản"
       >
         <button
           type="button"
@@ -564,7 +536,9 @@ function Login() {
         className="btn ghost google"
         type="button"
         disabled={busy}
-        onClick={() => signInWithGoogle().catch((e) => setMsg(e.message))}
+        onClick={() =>
+          signInWithGoogle().catch((e) => setMsg(authMsg(e.message)))
+        }
       >
         <GoogleG />
         Đăng nhập bằng Google
@@ -574,13 +548,13 @@ function Login() {
       </p>
       {mode === 'up' && (
         <label className="field">
-          <span>Tên (không bắt buộc)</span>
+          <span>Tên</span>
           <input
             className="input"
             type="text"
             autoComplete="name"
             maxLength={50}
-            placeholder="VD: Minh Anh"
+            placeholder="Có thể bỏ trống"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -599,9 +573,7 @@ function Login() {
       </label>
       <div className="field">
         <div className="field__row">
-          <label htmlFor="auth-pwd">
-            {mode === 'in' ? 'Mật khẩu' : 'Mật khẩu (tối thiểu 6 ký tự)'}
-          </label>
+          <label htmlFor="auth-pwd">Mật khẩu</label>
           {mode === 'in' && (
             <button
               className="linkish"
@@ -619,6 +591,7 @@ function Login() {
             className="input"
             type={showPwd ? 'text' : 'password'}
             autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            placeholder={mode === 'up' ? 'Ít nhất 6 ký tự' : undefined}
             required
             minLength={6}
             value={password}
@@ -653,7 +626,7 @@ function Login() {
       {msg && (
         <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
           <Icon name={bad ? 'alert' : 'check'} />
-          <span>{AUTH_VI[msg] ?? msg}</span>
+          <span>{msg}</span>
         </p>
       )}
       <div className="done">
@@ -681,36 +654,16 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
     setMsg('');
     const { error } = await supabase.auth.updateUser({ password });
     setBusy(false);
-    if (error) setMsg(error.message);
+    if (error) setMsg(authMsg(error.message));
     else {
-      setMsg('Đã cập nhật mật khẩu mới.');
+      setMsg('Đã lưu mật khẩu mới.');
       setTimeout(() => onDone(), 1200);
     }
   }
   const bad = !!msg && !msg.startsWith('Đã');
   return (
     <form className="auth" onSubmit={update}>
-      <div className="balls" aria-hidden="true">
-        <span className="ball" data-game="power655">
-          6
-        </span>
-        <span className="ball" data-game="mega645">
-          4
-        </span>
-        <span className="ball" data-game="lotto535">
-          5
-        </span>
-        <span className="ball" data-game="max3d">
-          3
-        </span>
-        <span className="ball" data-game="bingo18">
-          18
-        </span>
-      </div>
       <h1>Đặt lại mật khẩu</h1>
-      <p className="meta">
-        Nhập mật khẩu mới (ít nhất 6 ký tự) cho tài khoản của bạn.
-      </p>
       <div className="field">
         <label htmlFor="recovery-pwd">Mật khẩu mới</label>
         <div className="pwd-box">
@@ -719,6 +672,7 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
             className="input"
             type={showPwd ? 'text' : 'password'}
             autoComplete="new-password"
+            placeholder="Ít nhất 6 ký tự"
             required
             minLength={6}
             value={password}
@@ -738,7 +692,7 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
       {msg && (
         <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
           <Icon name={bad ? 'alert' : 'check'} />
-          <span>{AUTH_VI[msg] ?? msg}</span>
+          <span>{msg}</span>
         </p>
       )}
       <div className="done">
@@ -764,7 +718,7 @@ function Register({
     const { error } = await supabase.auth.updateUser({
       data: { app: APP, ...(cleanName ? { name: cleanName } : {}) },
     });
-    if (error) setMsg(error.message);
+    if (error) setMsg(authMsg(error.message));
     else {
       if (cleanName) {
         await supabase
@@ -777,19 +731,18 @@ function Register({
   }
   return (
     <div className="auth">
-      <h1>Dùng tài khoản này?</h1>
+      <h1>Dùng tài khoản này</h1>
       <p className="meta">
-        Tài khoản {email} đang dùng cho một ứng dụng khác của chúng tôi. Bấm bên
-        dưới để dùng luôn tài khoản này cho Vietlott Fortune.
+        Bạn đã có tài khoản {email}. Bấm nút dưới để dùng cho ứng dụng này.
       </p>
       <label className="field">
-        <span>Tên (không bắt buộc)</span>
+        <span>Tên</span>
         <input
           className="input"
           type="text"
           autoComplete="name"
           maxLength={50}
-          placeholder="VD: Minh Anh"
+          placeholder="Có thể bỏ trống"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />

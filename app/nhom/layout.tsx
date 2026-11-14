@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Phiếu mua chung · Vietlott Fortune',
-  description:
-    'Xem chi tiết bộ số, kết quả dò tự động, thuế TNCN và tiền chia đều của phiếu mua chung Vietlott.',
+  title: 'Vé mua chung',
+  description: 'Bộ số, kết quả và tiền chia của một vé Vietlott mua chung.',
   robots: { index: false, follow: false },
 };
 

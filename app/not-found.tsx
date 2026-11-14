@@ -8,11 +8,8 @@ export const metadata: Metadata = { title: 'Không tìm thấy trang' };
 export default function NotFound() {
   return (
     <div className="section empty">
-      <h1>Không tìm thấy trang này</h1>
-      <p className="meta">
-        Địa chỉ bạn mở không có trong ứng dụng. Hãy quay về một trong hai trang
-        dưới đây.
-      </p>
+      <h1>Không tìm thấy trang</h1>
+      <p className="meta">Hãy quay về một trong hai trang dưới đây.</p>
       <div className="done">
         <Link className="btn" href="/">
           <Icon name="today" />

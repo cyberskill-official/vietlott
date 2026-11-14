@@ -73,7 +73,7 @@ test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', a
   // 1. Direct MoMo deep link
   const deepLink = page.locator('a[href="momo://"]');
   await expect(deepLink).toBeVisible();
-  await expect(deepLink).toContainText('Mở ứng dụng MoMo');
+  await expect(deepLink).toContainText('Mở MoMo');
 
   // 2. Credential copy triggers, temporary check feedback, and live region announcements
   const liveRegion = page.locator('.support__momo [role="status"]');
@@ -286,7 +286,7 @@ test('sign-in dialog handles password reset flow with status feedback', async ({
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-error/);
   await expect(notice).toContainText(
-    'Vui lòng nhập email để đặt lại mật khẩu.',
+    'Hãy nhập email trước, rồi bấm Quên mật khẩu.',
   );
 
   // 2. Intercept Supabase recover endpoint and submit reset request
@@ -305,7 +305,7 @@ test('sign-in dialog handles password reset flow with status feedback', async ({
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-ok/);
   await expect(notice).toContainText(
-    'Đã gửi email khôi phục mật khẩu. Vui lòng kiểm tra hộp thư của bạn.',
+    'Đã gửi email đặt lại mật khẩu. Hãy mở hộp thư của bạn.',
   );
 
   // 4. Capture screenshot of password reset feedback in auth dialog
@@ -339,9 +339,7 @@ test('sign-in dialog displays localized rate limit feedback for password reset',
   const notice = dlg.locator('[role="status"]');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-error/);
-  await expect(notice).toContainText(
-    'Vì lý do bảo mật, bạn chỉ có thể yêu cầu lại sau 60 giây.',
-  );
+  await expect(notice).toContainText('Hãy đợi 60 giây rồi thử lại.');
 });
 
 test('password recovery flow: displays UpdatePassword dialog and saves password', async ({
@@ -396,7 +394,7 @@ test('password recovery flow: displays UpdatePassword dialog and saves password'
   const notice = dlg.locator('[role="status"]');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-ok/);
-  await expect(notice).toContainText('Đã cập nhật mật khẩu mới.');
+  await expect(notice).toContainText('Đã lưu mật khẩu mới.');
 
   await page.screenshot({ path: '/tmp/auth_password_update.png' });
 });
@@ -455,7 +453,7 @@ test('offline: the saved tickets of today open with no connection', async ({
   await expect(async () => {
     await page.reload();
     await expect(
-      page.getByRole('heading', { name: 'Bạn đang không có mạng' }),
+      page.getByRole('heading', { name: 'Không có mạng' }),
     ).toBeVisible({ timeout: 3000 });
   }).toPass();
   await expect(page.getByText('516')).toBeVisible();

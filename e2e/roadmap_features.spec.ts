@@ -1788,10 +1788,10 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
 
       await page.goto(`/nhom?v=${token}`);
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Phiếu mua chung' }),
+        page.getByRole('heading', { level: 1, name: 'Vé mua chung' }),
       ).toBeVisible();
-      await expect(page.locator('.group-tag')).toContainText(
-        'Nhóm 4 người · Team Dev',
+      await expect(page.locator('.group-view__who')).toContainText(
+        'Nhóm 4 người, Team Dev',
       );
     });
 
@@ -3241,7 +3241,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       ).toString('base64url');
 
       await page.goto(`/nhom?v=${token}`);
-      const groupTag = page.locator('.group-tag, .group-pill, .badge');
+      const groupTag = page.locator('.group-view__who, .group-tag');
       await expect(groupTag.first()).toBeVisible();
       expect(await groupTag.first().textContent()).toMatch(/Nhóm 2 người/);
     });
@@ -3745,9 +3745,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await page.goto('/');
       const pwaCard = page.locator('section.pwa-prompt-card, .pwa-prompt');
       await expect(pwaCard.first()).toBeVisible();
-      await expect(pwaCard.first()).toContainText(
-        /Cài đặt ứng dụng|Nhận thông báo/i,
-      );
+      await expect(pwaCard.first()).toContainText(/Cài ứng dụng|thông báo/i);
     });
 
     test('BC-F15-04: Historical settled tickets only do not trigger card', async ({
@@ -4543,14 +4541,12 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
 
     await page.goto(`/nhom?v=${token}`);
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Phiếu mua chung' }),
+      page.getByRole('heading', { level: 1, name: 'Vé mua chung' }),
     ).toBeVisible();
-    await expect(page.locator('.group-tag')).toContainText(
-      'Nhóm 4 người · Team Dev',
+    await expect(page.locator('.group-view__who')).toContainText(
+      'Nhóm 4 người, Team Dev',
     );
-    await expect(page.locator('.group-view__summary')).toContainText(
-      'Nhóm trúng thưởng!',
-    );
+    await expect(page.locator('.group-view__summary')).toContainText('Trúng');
     await expect(page.locator('.group-view__stats')).toContainText(
       '5.000.000 đ',
     );

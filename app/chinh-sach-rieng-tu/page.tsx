@@ -1,12 +1,9 @@
 // Chính sách quyền riêng tư: what the app keeps, why, who holds it, and how to see, take away or delete it.
-// Linked from the guest home page and the sign-in dialog; Google's OAuth consent screen points here.
+// Linked from the footer and the sign-in dialog; Google's OAuth consent screen points here.
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { BackLink } from '../back-link';
 
-export const metadata: Metadata = {
-  title: 'Chính sách quyền riêng tư · Vietlott Fortune',
-};
+export const metadata: Metadata = { title: 'Chính sách quyền riêng tư' };
 const CONTACT = 'info@cyberskill.world';
 
 export default function Privacy() {
@@ -14,113 +11,90 @@ export default function Privacy() {
     <article className="policy">
       <BackLink />
       <h1>Chính sách quyền riêng tư</h1>
-      <p className="meta">Cập nhật ngày 10/11/2026</p>
+      <p className="meta">Cập nhật ngày 14/11/2026</p>
 
-      <section className="section">
-        <h2>Ứng dụng này là gì</h2>
+      <section>
+        <h2>Về ứng dụng</h2>
         <p>
-          Vietlott Fortune (vietlott.cyberskill.world) giúp bạn lập kế hoạch mua
-          vé Vietlott theo ngân sách, nhắc giờ mua và tự dò kết quả. Ứng dụng
-          không bán vé, không giữ tiền của bạn và không thuộc Công ty Xổ số Điện
-          toán Việt Nam (Vietlott). Ứng dụng dành cho người từ 18 tuổi.
+          Vietlott Fortune giúp bạn lên kế hoạch mua vé Vietlott, nhắc giờ mua
+          và tự dò kết quả. Ứng dụng không bán vé, không giữ tiền của bạn và
+          không thuộc Vietlott. Ứng dụng dành cho người từ 18 tuổi.
         </p>
       </section>
 
-      <section className="section">
-        <h2>Chúng tôi lưu những gì</h2>
+      <section>
+        <h2>Dữ liệu được lưu</h2>
         <ul className="plain">
           <li>
-            <b>Tài khoản:</b> email và tên hiển thị (không bắt buộc) của riêng
-            bạn. Nếu bạn đăng nhập bằng email, mật khẩu được mã hóa, không ai
-            đọc được. Nếu bạn đăng nhập bằng Google, Google chỉ gửi sang email,
-            tên và ảnh đại diện; chúng tôi không bao giờ thấy mật khẩu Google
-            của bạn.
+            Tài khoản gồm email và tên của bạn. Mật khẩu được mã hóa, không ai
+            đọc được. Nếu bạn đăng nhập bằng Google, Google chỉ gửi email, tên
+            và ảnh đại diện.
           </li>
           <li>
-            <b>Kế hoạch chơi:</b> chế độ chơi (theo ngân sách tháng hoặc tự do
-            theo trò), ngân sách, giờ mua, các trò bạn chọn, email nhận tin, số
-            phút nhắc trước và ngày bắt đầu tính tiền.
+            Kế hoạch gồm ngân sách, giờ mua, các trò bạn chọn, email nhận tin và
+            giờ nhắc.
           </li>
           <li>
-            <b>Vé bạn ghi lại:</b> trò, kỳ quay, bộ số, tiền vé và phí, ghi chú,
-            số tiền bạn thực nhận.
+            Vé bạn ghi gồm trò, kỳ, bộ số, tiền vé, ghi chú và tiền bạn nhận.
           </li>
           <li>
-            <b>Trên trình duyệt của bạn:</b> phiên đăng nhập và lựa chọn giao
-            diện sáng hoặc tối.
-          </li>
-        </ul>
-        <p className="meta">
-          Kết quả xổ số lấy từ nguồn công khai, không phải thông tin của bạn.
-        </p>
-      </section>
-
-      <section className="section">
-        <h2>Dùng để làm gì</h2>
-        <p>
-          Chỉ để ứng dụng chạy cho riêng bạn: gợi ý vé nên mua, dò kết quả, tính
-          tiền chi và tiền nhận, gửi email báo trúng thưởng và ngày Lotto chia
-          giải tới email bạn đặt trong Thiết lập. Ứng dụng hoàn toàn riêng tư
-          cho từng cá nhân: không hiển thị danh sách người dùng khác, không công
-          khai vé hay giải trúng của bạn, không có quảng cáo, không theo dõi bạn
-          trên trang khác, và không bán hay đưa dữ liệu của bạn cho ai.
-        </p>
-      </section>
-
-      <section className="section">
-        <h2>Ai giữ dữ liệu</h2>
-        <p>
-          Mỗi tài khoản hoàn toàn độc lập — chỉ chính bạn mới xem được vé, tên
-          hiển thị và kế hoạch của mình. Dữ liệu được lưu và xử lý bởi các dịch
-          vụ chúng tôi thuê, chỉ để chạy ứng dụng:
-        </p>
-        <ul className="plain">
-          <li>
-            <b>Supabase:</b> cơ sở dữ liệu và đăng nhập.
-          </li>
-          <li>
-            <b>Vercel:</b> chạy trang web.
-          </li>
-          <li>
-            <b>Resend:</b> gửi email thông báo.
-          </li>
-          <li>
-            <b>Google:</b> chỉ khi bạn chọn đăng nhập bằng Google.
+            Trình duyệt của bạn giữ phiên đăng nhập, cỡ chữ và giao diện sáng
+            hay tối.
           </li>
         </ul>
       </section>
 
-      <section className="section">
-        <h2>Bạn có quyền gì</h2>
+      <section>
+        <h2>Mục đích sử dụng</h2>
+        <p>
+          Dữ liệu chỉ dùng để ứng dụng chạy cho riêng bạn, tức là gợi ý vé, dò
+          kết quả, tính tiền chi và tiền nhận, gửi email báo trúng. Không quảng
+          cáo, không theo dõi bạn trên trang khác, không bán hay đưa dữ liệu cho
+          ai.
+        </p>
+      </section>
+
+      <section>
+        <h2>Nơi giữ dữ liệu</h2>
+        <p>
+          Chỉ bạn xem được vé, tên và kế hoạch của mình. Dữ liệu nằm ở các dịch
+          vụ chúng tôi thuê để chạy ứng dụng.
+        </p>
         <ul className="plain">
+          <li>Supabase lưu dữ liệu và lo việc đăng nhập.</li>
+          <li>Vercel chạy trang web.</li>
+          <li>Resend gửi email thông báo.</li>
+          <li>Google chỉ tham gia khi bạn đăng nhập bằng Google.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Quyền của bạn</h2>
+        <ul className="plain">
+          <li>Xem và sửa ngay trong ứng dụng, ở Sổ vé và Kế hoạch.</li>
+          <li>Tải về ở Kế hoạch, mục Sao lưu dữ liệu.</li>
           <li>
-            <b>Xem và sửa:</b> ngay trong ứng dụng, ở Thiết lập và Kết quả.
+            Gỡ Google trong tài khoản Google, mục Bảo mật, phần kết nối với ứng
+            dụng bên thứ ba.
           </li>
           <li>
-            <b>Tải về:</b> Thiết lập → Sao lưu dữ liệu → Tải bản sao lưu.
+            Xóa tài khoản và toàn bộ dữ liệu ở Kế hoạch, mục Xóa tài khoản. Dữ
+            liệu bị xóa ngay.
           </li>
           <li>
-            <b>Gỡ Google:</b> trong tài khoản Google, mục Bảo mật → Kết nối với
-            ứng dụng và dịch vụ bên thứ ba → Vietlott Fortune → xóa kết nối.
-          </li>
-          <li>
-            <b>Xóa tài khoản và toàn bộ dữ liệu:</b> Thiết lập → Xóa tài khoản,
-            xóa ngay lập tức. Không đăng nhập được nữa? Gửi email từ địa chỉ bạn
-            dùng để đăng nhập tới <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
-            {';'} chúng tôi xóa trong vòng 30 ngày và trả lời khi đã xóa xong.
+            Nếu không đăng nhập được, hãy gửi email từ địa chỉ bạn đã đăng ký
+            tới <a href={`mailto:${CONTACT}`}>{CONTACT}</a>. Chúng tôi xóa trong
+            30 ngày và báo lại cho bạn.
           </li>
         </ul>
         <p className="meta">Dữ liệu được giữ tới khi bạn yêu cầu xóa.</p>
       </section>
 
-      <section className="section">
+      <section>
         <h2>Liên hệ</h2>
         <p>
-          Mọi câu hỏi về dữ liệu của bạn:{' '}
+          Mọi câu hỏi về dữ liệu của bạn xin gửi tới{' '}
           <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
-        </p>
-        <p className="meta">
-          <Link href="/">Về Lịch chơi</Link>
         </p>
       </section>
     </article>

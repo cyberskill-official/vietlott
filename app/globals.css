@@ -2,6 +2,9 @@
  * Light by default (warm paper, ink), the Dusk slate kept as the dark theme. Every colour is a token written once with
  * light-dark(); `color-scheme` on <html> picks the side: system preference by default, html[data-theme] pins one.
  * One hue per game ([data-game]) colours balls, stripes, chips and the results tab. The single filled primary is .btn.
+ * Bản 10: three button levels (.btn filled, .btn.ghost tinted without an outline, .linkish underlined text); one card
+ * level (.section; items inside are .rows with a hairline); status is plain text (.status, .tag) and only .tag.wait
+ * (Chờ quay) and .tag.win (Trúng) are coloured; no gradients on surfaces.
  * Floor rules: tokens only, no status dots, no middle-dot strings, no tracked caps, focus-visible, reduced motion,
  * overflow-x clip, tabular numerals, exactly one filled primary per screen. */
 :root {
@@ -88,8 +91,8 @@ svg { flex: none; } .btn svg, .linkish svg { width: 18px; height: 18px; }
 .wordmark svg { width: 26px; height: 26px; color: var(--color-accent); }
 .topbar__user { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); flex-shrink: 0; }
 .topbar__email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-card); color: var(--color-ink-2); flex: none; transition: background-color var(--dur-micro), color var(--dur-micro); }
-.iconbtn:hover { background: var(--color-paper-2); color: var(--color-ink); }
+.iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-ink-2); flex: none; transition: background-color var(--dur-micro), color var(--dur-micro); }
+.iconbtn:hover { background: color-mix(in oklab, var(--color-ink) 7%, transparent); color: var(--color-ink); }
 .iconbtn svg { width: 18px; height: 18px; }
 .iconbtn .if-dark { display: none; } :root[data-theme="dark"] .iconbtn .if-light { display: none; } :root[data-theme="dark"] .iconbtn .if-dark { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .iconbtn .if-light { display: none; } :root:not([data-theme="light"]) .iconbtn .if-dark { display: block; } }
@@ -201,27 +204,28 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .count .sep { opacity: 0.4; padding-inline: 0.04em; }
 @keyframes tick { from { transform: translateY(-0.4em); opacity: 0; } }
 .done { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
-.status { display: inline-flex; align-items: center; gap: var(--space-2xs); font-weight: 600; font-size: var(--text-sm); }
+/* status in plain words: muted text, optional leading icon; the icon alone carries the colour */
+.status { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); font-weight: 500; font-size: var(--text-sm); }
 .status svg { width: 18px; height: 18px; }
 .status.ok svg { animation: pop 420ms var(--ease-out) both; }
-.status.ok { color: var(--color-success); } .status.off { color: var(--color-muted); }
+.status.ok { color: var(--color-ink-2); } .status.ok svg { color: var(--color-success); }
 
-/* ---- buttons: .btn is the only filled primary on a screen */
+/* ---- buttons, three levels: .btn filled (one per screen), .btn.ghost tinted and quiet, .linkish underlined text */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-lg); border: 0; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; font-size: var(--text-sm); white-space: nowrap; transition: background-color var(--dur-micro), transform var(--dur-micro); }
 .btn:hover { background: var(--color-accent-hi); }
 .btn:active { transform: scale(0.97); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
-.btn.ghost { background: var(--color-card); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-rule); }
-.btn.ghost:hover { background: var(--color-paper-2); }
+.btn.ghost { background: color-mix(in oklab, var(--color-ink) 7%, transparent); color: var(--color-ink); font-weight: 500; }
+.btn.ghost:hover { background: color-mix(in oklab, var(--color-ink) 12%, transparent); }
 .btn.sm { min-height: 36px; padding: 0 var(--space-md); }
 .btn.linkish, .btn.linkish:hover { background: none; color: var(--color-ink-2); font-weight: inherit; padding-inline: var(--space-xs); } /* a text link that sits in a row of buttons */
 label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .btn:has(input.visually-hidden:focus:not(:focus-visible)) { outline: none; }
 .btn:has(input.visually-hidden:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.tag { display: inline-block; padding: 1px var(--space-xs); border-radius: var(--radius-inner); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; }
-.tag.ok { color: var(--color-success); background: var(--color-success-soft); }
+.tag { display: inline-block; color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; } /* plain words by default */
+.tag.ok, .tag.open { color: var(--color-ink-2); }
+.tag.wait, .tag.win, .tag.is-pending, .tag.outbox-badge, .tag.danger { padding: 1px var(--space-xs); border-radius: var(--radius-inner); } /* the only pills: Chờ quay, Trúng, and the offline badges */
 .tag.wait { color: var(--color-warn); background: var(--color-warn-soft); }
-.tag.open { color: var(--color-error); background: var(--color-error-soft); }
 
 /* ---- loading: a quiet placeholder in the shape of the card that will arrive, so nothing jumps */
 .loading { display: grid; place-items: center; min-height: 220px; margin-top: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-sm); animation: rise var(--dur-enter) var(--ease-out) both 150ms; }
@@ -249,19 +253,17 @@ label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 
 .sync { list-style: none; padding: 0; margin: var(--space-sm) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--space-xs) var(--space-lg); }
 .sync li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); font-size: var(--text-sm); }
 .sync li > span:nth-child(2) { flex: 1 1 12ch; min-width: 0; }
-.up li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3xs) var(--space-sm); padding: var(--space-sm) 0; border-top: 1px solid var(--color-rule); }
-.up li > .game { justify-self: start; }
-.up li > span:nth-child(2) { grid-column: 1; color: var(--color-muted); }
-.up .count { grid-column: 2; grid-row: 1 / 3; justify-self: end; font-size: var(--text-lg); }
+.up li { display: grid; justify-items: start; gap: var(--space-3xs); padding: var(--space-sm) 0; border-top: 1px solid var(--color-rule); }
+.up li > span:nth-child(2) { color: var(--color-muted); }
 
 /* ---- chips (game selector) */
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.chips button { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 40px; padding: 0 var(--space-sm) 0 var(--space-xs); border: 1.5px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-card); color: var(--color-ink-2); font-weight: 600; font-size: var(--text-sm); transition: background-color var(--dur-micro), border-color var(--dur-micro); }
+.chips button { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 40px; padding: 0 var(--space-sm) 0 var(--space-xs); border: 1.5px solid transparent; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-ink) 7%, transparent); color: var(--color-ink-2); font-weight: 500; font-size: var(--text-sm); transition: background-color var(--dur-micro), border-color var(--dur-micro); }
 .chips button::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--game-fill, var(--color-muted)); }
 .chips button:not([data-game])::before { content: none; }
 .chips button:not([data-game]) { padding-inline: var(--space-sm); }
-.chips button:hover { background: var(--color-paper-2); }
-.chips button[aria-pressed="true"] { background: var(--game-soft, var(--color-accent-soft)); border-color: var(--game-fill, var(--color-accent)); color: var(--game-text, var(--color-accent)); }
+.chips button:hover { background: color-mix(in oklab, var(--color-ink) 12%, transparent); }
+.chips button[aria-pressed="true"] { background: var(--game-soft, var(--color-accent-soft)); border-color: var(--game-fill, var(--color-accent)); color: var(--game-text, var(--color-accent)); font-weight: 600; }
 
 /* ---- tables */
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -290,13 +292,17 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-sm) var(--space-md); align-items: end; }
 .section { margin-top: var(--space-md); padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-card); }
 .section > h2 { margin-top: 0; }
+/* items inside a .section: no box of their own, a hairline between them */
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows > * { padding: var(--space-sm) 0; }
+.rows > * + * { border-top: 1px solid var(--color-rule); }
+.rows > :last-child { padding-bottom: 0; }
 .section > h2 + .meta { margin-top: var(--space-2xs); }
 .section .form { margin-top: var(--space-md); }
 .card { padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-card); }
 
 /* ---- sign-in */
 .auth { max-width: 380px; margin: var(--space-xl) auto 0; padding: var(--space-lg); border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-card); display: grid; gap: var(--space-sm); }
-.auth .balls { margin-bottom: var(--space-2xs); }
 .auth h1 { font-size: var(--text-xl); }
 
 /* ---- auth modal: native <dialog> (focus trap, Esc, ::backdrop); the .auth form sits inside unchanged */
@@ -304,7 +310,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .modal::backdrop { background: oklch(15% 0.02 268 / 0.58); backdrop-filter: blur(2px); }
 .modal .auth { margin: 0; max-width: none; }
 .modal__x { position: absolute; top: var(--space-sm); right: var(--space-sm); z-index: 1; }
-.modal .auth > .balls, .modal .auth > h1 { padding-right: 44px; }
+.modal .auth > h1 { padding-right: 44px; }
 .empty .done { margin-top: var(--space-md); }
 .empty > h1 + .meta { margin-top: var(--space-xs); }
 
@@ -338,6 +344,9 @@ details.more > summary:hover { color: var(--color-ink); }
 details.more::details-content { block-size: 0; overflow: clip; transition: block-size var(--dur-short) var(--ease-out), content-visibility var(--dur-short) allow-discrete; }
 details.more[open]::details-content { block-size: auto; }
 details.more > p, details.more > ul { padding-top: var(--space-2xs); }
+/* "Thêm": a short list of actions, either direct children or wrapped in .done */
+details.more > .done { padding: var(--space-2xs) 0 var(--space-xs); gap: var(--space-xs) var(--space-md); }
+details.more > .btn, details.more > .linkish { margin: var(--space-2xs) var(--space-sm) var(--space-xs) 0; }
 details.more > .scroll { margin-top: var(--space-xs); }
 .hint { margin-top: var(--space-xs); }
 .fold-sec { margin-top: var(--space-md); border-top: 1px solid var(--color-rule); }
@@ -630,15 +639,9 @@ details.method > summary .game { flex: none; }
 .buy__sum { display: inline-flex; align-items: center; gap: var(--space-2xs); font-weight: 600; }
 .buy__opts { display: grid; gap: var(--space-xs); padding: var(--space-sm); border: 1px dashed var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); width: min(100%, 26rem); }
 .pay { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
-.seg { display: inline-flex; border: 1.5px solid var(--color-rule); border-radius: var(--radius-pill); overflow: hidden; background: var(--color-card); }
-.seg button { min-height: 36px; padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-ink-2); font-weight: 600; font-size: var(--text-sm); }
-.seg button + button { border-left: 1px solid var(--color-rule); }
+.seg { display: inline-flex; padding: 1.5px; border-radius: var(--radius-pill); background: color-mix(in oklab, var(--color-ink) 7%, transparent); }
+.seg button { min-height: 36px; padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-pill); background: none; color: var(--color-ink-2); font-weight: 500; font-size: var(--text-sm); }
 .seg button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
-@media (max-width: 48rem) { /* let the 44px hit area out; the end buttons round their own outer corners instead of being clipped */
-  .seg { overflow: visible; }
-  .seg button:first-child { border-start-start-radius: var(--radius-pill); border-end-start-radius: var(--radius-pill); }
-  .seg button:last-child { border-start-end-radius: var(--radius-pill); border-end-end-radius: var(--radius-pill); }
-}
 .cal__star { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: var(--color-warn); }
 .cal__star svg { width: 100%; height: 100%; fill: currentColor; }
 .cal__dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; min-height: 8px; }
@@ -838,7 +841,7 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .buy__k .input.w-s { width: 7.5em; }
 /* Chính sách quyền riêng tư: readable line length, the usual sections */
 .policy { max-width: 46rem; }
-.policy .section > p, .policy .section > ul { margin: var(--space-xs) 0 0; line-height: 1.6; }
+.policy section > p, .policy section > ul { margin: var(--space-xs) 0 0; line-height: 1.6; }
 .policy .plain li { margin: var(--space-xs) 0; }
 /* Google sign-in: a plain button with Google's G; "hoặc dùng email" between it and the email form */
 .btn.google { gap: var(--space-xs); }
@@ -850,15 +853,10 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 .support__ways .section { display: grid; gap: var(--space-sm); justify-items: start; }
 .support__qr { width: min(100%, 260px); height: auto; border-radius: 22px; }
 .support__momo { display: grid; gap: var(--space-sm); width: 100%; }
-.support__creds { display: grid; gap: var(--space-xs); width: 100%; }
-.support__cred { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); }
+.support__creds { width: 100%; }
+.support__cred { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .support__cred-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.support__cred-info .meta { margin: 0; font-size: var(--text-xs); }
 .support__cred-info strong { font-size: var(--text-sm); word-break: break-all; }
-@media (max-width: 28rem) {
-  .support__cred { flex-wrap: wrap; }
-  .support__cred .btn { width: 100%; }
-}
 .links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
 .links a { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 48rem) { .links { row-gap: 0; } .links a { min-height: 44px; } }
@@ -987,21 +985,13 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 /* Vé trúng thưởng (Lịch chơi, Vé của tôi & Dò vé): nền ánh vàng-ngọc, huy hiệu nổi bật và pháo hoa chúc mừng */
 .dayrow.is-win, .tk.is-win, .check__res.is-win {
   position: relative; overflow: clip;
-  background: linear-gradient(115deg, color-mix(in oklab, var(--color-success-soft) 82%, var(--color-card)), color-mix(in oklab, var(--color-warn-soft) 72%, var(--color-card)));
-  border-color: color-mix(in oklab, var(--color-success) 55%, var(--color-warn));
+  background: var(--color-success-soft);
   border-left: 5px solid var(--color-success);
-  box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in oklab, var(--color-success) 32%, transparent);
 }
 .dayrow.is-win { cursor: pointer; }
-.check__res.is-win { padding: var(--space-sm); border-radius: var(--radius-inner); border-top: 1px solid color-mix(in oklab, var(--color-success) 55%, var(--color-warn)); }
+.check__res.is-win { padding: var(--space-sm); border-radius: var(--radius-inner); }
 .check__foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
-.tag.win {
-  color: var(--color-accent-ink);
-  background: linear-gradient(135deg, var(--color-success), color-mix(in oklab, var(--color-success) 68%, var(--color-warn)));
-  font-weight: 700; padding: 2px var(--space-sm); border-radius: var(--radius-pill);
-  box-shadow: 0 2px 10px -2px color-mix(in oklab, var(--color-success) 55%, transparent);
-  animation: pop 480ms var(--ease-out) both;
-}
+.tag.win { color: var(--color-success); background: var(--color-success-soft); font-weight: 600; }
 .tk__won { font-weight: 700; font-size: var(--text-md); }
 .fw { position: absolute; inset: 0; pointer-events: none; overflow: clip; z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .fw { display: none; } }
@@ -1567,84 +1557,16 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 }
 
 /* Stateless read-only Group Pool share page (/nhom) */
-.group-view {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-md);
-}
-.group-view__summary {
-  position: relative;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-card);
-  background: var(--color-card);
-}
-.group-view .tag {
-  white-space: normal;
-  max-width: 100%;
-}
-.group-view__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.group-view__head h2 {
-  margin: 0;
-}
-.group-view__stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-  gap: var(--space-sm);
-  padding: var(--space-sm);
-  border-radius: var(--radius-inner);
-  background: var(--color-paper-2);
-}
-.group-view__stat {
-  display: grid;
-  gap: 2px;
-}
-.group-view__stat strong {
-  font-size: var(--text-md);
-  color: var(--color-ink);
-}
-.group-view__stat strong.is-win-num {
-  color: var(--color-success);
-}
-.group-view__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-.group-view__lines {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-xs);
-}
-.group-view__line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-inner);
-  background: var(--color-card);
-}
-.group-view__line.is-win {
-  border-color: var(--color-success);
-  background: var(--color-success-soft);
-}
-.group-view__back {
-  margin-top: var(--space-sm);
-}
+.group-view { display: grid; grid-template-columns: minmax(0, 1fr); }
+.group-view__summary { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+.group-view .tag { white-space: normal; max-width: 100%; }
+.group-view__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
+.group-view__head h2 { margin: 0; }
+.group-view__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: var(--space-sm); padding: var(--space-sm) 0; border-block: 1px solid var(--color-rule); }
+.group-view__stat { display: grid; gap: 2px; }
+.group-view__stat strong { font-size: var(--text-md); color: var(--color-ink); }
+.group-view__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.group-view__back { margin-top: var(--space-sm); }
 
 .check__bao-modes {
   margin-block: var(--space-xs);
@@ -1839,74 +1761,10 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   margin-top: var(--space-sm);
 }
 
-/* F15: PWA Suggestion Card */
-.pwa-prompt-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  margin-block: var(--space-sm);
-  background: var(--color-card);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-card);
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-.pwa-prompt__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.pwa-prompt__title {
-  font-size: var(--text-base);
-  font-weight: 600;
-  margin: 0;
-  line-height: 1.3;
-}
-
-.pwa-prompt__desc {
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-  margin: 0;
-  line-height: 1.4;
-  word-break: break-word;
-}
-
-.pwa-prompt__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  align-items: center;
-  margin-top: var(--space-2xs);
-  width: 100%;
-}
-
-.pwa-prompt__actions .btn {
-  font-size: var(--text-xs);
-  padding: 6px 12px;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.pwa-prompt__actions .pwa-prompt__main { box-shadow: inset 0 0 0 1.5px var(--color-accent); color: var(--color-accent); }
-
-@media (max-width: 340px) {
-  .pwa-prompt-card {
-    padding: var(--space-xs);
-  }
-  .pwa-prompt__actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .pwa-prompt__actions .btn {
-    width: 100%;
-    justify-content: center;
-  }
-}
+/* F15: PWA Suggestion Card (a plain .section) */
+.pwa-prompt-card { display: grid; gap: var(--space-xs); }
+.pwa-prompt-card h3 { margin: 0; }
+.pwa-prompt__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 
 /* F12 & F13: Offline & Outbox Badges */
 .offline-banner {
