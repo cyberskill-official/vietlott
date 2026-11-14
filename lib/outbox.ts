@@ -97,10 +97,45 @@ export function saveSoveCache(
       settlements: recentSettlements,
       cachedAt: Date.now(),
     });
+    // Cache Storage mirror first (async, never throws) so it still lands if localStorage hits its quota.
+    void mirrorSoveCache(payload);
     s.setItem(SOVE_CACHE_KEY, payload);
     s.setItem(MINE_CACHE_KEY, payload);
   } catch (e) {
     console.warn('Failed to cache Sổ vé offline:', e);
+  }
+}
+
+/** Cache Storage bucket shared with public/sw.js for the offline Sổ vé fallback page. */
+export const OFFLINE_CACHE_NAME = 'vf-offline-v1';
+/** Cache Storage key public/sw.js reads when /so-ve is navigated to offline without a cached shell. */
+export const SOVE_CACHE_URL = '/__vf-sove';
+
+/**
+ * Mirror a Sổ vé JSON payload into Cache Storage (`/__vf-sove`) so the service worker can render cached tickets
+ * offline. Never throws or rejects: no-op in SSR/Node when `caches` is missing, and swallows open/put failures.
+ */
+export function mirrorSoveCache(payload: string): Promise<void> {
+  try {
+    const cs = (globalThis as { caches?: CacheStorage }).caches;
+    if (typeof cs === 'undefined' || !cs || typeof cs.open !== 'function') {
+      return Promise.resolve();
+    }
+    return Promise.resolve(cs.open(OFFLINE_CACHE_NAME))
+      .then((c) =>
+        c.put(
+          SOVE_CACHE_URL,
+          new Response(payload, {
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          }),
+        ),
+      )
+      .then(
+        () => undefined,
+        () => undefined,
+      );
+  } catch {
+    return Promise.resolve();
   }
 }
 

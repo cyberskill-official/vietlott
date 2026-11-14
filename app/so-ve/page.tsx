@@ -1,7 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/app';
-import { registerOutboxAutoFlush, saveSoveCache } from '@/lib/outbox';
+import {
+  loadOfflineCache,
+  mirrorSoveCache,
+  registerOutboxAutoFlush,
+  saveSoveCache,
+} from '@/lib/outbox';
 import { Balls, hitsOf } from '../balls';
 import { useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
@@ -11,6 +16,8 @@ import { NeedsLogin } from '../shell';
 const SAMPLE_WIN_PICK = { nums: [5, 14, 23, 31, 36, 42] };
 const SAMPLE_WIN_DRAW = [5, 14, 23, 28, 39, 44];
 const SAMPLE_SPLIT_PICK = { nums: [4, 13, 19, 28, 34], special: 8 };
+// Must match SHELL_CACHE in public/sw.js.
+const SHELL_CACHE = 'vf-shell-v1';
 
 export default function TicketsLedgerPage() {
   const { ctx, err, reload } = useCtx();
@@ -38,14 +45,75 @@ export default function TicketsLedgerPage() {
 
   useEffect(() => {
     if (
-      ctx &&
-      !ctx.isOffline &&
-      typeof navigator !== 'undefined' &&
-      navigator.onLine
+      !ctx ||
+      ctx.isOffline ||
+      typeof navigator === 'undefined' ||
+      !navigator.onLine
     ) {
+      return;
+    }
+    if (ctx.tickets?.length) {
       saveSoveCache(ctx.tickets, ctx.settlements);
+      return;
+    }
+    // Empty server list: keep a non-empty saved cache (never overwrite it with []), but make sure the
+    // service worker's Cache Storage copy (/__vf-sove) mirrors it for offline reloads.
+    const saved = loadOfflineCache();
+    if (saved?.tickets.length) {
+      void mirrorSoveCache(JSON.stringify(saved));
     }
   }, [ctx]);
+
+  // Warm the SW shell cache so an offline reload of /so-ve boots this page even on the very first
+  // visit (the document and chunks loaded before /sw.js was registered, so it never saw them).
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      !navigator.onLine ||
+      !('caches' in window)
+    ) {
+      return;
+    }
+    let cancelled = false;
+    const warm = async () => {
+      try {
+        const cache = await caches.open(SHELL_CACHE);
+        const res = await fetch('/so-ve', {
+          credentials: 'same-origin',
+          headers: { Accept: 'text/html' },
+        });
+        if (
+          !cancelled &&
+          res.ok &&
+          res.headers.get('content-type')?.includes('text/html')
+        ) {
+          await cache.put('/so-ve', res);
+        }
+        const urls = new Set<string>();
+        for (const el of document.querySelectorAll<
+          HTMLScriptElement | HTMLLinkElement
+        >(
+          'script[src*="/_next/static/"], link[rel="stylesheet"][href*="/_next/static/"]',
+        )) {
+          const raw = el instanceof HTMLScriptElement ? el.src : el.href;
+          if (!raw) continue;
+          const u = new URL(raw, window.location.href);
+          if (u.origin === window.location.origin) urls.add(u.href);
+        }
+        for (const url of urls) {
+          if (cancelled) return;
+          if (await cache.match(url)) continue;
+          await cache.add(url).catch(() => {});
+        }
+      } catch {
+        // Best effort: shell warming must never break the page.
+      }
+    };
+    void warm();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const showOfflineBanner = Boolean(isOffline || ctx?.isOffline);
 

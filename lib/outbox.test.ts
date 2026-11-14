@@ -10,8 +10,11 @@ import {
   getOutboxTickets,
   loadOfflineCache,
   MINE_CACHE_KEY,
+  mirrorSoveCache,
+  OFFLINE_CACHE_NAME,
   OUTBOX_QUEUE_KEY,
   SOVE_CACHE_KEY,
+  SOVE_CACHE_URL,
   saveSoveCache,
 } from './outbox.ts';
 
@@ -94,6 +97,102 @@ test('saveSoveCache: handles QuotaExceededError safely without throwing', () => 
   assert.doesNotThrow(() => {
     saveSoveCache([], {});
   });
+});
+
+function setupMockCaches(opts: { rejectOpen?: boolean } = {}) {
+  const puts: { cacheName: string; key: string; body: Promise<string> }[] = [];
+  const mockCaches = {
+    open: (cacheName: string) =>
+      opts.rejectOpen
+        ? Promise.reject(new Error('SecurityError'))
+        : Promise.resolve({
+            put: (key: string, res: Response) => {
+              puts.push({ cacheName, key, body: res.text() });
+              return Promise.resolve();
+            },
+          }),
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: test mock
+  (globalThis as any).caches = mockCaches;
+  return puts;
+}
+
+function clearMockCaches() {
+  // biome-ignore lint/suspicious/noExplicitAny: test mock cleanup
+  delete (globalThis as any).caches;
+}
+
+test('saveSoveCache: mirrors payload into Cache Storage /__vf-sove alongside localStorage', async () => {
+  setupMockStorage();
+  const puts = setupMockCaches();
+  try {
+    const ticket = {
+      id: 'tk_mirror',
+      game: 'power655',
+      draw_key: '2026-11-12',
+      draw_date: '2026-11-12',
+      draw_ti: 0,
+      draw_id: 1424,
+      draw_at: '2026-11-12T11:00:00Z',
+      pick: { nums: [3, 14, 23, 37, 43, 52] },
+      method: 'Chọn sẵn',
+      stake: 10_000,
+      fee: 0,
+      confirmed_at: '2026-11-12T02:00:00Z',
+      actual_won: null,
+      note: 'Offline cache',
+    } as Ticket;
+    saveSoveCache([ticket], {});
+    // biome-ignore lint/suspicious/noExplicitAny: mock check
+    const soveRaw = (globalThis as any).localStorage.getItem(SOVE_CACHE_KEY);
+    assert.ok(soveRaw, 'localStorage write stays synchronous');
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].cacheName, OFFLINE_CACHE_NAME);
+    assert.equal(puts[0].key, SOVE_CACHE_URL);
+    const body = await puts[0].body;
+    assert.equal(body, soveRaw);
+    assert.equal(JSON.parse(body).tickets[0].note, 'Offline cache');
+  } finally {
+    clearMockCaches();
+  }
+});
+
+test('saveSoveCache: works without Cache Storage and when caches.open rejects', async () => {
+  setupMockStorage();
+  clearMockCaches();
+  assert.doesNotThrow(() => saveSoveCache([], {}));
+  // biome-ignore lint/suspicious/noExplicitAny: mock check
+  assert.ok((globalThis as any).localStorage.getItem(SOVE_CACHE_KEY));
+  await mirrorSoveCache('{}');
+
+  setupMockStorage();
+  setupMockCaches({ rejectOpen: true });
+  try {
+    assert.doesNotThrow(() => saveSoveCache([], {}));
+    // biome-ignore lint/suspicious/noExplicitAny: mock check
+    assert.ok((globalThis as any).localStorage.getItem(MINE_CACHE_KEY));
+    await mirrorSoveCache('{}'); // resolves, never rejects
+    await new Promise((r) => setTimeout(r, 0));
+  } finally {
+    clearMockCaches();
+  }
+});
+
+test('saveSoveCache: QuotaExceededError still mirrors to Cache Storage', async () => {
+  setupMockStorage();
+  const puts = setupMockCaches();
+  try {
+    // biome-ignore lint/suspicious/noExplicitAny: inject quota error
+    (globalThis as any).localStorage.setItem = () => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    };
+    assert.doesNotThrow(() => saveSoveCache([], {}));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(puts.length, 1);
+  } finally {
+    clearMockCaches();
+  }
 });
 
 test('loadOfflineCache: recovers from corrupted JSON safely', () => {
