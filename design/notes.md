@@ -85,3 +85,28 @@ Chỉ dùng token màu; không chấm trạng thái trang trí (chấm trong `.g
 ## Bản 9: Lịch chơi gọn, Phương pháp dễ đọc (11/2026)
 - Lịch chơi: một dòng tóm tắt tháng (đã mua x/y vé, thanh mảnh, đã chi, đã nhận) `.summary`; dải 2 tuần `.strip` (nút ngày nhỏ, chấm theo trò, cuộn ngang trên điện thoại); vé của ngày đang chọn; lịch cả tháng gấp trong "Xem cả tháng". Bỏ vòng tròn lớn và bố cục hai cột.
 - Phương pháp: lời thường ("xổ số là may rủi", "chọn bừa", "11 / 100 số trúng có đuôi 6", "đang 15,7 tỷ, cần 46 tỷ"); phần số liệu chi tiết đổi nhãn (Cách chọn, Số lần thử, Chọn bừa, Độ lệch z, có tác dụng / chưa chắc / như chọn bừa); tên các cách chọn số trong lib/methods.ts bằng lời thường.
+
+## Bản 10: gọn và hết "giọng máy" (11/2026)
+Áp cho mọi màn hình. Khi luật này trái với các bản trước thì luật này thắng. Không xóa tính năng nào.
+
+### Bố cục
+- Mỗi màn hình một việc chính, và việc đó phải thấy được trong màn hình đầu ở 390×664.
+- Một lớp thẻ: trong `.section` không lồng thêm thẻ có viền; tách các mục bằng khoảng trắng hoặc một đường kẻ.
+- Mỗi mục (vé, kỳ quay, trò chơi) chỉ hiện nội dung, một nút chính và nhiều nhất một nút phụ. Mọi thao tác khác (sao chép, đọc to, gợi ý khác, mở ví, đổi số, cách mua, vì sao, chia nhóm, khoe, pháo hoa, gửi ảnh, xuất tệp) nằm trong một mục gấp "Thêm" (`details.more`), không thêm thư viện.
+- Một thông tin chỉ hiện một lần trên một màn hình.
+- Đồng hồ đếm ngược chỉ dùng cho một mục kế tiếp duy nhất trên màn hình; các mục khác ghi giờ.
+- Vẫn giữ: một nút filled mỗi màn, vùng chạm 44px, không tràn ngang ở 320px.
+
+### Hình
+- Nút: filled cho việc chính, ghost cho việc phụ, còn lại là chữ gạch chân. Không xếp quá hai nút ghost cạnh nhau.
+- Màu chỉ dùng cho tên trò (`.game`, bóng) và màu nhấn. Trạng thái viết bằng chữ thường kèm biểu tượng; nhãn màu `.tag` chỉ còn cho "Chờ quay" và "Trúng".
+- Không nền chuyển màu, không hiệu ứng trang trí trên mặt thẻ.
+
+### Chữ
+- Tiêu đề là cụm danh từ tối đa 4 từ; không "/", "&", ngoặc đơn, dấu hai chấm. `h1` trùng tên tab: Hôm nay, Sổ vé, Kết quả, Kế hoạch.
+- Dưới tiêu đề nhiều nhất một câu (khoảng 90 ký tự), và chỉ khi câu đó cho người dùng biết phải làm gì. Không câu kể tính năng.
+- Nút là động từ kèm đối tượng, 1 đến 3 từ: "Ghi vé", "Dò vé", "Tôi đã mua", "Lưu".
+- Không dấu chấm than, không gạch ngang dài, không in đậm giữa câu trừ con số và số tiền, không "(không bắt buộc)".
+- Cảnh báo tối đa hai câu ngắn: việc cần làm trước, lý do sau.
+- Một ý một cách gọi: "nhận lại khoảng … đ" (cho mỗi 10.000 đ bỏ ra), "kỳ", "vé", "bộ số", "ứng dụng". Cấm trên mặt chính: kỳ vọng, trung vị, hoàn trả, tỷ lệ %, P5–P95, tái hiện, kiểm định, "10k", "TB". Các từ này chỉ được nằm trong mục gấp "Số liệu chi tiết" của trang Phương pháp.
+- Ví dụ minh họa không bịa người hay tiền trúng lớn; ghi rõ "Ví dụ".
