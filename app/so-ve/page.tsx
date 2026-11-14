@@ -1,6 +1,7 @@
 'use client';
 import { type CSSProperties, useEffect, useState } from 'react';
-import { saveSoveCache } from '@/lib/outbox';
+import { supabase } from '@/lib/app';
+import { registerOutboxAutoFlush, saveSoveCache } from '@/lib/outbox';
 import { Balls, hitsOf } from '../balls';
 import { openAuth, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
@@ -30,6 +31,10 @@ export default function TicketsLedgerPage() {
       window.removeEventListener('offline', updateOnlineStatus);
     };
   }, []);
+
+  useEffect(() => {
+    return registerOutboxAutoFlush(supabase, reload);
+  }, [reload]);
 
   useEffect(() => {
     if (

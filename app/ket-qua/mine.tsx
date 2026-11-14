@@ -76,14 +76,19 @@ export const MyTickets = memo(function MyTickets({
   now: number;
   led?: ReturnType<typeof ledger>;
 }) {
-  const outboxItems = useMemo(() => getOutbox(), []);
-  const outboxIds = useMemo(
-    () => new Set(outboxItems.map((item) => item.id)),
-    [outboxItems],
-  );
+  const outboxTks = useMemo(() => {
+    void ctx;
+    return getOutboxTickets();
+  }, [ctx]);
+  const outboxIds = useMemo(() => {
+    void ctx;
+    return new Set([
+      ...getOutbox().map((item) => item.id),
+      ...outboxTks.map((t) => t.id),
+    ]);
+  }, [ctx, outboxTks]);
 
   const effectiveCtx = useMemo(() => {
-    const outboxTks = getOutboxTickets();
     if (outboxTks.length === 0) return ctx;
     const existingIds = new Set(ctx.tickets.map((t) => t.id));
     const merged = [...ctx.tickets];
@@ -93,7 +98,7 @@ export const MyTickets = memo(function MyTickets({
       }
     }
     return { ...ctx, tickets: merged };
-  }, [ctx]);
+  }, [ctx, outboxTks]);
 
   const L = useMemo(
     () => led ?? ledger(effectiveCtx, now),

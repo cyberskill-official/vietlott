@@ -79,7 +79,12 @@ export function DrawPrizes({
         {hasJackpotWinner ? ' · 🎉 Có người trúng Jackpot' : ''}
         {isSplitBoosted ? ' · Kỳ chia giải' : ''}
       </summary>
-      <div className="scroll">
+      <section
+        className="scroll"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for scrollable prize table
+        tabIndex={0}
+        aria-label={`Bảng giải thưởng ${GAMES[game].name}`}
+      >
         <table className="draw-prizes__tbl">
           <thead>
             <tr>
@@ -116,7 +121,7 @@ export function DrawPrizes({
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
     </details>
   );
 }

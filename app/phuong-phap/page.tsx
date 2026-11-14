@@ -538,8 +538,11 @@ export default function MethodsPage() {
                     >
                       Kết quả thử {e.table.length} cách chọn số:
                     </p>
-                    <div
+                    <section
                       className="scroll fold"
+                      // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for scrollable method table
+                      tabIndex={0}
+                      aria-label={`Bảng kết quả thử nghiệm ${GAMES[g].name}`}
                       style={{ marginBottom: 'var(--space-sm)' }}
                     >
                       <table>
@@ -630,7 +633,7 @@ export default function MethodsPage() {
                           ))}
                         </tbody>
                       </table>
-                    </div>
+                    </section>
                   </details>
                 </li>
               );
@@ -655,7 +658,12 @@ export default function MethodsPage() {
                     {m.crowd.oosN >= 20 &&
                       ` Kiểm định trượt ngoài mẫu (${m.crowd.oosN.toLocaleString('vi-VN')} kỳ): hệ số tương quan r = ${dec(m.crowd.oosCorr, 3)} (z = ${dec(m.crowd.oosZ)}), nhóm ít đám đông nhất giảm khoảng ${dec(m.crowd.oosReductionPct, 1)}% mật độ trùng người trúng so với nhóm đông nhất.`}
                   </p>
-                  <div className="scroll fold">
+                  <section
+                    className="scroll fold"
+                    // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for scrollable crowd calibration table
+                    tabIndex={0}
+                    aria-label="Bảng kiểm định đặc trưng đám đông"
+                  >
                     <table>
                       <thead>
                         <tr>
@@ -690,7 +698,7 @@ export default function MethodsPage() {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </section>
                 </details>
               </li>
             )}

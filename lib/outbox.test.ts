@@ -373,3 +373,103 @@ test('getOutbox and getOutboxTickets: safely ignores null, undefined, and primit
   assert.equal(tickets[0].id, 'valid_buy');
   assert.equal(tickets[0].game, 'power655');
 });
+
+test('getOutboxTickets and flushOutbox: unwraps legacy { items: [...] } buyMany payloads', async () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'outbox_qc_1',
+    type: 'buyMany',
+    userId: 'u_qc',
+    payload: {
+      items: [
+        {
+          game: 'power655',
+          slot: {
+            key: '2026-11-12',
+            date: '2026-11-12',
+            ti: 0,
+            expectedId: 1424,
+            drawAt: Date.parse('2026-11-12T11:00:00Z'),
+          },
+          pick: { nums: [3, 14, 23, 37, 43, 52] },
+          method: 'Tự chọn',
+          stake: 10_000,
+        },
+        {
+          game: 'power655',
+          slot: {
+            key: '2026-11-12#2',
+            date: '2026-11-12',
+            ti: 1,
+            expectedId: 1424,
+            drawAt: Date.parse('2026-11-12T11:00:00Z'),
+          },
+          pick: { nums: [1, 2, 3, 4, 5, 6] },
+          method: 'Tự chọn',
+          stake: 10_000,
+        },
+      ],
+    },
+    createdAt: 2000,
+  });
+
+  const preview = getOutboxTickets();
+  assert.equal(preview.length, 2);
+  assert.equal(preview[0].id, 'outbox_qc_1_0');
+  assert.equal(preview[0].draw_key, '2026-11-12');
+  assert.equal(preview[1].id, 'outbox_qc_1_1');
+  assert.equal(preview[1].draw_key, '2026-11-12#2');
+
+  const insertedBatches: unknown[][] = [];
+  const fakeSupabase = {
+    from: () => ({
+      insert: async (rows: unknown[]) => {
+        insertedBatches.push(rows);
+        return { error: null };
+      },
+    }),
+  };
+
+  const result = await flushOutbox(fakeSupabase);
+  assert.equal(result.synced, 1);
+  assert.equal(result.remaining, 0);
+  assert.equal(insertedBatches.length, 1);
+  assert.equal(insertedBatches[0].length, 2);
+  assert.equal(getOutbox().length, 0);
+});
+
+test('flushOutbox: concurrent calls share a single execution without duplicate inserts', async () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'outbox_concurrent',
+    type: 'buy',
+    userId: 'u_conc',
+    payload: { game: 'mega645', draw_id: 1586 },
+    createdAt: 3000,
+  });
+
+  let insertCalls = 0;
+  const fakeSupabase = {
+    from: () => ({
+      insert: async () => {
+        insertCalls++;
+        await new Promise((r) => setTimeout(r, 20));
+        return { error: null };
+      },
+    }),
+  };
+
+  const [r1, r2] = await Promise.all([
+    flushOutbox(fakeSupabase),
+    flushOutbox(fakeSupabase),
+  ]);
+
+  assert.equal(insertCalls, 1);
+  assert.deepEqual(r1, { synced: 1, remaining: 0 });
+  assert.deepEqual(r2, { synced: 1, remaining: 0 });
+  assert.equal(getOutbox().length, 0);
+});

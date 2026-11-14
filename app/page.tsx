@@ -386,9 +386,10 @@ function QuickBuyBar({
     };
     const userId = ctx.user?.id;
     if (!userId) return;
-    const isOffline =
-      typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (isOffline) {
+    let enqueued = false;
+    const enqueueCurrentTicket = () => {
+      if (enqueued) return;
+      enqueued = true;
       enqueueOutbox({
         id: newTicket.id,
         type: 'buy',
@@ -409,11 +410,30 @@ function QuickBuyBar({
         },
         createdAt: Date.now(),
       });
+    };
+    const isOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      enqueueCurrentTicket();
     }
     act(
       slotId,
       async () => {
-        await buy(userId, { game, slot, pick, method, stake }, () => paidFee);
+        try {
+          await buy(userId, { game, slot, pick, method, stake }, () => paidFee);
+        } catch (err: unknown) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          const errName = err instanceof Error ? err.name : '';
+          if (
+            errName === 'AbortError' ||
+            /failed to fetch|network|offline|abort|connection|timeout/i.test(
+              errMsg,
+            )
+          ) {
+            enqueueCurrentTicket();
+          }
+          throw err;
+        }
       },
       {
         apply: (tickets) => [newTicket, ...tickets],

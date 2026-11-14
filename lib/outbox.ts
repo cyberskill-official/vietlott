@@ -126,18 +126,28 @@ export function loadOfflineCache(): SoveCachePayload | null {
   }
 }
 
+// biome-ignore lint/suspicious/noExplicitAny: generic queue payload normalization
+function unwrapOutboxPayloads(payload: unknown): any[] {
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    Array.isArray((payload as { items?: unknown }).items)
+  ) {
+    return (payload as { items: unknown[] }).items;
+  }
+  return Array.isArray(payload) ? payload : [payload];
+}
+
 export function getOutboxTickets(): Ticket[] {
   const items = getOutbox();
   const tickets: Ticket[] = [];
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
     if (item.type === 'buy' || item.type === 'buyMany') {
-      const payloads = Array.isArray(item.payload)
-        ? item.payload
-        : [item.payload];
+      const payloads = unwrapOutboxPayloads(item.payload);
       for (let idx = 0; idx < payloads.length; idx++) {
         const p = payloads[idx];
-        if (!p) continue;
+        if (!p || typeof p !== 'object') continue;
         const game: GameCode = p.game ?? 'mega645';
         const drawDate =
           p.draw_date ??
@@ -265,7 +275,10 @@ export function computeClaimWarning(
   };
 }
 
-export async function flushOutbox(
+let activeFlushPromise: Promise<{ synced: number; remaining: number }> | null =
+  null;
+
+async function runFlushOutbox(
   // biome-ignore lint/suspicious/noExplicitAny: Supabase client
   supabaseClient: any,
   onItemSynced?: (item: OutboxItem) => void,
@@ -281,9 +294,7 @@ export async function flushOutbox(
     if (!item || typeof item !== 'object') continue;
     try {
       if (item.type === 'buy' || item.type === 'buyMany') {
-        const payload = Array.isArray(item.payload)
-          ? item.payload
-          : [item.payload];
+        const payload = unwrapOutboxPayloads(item.payload);
         // Format if items are BuyItems with slot
         // biome-ignore lint/suspicious/noExplicitAny: BuyItem or raw Ticket
         const rows = payload.map((p: any) => {
@@ -366,6 +377,22 @@ export async function flushOutbox(
   }
 
   return { synced, remaining: remaining.length };
+}
+
+export async function flushOutbox(
+  // biome-ignore lint/suspicious/noExplicitAny: Supabase client
+  supabaseClient: any,
+  onItemSynced?: (item: OutboxItem) => void,
+): Promise<{ synced: number; remaining: number }> {
+  if (activeFlushPromise) {
+    return await activeFlushPromise;
+  }
+  activeFlushPromise = runFlushOutbox(supabaseClient, onItemSynced);
+  try {
+    return await activeFlushPromise;
+  } finally {
+    activeFlushPromise = null;
+  }
 }
 
 export function registerOutboxAutoFlush(

@@ -3854,7 +3854,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await installRoadmapMocks(page, false);
     await page.goto('/ket-qua#check-h');
 
-    const pasteBtn = page.locator('.check__assist').getByRole('button', {
+    const pasteBtn = page.locator('.check-sec').getByRole('button', {
       name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
     });
     await expect(pasteBtn).toBeVisible();
@@ -3894,7 +3894,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await installRoadmapMocks(page, true);
     await page.goto('/ket-qua#check-h');
 
-    const pasteBtn = page.locator('.check__assist').getByRole('button', {
+    const pasteBtn = page.locator('.check-sec').getByRole('button', {
       name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
     });
     await expect(pasteBtn).toBeVisible();
@@ -4601,6 +4601,7 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await page.goto('/ket-qua#check-h');
     await expect(page.locator('.check input')).toHaveCount(1);
     await expect(page.locator('.check select')).toHaveCount(2);
+    await page.locator('.check select').nth(1).selectOption('1423');
 
     await page.locator('.check input').fill('03 14 22 35 44 50 51');
     await expect(page.locator('.check__bao-preview')).toContainText('Bao 7');

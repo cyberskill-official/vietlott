@@ -43,6 +43,7 @@ import {
   scanTicketCanvas,
   scanTicketImage,
 } from '@/lib/ocr';
+import { enqueueOutbox } from '@/lib/outbox';
 import type { GameCode, Pick } from '@/lib/picks';
 import {
   afterTax,
@@ -756,20 +757,13 @@ export function Check({
             (e.message === 'offline' || e.message.includes('fetch'))))
       ) {
         try {
-          const currentOutbox = JSON.parse(
-            window.localStorage.getItem('vf_outbox_queue_v1') || '[]',
-          );
-          currentOutbox.push({
+          enqueueOutbox({
             id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             type: 'buyMany',
             userId: currentUser.id,
-            payload: { items: res.items },
+            payload: res.items,
             createdAt: Date.now(),
           });
-          window.localStorage.setItem(
-            'vf_outbox_queue_v1',
-            JSON.stringify(currentOutbox),
-          );
           setSaveSuccessMsg(
             `Đang ngoại tuyến — đã lưu tạm ${res.items.length} vé vào hàng đợi đồng bộ.`,
           );
