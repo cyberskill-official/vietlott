@@ -218,6 +218,9 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .btn.ghost { background: color-mix(in oklab, var(--color-ink) 7%, transparent); color: var(--color-ink); font-weight: 500; }
 .btn.ghost:hover { background: color-mix(in oklab, var(--color-ink) 12%, transparent); }
+/* Kết quả: the "✓ Dò vé" quick-jump pill, tinted in the accent pair (AAA in both themes) but still not a filled button */
+.btn.ghost.jump-check { background: var(--color-accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-accent) 45%, transparent); font-weight: 600; }
+.btn.ghost.jump-check:hover { background: color-mix(in oklab, var(--color-accent) 18%, var(--color-accent-soft)); }
 .btn.sm { min-height: 36px; padding: 0 var(--space-md); }
 .btn.linkish, .btn.linkish:hover { background: none; color: var(--color-ink-2); font-weight: inherit; padding-inline: var(--space-xs); } /* a text link that sits in a row of buttons */
 label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -334,7 +337,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .stack-sm { display: grid; gap: var(--space-3xs); }
 .input.grow { flex: 1 1 10em; width: auto; min-width: 0; }
 .input.sm { min-height: 36px; width: auto; padding-block: 0; }
-@media (max-width: 48rem) { .input.sm, .linkish { min-height: 44px; } } /* phone tap targets */
+@media (max-width: 48rem), (pointer: coarse) { .input.sm, .linkish { min-height: 44px; } } /* phone and touch-tablet tap targets */
 .section .form > form.field { align-self: end; }
 .done > .btn.sm { flex: none; }
 
@@ -569,8 +572,11 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   /* Kế hoạch: a switched-off game shrinks to its checkbox and name */
   .fold .plan td:empty, .fold .plan tr.dim td:not(.full) { display: none; }
   .fold .input { width: 8em; min-width: 4.5em; flex: 0 1 8em; } /* inputs shrink beside long labels on 320px phones */
-  /* 44px tap targets without changing the look: a centred transparent hit area on every control drawn smaller than that
-     (::before where ::after is already an arrow or a mark). Rows of them need an 8px gap so the areas do not overlap. */
+}
+/* 44px tap targets without changing the look, on phones and on touch tablets wider than 48rem (layout above stays
+   phone-only): a centred transparent hit area on every control drawn smaller than that (::before where ::after is
+   already an arrow or a mark). Rows of them need an 8px gap so the areas do not overlap. */
+@media (max-width: 48rem), (pointer: coarse) {
   :where(.btn.sm, .iconbtn, .chips button, .seg button, .cand-toggle, .linkish, .wordmark, .panel a:not([class]), .modal a:not([class]), summary, .info__t, .ball-chip) { position: relative; }
   .btn.sm::after, .iconbtn::after, .chips button::after, .seg button::after, .cand-toggle::after, .linkish::after, .wordmark::after, .panel a:not([class])::after, .modal a:not([class])::after,
   summary::before, .info__t::before, .ball-chip::before { content: ""; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
@@ -898,6 +904,9 @@ a.btn { text-decoration: none; }
 .sim__mid { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--color-accent); }
 .sim__even { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; background: var(--color-ink); }
 .sim__even small { position: absolute; top: 100%; right: 0; transform: translateX(50%); padding-top: 2px; font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; }
+/* near either end of the bar the label hangs inward from the tick, so the clipped <details> never cuts "hòa vốn" */
+.sim__even.is-end small { right: 0; left: auto; transform: none; }
+.sim__even.is-start small { left: 0; right: auto; transform: none; }
 .sim .plain { margin: 0; }
 /* Tổng kết tháng (Vé của tôi) */
 .month { margin-top: var(--space-sm); padding-bottom: var(--space-xs); border-bottom: 1px solid var(--color-rule); }
@@ -1037,8 +1046,8 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 
 /* ---- Favorite picks: chips in BuyForm and manager in Settings */
 .fav-picks { display: grid; gap: 4px; }
-.fav-picks .chips { gap: 6px; }
-.fav-picks .chips button { min-height: 32px; padding: 2px 10px; font-size: var(--text-xs); border-radius: var(--radius-pill); border: 1px solid var(--color-rule); background: var(--color-card); color: var(--color-ink); cursor: pointer; }
+.fav-picks .chips { gap: 8px; } /* 36px chip + 8px gap = 44px row pitch, so wrapped rows' tap areas never overlap */
+.fav-picks .chips button { min-height: 36px; padding: 2px 10px; font-size: var(--text-xs); border-radius: var(--radius-pill); border: 1px solid var(--color-rule); background: var(--color-card); color: var(--color-ink); cursor: pointer; }
 .fav-picks .chips button[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent); font-weight: 600; }
 .fav-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .fav-save .input.sm { width: auto; max-width: 14rem; flex: 1 1 10rem; }
@@ -1092,8 +1101,10 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .auth__tabs button { flex: 1 1 0; justify-content: center; }
 .field__row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-xs); }
 .pwd-box { position: relative; display: flex; align-items: center; }
-.pwd-box .input { width: 100%; padding-right: 2.5rem; }
-.pwd-toggle { position: absolute; right: 3px; width: 34px; height: 34px; border: 0; background: transparent; color: var(--color-ink-2); }
+.pwd-box .input { width: 100%; padding-right: 46px; }
+/* a true 44×44px tap target on every viewport (".pwd-box" outranks .iconbtn.sm); the icon stays 18px */
+.pwd-box .pwd-toggle { position: absolute; right: 0; width: 44px; height: 44px; border: 0; background: transparent; color: var(--color-ink-2); }
+.pwd-box .pwd-toggle svg { width: 18px; height: 18px; }
 .settings-tabs { max-width: 36rem; }
 .apply__sum { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
 @media (max-width: 48rem) { .apply.is-dirty { flex-wrap: wrap; } .apply__sum { order: -1; flex: 1 1 100%; font-size: var(--text-xs); } }
@@ -1622,8 +1633,8 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   font-weight: 700;
 }
 
-/* Phone tap targets, last so they win: every control gets its own 44px area (visual size + gap, or a taller box). */
-@media (max-width: 48rem) {
+/* Phone and touch-tablet tap targets, last so they win: every control gets its own 44px area (visual size + gap, or a taller box). */
+@media (max-width: 48rem), (pointer: coarse) {
   details.more > summary, .budget-pill, label.check-line { min-height: 44px; }
   label.check-line { display: inline-flex; align-items: center; }
   .picktools, .split__tools { gap: var(--space-xs); }
