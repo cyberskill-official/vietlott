@@ -1,6 +1,7 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import type { BtDraw } from './backtest.ts';
+import { loadOfflineCache, saveSoveCache } from './outbox.ts';
 import {
   type BingoBet,
   type CandidatePick,
@@ -194,6 +195,7 @@ export type Ctx = {
   lastSync: string | null;
   signal: Signal;
   jackpotRuns: JackpotRun[];
+  isOffline?: boolean;
 };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = {
@@ -261,10 +263,24 @@ export async function loadCtx(): Promise<Ctx> {
       user_metadata?: Record<string, unknown>;
     };
     if (session) {
-      ({
-        data: { user },
-      } = await supabase.auth.getUser());
-      if (!user) await supabase.auth.signOut(); // cached session of a deleted/revoked account: continue as a guest
+      try {
+        const userRes = await supabase.auth.getUser();
+        user = userRes.data?.user ?? null;
+      } catch {
+        user = null;
+      }
+      if (!user) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          // In offline mode: retain session.user without destroying authentication
+          user = session.user as unknown as {
+            id: string;
+            email?: string;
+            user_metadata?: Record<string, unknown>;
+          };
+        } else {
+          await supabase.auth.signOut(); // cached session of a deleted/revoked account: continue as a guest
+        }
+      }
     }
     const me = user?.user_metadata?.app === APP ? user : null;
     const today = vnDate(Date.now());
@@ -311,20 +327,6 @@ export async function loadCtx(): Promise<Ctx> {
     ]);
     const settingsPromise = me
       ? (async () => {
-          if (session?.access_token === 'fake.access.token') {
-            return {
-              owner: me.id,
-              email: me.email,
-              salt: 'VF-ROADMAP-2026',
-              budget: 1_500_000,
-              buy_time: '17:30',
-              avoid_popular: true,
-              start_date: '2026-11-01',
-              reminder_min: 15,
-              pause_until: null,
-              fee_pct: 3,
-            };
-          }
           let row: Record<string, unknown> | null = (await q(
             supabase.from('vietlott_settings').select('*').maybeSingle(),
           )) as Record<string, unknown> | null;
@@ -382,6 +384,7 @@ export async function loadCtx(): Promise<Ctx> {
             }),
         ])
       : Promise.resolve([[], [], [], null, []] as const);
+    let isOffline = false;
     let pubData: [unknown, unknown, unknown, unknown];
     let mineData: [unknown, unknown, unknown, unknown, unknown];
     let srowData: unknown;
@@ -397,79 +400,39 @@ export async function loadCtx(): Promise<Ctx> {
       ];
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : String(e);
-      if (
-        errMsg.includes('JWT') ||
-        errMsg.includes('token') ||
-        (session && session.access_token === 'fake.access.token')
-      ) {
-        let cachedTickets: Ticket[] = [];
-        let cachedSettlements: Record<string, Settlement> = {};
-        if (typeof window !== 'undefined') {
-          try {
-            const raw = window.localStorage.getItem('vf_sove_cache_v1');
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (Array.isArray(parsed?.tickets))
-                cachedTickets = parsed.tickets;
-              if (
-                parsed?.settlements &&
-                typeof parsed.settlements === 'object'
-              ) {
-                cachedSettlements = parsed.settlements;
-              }
-            }
-          } catch {}
-        }
-        if (
-          cachedTickets.length === 0 &&
-          session?.access_token === 'fake.access.token'
-        ) {
-          cachedTickets = [
-            {
-              id: 'mega645_2026-11-08_usr_roadmap_e2e',
-              game: 'mega645',
-              draw_key: '2026-11-08',
-              draw_date: '2026-11-08',
-              draw_ti: 0,
-              draw_id: 1585,
-              draw_at: '2026-11-08T11:00:00.000Z',
-              pick: { nums: [4, 12, 19, 25, 38, 44] },
-              method: 'Chọn sẵn theo kỳ',
-              stake: 20_000,
-              fee: 0,
-              confirmed_at: '2026-11-08T08:00:00.000Z',
-              actual_won: 38_000_000,
-              note: '[Nhóm 4 người · Team Dev] Mua chung vé tuần · Bố',
-            },
-            {
-              id: 'power655_2026-11-12_usr_roadmap_e2e',
-              game: 'power655',
-              draw_key: '2026-11-12',
-              draw_date: '2026-11-12',
-              draw_ti: 0,
-              draw_id: 1424,
-              draw_at: '2026-11-12T11:00:00.000Z',
-              pick: { nums: [3, 14, 23, 37, 43, 52] },
-              method: 'Chọn sẵn theo kỳ',
-              stake: 10_000,
-              fee: 300,
-              confirmed_at: '2026-11-12T02:00:00.000Z',
-              actual_won: null,
-              note: '[Nhóm 2 người] · Mẹ',
-            },
-          ];
-        }
-        pubData = [[], [], [], DATA_GAMES.map(() => [])];
+      const isOfflineError =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        /failed to fetch|fetch failed|networkerror|load failed/i.test(errMsg);
+      if (isOfflineError) {
+        isOffline = true;
+        const cached = loadOfflineCache();
+        const cachedTickets = cached?.tickets ?? [];
+        const cachedSettlements = cached?.settlements ?? {};
+        pubData = [[], null, [], DATA_GAMES.map(() => [])];
         mineData = [
           cachedTickets,
           Object.values(cachedSettlements),
-          [
-            {
-              effective_from: '2026-11-01',
-              settings: planPart(DEFAULT_SETTINGS),
-            },
-          ],
-          { nickname: 'User', share_wins: false },
+          [],
+          null,
+          [],
+        ];
+        srowData = null;
+      } else if (
+        errMsg.includes('JWT') ||
+        errMsg.includes('token') ||
+        errMsg.includes('401') ||
+        errMsg.includes('PGRST301') ||
+        errMsg.includes('unauthorized')
+      ) {
+        const cached = loadOfflineCache();
+        const cachedTickets = cached?.tickets ?? [];
+        const cachedSettlements = cached?.settlements ?? {};
+        pubData = (await pub) as [unknown, unknown, unknown, unknown];
+        mineData = [
+          cachedTickets,
+          Object.values(cachedSettlements),
+          [],
+          null,
           [],
         ];
         srowData = null;
@@ -524,7 +487,7 @@ export async function loadCtx(): Promise<Ctx> {
           ...(fee != null ? { feePct: fee } : {}),
         }
       : DEFAULT_SETTINGS;
-    if (me && !hist.length && session?.access_token !== 'fake.access.token') {
+    if (me && !hist.length && srow) {
       try {
         await saveHistory(settings, settings.startDate ?? today);
       } catch {}
@@ -643,8 +606,13 @@ export async function loadCtx(): Promise<Ctx> {
     ) {
       window.dispatchEvent(new CustomEvent('vf-name', { detail: displayName }));
     }
+    const effectiveUser = me
+      ? { id: me.id, email: me.email ?? '', name: displayName }
+      : isOffline && user
+        ? { id: user.id, email: user.email ?? '', name: displayName }
+        : null;
     const ctxResult: Ctx = {
-      user: me ? { id: me.id, email: me.email ?? '', name: displayName } : null,
+      user: effectiveUser,
       profile: {
         nickname: displayName,
         share_wins: false,
@@ -658,11 +626,11 @@ export async function loadCtx(): Promise<Ctx> {
       last: Object.fromEntries(
         DATA_GAMES.map((g, i) => [
           g,
-          ((lasts as unknown[][])[i] as LastDraw[])[0],
+          ((lasts as unknown[][])?.[i] as LastDraw[])?.[0],
         ]).filter(([, v]) => v),
       ),
-      lastSync: (runs as SyncRunRow[])[0]?.ran_at ?? null,
-      signal: (sig as SignalRow[])[0]?.signal ?? {
+      lastSync: (runs as SyncRunRow[])?.[0]?.ran_at ?? null,
+      signal: (sig as SignalRow[])?.[0]?.signal ?? {
         max3d: null,
         max3dpro: null,
       },
@@ -674,7 +642,11 @@ export async function loadCtx(): Promise<Ctx> {
           market: r.market ?? null,
         }))
         .reverse(),
+      isOffline,
     };
+    if (!isOffline && ctxResult.tickets.length > 0) {
+      saveSoveCache(ctxResult.tickets, ctxResult.settlements);
+    }
     if (
       typeof window !== 'undefined' &&
       typeof window.dispatchEvent === 'function'
@@ -1480,7 +1452,17 @@ export function buildQuickCheckBuyItems(
   type BasePick = { pick: Pick; method: string; stake: number };
   const basePicks: BasePick[] = [];
 
-  if (isSystemBetGame(game)) {
+  const parsed = parsePicks(game, targetText);
+  if (parsed && parsed.length > 0) {
+    const parsedStake = parseSmsStake(targetText) ?? GAMES[game].stake;
+    for (const p of parsed) {
+      basePicks.push({
+        pick: p,
+        method: 'Tự chọn',
+        stake: parsedStake,
+      });
+    }
+  } else if (isSystemBetGame(game)) {
     const sys = parseSystemPick(game, targetText);
     if (sys?.ok) {
       const meta = systemBetMeta(sys.pick);
@@ -1495,22 +1477,14 @@ export function buildQuickCheckBuyItems(
   }
 
   if (basePicks.length === 0) {
-    const parsed = parsePicks(game, targetText);
-    if (!parsed || parsed.length === 0) {
-      return { ok: false, err: `Số chưa đúng: cần ${PICK_HINT[game]}.` };
-    }
-    const parsedStake = parseSmsStake(targetText) ?? GAMES[game].stake;
-    for (const p of parsed) {
-      basePicks.push({
-        pick: p,
-        method: 'Tự chọn',
-        stake: parsedStake,
-      });
-    }
+    return { ok: false, err: `Số chưa đúng: cần ${PICK_HINT[game]}.` };
   }
 
   let baseSlot: Slot | null = null;
-  const parsedDid = parseSmsDrawId(targetText);
+  const range = parseSmsDrawRange(targetText);
+  const parsedDid =
+    (range && range.startId > 0 ? range.startId : null) ??
+    parseSmsDrawId(targetText);
   const effId = parsedDid ?? targetId ?? null;
 
   if (game === 'bingo18') {
@@ -1562,11 +1536,13 @@ export function buildQuickCheckBuyItems(
     }
   }
 
-  const range = parseSmsDrawRange(targetText);
-  const effCount = Math.max(
-    1,
-    Math.min(6, Math.trunc(drawCount || range?.count || 1)),
-  );
+  const detectedCount = range && range.count > 1 ? range.count : null;
+  const countParam = params.drawCount;
+  const rawCount =
+    countParam != null && countParam > 1
+      ? countParam
+      : (detectedCount ?? drawCount ?? 1);
+  const effCount = Math.max(1, Math.min(6, Math.trunc(rawCount)));
   const targetSlots = consecutiveSlots(game, baseSlot, effCount);
 
   const workingTickets: Pick_<Ticket, 'game' | 'draw_key'>[] = [
@@ -1895,6 +1871,14 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function stripAccents(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, (m) => (m === 'đ' ? 'd' : 'D'))
+    .toLowerCase();
+}
+
 /** Checks whether a ticket note contains the specified family member tag. */
 export function hasFamilyTag(
   note: string | null | undefined,
@@ -1905,15 +1889,27 @@ export function hasFamilyTag(
     /^\[Nhóm\s+\d{1,2}\s+người(?:\s*·\s*[^\]\r\n]{1,40})?\]/i,
   );
   let body = groupMatch ? note.slice(groupMatch[0].length) : note;
-  if (tag.trim() === 'Bố') {
-    body = body.replace(
-      /(^|[^\p{L}\p{N}])Bố\s+trí([^\p{L}\p{N}]|$)/giu,
-      '$1 $2',
-    );
+  const tTrim = tag.trim();
+  const tLower = tTrim.toLowerCase();
+  const tUnaccent = stripAccents(tLower);
+
+  // Pre-scrub compound words that collide with family member syllables:
+  // 1. "Bố trí" (arrange) is not family member "Bố"
+  if (tTrim === 'Bố' || tUnaccent === 'bo') {
+    body = body
+      .replace(/(?<![\p{L}\p{N}])bố\s+trí(?![\p{L}\p{N}])/giu, ' ')
+      .replace(/(?<![\p{L}\p{N}])bo\s+tri(?![\p{L}\p{N}])/giu, ' ');
   }
-  const escaped = escapeRegex(tag.trim());
+  // 2. "con số" (digits / number) is not family member "Con"
+  if (tTrim === 'Con' || tUnaccent === 'con') {
+    body = body
+      .replace(/(?<![\p{L}\p{N}])con\s+số(?![\p{L}\p{N}])/giu, ' ')
+      .replace(/(?<![\p{L}\p{N}])con\s+so(?![\p{L}\p{N}])/giu, ' ');
+  }
+
+  const escaped = escapeRegex(tTrim);
   const re = new RegExp(
-    `(^|[^\\p{L}\\p{N}])${escaped}([^\\p{L}\\p{N}]|$)`,
+    `(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,
     'iu',
   );
   return re.test(body);
@@ -1936,16 +1932,33 @@ export function toggleFamilyTag(
 
   if (hasFamilyTag(body, cleanTag)) {
     const escaped = escapeRegex(cleanTag);
+    // Compound-word guard: do not remove "con" in "con số" or "bố" in "bố trí"
+    let reTag: RegExp;
+    if (cleanTag === 'Con') {
+      reTag = new RegExp(
+        `(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])(?!\\s+số(?![\\p{L}\\p{N}]))`,
+        'giu',
+      );
+    } else if (cleanTag === 'Bố') {
+      reTag = new RegExp(
+        `(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])(?!\\s+trí(?![\\p{L}\\p{N}]))`,
+        'giu',
+      );
+    } else {
+      reTag = new RegExp(
+        `(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`,
+        'giu',
+      );
+    }
     body = body
-      .replace(new RegExp(`\\[\\s*${escaped}\\s*\\]`, 'giu'), '')
-      .replace(new RegExp(`#${escaped}([^\\p{L}\\p{N}]|$)`, 'giu'), '$1')
-      .replace(
-        new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}([^\\p{L}\\p{N}]|$)`, 'giu'),
-        ' ',
-      )
-      .replace(/^[·,;:\-\s]+|[·,;:\-\s]+$/g, '')
-      .replace(/\s*[·,;:-]\s*$/g, '')
+      .replace(new RegExp(`\\[\\s*${escaped}\\s*\\]`, 'giu'), ' ')
+      .replace(new RegExp(`#${escaped}(?![\\p{L}\\p{N}])`, 'giu'), ' ')
+      .replace(reTag, ' ')
+      // Collapse middle repeated/orphaned delimiters (e.g. "· ·" or ", ·")
+      .replace(/(?:[·,;:-]\s*){2,}/g, ' · ')
       .replace(/\s+/g, ' ')
+      // Strip leading and trailing punctuation & whitespace
+      .replace(/^[·,;:\s-]+|[·,;:\s-]+$/g, '')
       .trim();
   } else {
     const delim = body.length > 0 ? ' · ' : '';
@@ -1962,14 +1975,6 @@ export function toggleFamilyTag(
 
 export type TicketStatusFilter = 'all' | 'won' | 'open' | 'settled';
 
-function stripAccents(str: string): string {
-  return str
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, (m) => (m === 'đ' ? 'd' : 'D'))
-    .toLowerCase();
-}
-
 /** Filters ticket ledger rows by game code, ticket status, and optional query string (numbers, draw code, note, family tags). */
 export function filterTickets(
   rows: LedgerRow[],
@@ -1983,6 +1988,11 @@ export function filterTickets(
   const isNumericOnly = /^\d+$/.test(cleanQ);
   const qUnaccent = stripAccents(qLower);
 
+  const matchedFamilyTag = FAMILY_TAGS.find(
+    (t) =>
+      t.toLowerCase() === qLower || stripAccents(t).toLowerCase() === qUnaccent,
+  );
+
   return rows.filter((r): r is Extract<LedgerRow, { kind: 'ticket' }> => {
     if (r.kind !== 'ticket') return false;
     if (game !== 'all' && r.t.game !== game) return false;
@@ -1995,9 +2005,22 @@ export function filterTickets(
 
     // 1. Note matching (custom notes, unaccented, & family tags)
     const note = (r.t.note ?? '').toLowerCase();
-    if (note.includes(qLower)) return true;
-    if (qUnaccent && stripAccents(note).includes(qUnaccent)) return true;
-    if (trimmed && hasFamilyTag(r.t.note, trimmed)) return true;
+    if (matchedFamilyTag) {
+      if (hasFamilyTag(r.t.note, matchedFamilyTag)) return true;
+      if (
+        qUnaccent &&
+        hasFamilyTag(
+          stripAccents(r.t.note ?? ''),
+          stripAccents(matchedFamilyTag),
+        )
+      ) {
+        return true;
+      }
+    } else {
+      if (note.includes(qLower)) return true;
+      if (qUnaccent && stripAccents(note).includes(qUnaccent)) return true;
+      if (trimmed && hasFamilyTag(r.t.note, trimmed)) return true;
+    }
 
     // 2. Draw ID matching (#1425, #01425, 1425, 01425, or partial)
     if (r.t.draw_id != null) {
@@ -2011,9 +2034,10 @@ export function filterTickets(
         hashRaw === qLower ||
         hashPad === qLower ||
         rawId.includes(cleanQ) ||
-        padId.includes(cleanQ) ||
         hashRaw.includes(qLower) ||
-        hashPad.includes(qLower)
+        (cleanQ.length >= 2 &&
+          cleanQ !== '00' &&
+          (padId.startsWith(cleanQ) || hashPad.startsWith(qLower)))
       ) {
         return true;
       }
@@ -2021,32 +2045,42 @@ export function filterTickets(
 
     // 3. Game name matching (only when query contains non-digit characters)
     if (!isNumericOnly) {
-      if (
-        r.t.game.toLowerCase().includes(qLower) ||
-        GAMES[r.t.game]?.name.toLowerCase().includes(qLower)
-      ) {
+      const gCode = r.t.game.toLowerCase();
+      const gName = (GAMES[r.t.game]?.name ?? '').toLowerCase();
+      const matchesCode =
+        gCode === cleanQ || (cleanQ.length >= 3 && gCode.startsWith(cleanQ));
+      const matchesName =
+        new RegExp(
+          `(?<![\\p{L}\\p{N}])${escapeRegex(cleanQ)}(?![\\p{L}\\p{N}])`,
+          'iu',
+        ).test(gName) ||
+        (cleanQ.length >= 3 && gName.includes(cleanQ));
+      if (matchesCode || matchesName) {
         return true;
       }
     }
 
     // 4. Ticket numbers matching
-    const pickText = pickToInputText(r.t.pick).toLowerCase();
-    if (pickText.includes(qLower)) return true;
-
-    // 5. Individual number tokens matching (e.g. "04 12" or "4 12")
     const tokens = qLower.split(/[\s,·\-_/]+/).filter(Boolean);
     if (tokens.length > 0) {
       if ('nums' in r.t.pick && Array.isArray(r.t.pick.nums)) {
         const nums = r.t.pick.nums;
+        const specials =
+          r.t.pick.specials && r.t.pick.specials.length > 0
+            ? r.t.pick.specials
+            : r.t.pick.special != null
+              ? [r.t.pick.special]
+              : [];
         const allNumsMatch = tokens.every((tok) => {
           const numVal = parseInt(tok, 10);
           if (!Number.isNaN(numVal) && numVal > 0) {
-            return nums.includes(numVal);
+            return nums.includes(numVal) || specials.includes(numVal);
           }
-          return pickText.includes(tok);
+          return false;
         });
         if (allNumsMatch) return true;
       } else {
+        const pickText = pickToInputText(r.t.pick).toLowerCase();
         const allTokensMatch = tokens.every((tok) => {
           const paddedTok =
             tok.length === 1 && /^\d$/.test(tok) ? `0${tok}` : tok;
@@ -3390,7 +3424,11 @@ export function parseSystemPick(
   text: string,
 ): { ok: true; pick: SystemPick } | { ok: false; reason: string } | null {
   if (!isSystemBetGame(g) || !text.trim()) return null;
-  if (/[;|]/.test(text)) return null;
+  if (/[\r\n;|]/.test(text.trim())) return null;
+  const sMatches = [
+    ...text.matchAll(/(?<![\p{L}\p{N}])S\s+(?=\d|d0?[1-6]\b)/giu),
+  ];
+  if (sMatches.length > 1) return null;
   const lineLabels = text.match(/(?<![A-Za-zĐđ])[A-F]\s*[:.-]\s*/gi) ?? [];
   if (lineLabels.length > 1) return null;
 

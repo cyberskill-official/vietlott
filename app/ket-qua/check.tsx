@@ -37,7 +37,12 @@ import {
   type User,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
-import type { OcrRotation, OcrScanResult } from '@/lib/ocr';
+import {
+  type OcrRotation,
+  type OcrScanResult,
+  scanTicketCanvas,
+  scanTicketImage,
+} from '@/lib/ocr';
 import type { GameCode, Pick } from '@/lib/picks';
 import {
   afterTax,
@@ -53,6 +58,11 @@ import { Icon } from '../icons';
 
 const OcrCropDialog = dynamic(
   () => import('../ocr-crop').then((m) => m.OcrCropDialog),
+  { ssr: false },
+);
+
+const LiveCameraGuide = dynamic(
+  () => import('../live-camera-guide').then((m) => m.LiveCameraGuide),
   { ssr: false },
 );
 
@@ -123,6 +133,7 @@ export function Check({
   const [lastOcrFile, setLastOcrFile] = useState<File | null>(null);
   const [ocrRotation, setOcrRotation] = useState<OcrRotation>(0);
   const [cropOpen, setCropOpen] = useState(false);
+  const [liveCamOpen, setLiveCamOpen] = useState(false);
   const [fwKey, setFwKey] = useState(0);
   const [shareMsg, setShareMsg] = useState('');
 
@@ -190,6 +201,7 @@ export function Check({
     setRes(null);
     setSysRes(null);
     setShareMsg('');
+    setSaveSuccessMsg('');
     const { data, error } = await supabase
       .from('vietlott_draws')
       .select('draw_id,draw_date,draw_at,numbers,prizes')
@@ -225,6 +237,7 @@ export function Check({
     setErr('');
     setHist(null);
     setShareMsg('');
+    setSaveSuccessMsg('');
     supabase
       .from('vietlott_draws')
       .select('draw_id,draw_date,draw_at,numbers,prizes')
@@ -257,6 +270,7 @@ export function Check({
     setCustomDrawId(null);
     setRes(null);
     setShareMsg('');
+    setSaveSuccessMsg('');
     if (!val) {
       loadRecentDraws(game);
       return;
@@ -321,6 +335,7 @@ export function Check({
       setErr('');
       setRes(null);
       setShareMsg('');
+      setSaveSuccessMsg('');
       setCustomDrawId(d.draw_id);
       setId(d.draw_id);
       setDraws((prev) =>
@@ -339,6 +354,7 @@ export function Check({
     setSysRes(null);
     setHist(null);
     setShareMsg('');
+    setSaveSuccessMsg('');
     const range = parseSmsDrawRange(next);
     if (range && range.count > 1) {
       setDrawCount(range.count);
@@ -347,6 +363,7 @@ export function Check({
     if (gSms && gSms !== game) {
       setDraws([]);
       setId(null);
+      setSaveSuccessMsg('');
       setGame(gSms);
       return;
     }
@@ -638,7 +655,6 @@ export function Check({
     setErr('');
     try {
       const targetFallback = fallbackOverride ?? game;
-      const { scanTicketImage } = await import('@/lib/ocr');
       const scan = await scanTicketImage(
         file,
         manualRot != null
@@ -666,8 +682,7 @@ export function Check({
     setOcrMsg('');
     setErr('');
     try {
-      const { scanTicketCanvas } = await import('@/lib/ocr');
-      const scan = await scanTicketCanvas(canvas, {
+      const scan = scanTicketCanvas(canvas, {
         fallbackGame: game,
         rotation: rot,
         autoRotate: false,
@@ -923,7 +938,6 @@ export function Check({
             <button
               type="button"
               className="btn sm"
-              aria-label="Lưu thẳng vào Sổ vé"
               onClick={handleSaveToLedger}
               disabled={saving || Boolean(saveSuccessMsg)}
             >
@@ -970,6 +984,15 @@ export function Check({
               <span>{showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}</span>
             </button>
           )}
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={ocrBusy}
+            onClick={() => setLiveCamOpen(true)}
+          >
+            <Icon name="camera" />
+            <span>Mở máy ảnh</span>
+          </button>
           <label className="btn ghost sm">
             <Icon name="camera" />
             <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
@@ -1025,6 +1048,7 @@ export function Check({
                 setRes(null);
                 setSysRes(null);
                 setShareMsg('');
+                setSaveSuccessMsg('');
               }}
             >
               {`${cnt} kỳ`}
@@ -1158,6 +1182,7 @@ export function Check({
               onChange={(e) => {
                 setGame(e.target.value as GameCode);
                 setText('');
+                setSaveSuccessMsg('');
               }}
             >
               {[...GAME_ORDER].reverse().map((x) => (
@@ -1176,6 +1201,7 @@ export function Check({
                 setId(Number(e.target.value));
                 setRes(null);
                 setShareMsg('');
+                setSaveSuccessMsg('');
               }}
             >
               {draws.map((d, i) => (
@@ -1281,7 +1307,6 @@ export function Check({
                 <button
                   className="btn ghost tk__save"
                   type="button"
-                  aria-label="Lưu vào Sổ vé"
                   disabled={!hasValidPick || saving || Boolean(saveSuccessMsg)}
                   onClick={handleSaveToLedger}
                 >
@@ -1479,7 +1504,6 @@ export function Check({
               <button
                 className="linkish tk__save"
                 type="button"
-                aria-label="Lưu vào Sổ vé"
                 disabled={saving || Boolean(saveSuccessMsg)}
                 onClick={handleSaveToLedger}
               >
@@ -1639,7 +1663,6 @@ export function Check({
               <button
                 className="linkish tk__save"
                 type="button"
-                aria-label="Lưu vào Sổ vé"
                 disabled={saving || Boolean(saveSuccessMsg)}
                 onClick={handleSaveToLedger}
               >
@@ -1714,6 +1737,21 @@ export function Check({
           file={lastOcrFile}
           onClose={() => setCropOpen(false)}
           onConfirm={handleCropConfirm}
+        />
+      )}
+      {liveCamOpen && (
+        <LiveCameraGuide
+          open={liveCamOpen}
+          onClose={() => setLiveCamOpen(false)}
+          onCapture={async (c) => {
+            if (typeof window !== 'undefined') {
+              (
+                window as unknown as { __onCaptureCalled?: boolean }
+              ).__onCaptureCalled = true;
+            }
+            setLiveCamOpen(false);
+            await handleCropConfirm(c, 0);
+          }}
         />
       )}
     </section>

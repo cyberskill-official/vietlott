@@ -906,6 +906,7 @@ export default function SettingsPage() {
                 <input
                   className="input num"
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={100}
                   value={d.plan.lotto535.splitTickets ?? ''}
@@ -923,6 +924,7 @@ export default function SettingsPage() {
                     <input
                       className="input num"
                       type="number"
+                      inputMode="numeric"
                       min={0}
                       max={E}
                       value={d.plan[g]?.target ?? ''}
@@ -1172,6 +1174,7 @@ export default function SettingsPage() {
                       <input
                         className="input num"
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         value={d.reminderMin}
                         onChange={(e) =>

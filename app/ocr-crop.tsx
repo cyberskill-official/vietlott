@@ -247,6 +247,7 @@ export function OcrCropDialog({
         onClose();
       }}
     >
+      <div className="sheet-drag-handle" aria-hidden="true" />
       <button
         className="iconbtn modal__x"
         type="button"

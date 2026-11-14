@@ -29,6 +29,7 @@ import {
   parseGroupNote,
   splitGroupMoney,
 } from '@/lib/group';
+import { computeClaimWarning, getOutbox, getOutboxTickets } from '@/lib/outbox';
 import type { GameCode, Pick } from '@/lib/picks';
 import { afterTax, settle } from '@/lib/prizes';
 import { dataGameOf, GAMES, vnDate } from '@/lib/schedule';
@@ -75,7 +76,29 @@ export const MyTickets = memo(function MyTickets({
   now: number;
   led?: ReturnType<typeof ledger>;
 }) {
-  const L = useMemo(() => led ?? ledger(ctx, now), [led, ctx, now]);
+  const outboxItems = useMemo(() => getOutbox(), []);
+  const outboxIds = useMemo(
+    () => new Set(outboxItems.map((item) => item.id)),
+    [outboxItems],
+  );
+
+  const effectiveCtx = useMemo(() => {
+    const outboxTks = getOutboxTickets();
+    if (outboxTks.length === 0) return ctx;
+    const existingIds = new Set(ctx.tickets.map((t) => t.id));
+    const merged = [...ctx.tickets];
+    for (const ot of outboxTks) {
+      if (!existingIds.has(ot.id)) {
+        merged.unshift(ot);
+      }
+    }
+    return { ...ctx, tickets: merged };
+  }, [ctx]);
+
+  const L = useMemo(
+    () => led ?? ledger(effectiveCtx, now),
+    [led, effectiveCtx, now],
+  );
   const [gameFilter, setGameFilter] = useState<'all' | GameCode>('all');
   const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -240,6 +263,8 @@ export const MyTickets = memo(function MyTickets({
     const groupSplit = group
       ? splitGroupMoney(totalCost, effGot, group.members)
       : null;
+    const isOutboxPending = outboxIds.has(r.t.id);
+    const claimWarn = computeClaimWarning(r.t, ctx.settlements[r.t.id], now);
     return (
       <li
         key={`${keyPrefix}${r.t.id}`}
@@ -259,10 +284,19 @@ export const MyTickets = memo(function MyTickets({
               {group.name ? ` · ${group.name}` : ''}
             </span>
           )}
-          <span className={`tag ${b.cls}`}>
-            {won && <span aria-hidden="true">🎉 </span>}
-            {b.text}
-          </span>
+          {isOutboxPending ? (
+            <span className="tag is-pending outbox-badge">Chờ đồng bộ</span>
+          ) : (
+            <span className={`tag ${b.cls}`}>
+              {won && <span aria-hidden="true">🎉 </span>}
+              {b.text}
+            </span>
+          )}
+          {claimWarn && (
+            <span className={claimWarn.badgeCls} role="status">
+              {claimWarn.badgeText}
+            </span>
+          )}
         </div>
         <div className="tk__body">
           <span className="tk__pick">
@@ -843,7 +877,7 @@ export const MyTickets = memo(function MyTickets({
 
       <ul className="tks">
         {tickets.length === 0 && (
-          <li className="meta">
+          <li className="meta sove-empty" role="status">
             Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Hôm nay
             hoặc “Ghi vé / Dán SMS” ở góc trên.
           </li>

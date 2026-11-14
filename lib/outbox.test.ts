@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Settlement, Ticket } from './app.ts';
+import {
+  clearOutbox,
+  computeClaimWarning,
+  enqueueOutbox,
+  flushOutbox,
+  getOutbox,
+  getOutboxTickets,
+  loadOfflineCache,
+  MINE_CACHE_KEY,
+  OUTBOX_QUEUE_KEY,
+  SOVE_CACHE_KEY,
+  saveSoveCache,
+} from './outbox.ts';
+
+// Simple in-memory localStorage shim for testing
+function setupMockStorage() {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, String(value)),
+    removeItem: (key: string) => store.delete(key),
+    clear: () => store.clear(),
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() {
+      return store.size;
+    },
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: test mock
+  (globalThis as any).localStorage = mockStorage;
+  return { store, mockStorage };
+}
+
+test('saveSoveCache and loadOfflineCache: stores max 50 recent tickets and retrieves from both keys', () => {
+  setupMockStorage();
+
+  const tickets: Ticket[] = [];
+  const settlements: Record<string, Settlement> = {};
+
+  for (let i = 0; i < 60; i++) {
+    const id = `ticket_${i}`;
+    tickets.push({
+      id,
+      game: 'mega645',
+      draw_key: `2026-11-${String(i).padStart(2, '0')}`,
+      draw_date: '2026-11-01',
+      draw_ti: 0,
+      draw_id: 1000 + i,
+      draw_at: '2026-11-01T11:00:00Z',
+      pick: { nums: [1, 2, 3, 4, 5, 6] },
+      method: 'Chọn sẵn',
+      stake: 10_000,
+      fee: 0,
+      confirmed_at: '2026-11-01T08:00:00Z',
+      actual_won: null,
+      note: null,
+    });
+    settlements[id] = {
+      ticket_id: id,
+      status: 'settled',
+      prize_label: 'Trúng giải Ba',
+      prize_rule: 30_000,
+      prize_after_tax: 30_000,
+    };
+  }
+
+  saveSoveCache(tickets, settlements);
+
+  // Check that both keys exist
+  // biome-ignore lint/suspicious/noExplicitAny: mock check
+  const soveRaw = (globalThis as any).localStorage.getItem(SOVE_CACHE_KEY);
+  // biome-ignore lint/suspicious/noExplicitAny: mock check
+  const mineRaw = (globalThis as any).localStorage.getItem(MINE_CACHE_KEY);
+  assert.ok(soveRaw);
+  assert.ok(mineRaw);
+
+  const loaded = loadOfflineCache();
+  assert.ok(loaded);
+  assert.equal(loaded.tickets.length, 50); // Capped to 50
+  assert.equal(Object.keys(loaded.settlements).length, 50);
+  assert.equal(loaded.tickets[0].id, 'ticket_0');
+  assert.equal(loaded.tickets[49].id, 'ticket_49');
+});
+
+test('saveSoveCache: handles QuotaExceededError safely without throwing', () => {
+  setupMockStorage();
+  // biome-ignore lint/suspicious/noExplicitAny: inject quota error
+  (globalThis as any).localStorage.setItem = () => {
+    throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+  };
+
+  assert.doesNotThrow(() => {
+    saveSoveCache([], {});
+  });
+});
+
+test('loadOfflineCache: recovers from corrupted JSON safely', () => {
+  setupMockStorage();
+  // biome-ignore lint/suspicious/noExplicitAny: corrupted data
+  (globalThis as any).localStorage.setItem(
+    SOVE_CACHE_KEY,
+    'INVALID_JSON_{{[broken',
+  );
+
+  const res = loadOfflineCache();
+  assert.equal(res, null);
+});
+
+test('enqueueOutbox and getOutbox: preserves chronological FIFO order', () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'first',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'mega645', draw_id: 100 },
+    createdAt: 1000,
+  });
+
+  enqueueOutbox({
+    id: 'second',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'power655', draw_id: 200 },
+    createdAt: 2000,
+  });
+
+  const queue = getOutbox();
+  assert.equal(queue.length, 2);
+  assert.equal(queue[0].id, 'first');
+  assert.equal(queue[1].id, 'second');
+  assert.ok(queue[0].createdAt < queue[1].createdAt);
+
+  const outboxTickets = getOutboxTickets();
+  assert.equal(outboxTickets.length, 2);
+  assert.equal(outboxTickets[0].id, 'first');
+  assert.equal(outboxTickets[0].game, 'mega645');
+  assert.equal(outboxTickets[1].id, 'second');
+  assert.equal(outboxTickets[1].game, 'power655');
+
+  clearOutbox();
+  assert.equal(getOutbox().length, 0);
+  assert.equal(
+    (globalThis as unknown as { localStorage: Storage }).localStorage.getItem(
+      OUTBOX_QUEUE_KEY,
+    ),
+    null,
+  );
+});
+
+test('flushOutbox: successfully synchronizes items and clears queue', async () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'item_1',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'mega645', draw_id: 100 },
+    createdAt: 1000,
+  });
+
+  const inserted: unknown[] = [];
+  const fakeSupabase = {
+    from: (_table: string) => ({
+      insert: async (rows: unknown[]) => {
+        inserted.push(...rows);
+        return { error: null };
+      },
+    }),
+  };
+
+  const syncedItems: unknown[] = [];
+  const result = await flushOutbox(fakeSupabase, (item) =>
+    syncedItems.push(item),
+  );
+
+  assert.equal(result.synced, 1);
+  assert.equal(result.remaining, 0);
+  assert.equal(getOutbox().length, 0);
+  assert.equal(inserted.length, 1);
+  assert.equal(syncedItems.length, 1);
+});
+
+test('flushOutbox: treats Postgres 23505 duplicate code as success', async () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'item_dup',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'power655', draw_id: 200 },
+    createdAt: 1000,
+  });
+
+  const fakeSupabase = {
+    from: () => ({
+      insert: async () => ({
+        error: {
+          code: '23505',
+          message: 'duplicate key value violates unique constraint',
+        },
+      }),
+    }),
+  };
+
+  const result = await flushOutbox(fakeSupabase);
+  assert.equal(result.synced, 1);
+  assert.equal(result.remaining, 0);
+  assert.equal(getOutbox().length, 0);
+});
+
+test('flushOutbox: halts on network error and preserves remaining items in queue', async () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'item_ok',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'mega645', draw_id: 101 },
+    createdAt: 1000,
+  });
+  enqueueOutbox({
+    id: 'item_fail',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'power655', draw_id: 201 },
+    createdAt: 2000,
+  });
+  enqueueOutbox({
+    id: 'item_pending',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'mega645', draw_id: 102 },
+    createdAt: 3000,
+  });
+
+  let callCount = 0;
+  const fakeSupabase = {
+    from: () => ({
+      insert: async () => {
+        callCount++;
+        if (callCount === 1) return { error: null };
+        throw new Error('Failed to fetch (offline network error)');
+      },
+    }),
+  };
+
+  const result = await flushOutbox(fakeSupabase);
+  assert.equal(result.synced, 1);
+  assert.equal(result.remaining, 2);
+
+  const remainingQueue = getOutbox();
+  assert.equal(remainingQueue.length, 2);
+  assert.equal(remainingQueue[0].id, 'item_fail');
+  assert.equal(remainingQueue[1].id, 'item_pending');
+});
+
+test('computeClaimWarning: returns correct classes and countdown for 45d, 14d, 0d, expired and claimed tickets', () => {
+  const baseTicket: Ticket = {
+    id: 'tk_test',
+    game: 'mega645',
+    draw_key: '2026-11-12',
+    draw_date: '2026-11-12',
+    draw_ti: 0,
+    draw_id: 1000,
+    draw_at: '2026-11-12T11:00:00Z',
+    pick: { nums: [1, 2, 3, 4, 5, 6] },
+    method: 'Chọn sẵn',
+    stake: 10_000,
+    fee: 0,
+    confirmed_at: '2026-11-12T08:00:00Z',
+    actual_won: null,
+    note: null,
+  };
+
+  const winSettlement: Settlement = {
+    ticket_id: 'tk_test',
+    status: 'settled',
+    prize_label: 'Giải Nhất',
+    prize_rule: 40_000_000,
+    prize_after_tax: 38_000_000,
+  };
+
+  const loseSettlement: Settlement = {
+    ticket_id: 'tk_test',
+    status: 'settled',
+    prize_label: 'Không trúng',
+    prize_rule: 0,
+    prize_after_tax: 0,
+  };
+
+  // 1. Non-winning ticket returns null
+  assert.equal(
+    computeClaimWarning(baseTicket, loseSettlement, '2026-11-12'),
+    null,
+  );
+
+  // 2. 45 days left (draw_date: 2026-10-28, today: 2026-11-12)
+  // 60 days from 2026-10-28 is 2026-12-27. Days from 2026-11-12 to 2026-12-27 is 45 days.
+  const t45d = { ...baseTicket, draw_date: '2026-10-28' };
+  const w45d = computeClaimWarning(t45d, winSettlement, '2026-11-12');
+  assert.ok(w45d);
+  assert.equal(w45d.daysLeft, 45);
+  assert.equal(w45d.isUrgent, false);
+  assert.equal(w45d.badgeText, 'Hạn lĩnh: còn 45 ngày');
+  assert.equal(w45d.badgeCls, 'tag claim-deadline claim-expire-badge');
+  assert.equal(w45d.badgeCls.includes('is-urgent'), false);
+  assert.equal(w45d.badgeCls.includes('claim-warning-badge'), false);
+
+  // 3. 14 days left (draw_date: 2026-09-27, today: 2026-11-12)
+  // 60 days from 2026-09-27 is 2026-11-26. Days from 2026-11-12 to 2026-11-26 is 14 days.
+  const t14d = { ...baseTicket, draw_date: '2026-09-27' };
+  const w14d = computeClaimWarning(t14d, winSettlement, '2026-11-12');
+  assert.ok(w14d);
+  assert.equal(w14d.daysLeft, 14);
+  assert.equal(w14d.isUrgent, true);
+  assert.equal(w14d.badgeText, 'Hạn lĩnh: còn 14 ngày');
+  assert.ok(w14d.badgeCls.includes('is-urgent'));
+  assert.ok(w14d.badgeCls.includes('is-danger'));
+  assert.ok(w14d.badgeCls.includes('claim-warning-badge'));
+
+  // 4. 0 days left (draw_date: 2026-09-13, today: 2026-11-12)
+  // 60 days from 2026-09-13 is 2026-11-12.
+  const t0d = { ...baseTicket, draw_date: '2026-09-13' };
+  const w0d = computeClaimWarning(t0d, winSettlement, '2026-11-12');
+  assert.ok(w0d);
+  assert.equal(w0d.daysLeft, 0);
+  assert.equal(w0d.isUrgent, true);
+  assert.equal(w0d.badgeText, 'Hạn lĩnh: hôm nay là ngày cuối!');
+  assert.ok(w0d.badgeCls.includes('is-urgent'));
+  assert.ok(w0d.badgeCls.includes('claim-warning-badge'));
+
+  // 5. Expired ticket (< 0 days)
+  const tExp = { ...baseTicket, draw_date: '2026-09-01' };
+  const wExp = computeClaimWarning(tExp, winSettlement, '2026-11-12');
+  assert.ok(wExp);
+  assert.ok(wExp.daysLeft < 0);
+  assert.equal(wExp.isExpired, true);
+  assert.equal(wExp.badgeText, 'Hạn lĩnh: đã quá hạn 60 ngày');
+});

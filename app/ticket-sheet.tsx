@@ -57,7 +57,13 @@ import {
   parseGroupNote,
   splitGroupMoney,
 } from '@/lib/group';
-import type { OcrRotation, OcrScanResult } from '@/lib/ocr';
+import {
+  type OcrRotation,
+  type OcrScanResult,
+  scanTicketCanvas,
+  scanTicketImage,
+} from '@/lib/ocr';
+import { enqueueOutbox } from '@/lib/outbox';
 import { derivePick, type GameCode, type Pick } from '@/lib/picks';
 import {
   addDays,
@@ -77,6 +83,11 @@ import { Icon } from './icons';
 
 const OcrCropDialog = dynamic(
   () => import('./ocr-crop').then((m) => m.OcrCropDialog),
+  { ssr: false },
+);
+
+const LiveCameraGuide = dynamic(
+  () => import('./live-camera-guide').then((m) => m.LiveCameraGuide),
   { ssr: false },
 );
 
@@ -185,6 +196,7 @@ export function TicketSheet({
   const [lastOcrFile, setLastOcrFile] = useState<File | null>(null);
   const [ocrRotation, setOcrRotation] = useState<OcrRotation>(0);
   const [cropOpen, setCropOpen] = useState(false);
+  const [liveCamOpen, setLiveCamOpen] = useState(false);
   const [drawCount, setDrawCount] = useState(1);
   const [baoMode, setBaoMode] = useState<'single' | 'db' | number>('single');
   const [allowOverBudget, setAllowOverBudget] = useState(false);
@@ -754,7 +766,6 @@ export function TicketSheet({
     setOcrMsg('');
     setBad('');
     try {
-      const { scanTicketImage } = await import('@/lib/ocr');
       const scan = await scanTicketImage(
         file,
         manualRot != null
@@ -778,7 +789,6 @@ export function TicketSheet({
     setOcrMsg('');
     setBad('');
     try {
-      const { scanTicketCanvas } = await import('@/lib/ocr');
       const scan = scanTicketCanvas(croppedCanvas, {
         fallbackGame: activeGame,
         rotation: rot,
@@ -1009,6 +1019,9 @@ export function TicketSheet({
 
     setBad('');
 
+    const user = ctx.user;
+    if (!user) return;
+
     if (
       target.kind === 'slot' &&
       !slotOverride &&
@@ -1019,7 +1032,7 @@ export function TicketSheet({
       const slotId = `${activeGame}_${resolvedSlot.key}`;
       if (setActiveSlot) setActiveSlot(slotId);
       const newTicket: Ticket = {
-        id: `${activeGame}_${only.slot.key}_${ctx.user.id}`,
+        id: `${activeGame}_${only.slot.key}_${user.id}`,
         game: activeGame,
         draw_key: only.slot.key,
         draw_date: only.slot.date,
@@ -1034,7 +1047,34 @@ export function TicketSheet({
         actual_won: null,
         note: finalNote,
       };
-      const userId = ctx.user.id;
+      const userId = user.id;
+      const isOfflineAct =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOfflineAct) {
+        enqueueOutbox({
+          id: newTicket.id,
+          type: 'buy',
+          userId,
+          payload: {
+            id: newTicket.id,
+            game: activeGame,
+            draw_key: only.slot.key,
+            draw_date: only.slot.date,
+            draw_ti: only.slot.ti,
+            draw_id: only.slot.expectedId ?? null,
+            draw_at: newTicket.draw_at,
+            pick: only.pick,
+            method: only.method,
+            stake: only.stake,
+            fee: feePerLine,
+            note: finalNote ?? null,
+          },
+          createdAt: Date.now(),
+        });
+        onSaved();
+        closeAndRestore();
+        return;
+      }
       closeAndRestore();
       act(
         slotId,
@@ -1064,11 +1104,87 @@ export function TicketSheet({
     }
 
     setBusy(true);
+    const isOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      enqueueOutbox({
+        id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'buyMany',
+        userId: user.id,
+        payload: itemsToSave.map((item) => {
+          const slot = item.slot;
+          const g = item.game;
+          const owner = user.id;
+          const stake = Math.max(
+            10000,
+            Math.round((item.stake ?? 10000) / 10000) * 10000,
+          );
+          return {
+            id: `${g}_${slot.key}_${owner}`,
+            game: g,
+            draw_key: slot.key,
+            draw_date: slot.date,
+            draw_ti: slot.ti,
+            draw_id: slot.expectedId ?? null,
+            draw_at: new Date(slot.drawAt).toISOString(),
+            pick: item.pick,
+            method: item.method ?? 'Tự chọn',
+            stake,
+            fee: feePerLine,
+            note: item.note?.trim() || null,
+          };
+        }),
+        createdAt: Date.now(),
+      });
+      setBusy(false);
+      onSaved();
+      closeAndRestore();
+      return;
+    }
+
     try {
-      await buyMany(ctx.user.id, itemsToSave, () => feePerLine);
+      await buyMany(user.id, itemsToSave, () => feePerLine);
       onSaved();
       closeAndRestore();
     } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isNet =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        /failed to fetch|network|offline|abort|connection/i.test(errMsg);
+      if (isNet) {
+        enqueueOutbox({
+          id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          type: 'buyMany',
+          userId: user.id,
+          payload: itemsToSave.map((item) => {
+            const slot = item.slot;
+            const g = item.game;
+            const owner = user.id;
+            const stake = Math.max(
+              10000,
+              Math.round((item.stake ?? 10000) / 10000) * 10000,
+            );
+            return {
+              id: `${g}_${slot.key}_${owner}`,
+              game: g,
+              draw_key: slot.key,
+              draw_date: slot.date,
+              draw_ti: slot.ti,
+              draw_id: slot.expectedId ?? null,
+              draw_at: new Date(slot.drawAt).toISOString(),
+              pick: item.pick,
+              method: item.method ?? 'Tự chọn',
+              stake,
+              fee: feePerLine,
+              note: item.note?.trim() || null,
+            };
+          }),
+          createdAt: Date.now(),
+        });
+        onSaved();
+        closeAndRestore();
+        return;
+      }
       setBad(err instanceof Error ? err.message : 'Không lưu được vé.');
     } finally {
       setBusy(false);
@@ -1111,6 +1227,15 @@ export function TicketSheet({
             <h2 id="ticket-sheet-h">{title}</h2>
 
             <div className="ticket-sheet__scan">
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={ocrBusy}
+                onClick={() => setLiveCamOpen(true)}
+              >
+                <Icon name="camera" />
+                <span>Mở máy ảnh</span>
+              </button>
               <label className="btn ghost sm">
                 <Icon name="camera" />
                 <span>
@@ -2024,6 +2149,16 @@ export function TicketSheet({
           file={lastOcrFile}
           onClose={() => setCropOpen(false)}
           onConfirm={handleCropConfirm}
+        />
+      )}
+      {liveCamOpen && (
+        <LiveCameraGuide
+          open={liveCamOpen}
+          onClose={() => setLiveCamOpen(false)}
+          onCapture={async (c) => {
+            setLiveCamOpen(false);
+            await handleCropConfirm(c, 0);
+          }}
         />
       )}
     </>

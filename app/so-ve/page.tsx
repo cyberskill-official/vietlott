@@ -1,5 +1,6 @@
 'use client';
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
+import { saveSoveCache } from '@/lib/outbox';
 import { Balls, hitsOf } from '../balls';
 import { openAuth, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
@@ -13,8 +14,37 @@ const SAMPLE_SPLIT_PICK = { nums: [4, 13, 19, 28, 34], special: 8 };
 export default function TicketsLedgerPage() {
   const { ctx, err, reload } = useCtx();
   const now = useNow();
+  const [isOffline, setIsOffline] = useState(false);
 
-  if (err) {
+  useEffect(() => {
+    const updateOnlineStatus = () => {
+      setIsOffline(
+        typeof navigator !== 'undefined' && navigator.onLine === false,
+      );
+    };
+    updateOnlineStatus();
+    window.addEventListener('online', updateOnlineStatus);
+    window.addEventListener('offline', updateOnlineStatus);
+    return () => {
+      window.removeEventListener('online', updateOnlineStatus);
+      window.removeEventListener('offline', updateOnlineStatus);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      ctx &&
+      !ctx.isOffline &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine
+    ) {
+      saveSoveCache(ctx.tickets, ctx.settlements);
+    }
+  }, [ctx]);
+
+  const showOfflineBanner = Boolean(isOffline || ctx?.isOffline);
+
+  if (err && !ctx) {
     return (
       <>
         <h1>Sổ vé của tôi</h1>
@@ -41,6 +71,12 @@ export default function TicketsLedgerPage() {
     return (
       <>
         <h1>Sổ vé của tôi</h1>
+        {showOfflineBanner && (
+          <div className="offline-banner notice is-warning" role="alert">
+            <Icon name="alert" />
+            <span>Đang xem dữ liệu ngoại tuyến (50 vé gần nhất)</span>
+          </div>
+        )}
         <NeedsLogin text="Lưu các vé đã mua, dán nhanh SMS hoặc quét ảnh vé, tự động dò thưởng, chia tiền nhóm mua chung và theo dõi vốn — lời/lỗ từng tháng." />
         <section
           className="section ledger-preview"
@@ -134,6 +170,12 @@ export default function TicketsLedgerPage() {
   return (
     <>
       <h1>Sổ vé của tôi</h1>
+      {showOfflineBanner && (
+        <div className="offline-banner notice is-warning" role="alert">
+          <Icon name="alert" />
+          <span>Đang xem dữ liệu ngoại tuyến (50 vé gần nhất)</span>
+        </div>
+      )}
       <MyTickets ctx={ctx} reload={reload} now={now} />
     </>
   );

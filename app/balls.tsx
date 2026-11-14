@@ -6,6 +6,7 @@ import {
   bingoBetText,
   canSelectBall,
   type DataGame,
+  fillRandomMissing,
   formatGridSelection,
   GRID_CONFIGS,
   isMatrixGame,
@@ -18,6 +19,7 @@ import {
 import type { GameCode, Pick } from '@/lib/picks';
 import type { SystemPick } from '@/lib/prizes';
 import { pad } from '@/lib/schedule';
+import { Icon } from './icons';
 
 type Hit = (v: number | string, special?: boolean) => boolean;
 const miss = (hit: Hit | undefined, v: number | string, sp = false) =>
@@ -588,16 +590,40 @@ export function NumberGrid({
 
         {showInput && (
           <div className="number-grid__sync">
-            <label className="field">
-              <span>Hoặc nhập / dán dãy số:</span>
+            <div className="field">
+              <div className="field__row">
+                <label htmlFor="bingo-sync-input">
+                  Hoặc nhập / dán dãy số:
+                </label>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={async () => {
+                    if (
+                      typeof navigator === 'undefined' ||
+                      !navigator.clipboard?.readText
+                    )
+                      return;
+                    try {
+                      const text = await navigator.clipboard.readText();
+                      if (text?.trim()) onChange(text.trim());
+                    } catch {}
+                  }}
+                  title="Dán từ bộ nhớ tạm"
+                >
+                  <Icon name="copy" size={14} /> Dán bộ nhớ tạm
+                </button>
+              </div>
               <input
+                id="bingo-sync-input"
                 className="input num"
+                inputMode="numeric"
                 value={value}
                 placeholder={placeholder}
                 onChange={(e) => onChange(e.target.value)}
                 aria-describedby={hintId}
               />
-            </label>
+            </div>
             {hintId && (
               <span className="meta" id={hintId}>
                 {PICK_HINT.bingo18}
@@ -637,6 +663,31 @@ export function NumberGrid({
     onChange('');
   };
 
+  const handleFillMissing = () => {
+    triggerBallHaptic();
+    const nextNums = fillRandomMissing(game, selection.nums, effPrimaryLimit);
+    let nextSpecial = selection.special;
+    let nextSpecials = selection.specials;
+    if (
+      spCfg &&
+      nextSpecial == null &&
+      (!nextSpecials || nextSpecials.length === 0)
+    ) {
+      const spMin = spCfg.min;
+      const spMax = spCfg.max;
+      const pickedSp = Math.floor(Math.random() * (spMax - spMin + 1)) + spMin;
+      nextSpecial = pickedSp;
+      if (nextSpecials) nextSpecials = [pickedSp];
+    }
+    const nextSelection = {
+      ...selection,
+      nums: nextNums,
+      special: nextSpecial,
+      specials: nextSpecials,
+    };
+    onChange(formatGridSelection(game, nextSelection));
+  };
+
   const primaryNumbers = Array.from(
     { length: cfg.max - cfg.min + 1 },
     (_, i) => cfg.min + i,
@@ -656,16 +707,66 @@ export function NumberGrid({
           {game === 'lotto535' ? 'Số chính: ' : 'Đã chọn: '}
           <b>{`${primaryCount}/${effPrimaryLimit}`}</b> số
         </span>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={handleClear}
-          disabled={!hasSelection}
-          aria-label="Xóa các số đã chọn"
-        >
-          Xóa
-        </button>
+        <div className="number-grid__actions">
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={handleFillMissing}
+            disabled={primaryCount >= effPrimaryLimit}
+            aria-label="Chọn ngẫu nhiên phần còn thiếu"
+            title="Chọn ngẫu nhiên các số còn thiếu"
+          >
+            <Icon name="sparkles" size={14} />
+            <span>Chọn ngẫu nhiên</span>
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={handleClear}
+            disabled={!hasSelection}
+            aria-label="Xóa các số đã chọn"
+          >
+            Xóa
+          </button>
+        </div>
       </div>
+
+      {hasSelection && (
+        <div className="number-grid__selected">
+          <span className="number-grid__selected-label">Đang chọn:</span>
+          <div className="number-grid__selected-chips">
+            {selection.nums.map((n) => (
+              <button
+                type="button"
+                key={`sel-${n}`}
+                className="ball-chip is-selected"
+                onClick={() => handleToggle(n, false)}
+                title={`Chạm để bỏ số ${pad(n)}`}
+                aria-label={`Bỏ chọn số ${pad(n)}`}
+              >
+                {pad(n)}
+              </button>
+            ))}
+            {spCfg &&
+              (
+                selection.specials ??
+                (selection.special != null ? [selection.special] : [])
+              ).map((sp) => (
+                <button
+                  type="button"
+                  key={`sel-sp-${sp}`}
+                  className="ball-chip special is-selected"
+                  onClick={() => handleToggle(sp, true)}
+                  title={`Chạm để bỏ số đặc biệt ${pad(sp)}`}
+                  aria-label={`Bỏ chọn số đặc biệt ${pad(sp)}`}
+                >
+                  <small>ĐB</small>
+                  {pad(sp)}
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
 
       <fieldset className="number-grid__balls" aria-label={`Chọn số ${game}`}>
         {primaryNumbers.map((n) => {
@@ -728,16 +829,40 @@ export function NumberGrid({
 
       {showInput && (
         <div className="number-grid__sync">
-          <label className="field">
-            <span>Hoặc nhập / dán dãy số:</span>
+          <div className="field">
+            <div className="field__row">
+              <label htmlFor="number-grid-sync-input">
+                Hoặc nhập / dán dãy số:
+              </label>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={async () => {
+                  if (
+                    typeof navigator === 'undefined' ||
+                    !navigator.clipboard?.readText
+                  )
+                    return;
+                  try {
+                    const text = await navigator.clipboard.readText();
+                    if (text?.trim()) onChange(text.trim());
+                  } catch {}
+                }}
+                title="Dán từ bộ nhớ tạm"
+              >
+                <Icon name="copy" size={14} /> Dán bộ nhớ tạm
+              </button>
+            </div>
             <input
+              id="number-grid-sync-input"
               className="input num"
+              inputMode="numeric"
               value={value}
               placeholder={placeholder}
               onChange={(e) => onChange(e.target.value)}
               aria-describedby={hintId}
             />
-          </label>
+          </div>
           {hintId && (
             <span className="meta" id={hintId}>
               {PICK_HINT[game]}

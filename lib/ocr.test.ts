@@ -7,6 +7,7 @@ process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= 'x';
 const {
   binarizeGrayscale,
   classifyGlyph,
+  enhanceThermalContrast,
   extractTicketFromOcrText,
   getDefaultGlyphTemplates,
   recognizeBinaryImage,
@@ -300,4 +301,77 @@ test('extractTicketFromOcrText parses multi-draw counts and Vé Bao 7+ lines', (
   assert.equal(bao7.game, 'mega645');
   assert.equal(bao7.drawCount, 1);
   assert.equal(bao7.inputText, '03 11 19 26 35 42 45');
+});
+
+test('enhanceThermalContrast stretches dynamic range of low-contrast washed-out thermal receipt', () => {
+  // Create a low contrast image where ink is 160 and paper is 190 (delta only 30 levels)
+  const w = 100;
+  const h = 100;
+  const data = new Uint8Array(w * h);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = i % 10 === 0 ? 160 : 190;
+  }
+
+  const enhanced = enhanceThermalContrast({ width: w, height: h, data });
+  assert.equal(enhanced.width, w);
+  assert.equal(enhanced.height, h);
+
+  // Dynamic range should now span roughly 0 to 255
+  let min = 255;
+  let max = 0;
+  for (let i = 0; i < enhanced.data.length; i++) {
+    const v = enhanced.data[i];
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  assert.equal(min, 0);
+  assert.equal(max, 255);
+});
+
+test('enhanceThermalContrast handles uniform pure white or black image without NaN', () => {
+  // Uniform black image
+  const blackData = new Uint8Array(50 * 50).fill(0);
+  const enhancedBlack = enhanceThermalContrast({
+    width: 50,
+    height: 50,
+    data: blackData,
+  });
+  for (let i = 0; i < enhancedBlack.data.length; i++) {
+    assert.equal(Number.isNaN(enhancedBlack.data[i]), false);
+    assert.equal(enhancedBlack.data[i], 0);
+  }
+
+  // Uniform white image
+  const whiteData = new Uint8Array(50 * 50).fill(255);
+  const enhancedWhite = enhanceThermalContrast({
+    width: 50,
+    height: 50,
+    data: whiteData,
+  });
+  for (let i = 0; i < enhancedWhite.data.length; i++) {
+    assert.equal(Number.isNaN(enhancedWhite.data[i]), false);
+    assert.equal(enhancedWhite.data[i], 255);
+  }
+});
+
+test('enhanceThermalContrast integrates into scanGrayImage to decode washed-out faint thermal tickets', () => {
+  // Render a faint ticket where text is low-contrast (washed-out POS thermal print)
+  const syn = renderSyntheticTextRgba(
+    ['POWER 6/55', 'KY #01342 15/11/2026', 'A: 04 15 23 34 45 54'],
+    { scale: 2 },
+  );
+  const gray = rgbaToGrayscale(syn.rgba, syn.width, syn.height);
+
+  // Wash out the contrast: compress pixel values into a narrow high-luminance band [140, 200]
+  const faintData = new Uint8Array(gray.data.length);
+  for (let i = 0; i < gray.data.length; i++) {
+    const normalized = gray.data[i] / 255; // 0 (ink) to 1 (paper)
+    faintData[i] = Math.round(140 + normalized * 60); // ink ≈ 144, paper ≈ 198
+  }
+
+  const faintGray = { width: gray.width, height: gray.height, data: faintData };
+  const scan = scanGrayImage(faintGray);
+  assert.equal(scan.game, 'power655');
+  assert.equal(scan.inputText, '04 15 23 34 45 54');
+  assert.equal(scan.picks.length, 1);
 });

@@ -62,6 +62,12 @@ import {
   formatGroupNote,
   splitGroupMoney,
 } from '@/lib/group';
+import {
+  enqueueOutbox,
+  getOutbox,
+  getOutboxTickets,
+  registerOutboxAutoFlush,
+} from '@/lib/outbox';
 import type { GameCode, Pick } from '@/lib/picks';
 import {
   breakEven,
@@ -88,6 +94,7 @@ import { Upcoming, upcoming } from './community';
 import { Fireworks } from './fireworks-ui';
 import { openAuth, useCtx, useNow } from './hooks';
 import { Icon } from './icons';
+import { PwaPromptCard } from './pwa-prompt-card';
 import { per10k, ReturnBars } from './returns';
 import { SpeakButton } from './speak';
 import { TicketSheet, type TicketSheetTarget } from './ticket-sheet';
@@ -379,6 +386,30 @@ function QuickBuyBar({
     };
     const userId = ctx.user?.id;
     if (!userId) return;
+    const isOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      enqueueOutbox({
+        id: newTicket.id,
+        type: 'buy',
+        userId,
+        payload: {
+          id: newTicket.id,
+          game,
+          draw_key: slot.key,
+          draw_date: slot.date,
+          draw_ti: slot.ti,
+          draw_id: slot.expectedId ?? null,
+          draw_at: newTicket.draw_at,
+          pick,
+          method,
+          stake,
+          fee: paidFee,
+          note: null,
+        },
+        createdAt: Date.now(),
+      });
+    }
     act(
       slotId,
       async () => {
@@ -496,6 +527,9 @@ function QuickBuyBar({
 export default function Plan() {
   const { ctx, err, reload } = useCtx();
   const now = useNow();
+  const today = vnDate(now);
+  const yesterday = addDays(today, -1);
+  const tomorrow = addDays(today, 1);
   const [busy, setBusy] = useState('');
   const [actErr, setActErr] = useState('');
   const [day, setDay] = useState<string | null>(null);
@@ -516,6 +550,51 @@ export default function Plan() {
   const [handoffReturned, setHandoffReturned] = useState(false);
   const [dayShareMsg, setDayShareMsg] = useState('');
   const pendingFocusRef = useRef<FocusTarget | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      touchStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!touchStartRef.current || e.changedTouches.length === 0) return;
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const end = e.changedTouches[0];
+    const deltaX = end.clientX - start.x;
+    const deltaY = end.clientY - start.y;
+
+    if (Math.abs(deltaX) > Math.abs(deltaY) * 1.5 && Math.abs(deltaX) >= 50) {
+      if (deltaX < 0) {
+        setDay((prev) => {
+          const current = prev ?? today;
+          if (current >= tomorrow) return prev;
+          const target = addDays(current, 1);
+          if (target > tomorrow) return tomorrow;
+          navigator.vibrate?.(8);
+          return target === today ? null : target;
+        });
+      } else {
+        setDay((prev) => {
+          const current = prev ?? today;
+          if (current <= yesterday) return prev;
+          const target = addDays(current, -1);
+          if (target < yesterday) return yesterday;
+          navigator.vibrate?.(8);
+          return target === today ? null : target;
+        });
+      }
+    }
+  };
+
+  const handleTouchCancel = () => {
+    touchStartRef.current = null;
+  };
 
   useEffect(() => {
     try {
@@ -578,13 +657,30 @@ export default function Plan() {
     focusElement(element);
   });
 
+  useEffect(() => {
+    return registerOutboxAutoFlush(supabase, reload);
+  }, [reload]);
+
   const effectiveCtx = useMemo(() => {
     if (!ctx) return null;
-    return optimisticTickets ? { ...ctx, tickets: optimisticTickets } : ctx;
+    const isOffline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      ctx.isOffline;
+    let baseTickets = optimisticTickets ?? ctx.tickets;
+    if (isOffline) {
+      const outboxTickets = getOutboxTickets();
+      if (outboxTickets.length > 0) {
+        const existingIds = new Set(baseTickets.map((t) => t.id));
+        baseTickets = [
+          ...outboxTickets.filter((t) => !existingIds.has(t.id)),
+          ...baseTickets,
+        ];
+      }
+    }
+    return { ...ctx, tickets: baseTickets };
   }, [ctx, optimisticTickets]);
 
-  const today = vnDate(now),
-    p = vnParts(now);
+  const p = vnParts(now);
   const rows = useMemo(
     () => (effectiveCtx ? todayRows(effectiveCtx, now) : []),
     [effectiveCtx, now],
@@ -743,28 +839,38 @@ export default function Plan() {
       setActiveSlot(id);
     }
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('Failed to fetch (offline network error)');
+      }
       await f();
       await reload();
       setOptimisticTickets(null);
     } catch (e) {
-      setOptimisticTickets(null);
-      setActErr((e as Error).message);
-      if (opt) {
-        setLiveAnnouncement(`Lỗi: ${(e as Error).message}`);
-        pendingFocusRef.current = {
-          slotId: opt.slotId,
-          source: opt.source,
-          action: opt.action,
-          revert: true,
-        };
+      const errMsg = (e as Error).message;
+      const isNet =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        /failed to fetch|network|offline|abort|connection/i.test(errMsg);
+      if (isNet) {
+        // In offline mode: preserve optimistic mutation in state
+        setActErr('');
+      } else {
+        setOptimisticTickets(null);
+        setActErr((e as Error).message);
+        if (opt) {
+          setLiveAnnouncement(`Lỗi: ${(e as Error).message}`);
+          pendingFocusRef.current = {
+            slotId: opt.slotId,
+            source: opt.source,
+            action: opt.action,
+            revert: true,
+          };
+        }
       }
     } finally {
       setBusy('');
     }
   }
 
-  const yesterday = addDays(today, -1);
-  const tomorrow = addDays(today, 1);
   const heroSlotId =
     sel === today && next && !paused
       ? `${next.game}_${next.slot.key}`
@@ -1092,6 +1198,8 @@ export default function Plan() {
           </section>
         )}
 
+      <PwaPromptCard ctx={effectiveCtx} now={now} />
+
       <nav className="date-bar" aria-label="Chọn ngày xem vé">
         <div className="date-bar__quick">
           <button
@@ -1177,188 +1285,199 @@ export default function Plan() {
         </section>
       )}
 
-      {sel === today &&
-        (paused ? (
-          <section className="next is-clear">
-            <span className="next__ok">
-              <Icon name="clock" />
-            </span>
-            <div>
-              <span className="next__t">
-                Bạn đang tạm nghỉ đến ngày{' '}
-                {(pausedUntil ?? '').split('-').reverse().slice(0, 2).join('/')}
-              </span>
-              <p className="meta">
-                Ứng dụng không gợi ý mua vé trong thời gian này.{' '}
-                <Link href="/thiet-lap#pause-h">Chơi lại ngay</Link>
-              </p>
-            </div>
-          </section>
-        ) : next ? (
-          (() => {
-            const nextSlotId = `${next.game}_${next.slot.key}`;
-            const nextCandIdx = selCand[nextSlotId] ?? 0;
-            const nextActiveCand = next.candidates?.[nextCandIdx];
-            const activeNext =
-              nextCandIdx > 0 && nextActiveCand
-                ? {
-                    ...next,
-                    pick: nextActiveCand.pick,
-                    method: nextActiveCand.note,
-                  }
-                : next;
-            const nextDrawId = slotDrawId(next);
-            return (
-              <section
-                className="next"
-                key={nextSlotId}
-                data-game={next.game}
-                aria-label="Vé cần mua tiếp theo"
-              >
-                <div className="next__info">
-                  <div className="ticket__head">
-                    <span className="game lg">{GAMES[next.game].name}</span>
-                    <span className="next__t">
-                      quay {fmtTime(next.slot.drawAt)}{' '}
-                      {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}
-                      {nextDrawId != null
-                        ? `, kỳ ${fmtId(next.game, nextDrawId)}`
-                        : ''}
-                    </span>
-                  </div>
-                  <div className="pickrow">
-                    <Balls pick={activeNext.pick} />
-                    <PickTools row={activeNext} />
-                    <CandidatePicker
-                      row={next}
-                      selIdx={nextCandIdx}
-                      onSelect={(idx) =>
-                        setSelCand((prev) => ({ ...prev, [nextSlotId]: idx }))
-                      }
-                      onOpenSheet={setSheetTarget}
-                      primary
-                      disabled={nextBlocked}
-                    />
-                  </div>
-                  {nextBlocked && (
-                    <p className="notice is-error" role="alert">
-                      <Icon name="alert" />
-                      <span>
-                        {nextConflict
-                          ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
-                          : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}{' '}
-                        <button
-                          className="linkish"
-                          type="button"
-                          onClick={() =>
-                            setSheetTarget({
-                              kind: 'free',
-                              defaultGame: next.game,
-                            })
-                          }
-                        >
-                          Đã mua ngoài đại lý / SMS? Ghi vé vào sổ →
-                        </button>
-                      </span>
-                    </p>
-                  )}
-                  {!nextBlocked &&
-                    (() => {
-                      const timingMsg = slotTimingNotice(
-                        next.game,
-                        next.slot,
-                        now,
-                      );
-                      return timingMsg ? (
-                        <p className="notice" role="status">
-                          <Icon name="clock" />
-                          <span>{timingMsg}</span>
-                        </p>
-                      ) : null;
-                    })()}
-                  <QuickBuyBar
-                    ctx={effectiveCtx}
-                    row={activeNext}
-                    baseRow={next}
-                    now={now}
-                    act={act}
-                    busy={!!busy}
-                    disabled={nextBlocked}
-                    primary
-                    setActiveSlot={setActiveSlot}
-                    onOpenSheet={setSheetTarget}
-                    onStartHandoff={startHandoff}
-                  />
-                </div>
-                <div className="next__clock">
-                  <span className="next__l">
-                    Hạn mua {fmtTime(next.slot.closeAt)}, còn
-                  </span>
-                  <Clock target={next.slot.closeAt} big onExpire={reload} />
-                </div>
-                <Info row={activeNext} />
-              </section>
-            );
-          })()
-        ) : (
-          rows.length > 0 && (
+      <div
+        className="ticket-swipe-area"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+      >
+        {sel === today &&
+          (paused ? (
             <section className="next is-clear">
               <span className="next__ok">
-                <Icon name="check" />
+                <Icon name="clock" />
               </span>
               <div>
                 <span className="next__t">
-                  Không còn vé nào cần mua lúc này
+                  Bạn đang tạm nghỉ đến ngày{' '}
+                  {(pausedUntil ?? '')
+                    .split('-')
+                    .reverse()
+                    .slice(0, 2)
+                    .join('/')}
                 </span>
+                <p className="meta">
+                  Ứng dụng không gợi ý mua vé trong thời gian này.{' '}
+                  <Link href="/thiet-lap#pause-h">Chơi lại ngay</Link>
+                </p>
               </div>
             </section>
-          )
-        ))}
+          ) : next ? (
+            (() => {
+              const nextSlotId = `${next.game}_${next.slot.key}`;
+              const nextCandIdx = selCand[nextSlotId] ?? 0;
+              const nextActiveCand = next.candidates?.[nextCandIdx];
+              const activeNext =
+                nextCandIdx > 0 && nextActiveCand
+                  ? {
+                      ...next,
+                      pick: nextActiveCand.pick,
+                      method: nextActiveCand.note,
+                    }
+                  : next;
+              const nextDrawId = slotDrawId(next);
+              return (
+                <section
+                  className="next"
+                  key={nextSlotId}
+                  data-game={next.game}
+                  aria-label="Vé cần mua tiếp theo"
+                >
+                  <div className="next__info">
+                    <div className="ticket__head">
+                      <span className="game lg">{GAMES[next.game].name}</span>
+                      <span className="next__t">
+                        quay {fmtTime(next.slot.drawAt)}{' '}
+                        {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}
+                        {nextDrawId != null
+                          ? `, kỳ ${fmtId(next.game, nextDrawId)}`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className="pickrow">
+                      <Balls pick={activeNext.pick} />
+                      <PickTools row={activeNext} />
+                      <CandidatePicker
+                        row={next}
+                        selIdx={nextCandIdx}
+                        onSelect={(idx) =>
+                          setSelCand((prev) => ({ ...prev, [nextSlotId]: idx }))
+                        }
+                        onOpenSheet={setSheetTarget}
+                        primary
+                        disabled={nextBlocked}
+                      />
+                    </div>
+                    {nextBlocked && (
+                      <p className="notice is-error" role="alert">
+                        <Icon name="alert" />
+                        <span>
+                          {nextConflict
+                            ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
+                            : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}{' '}
+                          <button
+                            className="linkish"
+                            type="button"
+                            onClick={() =>
+                              setSheetTarget({
+                                kind: 'free',
+                                defaultGame: next.game,
+                              })
+                            }
+                          >
+                            Đã mua ngoài đại lý / SMS? Ghi vé vào sổ →
+                          </button>
+                        </span>
+                      </p>
+                    )}
+                    {!nextBlocked &&
+                      (() => {
+                        const timingMsg = slotTimingNotice(
+                          next.game,
+                          next.slot,
+                          now,
+                        );
+                        return timingMsg ? (
+                          <p className="notice" role="status">
+                            <Icon name="clock" />
+                            <span>{timingMsg}</span>
+                          </p>
+                        ) : null;
+                      })()}
+                    <QuickBuyBar
+                      ctx={effectiveCtx}
+                      row={activeNext}
+                      baseRow={next}
+                      now={now}
+                      act={act}
+                      busy={!!busy}
+                      disabled={nextBlocked}
+                      primary
+                      setActiveSlot={setActiveSlot}
+                      onOpenSheet={setSheetTarget}
+                      onStartHandoff={startHandoff}
+                    />
+                  </div>
+                  <div className="next__clock">
+                    <span className="next__l">
+                      Hạn mua {fmtTime(next.slot.closeAt)}, còn
+                    </span>
+                    <Clock target={next.slot.closeAt} big onExpire={reload} />
+                  </div>
+                  <Info row={activeNext} />
+                </section>
+              );
+            })()
+          ) : (
+            rows.length > 0 && (
+              <section className="next is-clear">
+                <span className="next__ok">
+                  <Icon name="check" />
+                </span>
+                <div>
+                  <span className="next__t">
+                    Không còn vé nào cần mua lúc này
+                  </span>
+                </div>
+              </section>
+            )
+          ))}
 
-      {!paused && sel === today && <SplitSoon ctx={effectiveCtx} now={now} />}
-      {split.length > 0 && !paused && sel === today && (
-        <SplitCard
+        {!paused && sel === today && <SplitSoon ctx={effectiveCtx} now={now} />}
+        {split.length > 0 && !paused && sel === today && (
+          <SplitCard
+            ctx={effectiveCtx}
+            rows={split}
+            now={now}
+            busy={!!busy}
+            act={act}
+            reload={reload}
+            setActiveSlot={setActiveSlot}
+            onOpenSheet={setSheetTarget}
+          />
+        )}
+        {actErr && (
+          <p className="notice is-error" role="alert">
+            <Icon name="alert" />
+            <span>{actErr}</span>
+          </p>
+        )}
+
+        <SaveOffline
+          rows={offlineRows}
+          now={now}
+          pausedUntil={paused ? pausedUntil : null}
+        />
+
+        <Day
           ctx={effectiveCtx}
-          rows={split}
+          rows={all.filter((r) => r.slot.date === sel)}
+          date={sel}
           now={now}
           busy={!!busy}
           act={act}
-          reload={reload}
+          heroSlotId={heroSlotId}
+          nextBlocked={nextBlocked}
+          pausedUntil={paused ? pausedUntil : null}
+          selCand={selCand}
+          onSelectCand={(slotId, idx) =>
+            setSelCand((prev) => ({ ...prev, [slotId]: idx }))
+          }
           setActiveSlot={setActiveSlot}
           onOpenSheet={setSheetTarget}
+          onStartHandoff={startHandoff}
         />
-      )}
-      {actErr && (
-        <p className="notice is-error" role="alert">
-          <Icon name="alert" />
-          <span>{actErr}</span>
-        </p>
-      )}
-
-      <SaveOffline
-        rows={offlineRows}
-        now={now}
-        pausedUntil={paused ? pausedUntil : null}
-      />
-
-      <Day
-        ctx={effectiveCtx}
-        rows={all.filter((r) => r.slot.date === sel)}
-        date={sel}
-        now={now}
-        busy={!!busy}
-        act={act}
-        heroSlotId={heroSlotId}
-        nextBlocked={nextBlocked}
-        pausedUntil={paused ? pausedUntil : null}
-        selCand={selCand}
-        onSelectCand={(slotId, idx) =>
-          setSelCand((prev) => ({ ...prev, [slotId]: idx }))
-        }
-        setActiveSlot={setActiveSlot}
-        onOpenSheet={setSheetTarget}
-        onStartHandoff={startHandoff}
-      />
+      </div>
 
       <TicketSheet
         ctx={effectiveCtx}
@@ -1674,13 +1793,14 @@ function Claims({
         <div key={c.t.id} className="claim__item" data-game={c.t.game}>
           <p>
             <b>{GAMES[c.t.game].name}</b>, kỳ {fmtId(c.t.game, c.t.draw_id)}{' '}
-            ngày {c.t.draw_date.split('-').reverse().join('/')}: {c.label}
+            ngày {(c.t.draw_date ?? '').split('-').reverse().join('/')}:{' '}
+            {c.label}
             {c.amount != null ? `, ${fmtMoney(c.amount)}` : ''}.
           </p>
           <p className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}>
             Còn <b className="num">{c.daysLeft}</b> ngày (hạn{' '}
-            {c.deadline.split('-').reverse().join('/')}). Quá hạn thì vé không
-            còn giá trị.
+            {(c.deadline ?? '').split('-').reverse().join('/')}). Quá hạn thì vé
+            không còn giá trị.
           </p>
           <ol className="claim__steps">
             {c.steps.map((x) => (
@@ -1919,8 +2039,9 @@ function BudgetStatusBar({
       </Link>
       {midMonthStart && (
         <p className="meta">
-          Đang tính lịch từ ngày {midMonthStart.split('-').reverse().join('/')}{' '}
-          (<Link href="/thiet-lap">đổi ngày bắt đầu</Link>).
+          Đang tính lịch từ ngày{' '}
+          {(midMonthStart ?? '').split('-').reverse().join('/')} (
+          <Link href="/thiet-lap">đổi ngày bắt đầu</Link>).
         </p>
       )}
       {over && (
@@ -2190,6 +2311,7 @@ function Day({
           const st = slotState(r, now, pausedUntil),
             closed = now >= r.slot.closeAt,
             t = r.ticket;
+          const isOutbox = t ? getOutbox().some((o) => o.id === t.id) : false;
           const slotId = `${r.game}_${r.slot.key}`;
           const candIdx = selCand[slotId] ?? 0;
           const activeCand = r.candidates?.[candIdx];
@@ -2277,6 +2399,11 @@ function Day({
               <span className="dayrow__act">
                 {t && st === 'bought' ? (
                   <>
+                    {isOutbox && (
+                      <span className="tag is-pending outbox-badge">
+                        Chờ đồng bộ
+                      </span>
+                    )}
                     {won ? (
                       <>
                         <span className="tag win">
@@ -2989,6 +3116,7 @@ function SplitCard({
                     <input
                       className="input num w-s"
                       type="number"
+                      inputMode="numeric"
                       min={2}
                       max={20}
                       value={groupMembers}
@@ -3086,6 +3214,7 @@ function SplitCard({
               <input
                 className="input num w-s"
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={todo.length}
                 value={k}

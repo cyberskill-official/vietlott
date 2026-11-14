@@ -18,11 +18,19 @@ import type { Session } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { APP, accountState, supabase } from '@/lib/app';
+import {
+  APP,
+  accountState,
+  type Ctx,
+  claims,
+  loadCtx,
+  supabase,
+  todayRows,
+} from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 
 import { Logo } from './brand-icon';
-import { openAuth } from './hooks';
+import { openAuth, useNow } from './hooks';
 import { GoogleG, Icon } from './icons';
 import ThemeToggle, { TextSize } from './theme';
 
@@ -34,6 +42,8 @@ const TABS = [
 ] as const;
 
 export default function Shell({ children }: { children: React.ReactNode }) {
+  const [ctx, setCtx] = useState<Ctx | null>(null);
+  const now = useNow();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [profileName, setProfileName] = useState<string | null | undefined>(
     undefined,
@@ -45,6 +55,29 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const isRestoringRef = useRef(false);
   const account = accountState(session),
     registered = account === 'registered';
+
+  const soVeBadge = !!ctx && claims(ctx, now).length > 0;
+  const todayBadge =
+    !!ctx && todayRows(ctx, now).some((r) => !r.ticket && now < r.slot.closeAt);
+
+  const handleTabClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    href: string,
+  ) => {
+    if (path === href) {
+      if (typeof window !== 'undefined' && window.scrollY > 60) {
+        e.preventDefault();
+        const prefersReducedMotion = window.matchMedia(
+          '(prefers-reduced-motion: reduce)',
+        ).matches;
+        window.scrollTo({
+          top: 0,
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        });
+        navigator.vibrate?.(8);
+      }
+    }
+  };
 
   const restoreFocus = () => {
     if (isRestoringRef.current) return;
@@ -65,11 +98,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   };
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    loadCtx()
+      .then(setCtx)
+      .catch(() => {});
     // public/sw.js: push notifications and, with no connection, today's tickets saved by Lịch chơi
     if ('serviceWorker' in navigator)
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
+      loadCtx()
+        .then(setCtx)
+        .catch(() => {});
       if (!s) setProfileName(undefined);
       if (event === 'PASSWORD_RECOVERY') {
         setRecovering(true);
@@ -79,6 +118,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const onName = (e: Event) => {
       const detail = (e as CustomEvent<string | null>).detail;
       setProfileName(detail?.trim() || null);
+    };
+    const onCtx = (e: Event) => {
+      const c = (e as CustomEvent<Ctx>).detail;
+      if (c) setCtx(c);
     };
     const open = (e: Event) => {
       const custom = (e as CustomEvent)?.detail?.trigger;
@@ -100,6 +143,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       dlg.current?.showModal();
     };
     window.addEventListener('vf-name', onName);
+    window.addEventListener('vf-ctx', onCtx);
     window.addEventListener('vf-auth', open);
     window.addEventListener('vf-recovery', openRecovery);
     // Android/desktop Chrome offers installing once; keep the offer for "Cài ứng dụng" in Thiết lập (app/thiet-lap/push.tsx)
@@ -112,6 +156,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => {
       data.subscription.unsubscribe();
       window.removeEventListener('vf-name', onName);
+      window.removeEventListener('vf-ctx', onCtx);
       window.removeEventListener('vf-auth', open);
       window.removeEventListener('vf-recovery', openRecovery);
       window.removeEventListener('beforeinstallprompt', keep);
@@ -230,16 +275,34 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <nav className="tabs" aria-label="Khu vực">
-        {TABS.map(([href, label, icon]) => (
-          <Link
-            key={href}
-            href={href}
-            aria-current={path === href ? 'page' : undefined}
-          >
-            <Icon name={icon} />
-            {label}
-          </Link>
-        ))}
+        {TABS.map(([href, label, icon]) => {
+          const hasBadge =
+            href === '/so-ve' ? soVeBadge : href === '/' ? todayBadge : false;
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={path === href ? 'page' : undefined}
+              onClick={(e) => handleTabClick(e, href)}
+            >
+              <span className="tabs__icon">
+                <Icon name={icon} />
+                {hasBadge && (
+                  <span
+                    role="status"
+                    className="tab-badge"
+                    aria-label={
+                      href === '/so-ve'
+                        ? 'Có giải thưởng chờ lĩnh'
+                        : 'Còn vé chưa mua trong kế hoạch hôm nay'
+                    }
+                  />
+                )}
+              </span>
+              {label}
+            </Link>
+          );
+        })}
       </nav>
       <main id="main-content" tabIndex={-1} className="panel">
         {children}
@@ -270,6 +333,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           restoreFocus();
         }}
       >
+        <div className="sheet-drag-handle" aria-hidden="true" />
         <button
           className="iconbtn modal__x"
           type="button"

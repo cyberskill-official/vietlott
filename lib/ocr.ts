@@ -297,6 +297,69 @@ export function rgbaToGrayscale(
 }
 
 /** Computes the local box mean from a prebuilt summed-area table `sat`. */
+/**
+ * 2%/98% percentile histogram stretching with gamma 0.85 for thermal receipt contrast.
+ * Expands optical dynamic range of faint dot-matrix print and brightens paper background.
+ */
+export function enhanceThermalContrast(gray: GrayImage): GrayImage {
+  const { width: w, height: h, data } = gray;
+  const n = data.length;
+  if (w === 0 || h === 0 || n === 0) {
+    return { width: w, height: h, data: new Uint8Array(0) };
+  }
+
+  // 1. Build intensity histogram
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) {
+    hist[data[i]]++;
+  }
+
+  // 2. Identify 2% and 98% percentile cutoffs
+  const lowCount = Math.floor(n * 0.02);
+  const highCount = Math.floor(n * 0.98);
+
+  let pLow = 0;
+  let acc = 0;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (acc >= lowCount) {
+      pLow = v;
+      break;
+    }
+  }
+
+  let pHigh = 255;
+  acc = 0;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (acc >= highCount) {
+      pHigh = v;
+      break;
+    }
+  }
+
+  // 3. Guard against uniform black/white frame (avoid divide-by-zero / NaN)
+  if (pHigh <= pLow) {
+    return { width: w, height: h, data: new Uint8Array(data) };
+  }
+
+  // 4. Precompute 256-element LUT with gamma 0.85
+  const lut = new Uint8Array(256);
+  const span = pHigh - pLow;
+  for (let v = 0; v < 256; v++) {
+    const clamped = Math.min(Math.max(v, pLow), pHigh);
+    const norm = (clamped - pLow) / span;
+    lut[v] = Math.round(norm ** 0.85 * 255);
+  }
+
+  // 5. Apply LUT to data
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    out[i] = lut[data[i]];
+  }
+  return { width: w, height: h, data: out };
+}
+
 function satMean(
   sat: Float64Array,
   w: number,
@@ -1010,7 +1073,12 @@ export function recognizeBinaryImage(
 
 /** Repairs common OCR digit confusables in ball tokens while preserving explicit line markers A–F. */
 function repairNumericLine(line: string): string {
-  const tokens = line.trim().split(/\s+/);
+  // Stitch split 2-digit numbers when isolated digits appear among 2-digit ball numbers (e.g. "03 14 2 3 37" -> "03 14 23 37")
+  const stitched = line.replace(
+    /(?<=(?:^|\s)\d{2}\s+)(\d)\s+(\d)(?=\s+\d{2}(?:\s|$))/g,
+    '$1$2',
+  );
+  const tokens = stitched.trim().split(/\s+/);
   return tokens
     .map((tok, idx) => {
       // Preserve row marker A..F or DB/S if at start / short label
@@ -1319,7 +1387,8 @@ export function scanGrayImage(
   const templates = opts?.templates ?? getDefaultGlyphTemplates();
   const runAt = (deg: OcrRotation) => {
     const rotated = rotateGrayImage(gray, deg);
-    const bin = binarizeGrayscale(rotated);
+    const enhanced = enhanceThermalContrast(rotated);
+    const bin = binarizeGrayscale(enhanced);
     const { text, confidence: recConf } = recognizeBinaryImage(bin, templates);
     const extracted = extractTicketFromOcrText(text, opts?.fallbackGame);
     const explicitGame = detectGameFromText(extracted.rawText) !== null;

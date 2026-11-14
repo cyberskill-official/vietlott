@@ -4651,3 +4651,248 @@ test('Milestone 2 (F7): buildQuickCheckBuyItems and buildBuyItemsFromPicks prese
   });
   assert.equal(quickInvalid.ok, false);
 });
+
+test('Milestone 2 (F8 & F9 Regressions): compound words, family tag integrity, and search bounds', async () => {
+  const { hasFamilyTag, toggleFamilyTag, filterTickets } = await import(
+    './app.ts'
+  );
+
+  // 1. "Con" in "Vé 6 con số" vs "Vé cho Con"
+  assert.equal(hasFamilyTag('Vé 6 con số may mắn', 'Con'), false);
+  assert.equal(hasFamilyTag('Vé chọn 6 con số', 'Con'), false);
+  assert.equal(hasFamilyTag('Vé 6 con số cho Con', 'Con'), true);
+  assert.equal(hasFamilyTag('Vé của Con', 'Con'), true);
+  assert.equal(hasFamilyTag('Con yêu', 'Con'), true);
+  assert.equal(hasFamilyTag('Côn đảo', 'Con'), false);
+
+  // toggleFamilyTag must NOT destructively delete "con" from "con số"
+  assert.equal(toggleFamilyTag('Vé 6 con số', 'Con'), 'Vé 6 con số · Con');
+  assert.equal(toggleFamilyTag('Vé 6 con số · Con', 'Con'), 'Vé 6 con số');
+
+  // 2. "Bố trí" compound words in hasFamilyTag and filterTickets
+  assert.equal(hasFamilyTag('Bố trí công việc', 'Bố'), false);
+  assert.equal(hasFamilyTag('Bố trí Bố trí', 'Bố'), false);
+  assert.equal(hasFamilyTag('Bố trí,Bố trí', 'Bố'), false);
+  assert.equal(hasFamilyTag('Bố trí · Bố', 'Bố'), true);
+  assert.equal(hasFamilyTag('Vé của Bố', 'Bố'), true);
+
+  // 3. Delimiter collapse in toggleFamilyTag (no double interpuncts)
+  assert.equal(toggleFamilyTag('Bố · Mẹ · Vợ', 'Mẹ'), 'Bố · Vợ');
+  assert.equal(
+    toggleFamilyTag('Bố · Mẹ · Vợ · Chồng · Con', 'Vợ'),
+    'Bố · Mẹ · Chồng · Con',
+  );
+  assert.equal(toggleFamilyTag('· Bố · Mẹ ·', 'Bố'), 'Mẹ');
+
+  // 4. filterTickets test cases
+  const sampleRows = [
+    {
+      kind: 'ticket' as const,
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.now(),
+      t: {
+        id: 'tk_bo_tri',
+        game: 'mega645' as const,
+        draw_id: 1585,
+        draw_date: '2026-11-20',
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        note: 'Bố trí công việc',
+        stake: 10000,
+      },
+    },
+    {
+      kind: 'ticket' as const,
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.now(),
+      t: {
+        id: 'tk_bo',
+        game: 'mega645' as const,
+        draw_id: 1585,
+        draw_date: '2026-11-20',
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        note: 'Vé cho Bố',
+        stake: 10000,
+      },
+    },
+    {
+      kind: 'ticket' as const,
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.now(),
+      t: {
+        id: 'tk_con_so',
+        game: 'mega645' as const,
+        draw_id: 1585,
+        draw_date: '2026-11-20',
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        note: 'Vé 6 con số',
+        stake: 10000,
+      },
+    },
+    {
+      kind: 'ticket' as const,
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.now(),
+      t: {
+        id: 'tk_con',
+        game: 'mega645' as const,
+        draw_id: 1585,
+        draw_date: '2026-11-20',
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        note: 'Vé cho Con',
+        stake: 10000,
+      },
+    },
+    {
+      kind: 'ticket' as const,
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.now(),
+      t: {
+        id: 'tk_mega_unrelated',
+        game: 'mega645' as const,
+        draw_id: 1585,
+        draw_date: '2026-11-20',
+        pick: { nums: [4, 12, 19, 25, 38, 44] },
+        note: 'Không liên quan',
+        stake: 10000,
+      },
+    },
+    {
+      kind: 'ticket' as const,
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.now(),
+      t: {
+        id: 'tk_power_mom',
+        game: 'power655' as const,
+        draw_id: 1024,
+        draw_date: '2026-11-20',
+        pick: { nums: [7, 8, 9, 10, 11, 12] },
+        note: 'Vé tặng Mẹ',
+        stake: 10000,
+      },
+    },
+  ] as unknown as LedgerRow[];
+
+  // Search "Bố" must match "Vé cho Bố", NOT "Bố trí công việc"
+  const boResults = filterTickets(sampleRows, 'all', 'all', 'Bố');
+  assert.equal(boResults.length, 1);
+  assert.equal(boResults[0].t.id, 'tk_bo');
+
+  // Search unaccented "bo" must match "Vé cho Bố", NOT "Bố trí công việc"
+  const unaccentBoResults = filterTickets(sampleRows, 'all', 'all', 'bo');
+  assert.equal(unaccentBoResults.length, 1);
+  assert.equal(unaccentBoResults[0].t.id, 'tk_bo');
+
+  // Search "Con" must match "Vé cho Con", NOT "Vé 6 con số"
+  const conResults = filterTickets(sampleRows, 'all', 'all', 'Con');
+  assert.equal(conResults.length, 1);
+  assert.equal(conResults[0].t.id, 'tk_con');
+
+  // Search "me" (unaccented "Mẹ") must match "Vé tặng Mẹ", NOT all mega645 tickets
+  const meResults = filterTickets(sampleRows, 'all', 'all', 'me');
+  assert.equal(meResults.length, 1);
+  assert.equal(meResults[0].t.id, 'tk_power_mom');
+
+  // Search "mega" matches mega645 tickets
+  const megaResults = filterTickets(sampleRows, 'all', 'all', 'mega');
+  assert.equal(megaResults.length, 5);
+
+  // Search single digit "0": draw_id 1585 (padded "01585") must NOT match on synthetic padding
+  // Only draw_id 1024 (contains raw digit 0) matches
+  const zeroResults = filterTickets(sampleRows, 'all', 'all', '0');
+  assert.equal(zeroResults.length, 1);
+  assert.equal(zeroResults[0].t.id, 'tk_power_mom');
+
+  // Padded search "01585" matches all 1585 tickets
+  const paddedResults = filterTickets(sampleRows, 'all', 'all', '01585');
+  assert.equal(paddedResults.length, 5);
+});
+
+test('Milestone 2 (F7 Regressions): multi-line SMS vs Vé Bao and draw range preservation in buildQuickCheckBuyItems', async () => {
+  const { buildQuickCheckBuyItems } = await import('./app.ts');
+
+  // 1. Multi-line SMS with shared numbers (e.g. ball 06)
+  const multiLineShared = buildQuickCheckBuyItems({
+    game: 'power655',
+    text: '655 K1 S 01 02 03 04 05 06 S 06 07 08 09 10 11',
+  });
+  assert.equal(multiLineShared.ok, true);
+  if (multiLineShared.ok) {
+    assert.equal(multiLineShared.items.length, 2);
+    assert.equal(multiLineShared.items[0].stake, 10000);
+    assert.equal(multiLineShared.items[0].method, 'Tự chọn');
+    assert.equal(multiLineShared.items[1].stake, 10000);
+    assert.equal(multiLineShared.items[1].method, 'Tự chọn');
+  }
+
+  // 2. Multi-line SMS with 12 distinct numbers (must NOT become Bao 12)
+  const multiLineDistinct = buildQuickCheckBuyItems({
+    game: 'power655',
+    text: '655 K1 S 01 02 03 04 05 06 S 07 08 09 10 11 12',
+  });
+  assert.equal(multiLineDistinct.ok, true);
+  if (multiLineDistinct.ok) {
+    assert.equal(multiLineDistinct.items.length, 2);
+    assert.equal(multiLineDistinct.items[0].method, 'Tự chọn');
+    assert.equal(multiLineDistinct.items[0].stake, 10000);
+    assert.equal(multiLineDistinct.items[1].method, 'Tự chọn');
+    assert.equal(multiLineDistinct.items[1].stake, 10000);
+  }
+
+  // 3. Newline-separated lines (must NOT become Bao 12)
+  const newlineLines = buildQuickCheckBuyItems({
+    game: 'power655',
+    text: '01 02 03 04 05 06\n07 08 09 10 11 12',
+  });
+  assert.equal(newlineLines.ok, true);
+  if (newlineLines.ok) {
+    assert.equal(newlineLines.items.length, 2);
+    assert.equal(newlineLines.items[0].stake, 10000);
+    assert.equal(newlineLines.items[1].stake, 10000);
+  }
+
+  // 4. Genuine Bao 7 ticket (must parse as Bao 7)
+  const bao7 = buildQuickCheckBuyItems({
+    game: 'power655',
+    text: 'Bao 7: 01 02 03 04 05 06 07',
+  });
+  assert.equal(bao7.ok, true);
+  if (bao7.ok) {
+    assert.equal(bao7.items.length, 1);
+    assert.equal(bao7.items[0].method, 'Bao 7');
+    assert.equal(bao7.items[0].stake, 70000);
+  }
+
+  // 5. Draw range count auto-detection from SMS text
+  const multiDrawText = 'Mega 6/45 Kỳ #01200 - #01204 01 02 03 04 05 06';
+  const autoDrawRange = buildQuickCheckBuyItems({
+    game: 'mega645',
+    text: multiDrawText,
+  });
+  assert.equal(autoDrawRange.ok, true);
+  if (autoDrawRange.ok) {
+    assert.equal(autoDrawRange.items.length, 5);
+  }
+
+  // 6. Explicit drawCount parameter overrides text if greater than 1
+  const explicitOverride = buildQuickCheckBuyItems({
+    game: 'mega645',
+    text: multiDrawText,
+    drawCount: 3,
+  });
+  assert.equal(explicitOverride.ok, true);
+  if (explicitOverride.ok) {
+    assert.equal(explicitOverride.items.length, 3);
+  }
+});
