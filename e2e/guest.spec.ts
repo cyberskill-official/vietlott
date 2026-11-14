@@ -451,10 +451,13 @@ test('offline: the saved tickets of today open with no connection', async ({
     .poll(() => page.evaluate(() => !!navigator.serviceWorker.controller))
     .toBe(true);
   await context.setOffline(true);
-  await page.reload();
-  await expect(
-    page.getByRole('heading', { name: 'Bạn đang không có mạng' }),
-  ).toBeVisible();
+  // setOffline can reach the service worker a moment after the page: retry the reload until the worker sees no network
+  await expect(async () => {
+    await page.reload();
+    await expect(
+      page.getByRole('heading', { name: 'Bạn đang không có mạng' }),
+    ).toBeVisible({ timeout: 3000 });
+  }).toPass();
   await expect(page.getByText('516')).toBeVisible();
   await expect(page.getByText('cần mua trước 17:45')).toBeVisible();
   await context.setOffline(false);

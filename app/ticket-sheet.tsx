@@ -184,6 +184,8 @@ export function TicketSheet({
   // The pasted text that could not be read (message shows only while it is still in the box), and whether the
   // numbers now in the form came from a paste (so a later unreadable paste clears them, but never typed ones).
   const [smsBadText, setSmsBadText] = useState('');
+  // date worked out from the kỳ number alone (no date in the SMS): shown with a hint until the user changes it
+  const [guessedDate, setGuessedDate] = useState('');
   const smsFilledRef = useRef<string | false>(false);
   const [multiPicks, setMultiPicks] = useState<Pick[] | null>(null);
   const [checkedCands, setCheckedCands] = useState<number[]>([]);
@@ -519,6 +521,7 @@ export function TicketSheet({
             : null;
         if (ahead) {
           setDrawDate(ahead.date);
+          setGuessedDate(ahead.date);
           if (effG === 'lotto535') setTi(ahead.ti);
         } else {
           void syncDrawFromSmsId(effG, smsDraw);
@@ -1412,6 +1415,12 @@ export function TicketSheet({
                           setBad('');
                         }}
                       />
+                      {guessedDate && guessedDate === drawDate && (
+                        <span className="meta" role="status">
+                          Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott
+                          có nghỉ quay (ví dụ dịp Tết).
+                        </span>
+                      )}
                     </label>
                   )}
                   {activeGame === 'lotto535' && (
@@ -1483,6 +1492,12 @@ export function TicketSheet({
                           setBad('');
                         }}
                       />
+                      {guessedDate && guessedDate === drawDate && (
+                        <span className="meta" role="status">
+                          Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott
+                          có nghỉ quay (ví dụ dịp Tết).
+                        </span>
+                      )}
                     </label>
                   )}
                   {activeGame === 'lotto535' && (
