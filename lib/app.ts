@@ -1,7 +1,7 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import type { BtDraw } from './backtest.ts';
-import { loadOfflineCache, saveSoveCache } from './outbox.ts';
+import { getOutboxTickets, loadOfflineCache, saveSoveCache } from './outbox.ts';
 import {
   type BingoBet,
   type CandidatePick,
@@ -248,6 +248,18 @@ const DEFAULT_SETTINGS: Settings = {
   plan: suggestPlan('return', 1_000_000),
 };
 
+/** Offline-cached tickets the signed-in player may see: only their own (rows from `select('*')` carry `owner`); none for a guest. */
+export function cachedTicketsFor(
+  tickets: Ticket[] | null | undefined,
+  meId: string | null | undefined,
+): Ticket[] {
+  if (!meId) return [];
+  return (tickets ?? []).filter((t) => {
+    const owner = (t as Ticket & { owner?: string | null }).owner;
+    return !owner || owner === meId;
+  });
+}
+
 let inflightLoadCtx: Promise<Ctx> | null = null;
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part.
@@ -407,7 +419,7 @@ export function loadCtx(): Promise<Ctx> {
       if (isOfflineError) {
         isOffline = true;
         const cached = loadOfflineCache();
-        const cachedTickets = cached?.tickets ?? [];
+        const cachedTickets = cachedTicketsFor(cached?.tickets, me?.id);
         const cachedSettlements = cached?.settlements ?? {};
         pubData = [[], null, [], DATA_GAMES.map(() => [])];
         mineData = [
@@ -426,7 +438,7 @@ export function loadCtx(): Promise<Ctx> {
         errMsg.includes('unauthorized')
       ) {
         const cached = loadOfflineCache();
-        const cachedTickets = cached?.tickets ?? [];
+        const cachedTickets = cachedTicketsFor(cached?.tickets, me?.id);
         const cachedSettlements = cached?.settlements ?? {};
         pubData = (await pub) as [unknown, unknown, unknown, unknown];
         mineData = [
@@ -645,7 +657,8 @@ export function loadCtx(): Promise<Ctx> {
         .reverse(),
       isOffline,
     };
-    if (!isOffline && ctxResult.tickets.length > 0) {
+    // Signed in and online: always refresh, so deleting every ticket (or switching account) clears the old cache.
+    if (!isOffline && me) {
       saveSoveCache(ctxResult.tickets, ctxResult.settlements);
     }
     if (
@@ -2591,10 +2604,18 @@ export function slotState(
  *  todayRows looks 45 days ahead, so its rows alone are not "today". */
 export function hasOpenTodayTicket(ctx: Ctx, now: number): boolean {
   const today = vnDate(now);
-  return todayRows(ctx, now).some(
+  // Offline-queued buys count as bought, as on Hôm nay (HomePage's effectiveCtx).
+  const outbox = getOutboxTickets();
+  let tickets = ctx.tickets;
+  if (outbox.length > 0) {
+    const ids = new Set(tickets.map((t) => t.id));
+    tickets = [...outbox.filter((t) => !ids.has(t.id)), ...tickets];
+  }
+  const c = tickets === ctx.tickets ? ctx : { ...ctx, tickets };
+  return todayRows(c, now).some(
     (r) =>
       r.slot.date === today &&
-      slotState(r, now, ctx.settings.pauseUntil) === 'open',
+      slotState(r, now, c.settings.pauseUntil) === 'open',
   );
 }
 type Pick_<T, K extends keyof T> = { [P in K]: T[P] };

@@ -2683,6 +2683,241 @@ test('hasOpenTodayTicket: only an unbought, open slot dated today counts (todayR
   assert.equal(hasOpenTodayTicket(gated, tue10), false, 'released');
 });
 
+/** A throwaway localStorage on globalThis (what lib/outbox.ts reads in Node); returns a restore fn. */
+function mockLocalStorage(init: Record<string, string> = {}) {
+  const g = globalThis as { localStorage?: unknown };
+  const prev = g.localStorage;
+  const m = new Map(Object.entries(init));
+  g.localStorage = {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, String(v)),
+    removeItem: (k: string) => void m.delete(k),
+    clear: () => m.clear(),
+    key: (i: number) => [...m.keys()][i] ?? null,
+    get length() {
+      return m.size;
+    },
+  };
+  return {
+    store: m,
+    restore: () => {
+      if (prev === undefined) delete g.localStorage;
+      else g.localStorage = prev;
+    },
+  };
+}
+
+const ticketOf = (
+  game: GameCode,
+  key: string,
+  drawAt: number,
+  extra: Record<string, unknown> = {},
+) => ({
+  id: `${game}_${key}_u1`,
+  game,
+  draw_key: key,
+  draw_date: key.slice(0, 10),
+  draw_ti: 0,
+  draw_id: null,
+  draw_at: new Date(drawAt).toISOString(),
+  pick: { nums: [1, 2, 3, 4, 5] },
+  method: 'm',
+  stake: 10000,
+  fee: 0,
+  confirmed_at: new Date(drawAt - 3600_000).toISOString(),
+  actual_won: null,
+  ...extra,
+});
+
+test('hasOpenTodayTicket: Lotto 5/35 split-day rows count until all are bought (hero must not say "nothing to buy")', async () => {
+  const { hasOpenTodayTicket, slotState } = await import('./app.ts');
+  const plan = Object.fromEntries(
+    Object.entries(DEFAULT_PLAN).map(([g, p]) => [
+      g,
+      g === 'lotto535'
+        ? { on: true, target: null, splitTickets: 3 }
+        : { ...(p as object), on: false },
+    ]),
+  );
+  const ctx = {
+    ...base,
+    tickets: [],
+    settings: { ...base.settings, plan, pauseUntil: null },
+    jackpotRuns: [
+      {
+        at: msFromVN('2026-11-09', 7),
+        jackpots: { lotto535: { jackpot: 12.5e9, split_next: true } },
+      },
+    ],
+  } as unknown as Ctx;
+  const now = msFromVN('2026-11-09', 18, 0);
+  const rows = todayRows(ctx, now).filter((r) => r.slot.date === '2026-11-09');
+  assert.deepEqual(
+    rows.map((r) => r.slot.key),
+    ['2026-11-09T21', '2026-11-09T21#2', '2026-11-09T21#3'],
+  );
+  const open = rows.filter((r) => slotState(r, now, null) === 'open');
+  assert.equal(open.length, 3);
+  assert.ok(
+    open.every((r) => r.slot.split),
+    'only split rows: HomePage has no `next`, so the hero is gated on open.length',
+  );
+  assert.equal(hasOpenTodayTicket(ctx, now), true);
+
+  const drawAt = rows[0].slot.drawAt;
+  const two = rows
+    .slice(0, 2)
+    .map((r) => ticketOf('lotto535', r.slot.key, drawAt, { draw_ti: 1 }));
+  assert.equal(
+    hasOpenTodayTicket({ ...ctx, tickets: two } as unknown as Ctx, now),
+    true,
+    '1 of 3 split tickets still to buy',
+  );
+  const all = rows.map((r) =>
+    ticketOf('lotto535', r.slot.key, drawAt, { draw_ti: 1 }),
+  );
+  assert.equal(
+    hasOpenTodayTicket({ ...ctx, tickets: all } as unknown as Ctx, now),
+    false,
+    'all split tickets bought',
+  );
+});
+
+test('hasOpenTodayTicket: offline-queued (outbox) buys count as bought', async () => {
+  const { hasOpenTodayTicket } = await import('./app.ts');
+  const { OUTBOX_QUEUE_KEY } = await import('./outbox.ts');
+  const plan = Object.fromEntries(
+    Object.entries(DEFAULT_PLAN).map(([g, p]) => [
+      g,
+      { ...(p as object), on: g === 'mega645' },
+    ]),
+  );
+  const ctx = {
+    ...base,
+    tickets: [],
+    settings: { ...base.settings, plan, pauseUntil: null },
+  } as unknown as Ctx;
+  const sun10 = msFromVN('2026-11-08', 10, 0);
+  const mega = todayRows(ctx, sun10).find((r) => r.game === 'mega645');
+  assert.equal(mega?.slot.key, '2026-11-08');
+  assert.equal(hasOpenTodayTicket(ctx, sun10), true, 'no outbox');
+
+  const ls = mockLocalStorage({
+    [OUTBOX_QUEUE_KEY]: JSON.stringify([
+      {
+        id: 'ob1',
+        type: 'buy',
+        userId: 'u1',
+        createdAt: sun10,
+        payload: {
+          game: 'mega645',
+          slot: mega?.slot,
+          pick: { nums: [1, 2, 3, 4, 5, 6] },
+        },
+      },
+    ]),
+  });
+  try {
+    assert.equal(hasOpenTodayTicket(ctx, sun10), false, 'queued buy');
+    assert.deepEqual(ctx.tickets, [], 'ctx is not mutated');
+    ls.store.clear();
+    assert.equal(hasOpenTodayTicket(ctx, sun10), true, 'outbox flushed');
+  } finally {
+    ls.restore();
+  }
+});
+
+test('cachedTicketsFor / loadCtx offline: cached tickets are filtered to the signed-in owner', async () => {
+  const { cachedTicketsFor } = await import('./app.ts');
+  const { SOVE_CACHE_KEY } = await import('./outbox.ts');
+  const at = msFromVN('2026-11-10', 18);
+  const mine = ticketOf('power655', '2026-11-10', at, { owner: 'u1' });
+  const theirs = {
+    ...ticketOf('power655', '2026-11-10', at, { owner: 'u2' }),
+    id: 'power655_2026-11-10_u2',
+  };
+  const legacy = {
+    ...ticketOf('mega645', '2026-11-11', at),
+    id: 'mega645_2026-11-11_u1',
+  };
+  const cached = [mine, theirs, legacy] as unknown as Ticket[];
+  assert.deepEqual(
+    cachedTicketsFor(cached, 'u1').map((t) => t.id),
+    [mine.id, legacy.id],
+  );
+  assert.deepEqual(cachedTicketsFor(cached, null), [], 'guest sees none');
+  assert.deepEqual(cachedTicketsFor(undefined, 'u1'), []);
+
+  const ls = mockLocalStorage({
+    [SOVE_CACHE_KEY]: JSON.stringify({
+      tickets: cached,
+      settlements: {},
+      cachedAt: at,
+    }),
+  });
+  const mock = setupMockSupabase({
+    user: { id: 'u1', email: 'u1@test.vn', user_metadata: { app: 'vietlott' } },
+    queryError: { table: 'vietlott_tickets', message: 'fetch failed' },
+  });
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.isOffline, true);
+    assert.deepEqual(
+      ctx.tickets.map((t) => t.id),
+      [mine.id, legacy.id],
+      "another account's cached tickets are not shown",
+    );
+  } finally {
+    mock.restore();
+    ls.restore();
+  }
+});
+
+test('loadCtx online: an empty ticket list still refreshes the offline cache', async () => {
+  const { SOVE_CACHE_KEY, loadOfflineCache } = await import('./outbox.ts');
+  const at = msFromVN('2026-11-10', 18);
+  const ls = mockLocalStorage({
+    [SOVE_CACHE_KEY]: JSON.stringify({
+      tickets: [ticketOf('power655', '2026-11-10', at, { owner: 'u1' })],
+      settlements: {},
+      cachedAt: at,
+    }),
+  });
+  const origFrom = supabase.from;
+  const mock = setupMockSupabase({
+    user: { id: 'u1', email: 'u1@test.vn', user_metadata: { app: 'vietlott' } },
+  });
+  // Server now says: no tickets.
+  const mockedFrom = supabase.from;
+  supabase.from = ((table: string) => {
+    const chain = mockedFrom(table as never) as unknown as Record<
+      string,
+      unknown
+    >;
+    if (table !== 'vietlott_tickets') return chain;
+    const empty: Record<string, unknown> = {
+      select: () => empty,
+      order: () => empty,
+      // biome-ignore lint/suspicious/noThenProperty: mock Supabase PostgrestBuilder thenable
+      then: (
+        resolve: (v: unknown) => unknown,
+        reject: (e: unknown) => unknown,
+      ) => Promise.resolve({ data: [], error: null }).then(resolve, reject),
+    };
+    return empty;
+  }) as unknown as typeof supabase.from;
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.isOffline, false);
+    assert.deepEqual(ctx.tickets, []);
+    assert.deepEqual(loadOfflineCache()?.tickets, [], 'stale cache cleared');
+  } finally {
+    mock.restore();
+    supabase.from = origFrom;
+    ls.restore();
+  }
+});
+
 test('Bingo18: rolls expired unbought planned draw today to next open draw and fulfills ledger', async () => {
   const { bingoSlotById } = await import('./schedule.ts');
   // buyTime is 17:30 -> planned Bingo18 draw closes around 17:35; at 19:00 VN it has expired
