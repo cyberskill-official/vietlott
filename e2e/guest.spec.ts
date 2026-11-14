@@ -192,9 +192,17 @@ test('home: next draws and money back per game', async ({ page }) => {
 
 test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => {
   await page.goto('/ket-qua');
+  // Latest results come before the check form.
+  const headings = await page.locator('h2').allTextContents();
+  expect(headings.indexOf('Kết quả các kỳ quay')).toBeLessThan(
+    headings.indexOf('Dò vé nhanh'),
+  );
+  await page.getByRole('link', { name: 'Dò vé' }).click();
+  await expect(page.locator('#check-h')).toBeInViewport();
   const rows = page.locator('.draws > li');
-  await expect(rows.nth(20)).toBeVisible();
+  await expect(rows.nth(5)).toBeVisible();
   const n = await rows.count();
+  expect(n).toBeLessThan(15);
   await page.getByRole('button', { name: /Xem thêm 30 kỳ/ }).click();
   await expect(rows).toHaveCount(n + 30);
   await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
@@ -218,6 +226,9 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
   await page.locator('.check input').fill(nums);
   await page.getByRole('button', { name: 'Dò', exact: true }).click();
   await expect(page.locator('.check__verdict')).toContainText('Jackpot 1');
+  // The result is scrolled into view and focused, not left under the fold.
+  await expect(page.locator('.check__verdict')).toBeInViewport();
+  await expect(page.locator('.check > .check__res')).toBeFocused();
   await expect(page.locator('.check__res.is-win .fw')).toBeAttached();
   await page.getByRole('button', { name: 'Khoe vé trúng' }).click();
   await expect(page.getByText(/Đã tải ảnh vé trúng về máy/)).toBeVisible();
@@ -507,12 +518,15 @@ test('Kết quả: search controls filter by draw ID, date, clear filters, and h
   await expect(page.locator('.notice.is-error')).toContainText(
     'Vui lòng kiểm tra lại số kỳ trên vé',
   );
+  await expect(page.getByText(/Không tìm thấy kỳ quay #99999999/)).toHaveCount(
+    1,
+  );
 
-  // 3. Clear button resets active filters and restores latest 30 draws
+  // 3. Clear button resets active filters and restores the latest draws
   await clearBtn.click();
   await expect(drawIdInput).toHaveValue('');
   await expect(dateInput).toHaveValue('');
-  await expect(page.locator('.draws > li').nth(20)).toBeVisible();
+  await expect(page.locator('.draws > li').nth(5)).toBeVisible();
   await expect(
     page.getByRole('button', { name: /Xem thêm 30 kỳ/ }),
   ).toBeVisible();

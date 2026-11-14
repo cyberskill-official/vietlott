@@ -7,6 +7,7 @@ import {
   TAX_FREE_THRESHOLD,
 } from '@/lib/prizes';
 import { GAMES } from '@/lib/schedule';
+import { Icon } from '../icons';
 
 export type DrawPrizeItem = {
   tier: string;
@@ -76,7 +77,12 @@ export function DrawPrizes({
     <details className="more draw-prizes">
       <summary>
         Xem bảng giải thưởng
-        {hasJackpotWinner ? ' · 🎉 Có người trúng Jackpot' : ''}
+        {hasJackpotWinner && (
+          <span className="draw-prizes__jp">
+            <Icon name="sparkles" size={14} />
+            Có người trúng Jackpot
+          </span>
+        )}
         {isSplitBoosted ? ' · Kỳ chia giải' : ''}
       </summary>
       <section
