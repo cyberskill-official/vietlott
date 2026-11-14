@@ -1510,7 +1510,9 @@ export default function Plan() {
               );
             })()
           ) : (
-            rows.length > 0 && (
+            // open split rows (SplitCard below) still need buying: don't claim "nothing to buy" above them
+            rows.length > 0 &&
+            open.length === 0 && (
               <section className="next is-clear">
                 <span className="next__ok">
                   <Icon name="check" />
@@ -2459,6 +2461,9 @@ function Day({
                           {res?.text ?? ''}
                           {got > 0 ? ` +${fmtMoney(got)}` : ''}
                         </span>
+                        {slotCount > 1 && slotIdx > 0 && (
+                          <span className="meta">{`vé ${slotIdx}/${slotCount}`}</span>
+                        )}
                         <button
                           className="linkish tk__share"
                           type="button"
