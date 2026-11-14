@@ -16,7 +16,7 @@ test.describe('HTTP Security Headers and Powered-By Removal', () => {
     expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
 
     // Permissions policy
-    expect(headers['permissions-policy']).toContain('camera=()');
+    expect(headers['permissions-policy']).toContain('camera=(self)');
     expect(headers['permissions-policy']).toContain('microphone=()');
     expect(headers['permissions-policy']).toContain('geolocation=()');
 

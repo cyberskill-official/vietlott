@@ -67,8 +67,8 @@ test('next.config.ts: headers() defines protective headers for all routes (/:pat
   );
   const permissions = headers['permissions-policy'];
   assert.ok(
-    permissions.includes('camera=()'),
-    'Permissions-Policy must restrict camera',
+    permissions.includes('camera=(self)'),
+    'Permissions-Policy must allow the camera for this site only (live ticket scan)',
   );
   assert.ok(
     permissions.includes('microphone=()'),

@@ -1,6 +1,7 @@
 // Web push, and today's tickets when the app is opened with no connection (no other caching: results are live data).
 // Lịch chơi saves the tickets to the Cache API (/__vf-today, SaveOffline in app/page.tsx); a page load that fails is
-// answered with them as one plain page.
+// answered with them as one plain page (app theme from localStorage, colours copied from app/globals.css). With nothing
+// saved (guests, any route) it only says the page needs a connection.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
@@ -97,14 +98,15 @@ function offlinePage(s) {
     `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ' · kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="row"><div class="num">${esc(i.numbers)}</div><button type="button" class="cp" data-copy="${esc(i.raw || i.numbers)}">Chép số</button></div></li>`).join('')
     + renderSplitBlock(d) + '</ul>' : '<p>Không có vé nào.</p>')).join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vietlott Fortune (không có mạng)</title>
-<style>:root{color-scheme:light dark}body{margin:0;padding:16px;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:Canvas;color:CanvasText}
+<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.style.colorScheme=t}catch(e){}</script>
+<style>:root{color-scheme:light dark}body{margin:0;padding:16px;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:light-dark(oklch(97.5% 0.010 85),oklch(17.5% 0.014 268));color:light-dark(oklch(22% 0.020 268),oklch(96% 0.006 75))}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:20px 0 8px}p{margin:4px 0;opacity:.8}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-li{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+li{border:1px solid color-mix(in srgb,currentColor 20%,transparent);background:light-dark(oklch(100% 0 0),oklch(22% 0.016 268));border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .top span{opacity:.75}em{margin-left:auto;font-style:normal;font-weight:600}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}
 .num{font-size:22px;font-weight:700;letter-spacing:.04em}.slines{display:grid;gap:4px;margin-top:8px}.sline{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
-.snum{font-size:18px}button{font:inherit;padding:8px 14px;border-radius:999px;border:1px solid color-mix(in srgb,CanvasText 30%,transparent);background:transparent;color:inherit;cursor:pointer}
-.cp{font-size:14px;padding:4px 10px;margin-left:auto}.retry{margin-top:16px;padding:10px 18px}</style></head>
+.snum{font-size:18px}button{font:inherit;padding:8px 14px;border-radius:999px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);background:transparent;color:inherit;cursor:pointer}
+.cp{font-size:14px;padding:4px 10px;margin-left:auto}.retry{margin-top:16px;min-height:44px;padding:10px 22px;border:0;font-weight:600;background:light-dark(oklch(45% 0.17 274),oklch(78% 0.10 274));color:light-dark(oklch(100% 0 0),oklch(19% 0.035 274))}</style></head>
 <body><h1>Bạn đang không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
-    : '<p>Máy này chưa lưu vé nào. Mở trang Hôm nay một lần khi có mạng để ứng dụng nhớ vé hôm nay.</p>'}<button class="retry" onclick="location.reload()">Thử lại</button>
+    : '<p>Trang này cần có mạng mới mở được. Hãy kiểm tra Wi-Fi hoặc 4G rồi bấm “Thử lại”.</p>'}<button class="retry" onclick="location.reload()">Thử lại</button>
 <script>document.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b)return;var t=b.getAttribute('data-copy')||'',old=b.textContent;function done(){b.textContent='Đã chép ✓';setTimeout(function(){b.textContent=old},1500)}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(fb)}else{fb()}function fb(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(_){}a.remove()}});</script></body></html>`;
 }
