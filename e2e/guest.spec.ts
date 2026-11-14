@@ -35,7 +35,7 @@ for (const [path, text] of [
   ['/', 'Chơi Vietlott có kế hoạch'],
   ['/so-ve', 'Sổ vé của tôi'],
   ['/ket-qua', 'Kết quả các kỳ quay'],
-  ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
+  ['/phuong-phap', 'Tiền nhận lại'],
   ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
   ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
   ['/ung-ho', 'Ủng hộ tác giả'],
@@ -119,18 +119,14 @@ test('phuong-phap: renders distinct labels for expected returns and neutral audi
 }) => {
   await page.goto('/phuong-phap');
   await expect(
-    page.getByRole('heading', {
-      name: 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé',
-    }),
+    page.getByRole('heading', { name: 'Tiền nhận lại' }),
   ).toBeVisible();
   await expect(
-    page.getByText(
-      /Kỳ vọng toán học lý thuyết tính từ xác suất và cơ cấu giải thưởng/,
-    ),
+    page.getByText('Bỏ 10.000 đ, nhận lại khoảng', { exact: true }),
   ).toBeVisible();
   await expect(page.locator('ul.bars')).toHaveAttribute(
     'aria-label',
-    'Kỳ vọng toán học lý thuyết trên mỗi 10.000 đ tiền vé',
+    'Bỏ 10.000 đ, nhận lại khoảng',
   );
 
   // Verify that effective badges and strategy adoption claims are not rendered
@@ -148,14 +144,11 @@ test('phuong-phap: renders distinct labels for expected returns and neutral audi
   if ((await detailsSec.count()) > 0) {
     await detailsSec.locator('> summary').click();
     await expect(
-      page.getByText(/Bảng dưới đây chỉ phục vụ kiểm chứng thống kê lịch sử/),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/Mỗi kỳ quay xổ số hoàn toàn độc lập và ngẫu nhiên/),
+      page.getByText(/Bảng chỉ để kiểm chứng thống kê lịch sử/),
     ).toBeVisible();
     await expect(
       page.getByText(
-        /ứng dụng luôn chọn số ngẫu nhiên và không áp dụng bất kỳ chiến thuật chọn số nào/,
+        /Mỗi kỳ quay độc lập và ngẫu nhiên nên ứng dụng luôn chọn số ngẫu nhiên/,
       ),
     ).toBeVisible();
 
@@ -570,7 +563,11 @@ test('planner "Tự do theo trò" fits a narrow phone and caps the custom budget
   await custom.fill('999999999999');
   await expect(custom).toHaveValue('50.000.000');
   await page.getByRole('button', { name: 'Tự do theo trò' }).click();
-  await expect(page.locator('.step .tag')).toBeVisible();
+  await expect(
+    page.getByRole('switch', {
+      name: 'Chỉ mở mua khi Jackpot cao hoặc Chia giải',
+    }),
+  ).toBeVisible();
   const widest = await page.evaluate(() =>
     Math.max(
       ...[...document.querySelectorAll('main *')].map(

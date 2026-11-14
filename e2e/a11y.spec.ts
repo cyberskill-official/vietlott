@@ -759,7 +759,7 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     },
     {
       path: '/thiet-lap',
-      expectedHeading: 'Thiết lập kế hoạch',
+      expectedHeading: 'Kế hoạch',
       name: 'Settings',
     },
     {

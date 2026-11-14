@@ -2750,7 +2750,7 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
 
   const methods = read('app/phuong-phap/page.tsx');
   assert.ok(methods.includes('<BackLink />'));
-  assert.ok(methods.includes('Tóm tắt trong 15 giây'));
+  assert.ok(methods.includes('Số liệu chi tiết'));
   assert.ok(methods.includes('method-guide'));
 
   assert.ok(read('app/ung-ho/page.tsx').includes('<BackLink />'));

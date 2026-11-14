@@ -65,8 +65,8 @@ test('Button label focus: settings page markup structure contracts', () => {
 
   // Container must be .done which does not clip overflow
   assert.ok(
-    settingsCode.includes(
-      '<div className="done" style={{ marginTop: \'var(--space-md)\' }}>',
+    /<div className="done">\s*<button[^>]*onClick=\{exportJson\}/.test(
+      settingsCode.replace(/\n\s*/g, ' '),
     ),
     'Parent container must be .done without overflow clipping',
   );

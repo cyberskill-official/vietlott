@@ -578,8 +578,11 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
 .methods { list-style: none; padding: 0; margin: var(--space-lg) 0; }
 .methods > li { border-top: 1px solid var(--color-rule); }
 .methods > li:last-child { border-bottom: 1px solid var(--color-rule); }
+.method-do { margin: var(--space-xs) 0; padding-left: 1.2em; display: grid; gap: var(--space-2xs); }
+.method-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-md); padding-top: var(--space-xs); }
+.method-detail h3 { margin: 0 0 var(--space-2xs); font-size: var(--text-md); }
 details.method > summary { display: flex; width: 100%; align-items: center; gap: var(--space-sm); padding: var(--space-md) 0; }
-details.method > summary .tag { margin-left: auto; text-align: right; min-width: 0; }
+details.method > summary .meta { margin-left: auto; text-align: right; min-width: 0; }
 details.method > summary .game { flex: none; }
 /* ---- buy button with the Max 3D price picker */
 .buy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
@@ -592,23 +595,24 @@ details.method > summary .game { flex: none; }
 .split__group li svg { width: 16px; height: 16px; color: var(--color-success); }
 .split__group li.is-done { opacity: .65; }
 .split__l { width: 1.2em; font-weight: 600; color: var(--color-muted); flex: none; }
-/* ---- Thiết lập: plan wizard (numbered questions, strategy cards, live plan) */
+/* ---- Kế hoạch: one card, ruled blocks, strategy rows, live plan */
 .chips.plain button::before { content: none; }
 .chips.plain { align-items: center; }
-.steps { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-lg); }
-.step { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); } /* minmax(0): one long unbreakable child must not widen every step past the screen */
-.step .tag, .plan-row .tag { white-space: normal; }
+.step { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding-block: var(--space-md); border-top: 1px solid var(--color-rule); } /* minmax(0): one long unbreakable child must not widen every step past the screen */
+.step:first-child { padding-top: 0; border-top: 0; }
+.step > .linkish { justify-self: start; }
+.wizard details.more > :not(summary), .plan-row__edit details.more > :not(summary) { margin-top: var(--space-xs); }
 .step .seg button, .plan-row .seg button { padding-block: 6px; }
 .step > .seg { justify-self: start; }
 .budget-hint { margin-top: 0; }
-.step h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); }
-.step__n { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--color-accent-soft); color: var(--color-accent); font-size: var(--text-sm); font-weight: 700; flex: none; }
-.choices { display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
-.choice { position: relative; display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-sm) var(--space-sm) calc(var(--space-sm) + 1.6em); border: 1.5px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-card); cursor: pointer; transition: border-color var(--dur-micro), background-color var(--dur-micro); }
-.choice:hover { background: var(--color-paper-2); }
-.choice.is-on { border-color: var(--color-accent); background: var(--color-accent-soft); }
-.choice input { position: absolute; left: var(--space-sm); top: calc(var(--space-sm) + .2em); margin: 0; accent-color: var(--color-accent); }
-.choice__t { display: flex; align-items: center; gap: var(--space-xs); font-weight: 700; }
+.step h2 { margin: 0; font-size: var(--text-lg); }
+.choices { display: grid; }
+.choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--space-sm); padding: var(--space-sm) 0; border-top: 1px solid var(--color-rule); cursor: pointer; }
+.choice:first-child { border-top: 0; padding-top: 0; }
+.choice > span { grid-column: 2; }
+.choice input { grid-row: 1 / span 3; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--color-accent); }
+.choice__t { display: flex; align-items: baseline; gap: var(--space-xs); font-weight: 700; }
+.choice__t .meta { font-weight: 400; }
 .choice__n { font-size: var(--text-sm); color: var(--color-ink-2); }
 .choice:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 /* ---- Hôm nay: a draw the plan skips is one short line, not a full ticket */
@@ -622,17 +626,15 @@ details.method > summary .game { flex: none; }
 .received { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
 /* ---- Phương pháp: money back per 10.000 đ as bars, then plain cards */
 .bars { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
-.bars li { display: grid; grid-template-columns: minmax(8rem, 13rem) 1fr auto; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
+.bars li { display: grid; grid-template-columns: minmax(6.5rem, 13rem) 1fr auto; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
 .bars__b { height: 12px; border-radius: var(--radius-pill); background: var(--game-fill); width: calc(var(--w) * 100%); min-width: 4px; }
 .bars__v { font-weight: 600; white-space: nowrap; }
-.bars__m { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--color-muted); }
 .bars__hi .bars__l { font-weight: 700; }
-.cards { list-style: none; margin: var(--space-sm) 0; padding: 0; display: grid; gap: var(--space-sm); grid-template-columns: 1fr; }
-@media (min-width: 40rem) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.cards li { display: grid; grid-template-rows: auto auto 1fr; align-content: start; gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-card); }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-md); grid-template-columns: minmax(0, 1fr); }
+.cards li { display: grid; align-content: start; gap: var(--space-2xs); }
 .cards h3 { margin: 0; font-size: var(--text-md); }
 .cards__vis { display: grid; gap: var(--space-xs); }
-@media (max-width: 30rem) { .bars li { grid-template-columns: 1fr auto; } .bars__b { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 30rem) { .bars li { grid-template-columns: 7.5rem 1fr auto; gap: var(--space-xs); } }
 /* ---- Lịch chơi: one-tap buying with options, month calendar, the chosen day */
 .buy { display: grid; gap: var(--space-xs); justify-items: start; }
 .buy__row { display: inline-flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
@@ -663,34 +665,24 @@ details.method > summary .game { flex: none; }
 .dayrow__act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .dayrow .tag svg, .split .tag svg { width: 12px; height: 12px; fill: currentColor; }
 .buy__opts .seg { justify-self: start; }
-.cards__big { display: block; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 700; color: var(--color-accent); line-height: 1.1; }
+.cards__big { display: block; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 700; line-height: 1.1; }
 .cards li > .meta { margin: var(--space-2xs) 0 0; }
 .meter { display: grid; gap: 4px; margin: var(--space-xs) 0; }
 .meter__l { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px var(--space-xs); font-size: var(--text-sm); }
 .meter__b { height: 10px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
 .meter__b i { display: block; height: 100%; width: calc(var(--w) * 100%); background: var(--game-fill); border-radius: inherit; }
-.nope { list-style: none; margin: 0 0 var(--space-xs); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.nope li { display: inline-flex; align-items: center; gap: 4px; padding: 4px var(--space-sm); border-radius: var(--radius-pill); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); text-decoration: line-through; text-decoration-color: var(--color-error); }
+.nope { list-style: none; margin: 0 0 var(--space-xs); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); }
+.nope li { display: inline-flex; align-items: center; gap: 4px; color: var(--color-ink-2); font-size: var(--text-sm); }
 .nope svg { width: 14px; height: 14px; color: var(--color-error); }
-.reach { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-xs); }
-.reach b { margin-left: 2px; }
-.choice__games { display: flex; gap: 4px; }
-.choice__n b { font-size: var(--text-lg); font-family: var(--font-display); }
 
 .buy__sum { display: inline-flex; align-items: baseline; gap: 6px; font-weight: 600; }
 .buy__sum .meta { font-weight: 400; }
 /* ---- Thiết lập: games as a list with switches */
-.games { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; gap: 4px; max-width: 44rem; }
-.gamerow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(7rem, 11rem); align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); border: 1px solid var(--color-rule); }
-.gamerow.is-off { background: var(--color-paper-2); }
+.games { list-style: none; margin: 0; padding: 0; display: grid; max-width: 44rem; }
+.gamerow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); padding: var(--space-xs) 0; border-bottom: 1px solid var(--color-rule); }
 .gamerow.is-off .game { background: var(--color-paper-3); color: var(--color-ink-2); }
-.gamerow.is-off .game::before, .gamerow.is-off .gamerow__bar i { opacity: .45; }
-.gamerow.is-off .gamerow__r { color: var(--color-muted); }
+.gamerow.is-off .game::before { opacity: .45; }
 .gamerow__n { color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
-.gamerow__r { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs); font-size: var(--text-sm); }
-.gamerow__bar { height: 6px; border-radius: var(--radius-pill); background: var(--color-paper-3); overflow: hidden; }
-.gamerow__bar i { display: block; height: 100%; width: calc(var(--w) * 100%); background: var(--game-fill); }
-.games__note { max-width: 44rem; }
 .switch { position: relative; display: inline-flex; width: 42px; height: 24px; flex: none; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
 .switch span { position: relative; width: 100%; height: 100%; border-radius: var(--radius-pill); background: var(--color-paper-3); transition: background-color var(--dur-micro); }
@@ -698,7 +690,6 @@ details.method > summary .game { flex: none; }
 .switch input:checked + span { background: var(--game-fill, var(--color-accent)); }
 .switch input:checked + span::after { transform: translateX(18px); }
 .switch input:focus-visible + span { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-@media (max-width: 30rem) { .gamerow { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 2px; padding-block: 6px; } .gamerow__r { grid-column: 2 / -1; } }
 .gamerow .game { justify-self: start; }
 /* ---- first steps (guest home, new accounts) and "Cách mua vé này" */
 .steps3 { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); counter-reset: s3; }
@@ -785,7 +776,7 @@ details.method > summary .game { flex: none; }
 /* Thiết lập: while the plan has unapplied changes, the apply bar stays on screen inside the plan section */
 .apply { margin-top: var(--space-md); }
 .apply.is-dirty { position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-xs)); z-index: 5; padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); box-shadow: var(--shadow-card), 0 0 0 1.5px var(--color-accent); }
-.signout { margin-top: var(--space-lg); }
+.signout { margin-top: 0; }
 @media (max-width: 48rem) { .apply.is-dirty { flex-wrap: nowrap; } .apply.is-dirty .btn { width: auto; flex: 1; } .apply.is-dirty .meta { display: none; } }
 /* Max 3D in lists and under a ticket: one row per prize with small stubs, instead of a sentence of 20 numbers */
 .tiers.mini { gap: 4px; }
@@ -829,7 +820,6 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 .dayrow__why .meter__b { height: 6px; }
 /* ---- second pass (11/2026) */
 .input::placeholder { color: var(--color-muted); opacity: .75; } /* an example, not a value: it was as dark as typed text */
-details.method > summary .tag { white-space: normal; } /* a long method name wraps instead of running into the arrow */
 @media (max-width: 48rem) {
   /* a later day's ticket: "Tôi đã mua trước" sits beside the numbers, so the row is two lines */
   .dayrow:has(> .dayrow__act > .linkish:only-child) > .balls { grid-column: 1 / 3; }
@@ -917,7 +907,7 @@ a.btn { text-decoration: none; }
 .month__key { display: inline-block; width: 14px; height: 3px; margin: 0 6px 3px 0; border-radius: 2px; vertical-align: middle; }
 .month__key.is-spent { background: var(--color-muted); } .month__key.is-got { background: var(--color-success); margin-left: var(--space-sm); }
 /* Thông báo trên điện thoại (Thiết lập) */
-.push { display: grid; gap: var(--space-xs); justify-items: start; margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
+.push { display: grid; gap: var(--space-xs); justify-items: start; padding-top: var(--space-sm); border-top: 1px solid var(--color-rule); }
 .push h3 { margin: 0; }
 /* strip dot for a day inside a break: hollow and faded (slotState 'paused') */
 .dot.is-paused { background: transparent; border-color: var(--color-muted); opacity: .45; }
@@ -1044,16 +1034,16 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .fav-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .fav-save .input.sm { width: auto; max-width: 14rem; flex: 1 1 10rem; }
 .fav-save .btn.sm { width: auto; }
-.fav-manager { display: grid; gap: var(--space-sm); }
-.fav-group { padding: var(--space-sm); border: 1px solid var(--color-rule); border-left: 5px solid var(--game-fill, var(--color-rule)); border-radius: var(--radius-inner); background: var(--color-card); display: grid; gap: var(--space-xs); }
-.fav-group__head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--color-rule); padding-bottom: var(--space-2xs); }
-.fav-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; }
-.fav-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-2xs) 0; border-bottom: 1px dashed var(--color-rule); }
+.fav-manager { display: grid; gap: var(--space-sm); margin-top: var(--space-xs); }
+.fav-group { display: grid; gap: var(--space-2xs); }
+.fav-group__head { display: flex; justify-content: space-between; align-items: center; }
+.fav-list { list-style: none; display: grid; margin: 0; padding: 0; }
+.fav-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); padding: var(--space-2xs) 0; border-bottom: 1px solid var(--color-rule); }
 .fav-item:last-child { border-bottom: none; }
 .fav-item__info { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); }
 .fav-item__label { font-weight: 600; color: var(--color-ink); }
 .fav-item__pick { font-family: var(--font-display); font-weight: 700; color: var(--color-ink-2); letter-spacing: 0.02em; }
-.fav-item__actions { display: flex; align-items: center; gap: var(--space-2xs); }
+.fav-item__actions { display: flex; align-items: center; gap: var(--space-md); }
 .fav-item__edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); width: 100%; }
 .fav-item__edit .input.sm { flex: 1 1 12rem; max-width: 20rem; }
 
@@ -1102,9 +1092,6 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 /* Guest: one compact row on phones (ticket count over the amount, then the sign-in button) */
 .apply.is-guest .apply__sum { display: inline-flex; gap: 0 var(--space-xs); white-space: nowrap; }
 @media (max-width: 48rem) { .apply.is-guest { flex-wrap: nowrap; padding: var(--space-xs); } .apply.is-guest .apply__sum { flex: none; flex-direction: column; } .apply.is-guest .btn { min-width: 0; padding: 4px var(--space-sm); white-space: normal; line-height: 1.25; } }
-.method-tldr { padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-card); }
-.method-tldr h2 { margin-top: 0; }
-.method-guide { margin: var(--space-xs) 0 var(--space-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-inner); background: var(--color-paper-2); border-left: 3px solid var(--color-accent); }
 .start-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
 .guest-preview__list { list-style: none; margin: var(--space-sm) 0; padding: 0; display: grid; gap: var(--space-xs); }
 .guest-preview__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-left: 4px solid var(--game-fill, var(--color-rule)); border-radius: var(--radius-inner); background: var(--color-card); }
@@ -1156,13 +1143,14 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .overview-card__3d { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
 .overview-card__stubs { font-family: var(--font-display); font-weight: 700; font-size: var(--text-md); color: var(--color-ink); }
 .overview-card__more { justify-self: start; font-size: var(--text-xs); margin-top: 2px; }
-.plan-rows { display: grid; gap: 0; margin: var(--space-xs) 0 0; border-top: 1px solid var(--color-rule); }
+.plan-rows { list-style: none; display: grid; margin: 0; padding: 0; }
+.plan-summary a.linkish, .wizard a.linkish { display: inline-flex; align-items: center; }
 .plan-row { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
-.plan-row__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
-.plan-row__val { margin: 2px 0 0; font-size: var(--text-md); }
-.plan-row__games { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.plan-row__edit { padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-paper-2); border: 1px solid var(--color-rule); display: grid; gap: var(--space-xs); }
-.plan-summary__foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px var(--space-md); margin-top: var(--space-sm); }
+.plan-row:first-child { padding-top: 0; }
+.plan-row__head { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-sm); }
+.plan-row__edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+.plan-row__edit > .seg { justify-self: start; }
+.plan-summary__foot { margin: var(--space-sm) 0 0; }
 .account-sec__body { display: grid; gap: var(--space-md); margin-top: var(--space-sm); }
 .account-block { display: grid; gap: var(--space-xs); padding-bottom: var(--space-sm); border-bottom: 1px solid var(--color-rule); }
 .account-block h3 { margin: 0; font-size: var(--text-md); }

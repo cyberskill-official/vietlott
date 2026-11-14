@@ -36,9 +36,7 @@ export function CalendarLink({ owner }: { owner: string }) {
       {!token ? (
         <>
           <p className="meta">
-            Đưa lịch mua vé vào Google Lịch hoặc lịch iPhone: mỗi ngày có vé là
-            một lịch hẹn đúng giờ mua, ghi số vé từng trò, nhắc trước như ở
-            trên. Đổi kế hoạch hay tạm nghỉ thì lịch tự đổi theo.
+            Tạo lịch để Google Lịch hoặc lịch iPhone nhắc giờ mua vé mỗi ngày.
           </p>
           <button
             className="btn ghost"
@@ -47,7 +45,7 @@ export function CalendarLink({ owner }: { owner: string }) {
             onClick={() => save(crypto.randomUUID())}
           >
             <Icon name="today" />
-            Tạo lịch tự cập nhật
+            Tạo lịch
           </button>
         </>
       ) : (
@@ -64,10 +62,10 @@ export function CalendarLink({ owner }: { owner: string }) {
             </a>
             <a className="btn ghost" href={`webcal://${path}`}>
               <Icon name="today" />
-              Thêm vào lịch iPhone, Mac
+              Thêm vào lịch iPhone
             </a>
             <button
-              className="btn ghost"
+              className="linkish"
               type="button"
               onClick={async () =>
                 setMsg(
@@ -77,14 +75,13 @@ export function CalendarLink({ owner }: { owner: string }) {
                 )
               }
             >
-              <Icon name="copy" />
               Chép link
             </button>
           </div>
-          <p className="meta">
-            Lịch cập nhật vài giờ một lần, nên số vé trong lịch có thể chậm hơn
-            ứng dụng. Ai có link này xem được lịch mua vé của bạn (không thấy
-            email hay vé đã mua).{' '}
+          <div className="done">
+            <span className="meta">
+              Ai có link này xem được lịch mua vé của bạn.
+            </span>
             <button
               className="linkish"
               type="button"
@@ -93,16 +90,15 @@ export function CalendarLink({ owner }: { owner: string }) {
             >
               Đổi link
             </button>
-            {' · '}
             <button
               className="linkish"
               type="button"
               disabled={busy}
               onClick={() => save(null)}
             >
-              Tắt
+              Tắt lịch
             </button>
-          </p>
+          </div>
         </>
       )}
       {msg && (
