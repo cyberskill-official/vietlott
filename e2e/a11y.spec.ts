@@ -155,7 +155,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     }
   });
 
-  test('Dò với mọi kỳ (backtest): retains keyboard focus on trigger button and announces results in polite live region', async ({
+  test('Dò với mọi kỳ (backtest): focuses the result when done and announces results in polite live region', async ({
     page,
   }) => {
     await page.goto('/ket-qua');
@@ -175,15 +175,13 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(backtestBtn).toBeFocused();
     await backtestBtn.click();
 
-    // Focus must remain on the trigger button (WCAG 2.4.3 focus retention)
-    await expect(backtestBtn).toBeFocused();
-
     // Results container resolves with polite live region semantics (WCAG 4.1.3)
     const hist = page.locator('.check__hist');
     await expect(hist).toBeVisible({ timeout: 15_000 });
 
-    // Focus is still retained on the trigger button after completion
-    await expect(backtestBtn).toBeFocused();
+    // Once done, focus moves to the result so it is not left under the fold on phones
+    await expect(hist).toBeFocused();
+    await expect(hist).toBeInViewport();
 
     await expect(hist).toHaveAttribute('role', 'status');
     await expect(hist).toHaveAttribute('aria-live', 'polite');
@@ -266,7 +264,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
 
     // 2. Non-interactive container does not have fake button roles or keyboard focusability (Requirement 6, WCAG F54)
     await expect(winContainer).not.toHaveAttribute('role', 'button');
-    await expect(winContainer).not.toHaveAttribute('tabindex');
+    await expect(winContainer).not.toHaveAttribute('tabindex', '0'); // -1 only: focused by script after a check, never a tab stop
 
     // 3. Dedicated replay button exists with accessible name "Bắn lại pháo hoa" (Requirements 1, 3, 4)
     const replayBtn = page.getByRole('button', { name: 'Bắn lại pháo hoa' });

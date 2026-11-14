@@ -869,6 +869,11 @@ a.btn { text-decoration: none; }
 .check__res { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
 .check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
 .check__verdict { margin: 0; font-weight: 600; }
+.check__verdict svg, .draw-prizes__jp svg { vertical-align: -3px; margin-right: 4px; }
+.draw-prizes__jp { margin-left: var(--space-sm); color: var(--color-success); white-space: nowrap; }
+/* Dò vé: the focused result clears the phone tab bar when scrolled into view */
+.check > .notice.is-error, .check > .check__res { scroll-margin-block: var(--space-md) calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-md)); }
+.check > .notice.is-error:focus, .check > .check__res:focus { outline: none; }
 .check__verdict.is-win { color: var(--color-success); }
 /* Kết quả: inline search control bar for draw ID and date picker */
 .draws__search { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
@@ -1161,6 +1166,10 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 /* ---- Post-draw live sync, Bingo18 6-bet picker, handoff return banner & ticket edit actions */
 .handoff-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm); margin-bottom: var(--space-sm); border: 1.5px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-accent-soft); }
 .handoff-banner__act, .mine-head__act, .tk__edit-act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+/* Sổ vé row actions: 44px targets, clear gaps, the destructive one alone at the far end */
+.tk__edit-act { display: flex; gap: 0 var(--space-md); border-top: 1px dashed var(--color-rule); }
+.tk__edit-act .linkish { min-height: 44px; min-width: 44px; }
+.tk__edit-act .is-danger { margin-left: auto; padding-left: var(--space-md); }
 .bingo-bets { margin-bottom: var(--space-xs); }
 /* ---- Multi-line candidate picks (1..5 dynamic lines), Free Mode & Skip override */
 .cand-toggle {

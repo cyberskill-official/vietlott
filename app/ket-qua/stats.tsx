@@ -83,13 +83,15 @@ export const MyStats = memo(function MyStats({
                   vé
                 </span>
                 <span className="meta stats__ret">
-                  Nhận{' '}
+                  Mỗi 10.000 đ nhận lại{' '}
                   <b
                     className={`num${g.back != null && g.back > Math.round(expectedReturn(g.game, cur) * 1000) * 10 ? ' pos' : ''}`}
                   >
                     {fmtMoney(g.back ?? 0)}
-                  </b>
-                  /10k <span className="stats__avg">(TB {avg})</span>
+                  </b>{' '}
+                  <span className="stats__avg">
+                    (trung bình mọi người: {avg})
+                  </span>
                 </span>
               </li>
             );

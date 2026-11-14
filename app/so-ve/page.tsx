@@ -121,7 +121,8 @@ export default function TicketsLedgerPage() {
                 <span className="game">Power 6/55</span>
                 <span className="meta num">18:00 · Kỳ #01425</span>
                 <span className="tag win">
-                  <span aria-hidden="true">🎉 </span>Trúng 5/6 · Giải Nhất
+                  <Icon name="sparkles" />
+                  Trúng 5/6 · Giải Nhất
                 </span>
               </div>
               <div className="tk__body">

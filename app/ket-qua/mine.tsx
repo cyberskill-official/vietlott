@@ -13,6 +13,7 @@ import {
   fmtId,
   fmtMoney,
   fmtVN,
+  hasFamilyTag,
   hasResult,
   type LedgerRow,
   ledger,
@@ -139,7 +140,16 @@ export const MyTickets = memo(function MyTickets({
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
   const filtered = filterTickets(L.rows, gameFilter, statusFilter, searchQuery);
-  const shown = filtered.slice(0, limit);
+  // Today's waiting tickets are pinned on top (unless searching), so the list below skips them.
+  const showPinned = todayWaitingTickets.length > 0 && !searchQuery.trim();
+  const pinnedIds = new Set(
+    showPinned ? todayWaitingTickets.map((r) => r.t.id) : [],
+  );
+  const listed = filtered.filter((r) => !pinnedIds.has(r.t.id));
+  const shown = listed.slice(0, limit);
+  const familyTags = FAMILY_TAGS.filter((tag) =>
+    tickets.some((r) => hasFamilyTag(r.t.note, tag)),
+  );
 
   // Draws needed for currently visible tickets and today's waiting tickets that have not been queried yet
   const needed = [...shown, ...todayWaitingTickets]
@@ -238,7 +248,7 @@ export const MyTickets = memo(function MyTickets({
     if (msg) setShareMsg((m) => ({ ...m, [r.t.id]: msg }));
   }
 
-  const nextBatch = Math.min(PAGE_SIZE, filtered.length - shown.length);
+  const nextBatch = Math.min(PAGE_SIZE, listed.length - shown.length);
 
   const renderTicket = (
     r: Extract<LedgerRow, { kind: 'ticket' }>,
@@ -293,7 +303,7 @@ export const MyTickets = memo(function MyTickets({
             <span className="tag is-pending outbox-badge">Chờ đồng bộ</span>
           ) : (
             <span className={`tag ${b.cls}`}>
-              {won && <span aria-hidden="true">🎉 </span>}
+              {won && <Icon name="sparkles" />}
               {b.text}
             </span>
           )}
@@ -668,7 +678,7 @@ export const MyTickets = memo(function MyTickets({
         </p>
       )}
 
-      {todayWaitingTickets.length > 0 && !searchQuery.trim() && (
+      {showPinned && (
         <section
           className="section pinned-today mine__pinned"
           aria-labelledby="pinned-today-h"
@@ -802,46 +812,48 @@ export const MyTickets = memo(function MyTickets({
           )}
         </div>
 
-        <div
-          className="mine__family-chips mine__family-filters family-filter-chips"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 'var(--space-xs)',
-          }}
-        >
-          <span className="meta">Lọc người thân:</span>
-          <fieldset className="chips plain" aria-label="Lọc theo người thân">
-            {['Tất cả', ...FAMILY_TAGS].map((tag) => {
-              const active =
-                tag === 'Tất cả'
-                  ? !searchQuery
-                  : searchQuery.trim().toLowerCase() === tag.toLowerCase();
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    if (tag === 'Tất cả') {
-                      setSearchQuery('');
-                    } else {
-                      setSearchQuery((prev) =>
-                        prev.trim().toLowerCase() === tag.toLowerCase()
-                          ? ''
-                          : tag,
-                      );
-                    }
-                    setLimit(PAGE_SIZE);
-                  }}
-                >
-                  {tag}
-                </button>
-              );
-            })}
-          </fieldset>
-        </div>
+        {familyTags.length > 0 && (
+          <div
+            className="mine__family-chips mine__family-filters family-filter-chips"
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 'var(--space-xs)',
+            }}
+          >
+            <span className="meta">Lọc người thân:</span>
+            <fieldset className="chips plain" aria-label="Lọc theo người thân">
+              {['Tất cả', ...familyTags].map((tag) => {
+                const active =
+                  tag === 'Tất cả'
+                    ? !searchQuery
+                    : searchQuery.trim().toLowerCase() === tag.toLowerCase();
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      if (tag === 'Tất cả') {
+                        setSearchQuery('');
+                      } else {
+                        setSearchQuery((prev) =>
+                          prev.trim().toLowerCase() === tag.toLowerCase()
+                            ? ''
+                            : tag,
+                        );
+                      }
+                      setLimit(PAGE_SIZE);
+                    }}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </fieldset>
+          </div>
+        )}
       </div>
 
       <div className="mine-filters">
@@ -892,7 +904,7 @@ export const MyTickets = memo(function MyTickets({
         )}
         {shown.map((r) => renderTicket(r))}
       </ul>
-      {shown.length < filtered.length && (
+      {shown.length < listed.length && (
         <button
           className="btn ghost more-btn"
           type="button"

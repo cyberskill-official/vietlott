@@ -158,8 +158,32 @@ export function Check({
     return resolveDrawResult(GAMES[targetGame].name, targetId, data);
   }
 
+  // After every check the result (or the error) is brought into view and focused:
+  // on a phone it renders below the buttons, under the fold.
+  const outRef = useRef<HTMLDivElement>(null);
+  const [outTick, setOutTick] = useState(0);
+  useEffect(() => {
+    const el = outRef.current?.querySelector<HTMLElement>(
+      ':scope > .notice.is-error, :scope > .check__res',
+    );
+    if (!outTick || !el) return;
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({
+      block: 'nearest',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+    });
+  }, [outTick]);
+
   async function checkAll() {
     if (busy) return;
+    await runCheckAll();
+    setOutTick((t) => t + 1);
+  }
+
+  async function runCheckAll() {
     const gTarget = parseSmsGame(text) ?? game;
     if (gTarget !== game) setGame(gTarget);
     const picks = parsePicks(gTarget, text),
@@ -373,12 +397,17 @@ export function Check({
       setId(smsDid);
   }
 
-  async function check(
+  async function check(...args: Parameters<typeof runCheck>) {
+    if (fetchingDraw) return;
+    await runCheck(...args);
+    setOutTick((t) => t + 1);
+  }
+
+  async function runCheck(
     overrideText?: string,
     overrideGame?: GameCode,
     overrideSpan?: number,
   ) {
-    if (fetchingDraw) return;
     const checkText = overrideText ?? text;
     const gTarget = overrideGame ?? parseSmsGame(checkText) ?? game;
     if (gTarget !== game) setGame(gTarget);
@@ -1160,7 +1189,7 @@ export function Check({
           </>
         )}
       </div>
-      <div className="check">
+      <div className="check" ref={outRef}>
         <form
           className="check__form"
           onSubmit={(e) => {
@@ -1401,7 +1430,7 @@ export function Check({
             {/* biome-ignore format: preserve button signature for celebration replay test */}
             <div className="check__foot" role="status" aria-live="polite">
               <p className={`check__verdict ${won ? 'is-win' : ''}`}>
-                {won && <span aria-hidden="true">🎉 </span>}
+                {won && <Icon name="sparkles" />}
                 {res.span > 1
                   ? !won
                     ? `Dò ${res.perDraw.length}/${res.span} kỳ liên tiếp (${res.picks.length} dãy): Không trúng.${res.pendingIds.length > 0 ? ` Còn ${res.pendingIds.length} kỳ chưa quay.` : ''}`
@@ -1586,7 +1615,7 @@ export function Check({
             )}
             <div className="check__foot" role="status" aria-live="polite">
               <p className={`check__verdict ${sysWon ? 'is-win' : ''}`}>
-                {sysWon && <span aria-hidden="true">🎉 </span>}
+                {sysWon && <Icon name="sparkles" />}
                 {sysRes.span > 1
                   ? !sysWon
                     ? `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ (${sysRes.settlement.label}): Không trúng.${sysRes.pendingIds.length > 0 ? ` Còn ${sysRes.pendingIds.length} kỳ chưa quay.` : ''}`

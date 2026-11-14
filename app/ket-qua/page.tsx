@@ -33,6 +33,8 @@ type Draw = {
 
 const PENDING = 'đang kiểm tra';
 const PAGE = 30;
+// The first screen shows a short list; "Xem thêm" loads PAGE more.
+const FIRST = 10;
 
 export default function Results() {
   const { ctx, err, reload } = useCtx();
@@ -226,7 +228,7 @@ export default function Results() {
             )
             .eq('game', game)
             .order('draw_id', { ascending: false })
-            .limit(PAGE);
+            .limit(FIRST);
           const { data, error } = await q;
           if (!live) return;
           if (error) throw new Error(error.message);
@@ -235,7 +237,7 @@ export default function Results() {
           if (rows[0]) {
             setOverview((prev) => ({ ...prev, [game]: rows[0] }));
           }
-          setEnd(rows.length < PAGE);
+          setEnd(rows.length < FIRST);
         }
       } catch (e) {
         if (!live) return;
@@ -267,7 +269,7 @@ export default function Results() {
           )
           .eq('game', game)
           .order('draw_id', { ascending: false })
-          .limit(PAGE);
+          .limit(FIRST);
         if (!live || error) return;
         setDraws(data ?? []);
       })();
@@ -306,9 +308,13 @@ export default function Results() {
 
   return (
     <div data-game={game}>
-      <h1>Kết quả xổ số</h1>
-
-      <Check favorites={ctx?.favorites} />
+      <div className="start-head">
+        <h1>Kết quả xổ số</h1>
+        <a className="btn ghost sm" href="#check-h">
+          <Icon name="check" />
+          Dò vé
+        </a>
+      </div>
 
       <section className="section overview-sec" aria-labelledby="overview-h">
         <div className="start-head">
@@ -512,9 +518,10 @@ export default function Results() {
           {draws === null ? (
             <li className="meta">Đang tải…</li>
           ) : draws.length === 0 ? (
-            <li className="meta">
-              {searchErr ?? `Chưa có kết quả ${GAMES[game].name}.`}
-            </li>
+            // A search miss is already announced once by the alert above.
+            !searchErr && (
+              <li className="meta">Chưa có kết quả {GAMES[game].name}.</li>
+            )
           ) : (
             (isFiltered ? draws : draws.slice(1)).map((d) => (
               <li key={d.draw_id}>
@@ -557,6 +564,8 @@ export default function Results() {
           </button>
         )}
       </section>
+
+      <Check favorites={ctx?.favorites} />
 
       <PrizeGuide game={game} />
     </div>
