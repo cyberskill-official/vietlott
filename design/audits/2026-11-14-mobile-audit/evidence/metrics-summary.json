@@ -1,0 +1,136 @@
+{
+  "auditMetadata": {
+    "targetUrl": "https://vietlott.cyberskill.world",
+    "deployedCommit": "ffbba847f0f6dd65507abcecd68379499271d0ca",
+    "localHeadCommit": "ffbba847f0f6dd65507abcecd68379499271d0ca",
+    "versionCheckedAtUtc": "2026-11-14T15:52:47.905Z",
+    "auditCompletedAtLocal": "2026-11-15T00:13:35+07:00",
+    "browserSubagentConversationId": "fe1e0846-1253-4c38-93dd-83b2f0a61db1",
+    "auditedAccount": {
+      "email": "zintaen@gmail.com",
+      "displayName": "Stephen",
+      "mode": "100% Read-Only (0 database mutations, signed out cleanly)"
+    },
+    "viewportsTested": [
+      "360x800 (Mobile narrow + AA 112.5% text)",
+      "390x664 (Mobile first-fold benchmark per design/notes.md)",
+      "390x844 (iPhone 13/14/15 standard)",
+      "430x932 (Large phone / Pro Max)",
+      "800x900 (Tablet breakpoint boundary > 48rem)",
+      "1280x900 (Desktop regression comparison)"
+    ]
+  },
+  "routeQuantitativeMetricsGuest390x844": {
+    "compiledCssBytes": 94431,
+    "inlineStyleBlocks": 0,
+    "routes": {
+      "/": {
+        "domNodes": 87,
+        "jsChunks": 13,
+        "cssFiles": 1,
+        "supabaseRequests": 18,
+        "totalRequests": 43
+      },
+      "/so-ve": {
+        "domNodes": 91,
+        "jsChunks": 13,
+        "cssFiles": 1,
+        "supabaseRequests": 16,
+        "totalRequests": 50
+      },
+      "/ket-qua": {
+        "domNodes": 226,
+        "jsChunks": 12,
+        "cssFiles": 1,
+        "supabaseRequests": 21,
+        "totalRequests": 50
+      },
+      "/phuong-phap": {
+        "domNodes": 95,
+        "jsChunks": 10,
+        "cssFiles": 1,
+        "supabaseRequests": 25,
+        "totalRequests": 50
+      },
+      "/thiet-lap": {
+        "domNodes": 91,
+        "jsChunks": 11,
+        "cssFiles": 1,
+        "supabaseRequests": 19,
+        "totalRequests": 50
+      }
+    }
+  },
+  "wcagContrastMeasurements": {
+    "dark": {
+      "bodyInkOnPaper": { "ratio": 16.88, "passAA": true, "passAAA": true },
+      "metaOnSection": { "ratio": 7.27, "passAA": true, "passAAA": true },
+      "btnPrimary": { "ratio": 9.16, "passAA": true, "passAAA": true },
+      "btnGhost": { "ratio": 12.93, "passAA": true, "passAAA": true },
+      "navTabsActive": { "ratio": 8.58, "passAA": true, "passAAA": true },
+      "navTabsInactive": { "ratio": 7.27, "passAA": true, "passAAA": true },
+      "gamePills": {
+        "power655": { "ratio": 7.63, "passAA": true },
+        "mega645": { "ratio": 7.99, "passAA": true },
+        "lotto535": { "ratio": 8.47, "passAA": true },
+        "max3d": { "ratio": 8.87, "passAA": true },
+        "bingo18": { "ratio": 8.26, "passAA": true }
+      }
+    },
+    "light": {
+      "bodyInkOnPaper": { "ratio": 16.11, "passAA": true, "passAAA": true },
+      "metaOnSection": { "ratio": 7.47, "passAA": true, "passAAA": true },
+      "btnPrimary": { "ratio": 7.84, "passAA": true, "passAAA": true },
+      "btnGhost": { "ratio": 15.11, "passAA": true, "passAAA": true },
+      "navTabsActive": { "ratio": 7.84, "passAA": true, "passAAA": true },
+      "navTabsInactive": { "ratio": 7.47, "passAA": true, "passAAA": true },
+      "gamePills": {
+        "power655": { "ratio": 7.37, "passAA": true },
+        "mega645": { "ratio": 7.38, "passAA": true },
+        "lotto535": { "ratio": 6.94, "passAA": true },
+        "max3d": { "ratio": 6.53, "passAA": true },
+        "bingo18": { "ratio": 7.59, "passAA": true }
+      }
+    }
+  },
+  "geometryMeasurements": {
+    "thietLapSimClipAt360x800": {
+      "simDetailsClipRightEdgePx": 313.0,
+      "simBarRect": { "x": 32.0, "width": 281.0, "right": 313.0 },
+      "hoaVonNormalRect": {
+        "x": 271.05,
+        "width": 44.23,
+        "right": 315.29,
+        "clippedRightPx": 2.29
+      },
+      "hoaVonAaRect": {
+        "x": 268.29,
+        "width": 49.77,
+        "right": 318.06,
+        "clippedRightPx": 5.06
+      }
+    },
+    "authPasswordToggleRect": {
+      "visualAndHitBox": { "width": 36, "height": 36 },
+      "cssRule": { "width": 34, "height": 34 },
+      "minimumRequiredPx": 44
+    },
+    "soVeFooterClearanceAt360x800": {
+      "footerLinksBottomY": 711.53,
+      "navTabsTopY": 739.0,
+      "clearancePx": 27.47
+    }
+  },
+  "baselineAutomatedSuite": {
+    "biomeAndRuffCheck": "PASSED (0 errors across 105 TS/JSON files + crawler/)",
+    "typecheck": "PASSED (npx tsc --noEmit -p . -> 0 errors)",
+    "unitTests": "PASSED (203/203 tests in lib/*.test.ts, 7.35s)",
+    "playwrightE2E": {
+      "total": 490,
+      "passed": 488,
+      "skipped": 1,
+      "failed": 1,
+      "failedSpec": "[phone] e2e/roadmap_features.spec.ts:1928 — TC-F12-02: Reloading /so-ve while offline renders cached tickets seamlessly"
+    }
+  }
+}
