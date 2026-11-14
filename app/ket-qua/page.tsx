@@ -31,7 +31,7 @@ type Draw = {
   jackpot?: number | null;
 };
 
-const PENDING = 'đang kiểm tra';
+const PENDING = 'Đang kiểm tra';
 const PAGE = 30;
 // The first screen shows a short list; "Xem thêm" loads PAGE more.
 const FIRST = 10;
@@ -41,7 +41,6 @@ export default function Results() {
   const now = useNow();
   const [game, setGame] = useState<DataGame>('power655');
   const [draws, setDraws] = useState<Draw[] | null>(null);
-  const [overview, setOverview] = useState<Partial<Record<DataGame, Draw>>>({});
   const [end, setEnd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -95,33 +94,6 @@ export default function Results() {
       setSearchErr(null);
     }
   }
-
-  // Load 1 newest draw per game for the 6-game overview grid
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshNonce explicitly triggers re-fetch after sync
-  useEffect(() => {
-    let live = true;
-    Promise.all(
-      DATA_GAMES.map((g) =>
-        supabase
-          .from('vietlott_draws')
-          .select('draw_id,draw_date,draw_at,draw_time,numbers,status')
-          .eq('game', g)
-          .order('draw_id', { ascending: false })
-          .limit(1)
-          .then(({ data }) => [g, data?.[0]] as const),
-      ),
-    ).then((entries) => {
-      if (!live) return;
-      const next: Partial<Record<DataGame, Draw>> = {};
-      for (const [g, row] of entries) {
-        if (row) next[g] = row;
-      }
-      setOverview(next);
-    });
-    return () => {
-      live = false;
-    };
-  }, [ctx?.lastSync, refreshNonce]);
 
   async function handleSyncNow() {
     setSyncing(true);
@@ -234,9 +206,6 @@ export default function Results() {
           if (error) throw new Error(error.message);
           const rows = data ?? [];
           setDraws(rows);
-          if (rows[0]) {
-            setOverview((prev) => ({ ...prev, [game]: rows[0] }));
-          }
           setEnd(rows.length < FIRST);
         }
       } catch (e) {
@@ -299,7 +268,7 @@ export default function Results() {
   if (err) {
     return (
       <div data-game={game}>
-        <h1>Kết quả xổ số</h1>
+        <h1>Kết quả</h1>
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
           <span>Không tải được dữ liệu: {err}</span>
@@ -310,113 +279,31 @@ export default function Results() {
 
   const missing =
     ctx && game !== 'bingo18' ? missingDraws(game, ctx.last[game], now) : [];
-  const curJk = ctx ? jackpotsAt(ctx)(now) : null;
+  const jp =
+    ctx && (game === 'power655' || game === 'mega645' || game === 'lotto535')
+      ? mainJackpot(game, jackpotsAt(ctx)(now))
+      : null;
 
   return (
     <div data-game={game}>
       <div className="start-head">
-        <h1>Kết quả xổ số</h1>
+        <h1>Kết quả</h1>
         <a className="btn ghost sm" href="#check-h">
           <Icon name="check" />
           Dò vé
         </a>
       </div>
 
-      <section className="section overview-sec" aria-labelledby="overview-h">
+      <section className="section" aria-labelledby="draws-h">
         <div className="start-head">
-          <h2 id="overview-h">Tổng hợp kỳ mới nhất</h2>
+          <h2 id="draws-h">Các kỳ quay</h2>
           {ctx?.lastSync && (
             <span className="meta">
-              Cập nhật: {fmtVN(Date.parse(ctx.lastSync))}
+              Cập nhật {fmtVN(Date.parse(ctx.lastSync))}
             </span>
           )}
         </div>
-        <div className="overview-grid scroll">
-          {DATA_GAMES.map((g) => {
-            const d = overview[g];
-            const jp =
-              g === 'power655' || g === 'mega645' || g === 'lotto535'
-                ? mainJackpot(g, curJk)
-                : null;
-            return (
-              <article
-                key={g}
-                className={`overview-card${game === g ? ' is-sel' : ''}`}
-                data-game={g}
-              >
-                <div className="overview-card__head">
-                  <span className="game" data-game={g}>
-                    {GAMES[g].name}
-                    {g === 'max3d' ? ', 3D+' : ''}
-                  </span>
-                  {jp != null && <span className="tag wait">{fmtTy(jp)}</span>}
-                </div>
-                {!d ? (
-                  <p className="meta">Chưa có kỳ quay</p>
-                ) : (
-                  <>
-                    <p className="meta num overview-card__meta">
-                      Kỳ {fmtId(g, d.draw_id)} ·{' '}
-                      {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
-                    </p>
-                    {d.status === 'conflict' ? (
-                      <span className="tag wait">{PENDING}</span>
-                    ) : g === 'max3d' || g === 'max3dpro' ? (
-                      <div className="overview-card__3d">
-                        <span className="meta">Giải ĐB:</span>
-                        <span className="num overview-card__stubs">
-                          {(d.numbers ?? []).slice(0, 2).join(' · ')}
-                        </span>
-                      </div>
-                    ) : (
-                      <ResultBalls game={g} r={d.numbers} mini />
-                    )}
-                  </>
-                )}
-                <button
-                  className="linkish overview-card__more"
-                  type="button"
-                  onClick={() => {
-                    handleSelectGame(g);
-                    document
-                      .getElementById('draws-h')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                >
-                  Xem lịch sử {GAMES[g].name} →
-                </button>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="draws-h">
-        <div className="start-head">
-          <h2 id="draws-h">Kết quả các kỳ quay</h2>
-          <button
-            className="btn ghost sm sync-btn"
-            type="button"
-            disabled={syncing}
-            onClick={handleSyncNow}
-          >
-            <Icon name="clock" />
-            {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
-          </button>
-        </div>
-        <p className="meta">
-          Tự động cập nhật ngay sau giờ quay và đối chiếu từ ít nhất 2 nguồn độc
-          lập
-          {ctx?.lastSync
-            ? `, lần gần nhất: ${fmtVN(Date.parse(ctx.lastSync))}`
-            : ''}
-          .
-        </p>
-        <fieldset
-          className="chips"
-          aria-label="Trò chơi"
-          style={{ marginTop: 'var(--space-sm)' }}
-        >
+        <fieldset className="chips" aria-label="Trò chơi">
           {DATA_GAMES.map((g) => (
             <button
               key={g}
@@ -431,42 +318,52 @@ export default function Results() {
           ))}
         </fieldset>
 
-        <search className="draws__search" aria-label="Tra cứu kỳ quay">
-          <label className="field">
-            <span>Tìm theo mã kỳ</span>
-            <input
-              className="input num"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              placeholder="VD: 1150"
-              value={drawIdInput}
-              onChange={(e) => handleDrawIdChange(e.target.value)}
-              aria-label="Mã kỳ quay"
-            />
-          </label>
-          <label className="field">
-            <span>Tìm theo ngày</span>
-            <input
-              className="input"
-              type="date"
-              min={minDate}
-              max={today}
-              value={dateFilter}
-              onChange={(e) => handleDateChange(e.target.value)}
-              aria-label="Ngày quay"
-            />
-          </label>
-          <button
-            className="btn ghost sm"
-            type="button"
-            onClick={clearFilters}
-            disabled={!drawIdInput && !dateFilter && !isFiltered}
-            aria-label="Xóa bộ lọc"
-          >
-            Xóa bộ lọc
-          </button>
-        </search>
+        <details className="more draws__find">
+          <summary>Tìm kỳ khác</summary>
+          <search className="draws__search" aria-label="Tìm kỳ quay">
+            <label className="field">
+              <span>Mã kỳ</span>
+              <input
+                className="input num"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                placeholder="VD: 1150"
+                value={drawIdInput}
+                onChange={(e) => handleDrawIdChange(e.target.value)}
+                aria-label="Mã kỳ quay"
+              />
+            </label>
+            <label className="field">
+              <span>Ngày quay</span>
+              <input
+                className="input"
+                type="date"
+                min={minDate}
+                max={today}
+                value={dateFilter}
+                onChange={(e) => handleDateChange(e.target.value)}
+                aria-label="Ngày quay"
+              />
+            </label>
+            <button
+              className="btn ghost sm"
+              type="button"
+              onClick={clearFilters}
+              disabled={!drawIdInput && !dateFilter && !isFiltered}
+            >
+              Xóa bộ lọc
+            </button>
+            <button
+              className="linkish sync-btn"
+              type="button"
+              disabled={syncing}
+              onClick={handleSyncNow}
+            >
+              {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+            </button>
+          </search>
+        </details>
 
         {searchErr && (
           <p className="notice is-error" role="alert">
@@ -477,30 +374,35 @@ export default function Results() {
 
         {!isFiltered && draws?.[0] && (
           <section
-            className="next latest"
+            className="latest"
             key={`${game}_${draws[0].draw_id}`}
             aria-label="Kỳ mới nhất"
           >
-            <div className="next__info">
-              <span className="next__t latest__head">
-                Mới nhất: kỳ {fmtId(game, draws[0].draw_id)}, quay{' '}
-                {fmtVN(Date.parse(draws[0].draw_at))}{' '}
-                <SpeakButton
-                  text={() =>
-                    spokenResult(game, draws[0].draw_id, draws[0].numbers)
-                  }
-                  label="Đọc to kết quả"
-                />
+            <span className="latest__head">
+              <b>Kỳ mới nhất {fmtId(game, draws[0].draw_id)}</b>
+              <SpeakButton
+                text={() =>
+                  spokenResult(game, draws[0].draw_id, draws[0].numbers)
+                }
+                label="Đọc to kết quả"
+              />
+              <span className="meta num">
+                {fmtVN(Date.parse(draws[0].draw_at))}
               </span>
-              {draws[0].status === 'conflict' ? (
-                <span className="tag wait">{PENDING}</span>
-              ) : (
-                <>
-                  <ResultBalls game={game} r={draws[0].numbers} />
-                  <DrawPrizes game={game} prizes={draws[0].prizes} />
-                </>
-              )}
-            </div>
+            </span>
+            {draws[0].status === 'conflict' ? (
+              <span className="meta">{PENDING}</span>
+            ) : (
+              <>
+                <ResultBalls game={game} r={draws[0].numbers} />
+                <DrawPrizes game={game} prizes={draws[0].prizes} />
+              </>
+            )}
+            {jp != null && (
+              <span className="meta">
+                Jackpot kỳ tới khoảng <b className="num">{fmtTy(jp)}</b>
+              </span>
+            )}
           </section>
         )}
         <ol
@@ -518,7 +420,7 @@ export default function Results() {
                   <strong className="num">{fmtId(game, m.expectedId)}</strong>
                   <span className="meta num">{fmtVN(m.drawAt)}</span>
                 </span>
-                <span className="tag open">chưa có kết quả</span>
+                <span className="meta">Chưa có kết quả</span>
               </li>
             ))}
           {draws === null ? (
@@ -544,7 +446,7 @@ export default function Results() {
                   )}
                 </span>
                 {d.status === 'conflict' ? (
-                  <span className="tag wait">{PENDING}</span>
+                  <span className="meta">{PENDING}</span>
                 ) : (
                   <ResultBalls
                     game={game}

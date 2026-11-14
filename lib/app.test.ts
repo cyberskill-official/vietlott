@@ -2711,9 +2711,7 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
   );
 
   const ledger = read('app/so-ve/page.tsx');
-  assert.ok(
-    ledger.includes('<h1>Sổ vé của tôi</h1>') && ledger.includes('<MyTickets'),
-  );
+  assert.ok(ledger.includes('<h1>Sổ vé</h1>') && ledger.includes('<MyTickets'));
 
   const home = read('app/page.tsx');
   assert.ok(home.includes('<h1>Hôm nay</h1>'));
@@ -2727,8 +2725,8 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
 
   const results = read('app/ket-qua/page.tsx');
   assert.ok(
-    results.includes('overview-grid') &&
-      results.includes('Tổng hợp kỳ mới nhất') &&
+    results.includes('className="latest"') &&
+      !results.includes('overview-grid') &&
       !results.includes('results-tabs'),
   );
 

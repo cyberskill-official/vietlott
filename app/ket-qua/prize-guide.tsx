@@ -7,7 +7,6 @@ import {
   TAX_FREE_THRESHOLD,
 } from '@/lib/prizes';
 import { GAMES } from '@/lib/schedule';
-import { Icon } from '../icons';
 
 export type DrawPrizeItem = {
   tier: string;
@@ -16,7 +15,7 @@ export type DrawPrizeItem = {
 };
 
 const TIER_LABELS: Record<string, string> = {
-  'J.pot': 'Jackpot / Độc đắc',
+  'J.pot': 'Jackpot',
   Jpot1: 'Jackpot 1',
   Jpot2: 'Jackpot 2',
   'G.1': 'Giải Nhất',
@@ -75,16 +74,17 @@ export function DrawPrizes({
 
   return (
     <details className="more draw-prizes">
-      <summary>
-        Xem bảng giải thưởng
-        {hasJackpotWinner && (
-          <span className="draw-prizes__jp">
-            <Icon name="sparkles" size={14} />
-            Có người trúng Jackpot
-          </span>
-        )}
-        {isSplitBoosted ? ' · Kỳ chia giải' : ''}
-      </summary>
+      <summary>Bảng giải</summary>
+      {(hasJackpotWinner || isSplitBoosted) && (
+        <p className="meta">
+          {[
+            hasJackpotWinner && 'Có người trúng Jackpot',
+            isSplitBoosted && 'Kỳ chia giải',
+          ]
+            .filter(Boolean)
+            .join(', ')}
+        </p>
+      )}
       <section
         className="scroll"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for scrollable prize table
@@ -246,7 +246,7 @@ function guideRowsFor(game: DataGame): GuideRow[] {
     return [
       {
         tier: 'Max 3D · ĐB / G1 / G2 / G3',
-        rule: 'Trùng bộ 3 số ở 20 dãy quay (giá 10k)',
+        rule: 'Trùng bộ 3 số ở 20 dãy quay (vé 10.000 đ)',
         value: `${fmtMoney(PRIZES.max3d.DB)} / ${fmtMoney(PRIZES.max3d.G1)} / ${fmtMoney(PRIZES.max3d.G2)} / ${fmtMoney(PRIZES.max3d.G3)}`,
         taxNote: 'Miễn thuế nếu ≤ 20 triệu/vé',
       },
@@ -295,7 +295,7 @@ function guideRowsFor(game: DataGame): GuideRow[] {
   return [
     {
       tier: 'Cược 1 số (1–6)',
-      rule: 'Xuất hiện 1 / 2 / 3 lần (mỗi 10k)',
+      rule: 'Xuất hiện 1 / 2 / 3 lần (mỗi 10.000 đ)',
       value: '12.000 / 20.000 / 30.000 đ',
       taxNote: 'Miễn thuế nếu ≤ 20 triệu/vé',
     },
@@ -332,20 +332,21 @@ export function PrizeGuide({ game }: { game: DataGame }) {
   return (
     <details className="more fold-sec prize-guide">
       <summary>
-        <h2>
-          Cơ cấu giải thưởng & Cách tính thuế ({GAMES[game].name}
-          {game === 'max3d' ? ' / 3D+' : ''})
-        </h2>
+        <h2>Giải thưởng và thuế</h2>
       </summary>
       <div className="prize-guide__body">
+        <p className="meta">
+          {GAMES[game].name}
+          {game === 'max3d' ? ' và Max 3D+' : ''}, vé 10.000 đ.
+        </p>
         <div className="fold">
           <table>
             <thead>
               <tr>
                 <th scope="col">Hạng giải</th>
                 <th scope="col">Điều kiện trúng</th>
-                <th scope="col">Giá trị (vé 10.000 đ)</th>
-                <th scope="col">Thuế TNCN dự kiến</th>
+                <th scope="col">Tiền thưởng</th>
+                <th scope="col">Thuế</th>
               </tr>
             </thead>
             <tbody>
@@ -355,27 +356,23 @@ export function PrizeGuide({ game }: { game: DataGame }) {
                     {r.tier}
                   </th>
                   <td data-l="Điều kiện trúng">{r.rule}</td>
-                  <td className="num" data-l="Giá trị (vé 10.000 đ)">
+                  <td className="num" data-l="Tiền thưởng">
                     {r.value}
                   </td>
-                  <td data-l="Thuế TNCN dự kiến">{r.taxNote}</td>
+                  <td data-l="Thuế">{r.taxNote}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <div className="prize-guide__tax">
-          <p className="meta">
-            <b>Quy tắc tính thuế TNCN (Luật 109/2025/QH15):</b> Từ ngày{' '}
-            <b>01/07/2026</b>, phần giá trị giải thưởng đến{' '}
-            <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> trên mỗi vé
-            được miễn thuế; chỉ tính <b>10% trên phần vượt quá 20.000.000 đ</b>{' '}
-            (các kỳ trước 01/07/2026 áp dụng ngưỡng 10.000.000 đ). Ví dụ: trúng
-            Giải Nhất Power 6/55 trị giá <b className="num">40.000.000 đ</b> sẽ
-            đóng thuế <b className="num">2.000.000 đ</b> (10% × 20 triệu vượt
-            ngưỡng) và thực nhận <b className="num">38.000.000 đ</b>.
-          </p>
-        </div>
+        <p className="meta prize-guide__tax">
+          Theo Luật 109/2025/QH15, từ 01/07/2026 mỗi vé trúng được miễn thuế{' '}
+          <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> đầu, phần vượt
+          nộp 10%. Các kỳ trước đó miễn 10.000.000 đ đầu. Ví dụ giải{' '}
+          <b className="num">40.000.000 đ</b> vượt 20.000.000 đ nên nộp{' '}
+          <b className="num">2.000.000 đ</b>, thực nhận{' '}
+          <b className="num">38.000.000 đ</b>.
+        </p>
       </div>
     </details>
   );

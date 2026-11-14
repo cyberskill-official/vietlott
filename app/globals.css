@@ -227,7 +227,9 @@ label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 
 .loading { display: grid; place-items: center; min-height: 220px; margin-top: var(--space-md); border-radius: var(--radius-card); background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-sm); animation: rise var(--dur-enter) var(--ease-out) both 150ms; }
 
 /* ---- Kết quả: the newest draw as a ticket, mini balls in the table */
-.latest { grid-template-columns: 1fr; }
+.latest { display: grid; gap: var(--space-sm); justify-items: start; margin-top: var(--space-md); padding-bottom: var(--space-sm); border-bottom: 1px solid var(--color-rule); }
+.latest .ball { min-width: 40px; height: 40px; font-size: var(--text-lg); }
+.latest .balls { flex-wrap: wrap; }
 .latest .tag { justify-self: start; }
 .balls.mini { gap: 4px; flex-wrap: nowrap; }
 .balls.mini .ball { min-width: 28px; height: 28px; padding: 0 4px; font-size: var(--text-sm); }
@@ -708,14 +710,19 @@ details.method > summary .game { flex: none; }
 .howto__steps a:hover { color: var(--color-accent-hi); }
 .next__why { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); padding-top: var(--space-xs); border-top: 1px dashed var(--color-rule); }
 /* ---- Kết quả: my tickets as compact cards */
-.tks { list-style: none; margin: var(--space-sm) 0 0; padding: 0; display: grid; gap: var(--space-xs); }
-.tk { display: grid; gap: 6px; padding: var(--space-sm); border: 1px solid var(--color-rule); border-left: 5px solid var(--game-fill); border-radius: var(--radius-inner); background: var(--color-card); }
+.tks { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; }
+.tk { display: grid; gap: 6px; padding: var(--space-sm) 0 var(--space-2xs); border-bottom: 1px solid var(--color-rule); }
+.tk:last-child { border-bottom: 0; }
 .tk__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
-.tk__head .tag { margin-left: auto; }
+.tk__head .tag, .tk__status, .tk__head .outbox-badge { margin-left: auto; }
 .tk__body { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); }
 .tk__pick { font-weight: 600; letter-spacing: .02em; }
 .tk__money { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: var(--text-sm); }
-.tk__note { margin: 0; }
+.tk__note { margin: 0; display: flex; flex-wrap: wrap; gap: 0 var(--space-sm); }
+.tk .group-tag { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; }
+.tk .claim-deadline { padding: 0; border: 0; background: none; color: inherit; font-weight: inherit; }
+.tk .claim-deadline.is-urgent { color: var(--color-error); font-weight: 600; }
+.tk__recv { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: 0; }
 /* ---- fixes from checking the live site (11/2026) */
 /* missed: a muted dot that shows in dark mode too (--color-rule nearly vanished there) */
 .dot.is-missed { border-color: var(--color-muted); background: var(--color-muted); opacity: .45; }
@@ -874,8 +881,7 @@ a.btn { text-decoration: none; }
 .check__res { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px dashed var(--color-rule); }
 .check__row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: var(--space-xs); }
 .check__verdict { margin: 0; font-weight: 600; }
-.check__verdict svg, .draw-prizes__jp svg { vertical-align: -3px; margin-right: 4px; }
-.draw-prizes__jp { margin-left: var(--space-sm); color: var(--color-success); white-space: nowrap; }
+.check__verdict svg { vertical-align: -3px; margin-right: 4px; }
 /* Dò vé: the focused result clears the phone tab bar when scrolled into view */
 .check > .notice.is-error, .check > .check__res { scroll-margin-block: var(--space-md) calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-md)); }
 .check > .notice.is-error:focus, .check > .check__res:focus { outline: none; }
@@ -905,7 +911,7 @@ a.btn { text-decoration: none; }
 .sim__even small { position: absolute; top: 100%; right: 0; transform: translateX(50%); padding-top: 2px; font-size: var(--text-xs); color: var(--color-muted); white-space: nowrap; }
 .sim .plain { margin: 0; }
 /* Tổng kết tháng (Vé của tôi) */
-.month { margin-top: var(--space-sm); padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); }
+.month { margin-top: var(--space-sm); padding-bottom: var(--space-xs); border-bottom: 1px solid var(--color-rule); }
 .month__head { display: flex; align-items: center; justify-content: space-between; }
 .month__head h3 { margin: 0; }
 .month__facts { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-xs) var(--space-md); }
@@ -985,7 +991,8 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .year__share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .year .chips { margin-top: var(--space-xs); }
 /* Vé trúng thưởng (Lịch chơi, Vé của tôi & Dò vé): nền ánh vàng-ngọc, huy hiệu nổi bật và pháo hoa chúc mừng */
-.dayrow.is-win, .tk.is-win, .check__res.is-win {
+.tk.is-win, .check__res.is-win { position: relative; overflow: clip; }
+.dayrow.is-win {
   position: relative; overflow: clip;
   background: linear-gradient(115deg, color-mix(in oklab, var(--color-success-soft) 82%, var(--color-card)), color-mix(in oklab, var(--color-warn-soft) 72%, var(--color-card)));
   border-color: color-mix(in oklab, var(--color-success) 55%, var(--color-warn));
@@ -993,8 +1000,7 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
   box-shadow: var(--shadow-card), 0 0 0 1px color-mix(in oklab, var(--color-success) 32%, transparent);
 }
 .dayrow.is-win { cursor: pointer; }
-.check__res.is-win { padding: var(--space-sm); border-radius: var(--radius-inner); border-top: 1px solid color-mix(in oklab, var(--color-success) 55%, var(--color-warn)); }
-.check__foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-xs); }
+.check__foot { display: grid; gap: var(--space-2xs); }
 .tag.win {
   color: var(--color-accent-ink);
   background: linear-gradient(135deg, var(--color-success), color-mix(in oklab, var(--color-success) 68%, var(--color-warn)));
@@ -1070,7 +1076,6 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 /* ---- Kết quả v3: segmented tabs, unified summary, late ticket recorder, aligned stats */
 .results-tabs { display: flex; flex-wrap: wrap; width: 100%; max-width: 30rem; margin: var(--space-xs) 0 var(--space-md); }
 .results-tabs button { flex: 1 1 auto; justify-content: center; font-weight: 600; }
-.month { background: var(--color-card); }
 .month__head { flex-wrap: wrap; gap: var(--space-xs); }
 .month__nav { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .month__scope { margin-left: auto; }
@@ -1155,17 +1160,15 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .mine-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); margin: var(--space-sm) 0; }
 .mine-filters .chips { flex: 1 1 15rem; }
 .mine__game-select { width: auto; min-width: 9.5rem; max-width: 100%; }
+.mine__search-bar { display: grid; gap: var(--space-xs); }
+.mine__search { position: relative; display: flex; align-items: center; }
+.mine__search-input { width: 100%; min-height: 44px; padding-right: 2.5rem; }
+.mine__search-clear { position: absolute; right: var(--space-xs); }
+.mine__family-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.pinned-today { margin-top: var(--space-sm); padding-bottom: var(--space-xs); border-bottom: 1px solid var(--color-rule); }
+.pinned-today h3 { margin: 0; }
 .month__fold { margin-top: var(--space-xs); }
-.tk__drawn-fold > summary { font-size: var(--text-xs); color: var(--color-muted); }
 .check-sec .check__lookup { margin-top: var(--space-sm); padding-top: var(--space-xs); border-top: 1px dashed var(--color-rule); }
-.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-sm); margin-top: var(--space-sm); }
-.overview-card { display: grid; align-content: space-between; gap: var(--space-2xs); padding: var(--space-sm); border: 1px solid var(--color-rule); border-left: 4px solid var(--game-fill, var(--color-rule)); border-radius: var(--radius-inner); background: var(--color-card); }
-.overview-card.is-sel { box-shadow: 0 0 0 1.5px var(--color-accent); }
-.overview-card__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
-.overview-card__meta { margin: 0; font-size: var(--text-xs); }
-.overview-card__3d { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
-.overview-card__stubs { font-family: var(--font-display); font-weight: 700; font-size: var(--text-md); color: var(--color-ink); }
-.overview-card__more { justify-self: start; font-size: var(--text-xs); margin-top: 2px; }
 .plan-rows { display: grid; gap: 0; margin: var(--space-xs) 0 0; border-top: 1px solid var(--color-rule); }
 .plan-row { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
 .plan-row__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
@@ -1178,11 +1181,9 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .account-block h3 { margin: 0; font-size: var(--text-md); }
 /* ---- Post-draw live sync, Bingo18 6-bet picker, handoff return banner & ticket edit actions */
 .handoff-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm); margin-bottom: var(--space-sm); border: 1.5px solid var(--color-accent); border-radius: var(--radius-inner); background: var(--color-accent-soft); }
-.handoff-banner__act, .mine-head__act, .tk__edit-act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
-/* Sổ vé row actions: 44px targets, clear gaps, the destructive one alone at the far end */
-.tk__edit-act { display: flex; gap: 0 var(--space-md); border-top: 1px dashed var(--color-rule); }
-.tk__edit-act .linkish { min-height: 44px; min-width: 44px; }
-.tk__edit-act .is-danger { margin-left: auto; padding-left: var(--space-md); }
+.handoff-banner__act { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+/* Sổ vé row actions, inside the card's "Thêm": the destructive one alone at the far end */
+.tk__edit-act .is-danger { margin-left: auto; color: var(--color-error); }
 .bingo-bets { margin-bottom: var(--space-xs); }
 /* ---- Multi-line candidate picks (1..5 dynamic lines), Free Mode & Skip override */
 .cand-toggle {
@@ -1334,62 +1335,48 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
-  margin-bottom: var(--space-sm);
 }
-.check__tools {
+.check__more {
+  margin-top: var(--space-xs);
+}
+.check__tools, .tk__edit-act {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: 0 var(--space-md);
 }
-.check__tools .chip,
-.check__tools .ghost {
-  min-height: 36px;
+.check__tools .linkish, .tk__edit-act .linkish {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-left: 0;
+  color: var(--color-ink-2);
+  font-weight: inherit;
+}
+.check__tools .linkish:has(:disabled), .check__tools .linkish:disabled, .tk__edit-act .linkish:disabled {
+  opacity: .5;
 }
 .check__ocr-msg {
   margin: 0;
   color: var(--color-ink);
 }
 
-/* Mobile horizontal scroll-snap for game overview cards on /ket-qua */
-.overview-sec {
-  min-width: 0;
-  max-width: 100%;
-}
 .prize-guide .scroll,
-.draw-prizes .scroll,
-.overview-grid {
+.draw-prizes .scroll {
   min-width: 0;
   max-width: 100%;
   contain: layout;
 }
-@media (max-width: 40rem) {
-  .overview-grid {
-    display: flex;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    padding-bottom: var(--space-2xs);
-    -webkit-overflow-scrolling: touch;
-  }
-  .overview-card {
-    flex: 0 0 min(260px, 78vw);
-    scroll-snap-align: start;
-  }
-}
 
 /* Per-draw expandable prize breakdown & PrizeGuide on /ket-qua */
 .draw-prizes {
+  grid-column: 1 / -1;
   flex-basis: 100%;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   margin-top: var(--space-2xs);
-}
-.draw-prizes > summary {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-accent);
-  cursor: pointer;
 }
 .draw-prizes__tbl {
   width: 100%;
@@ -1445,66 +1432,15 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   min-width: 0;
 }
 .prize-guide__tax {
-  padding: var(--space-sm);
-  border-radius: var(--radius-inner);
-  background: var(--color-paper-2);
-  border-left: 3px solid var(--color-accent);
-}
-.prize-guide__tax p {
   margin: 0;
 }
 
-/* Signed-out visual ledger preview on /so-ve */
+/* Signed-out example ledger on /so-ve */
 .ledger-preview {
-  margin-top: var(--space-xl);
-  padding: var(--space-md);
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-card);
-  background: var(--color-card);
+  margin-top: var(--space-lg);
 }
-.ledger-preview__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-xs);
-}
-.ledger-preview__head h2 {
+.ledger-preview h2 {
   margin: 0;
-  font-size: var(--text-lg);
-}
-.ledger-preview__summary {
-  margin-top: var(--space-md);
-  padding: var(--space-md);
-  border-radius: var(--radius-inner);
-  background: var(--color-paper-2);
-}
-.ledger-preview__stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-sm);
-  margin: 0;
-}
-.ledger-preview__stats div {
-  display: grid;
-  gap: 2px;
-}
-.ledger-preview__stats dt {
-  font-size: var(--text-xs);
-  color: var(--color-muted);
-}
-.ledger-preview__stats dd {
-  margin: 0;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.ledger-preview__list {
-  list-style: none;
-  margin: var(--space-md) 0 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-sm);
 }
 
 /* TicketSheet OCR & Group Pool split controls + MyTickets badges */
@@ -1554,18 +1490,6 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
-.tk__group-split {
-  margin: var(--space-2xs) 0 0;
-  font-variant-numeric: tabular-nums;
-}
-.tk__group-share {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-xs);
-  margin-top: var(--space-2xs);
-}
-
 /* Stateless read-only Group Pool share page (/nhom) */
 .group-view {
   display: grid;
@@ -1689,17 +1613,14 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 }
 
 .check__draw-count {
-  margin-top: var(--space-xs);
-  align-items: center;
+  max-width: 12rem;
 }
 
 .check__multi-draws {
   display: grid;
   gap: var(--space-2xs);
-  margin: var(--space-xs) 0;
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-inner);
-  background: var(--color-paper-2);
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
@@ -1936,7 +1857,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 @media (max-width: 48rem) {
   details.more > summary, .budget-pill, label.check-line { min-height: 44px; }
   label.check-line { display: inline-flex; align-items: center; }
-  .picktools, .split__tools, .check__tools { gap: var(--space-xs); }
+  .picktools, .split__tools { gap: var(--space-xs); }
   .switch input { inset: -10px -1px; width: auto; height: auto; }
 }
 /* Narrow phones (320px, or 360px with "Chữ to"): the active tab already names the page, so the title steps aside and the

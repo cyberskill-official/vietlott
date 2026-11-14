@@ -19,17 +19,17 @@ function lines(s: Y, hide: boolean): [string, string][] {
     [
       'Số vé đã mua',
       s.pending > 0
-        ? `${s.tickets} vé (${s.pending} chờ dò)`
+        ? `${s.tickets} vé, ${s.pending} chờ quay`
         : `${s.tickets} vé`,
     ],
     ['Vé trúng', `${s.wins} vé`],
   ];
   if (!hide) out.push(['Đã chi', money(s.spent)], ['Đã nhận', money(s.got)]);
   if (s.stake > 0)
-    out.push([
-      'Mỗi 10.000 đ nhận lại',
-      `${per10k(s.got, s.stake)} (kỳ vọng ${per10k(s.expected, s.stake)})`,
-    ]);
+    out.push(
+      ['Mỗi 10.000 đ nhận lại', per10k(s.got, s.stake)],
+      ['Mức thường gặp', per10k(s.expected, s.stake)],
+    );
   if (s.best)
     out.push([
       'Giải lớn nhất',
@@ -81,9 +81,7 @@ export function YearCard({
   }
   return (
     <details className="more year" open={p.m === 12 || p.m === 1}>
-      <summary>
-        Năm {y} của bạn{y === p.y && p.m < 12 ? ' (đến nay)' : ''}
-      </summary>
+      <summary>Năm {y} của bạn</summary>
       {years.length > 1 && (
         <fieldset className="chips" aria-label="Năm">
           {years.map((x) => (
