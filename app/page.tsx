@@ -1282,7 +1282,7 @@ export default function Plan() {
           </button>
         </div>
         <button
-          className="btn ghost sm date-bar__cal"
+          className={`btn ghost sm date-bar__cal${sel === yesterday || sel === today || sel === tomorrow ? ' is-default' : ''}`}
           type="button"
           aria-expanded={calOpen}
           onClick={() => setCalOpen((v) => !v)}

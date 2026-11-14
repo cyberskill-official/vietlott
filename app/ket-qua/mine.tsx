@@ -786,7 +786,7 @@ export const MyTickets = memo(function MyTickets({
               width: '100%',
               paddingLeft: '2.25rem',
               paddingRight: '2.25rem',
-              minHeight: '38px',
+              minHeight: '44px',
             }}
             placeholder="Tìm theo số vé (VD: 04 12), kỳ (#1585), ghi chú, nhãn người thân…"
             value={searchQuery}
