@@ -270,8 +270,12 @@ export default function Results() {
           .eq('game', game)
           .order('draw_id', { ascending: false })
           .limit(FIRST);
-        if (!live || error) return;
-        setDraws(data ?? []);
+        if (!live || error || !data) return;
+        const oldest = data.at(-1)?.draw_id ?? 0;
+        setDraws((prev) => [
+          ...data,
+          ...(prev ?? []).filter((d) => d.draw_id < oldest),
+        ]);
       })();
       return () => {
         live = false;
@@ -280,6 +284,8 @@ export default function Results() {
   }, [ctx?.lastSync, game, debouncedDrawId, debouncedDate]);
 
   const hasCtx = Boolean(ctx);
+  const hasDraws = Boolean(draws);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: hasDraws re-runs the scroll after the list above the form loads
   useEffect(() => {
     if (!hasCtx) return;
     if (location.hash === '#check-h' || location.hash === '#draws-h') {
@@ -288,7 +294,7 @@ export default function Results() {
         document.getElementById(targetId)?.scrollIntoView({ block: 'start' }),
       );
     }
-  }, [hasCtx]);
+  }, [hasCtx, hasDraws]);
 
   if (err) {
     return (

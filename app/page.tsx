@@ -328,7 +328,15 @@ function useLaunchHint() {
   const [stuck, setStuck] = useState(false);
   const arm = () => {
     setStuck(false);
-    setTimeout(() => setStuck(!document.hidden), 1500);
+    const t = setTimeout(() => setStuck(!document.hidden), 1500);
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        clearTimeout(t);
+        setStuck(false);
+      },
+      { once: true },
+    );
   };
   return [stuck, arm] as const;
 }
@@ -485,7 +493,6 @@ function QuickBuyBar({
             type="button"
             disabled
             aria-disabled="true"
-            aria-label={`Mở ứng dụng ${handoff.appName}`}
           >
             <Icon name="external" />
             <span>
@@ -515,7 +522,6 @@ function QuickBuyBar({
               handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
               armHint();
             }}
-            aria-label={`Mở ứng dụng ${handoff.appName}`}
           >
             <Icon name="external" />
             <span>

@@ -1591,7 +1591,9 @@ export default function SettingsPage() {
             }
           >
             <summary>
-              <h2 id="account-h">Tài khoản & Sao lưu</h2>
+              <h2 id="account-h" style={{ scrollMarginTop: 'var(--space-lg)' }}>
+                Tài khoản & Sao lưu
+              </h2>
             </summary>
             <div className="account-sec__body">
               <div className="done signout" style={{ marginTop: 0 }}>

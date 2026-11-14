@@ -325,6 +325,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .stack-sm { display: grid; gap: var(--space-3xs); }
 .input.grow { flex: 1 1 10em; width: auto; min-width: 0; }
 .input.sm { min-height: 36px; width: auto; padding-block: 0; }
+@media (max-width: 48rem) { .input.sm, .linkish, details.more > summary { min-height: 44px; } } /* phone tap targets */
 .section .form > form.field { align-self: end; }
 .done > .btn.sm { flex: none; }
 

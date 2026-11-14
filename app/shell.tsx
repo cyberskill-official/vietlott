@@ -53,6 +53,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const dlg = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const isRestoringRef = useRef(false);
+  const downOnBackdrop = useRef(false);
   const account = accountState(session),
     registered = account === 'registered';
 
@@ -335,10 +336,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           setRecovering(false);
           restoreFocus();
         }}
+        onPointerDown={(e) => {
+          downOnBackdrop.current = e.target === e.currentTarget;
+        }}
         onClick={(e) => {
           // a tap on the backdrop lands on the dialog itself, outside its box; taps inside the card never do
           const r = e.currentTarget.getBoundingClientRect();
           if (
+            downOnBackdrop.current &&
+            !recovering &&
             e.target === e.currentTarget &&
             (e.clientX < r.left ||
               e.clientX > r.right ||

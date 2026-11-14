@@ -184,7 +184,7 @@ export function TicketSheet({
   // The pasted text that could not be read (message shows only while it is still in the box), and whether the
   // numbers now in the form came from a paste (so a later unreadable paste clears them, but never typed ones).
   const [smsBadText, setSmsBadText] = useState('');
-  const smsFilledRef = useRef(false);
+  const smsFilledRef = useRef<string | false>(false);
   const [multiPicks, setMultiPicks] = useState<Pick[] | null>(null);
   const [checkedCands, setCheckedCands] = useState<number[]>([]);
   const [rerollSeq, setRerollSeq] = useState(0);
@@ -719,8 +719,8 @@ export function TicketSheet({
     const parsedMany =
       parsePicks(effG, raw) ?? (smsG ? parsePicks(smsG, raw) : null);
     if (parsedMany && parsedMany.length > 0) {
-      smsFilledRef.current = true;
-      setOwn(pickToInputText(parsedMany[0]));
+      smsFilledRef.current = pickToInputText(parsedMany[0]);
+      setOwn(smsFilledRef.current);
       setMultiPicks(
         parsedMany.length > 1 && target?.kind !== 'edit' ? parsedMany : null,
       );
@@ -729,14 +729,14 @@ export function TicketSheet({
     }
     const anyParsed = parseAnyPick(effG, raw);
     if (anyParsed && 'pick' in anyParsed) {
-      smsFilledRef.current = true;
+      smsFilledRef.current = pickToInputText(anyParsed.pick);
       setMultiPicks(null);
       syncBaoModeFromPick(effG, anyParsed.pick);
-      setOwn(pickToInputText(anyParsed.pick));
+      setOwn(smsFilledRef.current);
       return;
     }
     setSmsBadText(raw);
-    if (smsFilledRef.current) {
+    if (smsFilledRef.current && smsFilledRef.current === own) {
       smsFilledRef.current = false;
       setOwn('');
       setMultiPicks(null);
