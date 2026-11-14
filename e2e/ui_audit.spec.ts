@@ -655,7 +655,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     expect(checkBox.height).toBeLessThanOrEqual(22);
 
     // 2. Claims trophy icon must also be bounded cleanly (~20x20px)
-    const claimTrophy = page.locator('section.claim h2 svg');
+    const claimTrophy = page.locator('section.claim summary > svg');
     await expect(claimTrophy).toBeVisible();
     const trophyBox = await claimTrophy.boundingBox();
     expect(trophyBox).not.toBeNull();
@@ -771,6 +771,71 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     }
 
     expect(errs).toEqual([]);
+  });
+
+  test('Hôm nay puts the ticket to buy first, confirms a purchase visibly, and the SMS box rejects unreadable text', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'phone', 'phone layout only');
+    await page.setViewportSize({ width: 390, height: 664 });
+    await installSignedInMocks(page);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Hôm nay',
+      { timeout: 15_000 },
+    );
+
+    // The primary button is on the first screen, above the fixed tab bar; the claim card is one collapsed line below it.
+    const buyBtn = page
+      .locator('section.next')
+      .getByRole('button', { name: 'Tôi đã mua', exact: true });
+    const buyBox = await buyBtn.boundingBox();
+    const tabsBox = await page.locator('nav.tabs').boundingBox();
+    if (!buyBox || !tabsBox) throw new Error('Missing buy button or tab bar');
+    expect(buyBox.y + buyBox.height).toBeLessThanOrEqual(tabsBox.y);
+    const claim = page.locator('section.claim details').first();
+    await expect(claim).not.toHaveAttribute('open', '');
+    await expect(claim.locator('summary')).toContainText(
+      /trúng .* ngày để lĩnh/,
+    );
+    const claimBox = await claim.boundingBox();
+    if (!claimBox) throw new Error('Missing claim card');
+    expect(claimBox.y).toBeGreaterThan(buyBox.y);
+    await claim.locator('summary').click();
+    await expect(
+      claim.getByRole('button', { name: 'Đã nhận tiền' }),
+    ).toBeVisible();
+
+    // The month line's accessible name is its visible text (axe label-content-name-mismatch).
+    await expect(page.locator('a.budget-pill')).not.toHaveAttribute(
+      'aria-label',
+      /.*/,
+    );
+
+    // Buying swaps the hero card for the next ticket: a visible confirmation with undo appears next to it.
+    await buyBtn.click();
+    const okNote = page.locator('.ticket-swipe-area > .notice.is-ok');
+    await expect(okNote).toContainText('Đã ghi nhận mua vé Bingo18');
+    await expect(
+      okNote.getByRole('button', { name: 'Hoàn tác' }),
+    ).toBeVisible();
+
+    // SMS box: a kỳ with no date resolves the upcoming draw; unreadable text says so and drops the pasted numbers.
+    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    const dlg = page.locator('dialog[open]');
+    const sms = dlg.locator('#sheet-sms-free');
+    await sms.fill('MEGA 6/45\nKY #01589\nA: 04 12 19 25 38 44');
+    await expect(dlg.locator('input[type="date"]')).toHaveValue('2026-11-18');
+    const picked = dlg.locator('button[aria-pressed="true"]', {
+      hasText: /^04$/,
+    });
+    await expect(picked).toHaveCount(1);
+    await sms.fill('xin chao day khong phai sms');
+    await expect(dlg.getByRole('alert')).toContainText(
+      'Không đọc được tin nhắn này',
+    );
+    await expect(picked).toHaveCount(0);
+    await expect(dlg.locator('input[type="date"]')).toHaveValue('2026-11-12');
   });
 
   test('Signed-in multi-route sweep (/so-ve, /ket-qua, /phuong-phap, /thiet-lap, /ung-ho, /chinh-sach-rieng-tu)', async ({

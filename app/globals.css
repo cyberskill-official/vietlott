@@ -945,9 +945,15 @@ html[data-text="lg"] { font-size: 112.5%; }
 .bt__exp { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--color-ink); }
 .bt p { margin: 0; }
 /* Lịch chơi → "Bạn có vé trúng cần lĩnh thưởng" */
-.claim h2 { display: flex; align-items: center; gap: var(--space-xs); }
-.claim__item { padding: var(--space-sm) 0; border-top: 1px solid var(--color-rule); }
+/* One line per winning ticket (game, prize, days left); steps and the "Đã nhận tiền" form open on tap. */
+.section.claim { padding-block: var(--space-2xs); background: var(--color-warn-soft); box-shadow: inset 4px 0 0 var(--color-warn), var(--shadow-card); }
+.claim__item + .claim__item { border-top: 1px solid var(--color-rule); }
+details.claim__item > summary { width: 100%; min-height: 48px; gap: var(--space-xs); padding-block: var(--space-2xs); color: var(--color-ink); }
+details.claim__item > summary::after { flex: none; margin-inline: var(--space-2xs); }
+.claim__sum { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-xs); }
+.claim__item > summary > svg { width: 20px; height: 20px; flex: none; color: var(--color-warn); }
 .claim__item p { margin: 0 0 4px; }
+.claim__item > .meta { margin: var(--space-xs) 0 var(--space-sm); }
 .claim__left.is-urgent { color: var(--color-error); font-weight: 600; }
 .claim__steps { margin: 4px 0 var(--space-sm); padding-left: 1.3em; display: grid; gap: 4px; }
 .claim__done { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
@@ -1216,7 +1222,6 @@ html[data-text="lg"] { font-size: 112.5%; }
   .dayrow:has(.cand-panel) > .pickrow { grid-column: 3 / -1; }
   .dayrow:has(.cand-panel) > .dayrow__act { grid-column: 1 / -1; justify-content: flex-start; }
 }
-.claim h2 svg { width: 20px; height: 20px; color: var(--color-warn); }
 .back-link svg { width: 16px; height: 16px; }
 .meta.ok { display: inline-flex; align-items: center; gap: 4px; color: var(--color-success); } .meta.ok svg { width: 15px; height: 15px; }
 .dayrows, .tickets, .tks, .buy { grid-template-columns: minmax(0, 1fr); }

@@ -697,12 +697,12 @@ export function derivePickCandidates(
     return [
       {
         pick: primary,
-        note: 'Cửa 1 số — hoàn trả cao nhất (56,9%)',
+        note: 'Cửa 1 số: bỏ 10.000 đ, nhận lại trung bình 5.690 đ (cao nhất)',
         rtp: 205 / 360,
       },
       {
         pick: { bet: { type: 'size', size: 'draw' } },
-        note: 'Cửa Hòa 10–11 — hoàn trả cao thứ nhì (56,3%)',
+        note: 'Cửa Hòa 10–11: bỏ 10.000 đ, nhận lại trung bình 5.630 đ (cao thứ nhì)',
         rtp: 202.5 / 360,
       },
     ];
