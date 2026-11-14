@@ -250,8 +250,9 @@ const DEFAULT_SETTINGS: Settings = {
 
 let inflightLoadCtx: Promise<Ctx> | null = null;
 
-/** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part. */
-export async function loadCtx(): Promise<Ctx> {
+/** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part.
+ *  Concurrent callers (Shell + useCtx on mount) share the one in-flight Promise; it is cleared once settled so later calls fetch fresh. */
+export function loadCtx(): Promise<Ctx> {
   if (inflightLoadCtx) return inflightLoadCtx;
   const p = (async () => {
     const {
@@ -2585,6 +2586,16 @@ export function slotState(
   const lastOpen =
     r.slot.game === 'bingo18' ? vnDate(now) : addDays(vnDate(now), 1);
   return r.slot.date <= lastOpen ? 'open' : 'later';
+}
+/** True only when a slot dated today is still open to buy (not bought, not released, before close, not on a break).
+ *  todayRows looks 45 days ahead, so its rows alone are not "today". */
+export function hasOpenTodayTicket(ctx: Ctx, now: number): boolean {
+  const today = vnDate(now);
+  return todayRows(ctx, now).some(
+    (r) =>
+      r.slot.date === today &&
+      slotState(r, now, ctx.settings.pauseUntil) === 'open',
+  );
 }
 type Pick_<T, K extends keyof T> = { [P in K]: T[P] };
 /** A break (Thiết lập → Tạm nghỉ chơi) is on while its end date is after today; the player plays again on that day. */

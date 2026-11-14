@@ -2510,6 +2510,179 @@ test('loadCtx: database query error rejects loadCtx', async () => {
   }
 });
 
+test('loadCtx: concurrent callers share one in-flight request; a later call fetches fresh', async () => {
+  const mock = setupMockSupabase({ user: null });
+  try {
+    // Baseline: what one round dispatches for a guest.
+    await loadCtx();
+    const round = [...mock.dispatchedTables];
+    assert.ok(round.includes('vietlott_sync_runs'));
+    assert.ok(round.includes('vietlott_draws'));
+    mock.dispatchedTables.length = 0;
+
+    const p1 = loadCtx(),
+      p2 = loadCtx(),
+      p3 = loadCtx();
+    assert.equal(p1, p2, 'concurrent callers get the same Promise');
+    assert.equal(p2, p3);
+    const [a, b, c] = await Promise.all([p1, p2, p3]);
+    assert.equal(a, b);
+    assert.equal(b, c);
+    assert.deepEqual(
+      [...mock.dispatchedTables].sort(),
+      [...round].sort(),
+      'three concurrent loadCtx() calls dispatch each query once',
+    );
+
+    mock.dispatchedTables.length = 0;
+    const fresh = loadCtx();
+    assert.notEqual(fresh, p1, 'settled request is not reused');
+    await fresh;
+    assert.deepEqual(
+      [...mock.dispatchedTables].sort(),
+      [...round].sort(),
+      'a sequential call after resolution dispatches a fresh round',
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test('loadCtx: a rejected in-flight request is cleared so the next call retries', async () => {
+  const user = {
+    id: 'u1',
+    email: 'u1@test.vn',
+    user_metadata: { app: 'vietlott' },
+  };
+  const bad = setupMockSupabase({
+    user,
+    queryError: { table: 'vietlott_tickets', message: 'connection lost' },
+  });
+  try {
+    const p1 = loadCtx(),
+      p2 = loadCtx();
+    assert.equal(p1, p2);
+    await assert.rejects(p1, /connection lost/);
+  } finally {
+    bad.restore();
+  }
+  const good = setupMockSupabase({ user: null });
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.user, null);
+  } finally {
+    good.restore();
+  }
+});
+
+test('hasOpenTodayTicket: only an unbought, open slot dated today counts (todayRows looks 45 days ahead)', async () => {
+  const { hasOpenTodayTicket, slotState } = await import('./app.ts');
+  const only = (...games: GameCode[]) =>
+    Object.fromEntries(
+      Object.entries(DEFAULT_PLAN).map(([g, p]) => [
+        g,
+        { ...(p as object), on: games.includes(g as GameCode) },
+      ]),
+    );
+  const ctxOf = (
+    plan: ReturnType<typeof only>,
+    extra: Record<string, unknown> = {},
+    pauseUntil: string | null = null,
+  ) =>
+    ({
+      ...base,
+      tickets: [],
+      ...extra,
+      settings: { ...base.settings, plan, pauseUntil },
+    }) as unknown as Ctx;
+  const sun10 = msFromVN('2026-11-08', 10, 0); // Sunday: Mega 6/45 draws tonight, Max 3D tomorrow, Power on Tuesday
+
+  // Only future days have unbought slots: Max 3D tomorrow is "open" (buyable a day ahead) but is not today.
+  const max3dOnly = ctxOf(only('max3d'));
+  const tomorrowRow = todayRows(max3dOnly, sun10).find(
+    (r) => r.game === 'max3d',
+  );
+  assert.equal(tomorrowRow?.slot.date, '2026-11-09');
+  assert.equal(slotState(tomorrowRow ?? ({} as never), sun10, null), 'open');
+  assert.equal(hasOpenTodayTicket(max3dOnly, sun10), false, 'tomorrow only');
+  assert.equal(
+    hasOpenTodayTicket(ctxOf(only('power655')), sun10),
+    false,
+    'later this week only',
+  );
+
+  // Today has an unbought open slot.
+  const mega = ctxOf(only('mega645'));
+  const megaRow = todayRows(mega, sun10).find((r) => r.game === 'mega645');
+  assert.equal(megaRow?.slot.date, '2026-11-08');
+  assert.equal(hasOpenTodayTicket(mega, sun10), true);
+
+  // Today's slot already bought.
+  const t = {
+    id: 'mega645_2026-11-08',
+    game: 'mega645',
+    draw_key: '2026-11-08',
+    draw_date: '2026-11-08',
+    draw_ti: 0,
+    draw_id: 1586,
+    draw_at: new Date(megaRow?.slot.drawAt ?? 0).toISOString(),
+    pick: { nums: [1, 2, 3, 4, 5, 6] },
+    method: 'm',
+    stake: 10000,
+    fee: 0,
+    confirmed_at: new Date(sun10).toISOString(),
+    actual_won: null,
+  };
+  assert.equal(
+    hasOpenTodayTicket(ctxOf(only('mega645'), { tickets: [t] }), sun10),
+    false,
+    'bought',
+  );
+
+  // Past today's sale close (before the draw).
+  const afterClose = (megaRow?.slot.closeAt ?? 0) + 60_000;
+  assert.ok(afterClose < (megaRow?.slot.drawAt ?? 0));
+  assert.equal(hasOpenTodayTicket(mega, afterClose), false, 'closed');
+
+  // On a break: the player is off while pauseUntil is after today, plays again on that day (isPaused).
+  assert.equal(
+    hasOpenTodayTicket(ctxOf(only('mega645'), {}, '2026-11-09'), sun10),
+    false,
+    'paused until tomorrow',
+  );
+  assert.equal(
+    hasOpenTodayTicket(ctxOf(only('mega645'), {}, '2026-11-20'), sun10),
+    false,
+    'paused until later',
+  );
+  assert.equal(
+    hasOpenTodayTicket(ctxOf(only('mega645'), {}, '2026-11-08'), sun10),
+    true,
+    'break ending today: playing again today',
+  );
+
+  // Today's jackpot draw released by the return rule (skipped).
+  const run = (date: string, h: number, jackpots: JackpotMap) => ({
+    at: msFromVN(date, h),
+    jackpots,
+  });
+  // Max 3D on sets the return floor Power must beat (it does not draw on Tuesday).
+  const gated = ctxOf(only('power655', 'max3d'), {
+    jackpotRuns: [
+      run('2026-11-01', 7, {
+        power655: { jackpot1: 31e9, jackpot2: 3e9 },
+        mega645: { jackpot: 60e9 },
+        lotto535: { jackpot: 7e9, split_next: false },
+      }),
+    ],
+  });
+  const tue10 = msFromVN('2026-11-10', 10, 0);
+  const power = todayRows(gated, tue10).find((r) => r.game === 'power655');
+  assert.equal(power?.slot.date, '2026-11-10');
+  assert.ok(power?.slot.released, 'Power draw today is released');
+  assert.equal(hasOpenTodayTicket(gated, tue10), false, 'released');
+});
+
 test('Bingo18: rolls expired unbought planned draw today to next open draw and fulfills ledger', async () => {
   const { bingoSlotById } = await import('./schedule.ts');
   // buyTime is 17:30 -> planned Bingo18 draw closes around 17:35; at 19:00 VN it has expired

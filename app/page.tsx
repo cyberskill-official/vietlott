@@ -870,7 +870,9 @@ export default function Plan() {
   if (!ctx.user) return <Guest ctx={effectiveCtx} now={now} />;
 
   const open = rows.filter(
-    (r) => r.slot.date === today && slotState(r, now, null) === 'open',
+    (r) =>
+      r.slot.date === today &&
+      slotState(r, now, effectiveCtx.settings.pauseUntil) === 'open',
   );
   const next = open.find((r) => !r.slot.split);
   const pausedUntil = effectiveCtx.settings.pauseUntil,
@@ -2366,9 +2368,17 @@ function Day({
               : r;
           const rowDisabled =
             heroSlotId === slotId ? Boolean(nextBlocked) : false;
-          const slotCount = t
-            ? ticketsForSlot(ctx.tickets, r.game, baseSlotKey(r.slot.key))
-                .length
+          // Same order as monthRows (key length, then key): base, #2, #3, …, #10 → reads vé 1/N … N/N top to bottom.
+          const slotTickets = t
+            ? ticketsForSlot(ctx.tickets, r.game, baseSlotKey(r.slot.key)).sort(
+                (a, b) =>
+                  a.draw_key.length - b.draw_key.length ||
+                  (a.draw_key < b.draw_key ? -1 : 1),
+              )
+            : [];
+          const slotCount = slotTickets.length;
+          const slotIdx = t
+            ? slotTickets.findIndex((x) => x.id === t.id) + 1
             : 0;
           const s = t ? ctx.settlements[t.id] : undefined;
           const res = t
@@ -2484,7 +2494,9 @@ function Day({
                       <span className="status ok">
                         <Icon name="check" />
                         Đã mua
-                        {slotCount > 1 ? ` ${slotCount} vé` : ''}
+                        {slotCount > 1 && slotIdx > 0
+                          ? ` · vé ${slotIdx}/${slotCount}`
+                          : ''}
                         {t.method === 'Tự chọn' ? ', số tự chọn' : ''}
                       </span>
                     )}
