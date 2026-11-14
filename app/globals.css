@@ -214,6 +214,7 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .btn.ghost { background: var(--color-card); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-rule); }
 .btn.ghost:hover { background: var(--color-paper-2); }
 .btn.sm { min-height: 36px; padding: 0 var(--space-md); }
+.btn.linkish, .btn.linkish:hover { background: none; color: var(--color-ink-2); font-weight: inherit; padding-inline: var(--space-xs); } /* a text link that sits in a row of buttons */
 label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .btn:has(input.visually-hidden:focus:not(:focus-visible)) { outline: none; }
 .btn:has(input.visually-hidden:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -305,6 +306,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-ac
 .modal__x { position: absolute; top: var(--space-sm); right: var(--space-sm); z-index: 1; }
 .modal .auth > .balls, .modal .auth > h1 { padding-right: 44px; }
 .empty .done { margin-top: var(--space-md); }
+.empty > h1 + .meta { margin-top: var(--space-xs); }
 
 /* ---- guest hero; the shared-wins feed (Kết quả) */
 .hero { padding: var(--space-md) 0 var(--space-xs); display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-lg); align-items: center; }
@@ -373,10 +375,11 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   :root { --gutter: 16px; --tabbar: 64px; }
 
   /* Mobile bottom sheet docking for native <dialog> modals */
-  .modal,
-  .modal.ticket-sheet,
-  .modal.ocr-crop,
-  .modal.live-camera-guide {
+  /* "dialog" prefix: must outrank the per-sheet desktop rules (.modal.ticket-sheet etc.) declared further down */
+  dialog.modal,
+  dialog.modal.ticket-sheet,
+  dialog.modal.ocr-crop,
+  dialog.modal.live-camera-guide {
     position: fixed;
     inset: auto 0 0 0;
     width: 100%;
@@ -405,15 +408,9 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
     flex-shrink: 0;
   }
 
-  .modal.ticket-sheet {
-    padding: var(--space-sm) var(--space-md) 0;
-  }
-
-  .modal.ocr-crop {
-    padding: var(--space-sm) var(--space-md) 0;
-  }
-
-  .modal.live-camera-guide {
+  dialog.modal.ticket-sheet,
+  dialog.modal.ocr-crop,
+  dialog.modal.live-camera-guide {
     padding: var(--space-sm) var(--space-md) 0;
   }
 
@@ -532,7 +529,7 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .ticket__side { min-width: 0; justify-items: stretch; padding: var(--space-sm) 0 0; border-left: 0; border-top: 1px dashed var(--color-rule); grid-template-columns: 1fr auto; align-items: center; }
   .ticket__side .act { grid-column: 1 / -1; }
   .btn { width: 100%; }
-  .btn.sm, .chips .btn { width: auto; }
+  .btn.sm, .btn.linkish, .chips .btn { width: auto; }
   .fold-sec > summary .meta { display: none; }
   .tally { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-sm) var(--space-md); }
   .hero { grid-template-columns: 1fr; }
@@ -551,7 +548,7 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .fold td.full, .fold th.full { display: block; font-weight: normal; } .fold td.full::before, .fold th.full::before { content: none; }
   .fold td[colspan] { display: block; }
   /* Kết quả: game chips wrap (a hidden sideways scroll could not be dragged with a mouse and hid games); compact on phones */
-  .chips { gap: 6px; }
+  .chips { gap: 8px; }
   .chips button { min-height: 36px; padding: 0 10px 0 8px; gap: 6px; }
   .chips button::before { width: 10px; height: 10px; }
   /* per-draw source names are desktop-only */
@@ -559,6 +556,11 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   /* Kế hoạch: a switched-off game shrinks to its checkbox and name */
   .fold .plan td:empty, .fold .plan tr.dim td:not(.full) { display: none; }
   .fold .input { width: 8em; min-width: 4.5em; flex: 0 1 8em; } /* inputs shrink beside long labels on 320px phones */
+  /* 44px tap targets without changing the look: a centred transparent hit area on every control drawn smaller than that
+     (::before where ::after is already an arrow or a mark). Rows of them need an 8px gap so the areas do not overlap. */
+  :where(.btn.sm, .iconbtn, .chips button, .seg button, .cand-toggle, .linkish, .wordmark, .panel a:not([class]), .modal a:not([class]), summary, .info__t, .ball-chip) { position: relative; }
+  .btn.sm::after, .iconbtn::after, .chips button::after, .seg button::after, .cand-toggle::after, .linkish::after, .wordmark::after, .panel a:not([class])::after, .modal a:not([class])::after,
+  summary::before, .info__t::before, .ball-chip::before { content: ""; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
 
@@ -627,6 +629,11 @@ details.method > summary .game { flex: none; }
 .seg button { min-height: 36px; padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-ink-2); font-weight: 600; font-size: var(--text-sm); }
 .seg button + button { border-left: 1px solid var(--color-rule); }
 .seg button[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
+@media (max-width: 48rem) { /* let the 44px hit area out; the end buttons round their own outer corners instead of being clipped */
+  .seg { overflow: visible; }
+  .seg button:first-child { border-start-start-radius: var(--radius-pill); border-end-start-radius: var(--radius-pill); }
+  .seg button:last-child { border-start-end-radius: var(--radius-pill); border-end-end-radius: var(--radius-pill); }
+}
 .cal__star { position: absolute; top: 3px; right: 3px; width: 13px; height: 13px; color: var(--color-warn); }
 .cal__star svg { width: 100%; height: 100%; fill: currentColor; }
 .cal__dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; min-height: 8px; }
@@ -849,6 +856,7 @@ details.method > summary .tag { white-space: normal; } /* a long method name wra
 }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
 .links a { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 48rem) { .links { row-gap: 0; } .links a { min-height: 44px; } }
 .links svg { width: 16px; height: 16px; }
 a.btn { text-decoration: none; }
 /* Dò vé: lookup toolbar for date/draw ID, game, draw and numbers in one row on desktop, stacked on phones; the result under it */
@@ -1248,8 +1256,12 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .app-foot {
   margin-top: var(--space-xl);
   padding-top: var(--space-md);
-  padding-bottom: var(--space-lg);
+  padding-bottom: calc(var(--space-lg) + var(--tabbar) + env(safe-area-inset-bottom, 0px)); /* clears the fixed phone tab bar */
   border-top: 1px solid var(--color-rule);
+}
+@media (max-width: 48rem) {
+  .panel:has(+ .app-foot) { padding-bottom: 0; } /* the footer reserves the tab bar space instead */
+  .app-foot { padding-top: var(--space-xs); }
 }
 
 /* Strip horizontal scroll edge fades */
@@ -1788,13 +1800,8 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   padding-bottom: 8px;
 }
 
-.live-camera__hint {
-  background: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  font-size: var(--text-xs);
-  padding: 2px 8px;
-  border-radius: 4px;
-}
+.live-camera__title { margin: 0; padding-right: 2.75rem; }
+.live-camera__hint { margin: var(--space-xs) 0 var(--space-sm); }
 
 .live-camera__controls {
   display: flex;
@@ -1858,6 +1865,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   max-width: 100%;
   box-sizing: border-box;
 }
+.pwa-prompt__actions .pwa-prompt__main { box-shadow: inset 0 0 0 1.5px var(--color-accent); color: var(--color-accent); }
 
 @media (max-width: 340px) {
   .pwa-prompt-card {

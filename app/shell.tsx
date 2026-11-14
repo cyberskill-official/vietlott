@@ -58,7 +58,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   const soVeBadge = !!ctx && claims(ctx, now).length > 0;
   const todayBadge =
-    !!ctx && todayRows(ctx, now).some((r) => !r.ticket && now < r.slot.closeAt);
+    registered &&
+    !!ctx &&
+    todayRows(ctx, now).some((r) => !r.ticket && now < r.slot.closeAt);
 
   const handleTabClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -314,6 +316,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>
         </footer>
       )}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click only dismisses on the backdrop; the keyboard has Esc (onCancel) */}
       <dialog
         ref={dlg}
         className="modal"
@@ -331,6 +334,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         onCancel={() => {
           setRecovering(false);
           restoreFocus();
+        }}
+        onClick={(e) => {
+          // a tap on the backdrop lands on the dialog itself, outside its box; taps inside the card never do
+          const r = e.currentTarget.getBoundingClientRect();
+          if (
+            e.target === e.currentTarget &&
+            (e.clientX < r.left ||
+              e.clientX > r.right ||
+              e.clientY < r.top ||
+              e.clientY > r.bottom)
+          )
+            e.currentTarget.close();
         }}
       >
         <div className="sheet-drag-handle" aria-hidden="true" />

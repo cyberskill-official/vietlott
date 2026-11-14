@@ -3,6 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 
+/** getUserMedia failures (DOMException.name) in the user's words; anything unlisted gets `other`. */
+const CAMERA_ERROR_VI: Record<string, string> = {
+  NotAllowedError:
+    'Máy ảnh chưa được cho phép. Hãy cho phép ứng dụng dùng máy ảnh trong cài đặt trình duyệt, hoặc chọn ảnh từ thư viện.',
+  NotFoundError:
+    'Không tìm thấy máy ảnh trên thiết bị này. Hãy chọn ảnh từ thư viện.',
+  NotReadableError:
+    'Máy ảnh đang được ứng dụng khác dùng. Hãy đóng ứng dụng đó rồi thử lại, hoặc chọn ảnh từ thư viện.',
+  other: 'Không mở được máy ảnh. Hãy thử lại, hoặc chọn ảnh từ thư viện.',
+};
+
 export interface LiveCameraGuideProps {
   open: boolean;
   onClose: () => void;
@@ -94,10 +105,8 @@ export function LiveCameraGuide({
         })
         .catch((err: unknown) => {
           if (!active) return;
-          const errMsg = err instanceof Error ? err.message : String(err);
-          setCameraError(
-            `Không thể mở máy ảnh: ${errMsg}. Vui lòng cho phép quyền truy cập máy ảnh hoặc chọn ảnh từ thư viện.`,
-          );
+          const name = err instanceof Error ? err.name : '';
+          setCameraError(CAMERA_ERROR_VI[name] ?? CAMERA_ERROR_VI.other);
         });
     } else {
       stopStream();
@@ -176,9 +185,11 @@ export function LiveCameraGuide({
 
       <div className="live-camera__content">
         <h2 className="live-camera__title">Quét vé trực tiếp</h2>
-        <p className="meta live-camera__hint">
-          Căn chỉnh hàng chữ và số trên vé vào khung chữ nhật bên dưới.
-        </p>
+        {!cameraError && (
+          <p className="meta live-camera__hint">
+            Căn chỉnh hàng chữ và số trên vé vào khung chữ nhật bên dưới.
+          </p>
+        )}
 
         {cameraError ? (
           <div className="notice is-error camera-error" role="alert">
