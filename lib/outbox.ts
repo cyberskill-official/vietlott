@@ -48,7 +48,11 @@ export function getOutbox(): OutboxItem[] {
     const raw = s.getItem(OUTBOX_QUEUE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is OutboxItem =>
+          Boolean(item && typeof item === 'object'),
+        )
+      : [];
   } catch {
     return [];
   }
@@ -126,6 +130,7 @@ export function getOutboxTickets(): Ticket[] {
   const items = getOutbox();
   const tickets: Ticket[] = [];
   for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
     if (item.type === 'buy' || item.type === 'buyMany') {
       const payloads = Array.isArray(item.payload)
         ? item.payload
@@ -273,6 +278,7 @@ export async function flushOutbox(
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    if (!item || typeof item !== 'object') continue;
     try {
       if (item.type === 'buy' || item.type === 'buyMany') {
         const payload = Array.isArray(item.payload)

@@ -3652,6 +3652,55 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         page.locator('.check__assist input[type="file"]'),
       ).toBeAttached();
     });
+
+    test('BC-F14-06: Asynchronous cancellation during getUserMedia latency terminates all in-flight MediaStream tracks', async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        if (!navigator.mediaDevices) {
+          Object.defineProperty(navigator, 'mediaDevices', {
+            value: {},
+            configurable: true,
+          });
+        }
+        navigator.mediaDevices.getUserMedia = async () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 640;
+          canvas.height = 480;
+          const stream = canvas.captureStream(30);
+          (
+            window as unknown as { __lastMediaStream?: MediaStream }
+          ).__lastMediaStream = stream;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          return stream;
+        };
+      });
+
+      await installRoadmapMocks(page, false);
+      await page.goto('/ket-qua#check-h');
+
+      const camBtn = page.getByRole('button', { name: /Mở máy ảnh/i });
+      await expect(camBtn.first()).toBeVisible();
+      await camBtn.first().click();
+
+      const closeBtn = page.locator(
+        'dialog.live-camera-guide button[aria-label="Đóng"], dialog.live-camera-guide button:has-text("Đóng"), .live-camera__close',
+      );
+      await expect(closeBtn.first()).toBeVisible();
+      await closeBtn.first().click();
+
+      await page.waitForTimeout(500);
+
+      const allStopped = await page.evaluate(() => {
+        const stream = (
+          window as unknown as { __lastMediaStream?: MediaStream }
+        ).__lastMediaStream;
+        return stream
+          ? stream.getTracks().every((t) => t.readyState === 'ended')
+          : true;
+      });
+      expect(allStopped).toBe(true);
+    });
   });
 
   test.describe('BC-F15: PWA Suggestion Card Boundaries', () => {

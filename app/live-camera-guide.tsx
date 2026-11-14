@@ -43,6 +43,7 @@ export function LiveCameraGuide({
   };
 
   useEffect(() => {
+    let active = true;
     const dialog = dialogRef.current;
     if (!dialog) return;
 
@@ -71,6 +72,12 @@ export function LiveCameraGuide({
           },
         })
         .then((stream) => {
+          if (!active) {
+            for (const track of stream.getTracks()) {
+              track.stop();
+            }
+            return;
+          }
           streamRef.current = stream;
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
@@ -86,6 +93,7 @@ export function LiveCameraGuide({
           }
         })
         .catch((err: unknown) => {
+          if (!active) return;
           const errMsg = err instanceof Error ? err.message : String(err);
           setCameraError(
             `Không thể mở máy ảnh: ${errMsg}. Vui lòng cho phép quyền truy cập máy ảnh hoặc chọn ảnh từ thư viện.`,
@@ -99,6 +107,7 @@ export function LiveCameraGuide({
     }
 
     return () => {
+      active = false;
       stopStream();
     };
   }, [open, stopStream]);

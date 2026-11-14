@@ -344,3 +344,32 @@ test('computeClaimWarning: returns correct classes and countdown for 45d, 14d, 0
   assert.equal(wExp.isExpired, true);
   assert.equal(wExp.badgeText, 'Hạn lĩnh: đã quá hạn 60 ngày');
 });
+
+test('getOutbox and getOutboxTickets: safely ignores null, undefined, and primitive items in corrupted queue', () => {
+  setupMockStorage();
+  // biome-ignore lint/suspicious/noExplicitAny: test mock injection
+  (globalThis as any).localStorage.setItem(
+    OUTBOX_QUEUE_KEY,
+    JSON.stringify([
+      null,
+      123,
+      'random_string',
+      {
+        id: 'valid_buy',
+        type: 'buy',
+        userId: 'u1',
+        payload: { game: 'power655', draw_id: 500 },
+        createdAt: 1000,
+      },
+    ]),
+  );
+
+  const queue = getOutbox();
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].id, 'valid_buy');
+
+  const tickets = getOutboxTickets();
+  assert.equal(tickets.length, 1);
+  assert.equal(tickets[0].id, 'valid_buy');
+  assert.equal(tickets[0].game, 'power655');
+});
