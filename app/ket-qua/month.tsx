@@ -95,7 +95,7 @@ export function MonthReport({
             </button>
           </div>
         ) : (
-          <h3>Toàn bộ lịch sử</h3>
+          <h3>Mọi tháng</h3>
         )}
         {total && (
           <fieldset className="seg month__scope" aria-label="Phạm vi tổng kết">
@@ -128,10 +128,10 @@ export function MonthReport({
             <span className="meta">Đã chi</span>
             <b className="num">{fmtMoney(spent)}</b>
             {free ? (
-              <span className="meta">(Tự do theo trò)</span>
+              <span className="meta">tự do theo trò</span>
             ) : (
               <span className={`meta${spent > budget ? ' error' : ''}`}>
-                / {fmtMoney(budget)}
+                trên {fmtMoney(budget)}
                 {spent > budget ? ', vượt ngân sách' : ''}
               </span>
             )}
@@ -179,7 +179,7 @@ export function MonthReport({
       )}
       {scope === 'month' && distinctDays >= 2 && (
         <details className="more month__fold">
-          <summary>Biểu đồ cộng dồn trong tháng</summary>
+          <summary>Biểu đồ tháng</summary>
           <figure className="month__chart">
             <svg
               viewBox="0 0 100 42"

@@ -255,7 +255,7 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
 
   assert.ok(html.includes('Thống kê của tôi'), 'Renders summary heading');
   assert.ok(
-    html.includes('Các số xuất hiện nhiều nhất trong vé bạn đã mua'),
+    html.includes('Số bạn hay chọn'),
     'Renders frequent numbers section',
   );
 

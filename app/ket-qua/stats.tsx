@@ -53,9 +53,9 @@ export const MyStats = memo(function MyStats({
             <>
               <b className="num">{fmtMoney(s.best.got)}</b>
               <span className="meta">
-                giải lớn nhất: {s.best.label}, {GAMES[s.best.t.game].name} kỳ{' '}
-                {fmtId(s.best.t.game, s.best.t.draw_id)} (
-                {fmtVN(s.best.at).slice(0, 10)})
+                giải lớn nhất, {GAMES[s.best.t.game].name} kỳ{' '}
+                {fmtId(s.best.t.game, s.best.t.draw_id)} ngày{' '}
+                {fmtVN(s.best.at).slice(0, 10)}
               </span>
             </>
           ) : (
@@ -89,9 +89,7 @@ export const MyStats = memo(function MyStats({
                   >
                     {fmtMoney(g.back ?? 0)}
                   </b>{' '}
-                  <span className="stats__avg">
-                    (trung bình mọi người: {avg})
-                  </span>
+                  <span className="stats__avg">, thường là khoảng {avg}</span>
                 </span>
               </li>
             );
@@ -100,7 +98,7 @@ export const MyStats = memo(function MyStats({
       )}
       {s.months.length > 1 && (
         <div className="stats__months">
-          <h3>Chi & nhận lại theo tháng</h3>
+          <h3>Chi và nhận theo tháng</h3>
           <div className="months__legend" aria-hidden="true">
             <span>
               <i className="months__swatch" /> Đã chi
@@ -133,11 +131,11 @@ export const MyStats = memo(function MyStats({
                     </b>
                     <span className="meta">
                       chi <b className="num">{fmtMoney(x.spent)}</b>{' '}
-                      {isFree ? '(Tự do)' : `/ ${fmtMoney(x.budget)}`} · nhận{' '}
+                      {isFree ? '' : `trên ${fmtMoney(x.budget)}`}, nhận{' '}
                       <b className={`num${x.got > 0 ? ' pos' : ''}`}>
                         {fmtMoney(x.got)}
-                      </b>{' '}
-                      ({x.tickets} vé)
+                      </b>
+                      , {x.tickets} vé
                     </span>
                   </div>
                   <div
@@ -193,7 +191,7 @@ export const MyStats = memo(function MyStats({
       )}
       {s.lucky.length > 0 && (
         <div className="stats__lucky">
-          <h3>Các số xuất hiện nhiều nhất trong vé bạn đã mua</h3>
+          <h3>Số bạn hay chọn</h3>
           <ul className="lucky__grid">
             {s.lucky.map((x) => (
               <li
@@ -213,7 +211,7 @@ export const MyStats = memo(function MyStats({
                         <b className="num pos">
                           {x.won}/{x.played}
                         </b>{' '}
-                        lần ({fmtMoney(x.got)})
+                        lần, nhận {fmtMoney(x.got)}
                       </>
                     ) : (
                       <>
@@ -237,8 +235,7 @@ export const MyStats = memo(function MyStats({
         </div>
       )}
       <p className="meta">
-        “TB” là số tiền trung bình một vé nhận lại nếu chơi rất lâu. Ít vé thì
-        con số của bạn còn dao động nhiều, cao hay thấp đều là may rủi.
+        Ít vé thì con số còn dao động nhiều, cao hay thấp đều là may rủi.
       </p>
     </details>
   );

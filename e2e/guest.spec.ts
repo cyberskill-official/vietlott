@@ -2,6 +2,13 @@
 // settles a ticket; the sign-in dialog offers Google and email; Chữ to survives a reload.
 import { expect, type Page, test } from '@playwright/test';
 
+/** Opens a "Thêm" / "Lọc" disclosure (details.more) the way a user would, if it is still closed. */
+async function openMore(page: Page, selector: string) {
+  const d = page.locator(selector).first();
+  if ((await d.getAttribute('open')) === null)
+    await d.locator('> summary').click();
+}
+
 const errors = (page: Page) => {
   const e: string[] = [];
   page.on('pageerror', (x) => e.push(x.message));
@@ -33,8 +40,8 @@ test.beforeEach(async ({ page }) => {
 
 for (const [path, text] of [
   ['/', 'Chơi Vietlott có kế hoạch'],
-  ['/so-ve', 'Sổ vé của tôi'],
-  ['/ket-qua', 'Kết quả các kỳ quay'],
+  ['/so-ve', 'Sổ vé'],
+  ['/ket-qua', 'Các kỳ quay'],
   ['/phuong-phap', 'Tiền nhận lại'],
   ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
   ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
@@ -187,8 +194,8 @@ test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => 
   await page.goto('/ket-qua');
   // Latest results come before the check form.
   const headings = await page.locator('h2').allTextContents();
-  expect(headings.indexOf('Kết quả các kỳ quay')).toBeLessThan(
-    headings.indexOf('Dò vé nhanh'),
+  expect(headings.indexOf('Các kỳ quay')).toBeLessThan(
+    headings.indexOf('Dò vé'),
   );
   await page.getByRole('link', { name: 'Dò vé' }).click();
   await expect(page.locator('#check-h')).toBeInViewport();
@@ -199,16 +206,14 @@ test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => 
   await page.getByRole('button', { name: /Xem thêm 30 kỳ/ }).click();
   await expect(rows).toHaveCount(n + 30);
   await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
-  await expect(page.getByText(/Mới nhất: kỳ #/)).toBeVisible();
+  await expect(page.getByText(/Kỳ mới nhất #/)).toBeVisible();
 });
 
 test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line SMS settles Dãy A & B", async ({
   page,
 }) => {
   await page.goto('/ket-qua');
-  await expect(
-    page.getByText(/Tự động cập nhật (ngay|mỗi 30 phút) sau giờ quay/),
-  ).toBeVisible();
+  await expect(page.getByText(/^Cập nhật \d/)).toBeVisible();
   const latest = page.locator('.latest .ball:not(.special)');
   await expect(latest.nth(5)).toBeVisible();
   const balls = (await latest.allTextContents()).slice(0, 6);
@@ -223,6 +228,7 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
   await expect(page.locator('.check__verdict')).toBeInViewport();
   await expect(page.locator('.check > .check__res')).toBeFocused();
   await expect(page.locator('.check__res.is-win .fw')).toBeAttached();
+  await openMore(page, '.check__res-more');
   await page.getByRole('button', { name: 'Khoe vé trúng' }).click();
   await expect(page.getByText(/Đã tải ảnh vé trúng về máy/)).toBeVisible();
 
@@ -458,6 +464,7 @@ test('Dò vé: historical lookup controls for date and draw ID', async ({
   page,
 }) => {
   await page.goto('/ket-qua');
+  await openMore(page, '.check__more');
   const dateInput = page.locator('.check__lookup input[type="date"]');
   const drawIdInput = page.locator('.check__lookup input[type="number"]');
   await expect(dateInput).toBeVisible();
@@ -480,6 +487,7 @@ test('Kết quả: search controls filter by draw ID, date, clear filters, and h
   page,
 }) => {
   await page.goto('/ket-qua');
+  await openMore(page, '.draws__find');
   const searchBar = page.locator('.draws__search');
   await expect(searchBar).toBeVisible();
 
@@ -536,6 +544,7 @@ test('Kết quả: search controls filter by draw ID, date, clear filters, and h
 
 test('capture search controls screenshots', async ({ page }) => {
   await page.goto('/ket-qua');
+  await openMore(page, '.draws__find');
   const searchBar = page.locator('.draws__search');
   await expect(searchBar).toBeVisible();
   await page.waitForTimeout(500);

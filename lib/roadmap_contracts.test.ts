@@ -66,12 +66,12 @@ test('Ket qua removes duplicate header sync button, queries prizes/jackpot, and 
   const kq = read('app/ket-qua/page.tsx');
   const guide = read('app/ket-qua/prize-guide.tsx');
   const check = read('app/ket-qua/check.tsx');
-  assert.match(kq, /overview-grid scroll/);
+  // The newest draw is shown once: no separate overview strip
+  assert.doesNotMatch(kq, /overview-grid/);
   assert.match(kq, /prizes,jackpot/);
   assert.match(kq, /<DrawPrizes/);
   assert.match(kq, /<PrizeGuide\s+game=\{game\}/);
-  // #overview-h contains heading directly without duplicate refresh button
-  assert.match(kq, /<h2 id="overview-h">Tổng hợp kỳ mới nhất<\/h2>/);
+  assert.match(kq, /<h2 id="draws-h">Các kỳ quay<\/h2>/);
   assert.match(guide, /109\/2025\/QH15/);
   assert.match(guide, /20\.000\.000 đ/);
   assert.match(check, /check__assist/);
@@ -100,6 +100,6 @@ test('Balls haptics honor prefers-reduced-motion', () => {
 
 test('So ve signed-out page renders visual preview ledger', () => {
   const sove = read('app/so-ve/page.tsx');
-  assert.match(sove, /Xem trước giao diện Sổ vé/);
-  assert.match(sove, /Mẫu minh họa/);
+  assert.match(sove, /ledger-preview/);
+  assert.match(sove, /Ví dụ sổ vé/);
 });

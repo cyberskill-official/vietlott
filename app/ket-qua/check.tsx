@@ -128,6 +128,7 @@ export function Check({
   >(null);
   const [busy, setBusy] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [baoMode, setBaoMode] = useState<'single' | number | 'db'>('single');
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
@@ -192,7 +193,7 @@ export function Check({
       const sys = parseSystemPick(gTarget, text);
       if (sys?.ok) {
         return setErr(
-          '“Dò với mọi kỳ” áp dụng cho từng bộ vé đơn 10.000 đ — với vé Bao, hãy bấm nút “Dò” để xem bảng phân rã giải thưởng.',
+          'Vé Bao hãy bấm “Dò”. “Dò với mọi kỳ” chỉ dùng cho vé đơn 10.000 đ.',
         );
       }
       return setErr(`Số chưa đúng: cần ${PICK_HINT[gTarget]}.`);
@@ -420,7 +421,7 @@ export function Check({
       setErr(
         sys && !sys.ok
           ? sys.reason
-          : `Số chưa đúng: cần ${PICK_HINT[gTarget]} (nhiều dãy cách nhau bằng dấu ; hoặc dán từ SMS, hoặc nhập vé Bao).`,
+          : `Số chưa đúng: cần ${PICK_HINT[gTarget]}.`,
       );
       return;
     }
@@ -645,7 +646,7 @@ export function Check({
     setOcrRotation(effectiveRot);
     if (scan.picks.length === 0) {
       setErr(
-        'Chưa nhận diện rõ bộ số trên ảnh. Bạn có thể bấm “Cắt vùng số” hoặc “Xoay ảnh 90°” nếu ảnh bị chụp ngang/ngược, hoặc nhập/dán số bên dưới.',
+        'Chưa nhận diện rõ bộ số trên ảnh. Hãy bấm “Cắt vùng số” hoặc “Xoay ảnh 90°”, hoặc tự nhập số.',
       );
       return;
     }
@@ -659,7 +660,7 @@ export function Check({
     setSysRes(null);
     setHist(null);
     setShareMsg('');
-    const rotNote = effectiveRot ? ` (xoay ${effectiveRot}°)` : '';
+    const rotNote = effectiveRot ? `, xoay ${effectiveRot}°` : '';
     const metaParts = [
       GAMES[nextGame].name,
       `${scan.picks.length} dãy số`,
@@ -667,7 +668,7 @@ export function Check({
       scan.drawId != null ? `kỳ #${scan.drawId}` : null,
     ].filter(Boolean);
     setOcrMsg(
-      `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh — vui lòng kiểm tra lại số trước khi dò.`,
+      `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh. Hãy kiểm tra lại số trước khi dò.`,
     );
     if (scan.drawId != null || nextGame === game) {
       await check(nextText, nextGame, nextSpan);
@@ -680,6 +681,7 @@ export function Check({
     fallbackOverride?: GameCode,
   ) {
     setLastOcrFile(file);
+    setMoreOpen(true);
     setOcrBusy(true);
     setOcrMsg('');
     setErr('');
@@ -794,7 +796,7 @@ export function Check({
             createdAt: Date.now(),
           });
           setSaveSuccessMsg(
-            `Đang ngoại tuyến — đã lưu tạm ${res.items.length} vé vào hàng đợi đồng bộ.`,
+            `Đang mất mạng. Đã lưu tạm ${res.items.length} vé, sẽ gửi lên khi có mạng.`,
           );
           setIsSharedSession(false);
           return;
@@ -806,6 +808,25 @@ export function Check({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function pasteClipboard() {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText)
+      return;
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip?.trim()) return;
+      const cleaned = clip.trim().replace(/\s*[\r\n]+\s*/g, ' ; ');
+      const gSms = parseSmsGame(cleaned);
+      const targetGame = gSms ?? game;
+      if (gSms && gSms !== game) setGame(gSms);
+      updateText(cleaned);
+      const smsRange = parseSmsDrawRange(cleaned);
+      const smsDid = smsRange?.startId ?? parseSmsDrawId(cleaned);
+      if (smsDid != null && parsePicks(targetGame, cleaned)) {
+        await check(cleaned, targetGame, smsRange?.count ?? drawCount);
+      }
+    } catch {}
   }
 
   const shareInitRef = useRef({ runOcrFile, updateText, check });
@@ -873,9 +894,7 @@ export function Check({
             const cleaned = sharedText.replace(/\s*[\r\n]+\s*/g, ' ; ');
             const detected = parseSmsGame(cleaned) ?? undefined;
             shareInitRef.current.updateText(cleaned);
-            setOcrMsg(
-              'Đã nhận nội dung chia sẻ — bấm Dò hoặc kiểm tra lại số.',
-            );
+            setOcrMsg('Đã nhận nội dung chia sẻ. Kiểm tra lại số rồi bấm Dò.');
             if (
               parseSmsDrawId(cleaned) != null &&
               detected &&
@@ -889,12 +908,12 @@ export function Check({
         if (!cancelled && smsParam?.trim()) {
           const cleaned = smsParam.trim().replace(/\s*[\r\n]+\s*/g, ' ; ');
           shareInitRef.current.updateText(cleaned);
-          setOcrMsg('Đã nhận nội dung chia sẻ — bấm Dò hoặc kiểm tra lại số.');
+          setOcrMsg('Đã nhận nội dung chia sẻ. Kiểm tra lại số rồi bấm Dò.');
           return;
         }
         if (!cancelled && coldFile) {
           setErr(
-            'Trình duyệt vừa khởi tạo bộ nhớ chia sẻ — vui lòng chọn lại ảnh ở nút “Quét ảnh vé”.',
+            'Chưa nhận được ảnh. Hãy mở Thêm và chọn lại ảnh ở “Quét ảnh vé”.',
           );
         }
       } catch {
@@ -909,16 +928,15 @@ export function Check({
 
   return (
     <section className="section check-sec" aria-labelledby="check-h">
-      <h2 id="check-h">Dò vé nhanh</h2>
+      <h2 id="check-h">Dò vé</h2>
       <p className="meta">
-        Dán tin nhắn SMS Vietlott, chọn trên bảng số, quét ảnh vé hoặc nhập bộ
-        số (nhiều dãy A–F cách nhau bằng dấu ;) để dò ngay. Không lưu lại gì.
+        Nhập số trên vé, nhiều dãy cách nhau bằng dấu chấm phẩy.
       </p>
 
       {isSharedSession && (
         <aside
           className="share-target-banner notice is-ok"
-          aria-label="Nội dung chia sẻ từ Zalo / Tin nhắn"
+          aria-label="Vé được chia sẻ"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -940,7 +958,7 @@ export function Check({
           >
             <Icon name="upload" />
             <div>
-              <strong>Đã nhận vé chia sẻ từ Zalo / Tin nhắn</strong>
+              <strong>Đã nhận vé chia sẻ</strong>
               <p className="meta" style={{ margin: 0 }}>
                 {GAMES[game]?.name}
                 {text.trim()
@@ -960,7 +978,7 @@ export function Check({
           >
             <button
               type="button"
-              className="btn sm"
+              className="btn ghost sm"
               onClick={handleSaveToLedger}
               disabled={saving || Boolean(saveSuccessMsg)}
             >
@@ -990,205 +1008,10 @@ export function Check({
           <Icon name="check" />
           <span>{saveSuccessMsg} </span>
           <a href="/so-ve" className="linkish">
-            Xem trong Sổ vé →
+            Xem trong Sổ vé
           </a>
         </p>
       )}
-      <div className="check__assist">
-        <div className="check__tools">
-          {isMatrixGame(game) && (
-            <button
-              type="button"
-              className="btn ghost sm"
-              aria-expanded={showGrid}
-              onClick={() => setShowGrid((v) => !v)}
-            >
-              <Icon name="grid" />
-              <span>{showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn ghost sm"
-            disabled={ocrBusy}
-            onClick={() => setLiveCamOpen(true)}
-          >
-            <Icon name="camera" />
-            <span>Mở máy ảnh</span>
-          </button>
-          <label className="btn ghost sm">
-            <Icon name="camera" />
-            <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="visually-hidden"
-              disabled={ocrBusy}
-              onChange={handleScanFile}
-              aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
-            />
-          </label>
-          {lastOcrFile && (
-            <>
-              <button
-                type="button"
-                className="btn ghost sm"
-                disabled={ocrBusy}
-                onClick={() => setCropOpen(true)}
-              >
-                <Icon name="crop" />
-                <span>Cắt vùng số</span>
-              </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                disabled={ocrBusy}
-                onClick={() =>
-                  void runOcrFile(
-                    lastOcrFile,
-                    ((ocrRotation + 90) % 360) as OcrRotation,
-                  )
-                }
-              >
-                <Icon name="refresh" />
-                <span>Xoay ảnh 90°</span>
-              </button>
-            </>
-          )}
-        </div>
-        <fieldset
-          className="chips plain check__draw-count"
-          aria-label="Số kỳ liên tiếp"
-        >
-          <span className="meta">Số kỳ dò:</span>
-          {[1, 2, 3, 4, 5, 6].map((cnt) => (
-            <button
-              key={cnt}
-              type="button"
-              aria-pressed={drawCount === cnt}
-              onClick={() => {
-                setDrawCount(cnt);
-                setRes(null);
-                setSysRes(null);
-                setShareMsg('');
-                setSaveSuccessMsg('');
-              }}
-            >
-              {`${cnt} kỳ`}
-            </button>
-          ))}
-        </fieldset>
-        {ocrMsg && (
-          <p
-            className="meta ok check__ocr-msg"
-            role="status"
-            aria-live="polite"
-          >
-            <Icon name="check" />
-            <span>{ocrMsg}</span>
-          </p>
-        )}
-        {sysPreview?.ok && (
-          <p className="meta check__bao-preview" role="status">
-            {(() => {
-              const meta = systemBetMeta(sysPreview.pick);
-              return `Đang nhập ${meta.label} · ${meta.combinations.toLocaleString('vi-VN')} bộ vé đơn · Giá vé ${fmtMoney(meta.stake)}`;
-            })()}
-          </p>
-        )}
-        {gameFavorites.length > 0 && (
-          <fieldset className="fav-picks" aria-label="Số ruột đã lưu">
-            <span className="meta">Số ruột đã lưu:</span>
-            <div className="chips plain">
-              {gameFavorites.map((f) => {
-                const inputVal = pickToInputText(f.pick);
-                const isSel = text.trim() === inputVal.trim();
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    aria-pressed={isSel}
-                    onClick={() => {
-                      if (parsePick(game, inputVal)) {
-                        updateText(inputVal);
-                      }
-                    }}
-                  >
-                    {f.label ? <strong>{f.label}: </strong> : null}
-                    <span>{pickText(f.pick)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        )}
-        {showGrid && isMatrixGame(game) && (
-          <>
-            {isSystemBetGame(game) && (
-              <fieldset
-                className="chips plain check__bao-modes"
-                aria-label="Chọn loại vé đơn hoặc vé Bao"
-              >
-                <button
-                  type="button"
-                  aria-pressed={baoMode === 'single'}
-                  onClick={() => setBaoMode('single')}
-                >
-                  {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
-                </button>
-                {game === 'lotto535' ? (
-                  <>
-                    <button
-                      type="button"
-                      aria-pressed={baoMode === 'db'}
-                      onClick={() => setBaoMode('db')}
-                    >
-                      Bao ĐB
-                    </button>
-                    {[6, 7, 8, 9, 10, 12, 15].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={baoMode === n}
-                        onClick={() => setBaoMode(n)}
-                      >
-                        {`Bao ${n}`}
-                      </button>
-                    ))}
-                  </>
-                ) : (
-                  [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      aria-pressed={baoMode === n}
-                      onClick={() => setBaoMode(n)}
-                    >
-                      {`Bao ${n}`}
-                    </button>
-                  ))
-                )}
-              </fieldset>
-            )}
-            <NumberGrid
-              game={game}
-              value={text}
-              onChange={updateText}
-              showInput={false}
-              primaryLimit={
-                baoMode === 'single'
-                  ? undefined
-                  : baoMode === 'db'
-                    ? 5
-                    : baoMode
-              }
-              specialLimit={
-                game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
-              }
-            />
-          </>
-        )}
-      </div>
       <div className="check" ref={outRef}>
         <form
           className="check__form"
@@ -1237,43 +1060,7 @@ export function Check({
             </select>
           </label>
           <div className="field check__nums">
-            <div className="field__row">
-              <label htmlFor="check-nums-input">Số trên vé</label>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={async () => {
-                  if (
-                    typeof navigator === 'undefined' ||
-                    !navigator.clipboard?.readText
-                  )
-                    return;
-                  try {
-                    const clip = await navigator.clipboard.readText();
-                    if (!clip?.trim()) return;
-                    const cleaned = clip
-                      .trim()
-                      .replace(/\s*[\r\n]+\s*/g, ' ; ');
-                    const gSms = parseSmsGame(cleaned);
-                    const targetGame = gSms ?? game;
-                    if (gSms && gSms !== game) setGame(gSms);
-                    updateText(cleaned);
-                    const smsRange = parseSmsDrawRange(cleaned);
-                    const smsDid = smsRange?.startId ?? parseSmsDrawId(cleaned);
-                    if (smsDid != null && parsePicks(targetGame, cleaned)) {
-                      await check(
-                        cleaned,
-                        targetGame,
-                        smsRange?.count ?? drawCount,
-                      );
-                    }
-                  } catch {}
-                }}
-                title="Dán SMS / bộ nhớ tạm"
-              >
-                <Icon name="copy" size={14} /> Dán SMS / bộ nhớ tạm
-              </button>
-            </div>
+            <label htmlFor="check-nums-input">Số trên vé</label>
             <input
               id="check-nums-input"
               className="input num"
@@ -1316,8 +1103,6 @@ export function Check({
             >
               {fetchingDraw ? 'Đang tải kỳ quay…' : 'Dò'}
             </button>
-            {/* biome-ignore format: preserve backtest button signature for a11y test */}
-            <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
             {(() => {
               const targetSaveGame = parseSmsGame(text) ?? game;
               const hasValidPick = Boolean(
@@ -1346,6 +1131,24 @@ export function Check({
             })()}
           </div>
         </form>
+        {ocrMsg && (
+          <p
+            className="meta ok check__ocr-msg"
+            role="status"
+            aria-live="polite"
+          >
+            <Icon name="check" />
+            <span>{ocrMsg}</span>
+          </p>
+        )}
+        {sysPreview?.ok && (
+          <p className="meta check__bao-preview" role="status">
+            {(() => {
+              const meta = systemBetMeta(sysPreview.pick);
+              return `Đang nhập ${meta.label} · ${meta.combinations.toLocaleString('vi-VN')} bộ vé đơn · Giá vé ${fmtMoney(meta.stake)}`;
+            })()}
+          </p>
+        )}
         {err && (
           <p className="notice is-error" role="alert">
             <Icon name="alert" />
@@ -1422,7 +1225,7 @@ export function Check({
                 {res.pendingIds.map((pid) => (
                   <li key={pid}>
                     <span className="meta">{`Kỳ ${fmtId(g, pid)}`}</span>
-                    <span className="tag">Chưa quay</span>
+                    <span className="tag open">Chờ quay</span>
                   </li>
                 ))}
               </ul>
@@ -1435,20 +1238,23 @@ export function Check({
                   ? !won
                     ? `Dò ${res.perDraw.length}/${res.span} kỳ liên tiếp (${res.picks.length} dãy): Không trúng.${res.pendingIds.length > 0 ? ` Còn ${res.pendingIds.length} kỳ chưa quay.` : ''}`
                     : hasJackpotSplit
-                      ? `Dò ${res.perDraw.length}/${res.span} kỳ: Trúng ${wonPicks.length} lượt (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')})! Tiền thưởng chia đều cho những người cùng trúng.`
-                      : `Dò ${res.perDraw.length}/${res.span} kỳ: Trúng ${wonPicks.length} lượt (${fmtMoney(totalRule)})${got < totalRule ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
+                      ? `Dò ${res.perDraw.length}/${res.span} kỳ: Trúng ${wonPicks.length} lượt (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}). Tiền thưởng chia đều cho những người cùng trúng.`
+                      : `Dò ${res.perDraw.length}/${res.span} kỳ: Trúng ${wonPicks.length} lượt (${fmtMoney(totalRule)})${got < totalRule ? `, sau thuế còn khoảng ${fmtMoney(got)}` : ''}.`
                   : res.picks.length === 1
                     ? res.picks[0].prize.amount === 0
                       ? 'Không trúng.'
                       : res.picks[0].prize.amount == null
-                        ? `${res.picks[0].prize.label}! Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
-                        : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${got < res.picks[0].prize.amount ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`
+                        ? `${res.picks[0].prize.label}. Tiền thưởng chia đều cho những người cùng trúng; xem số tiền ở bảng giải của kỳ này.`
+                        : `Trúng ${res.picks[0].prize.label.replace(/^Trúng /, '')}: ${fmtMoney(res.picks[0].prize.amount)}${got < res.picks[0].prize.amount ? `, sau thuế còn khoảng ${fmtMoney(got)}` : ''}.`
                     : !won
                       ? `Cả ${res.picks.length} dãy đều không trúng.`
                       : hasJackpotSplit
-                        ? `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')})! Tiền thưởng chia đều cho những người cùng trúng.`
-                        : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? ` (sau thuế còn khoảng ${fmtMoney(got)})` : ''}.`}
+                        ? `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}). Tiền thưởng chia đều cho những người cùng trúng.`
+                        : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? `, sau thuế còn khoảng ${fmtMoney(got)}` : ''}.`}
               </p>
+              <details className="more check__res-more">
+                <summary>Thêm</summary>
+                <div className="check__tools">
               {won && (
                 <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}>
                   <Icon name="sparkles" />Bắn lại pháo hoa
@@ -1524,21 +1330,8 @@ export function Check({
                 <Icon name="image" />
                 Gửi ảnh kết quả
               </button>
-              <button
-                className="linkish tk__save"
-                type="button"
-                disabled={saving || Boolean(saveSuccessMsg)}
-                onClick={handleSaveToLedger}
-              >
-                <Icon name="book" />
-                <span>
-                  {saving
-                    ? 'Đang lưu…'
-                    : saveSuccessMsg
-                      ? 'Đã lưu vào Sổ vé'
-                      : 'Lưu vào Sổ vé'}
-                </span>
-              </button>
+                </div>
+              </details>
             </div>
             {shareMsg && (
               <p className="meta tk__note" role="status">
@@ -1592,7 +1385,7 @@ export function Check({
                 {sysRes.pendingIds.map((pid) => (
                   <li key={pid}>
                     <span className="meta">{`Kỳ ${fmtId(g, pid)}`}</span>
-                    <span className="tag">Chưa quay</span>
+                    <span className="tag open">Chờ quay</span>
                   </li>
                 ))}
               </ul>
@@ -1621,83 +1414,73 @@ export function Check({
                     ? `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ (${sysRes.settlement.label}): Không trúng.${sysRes.pendingIds.length > 0 ? ` Còn ${sysRes.pendingIds.length} kỳ chưa quay.` : ''}`
                     : sysHasUnresolvedJackpot
                       ? `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ: Trúng ${sysTotalWonCombs.toLocaleString('vi-VN')} bộ (có Jackpot${sysTotalKnownGross > 0 ? ` + ${fmtMoney(sysTotalKnownGross)} cố định` : ''}).`
-                      : `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ: Trúng ${sysTotalWonCombs.toLocaleString('vi-VN')} bộ · tổng ${fmtMoney(sysTotalKnownGross)}${sysGot < sysTotalKnownGross ? ` (sau thuế còn khoảng ${fmtMoney(sysGot)})` : ''}.`
+                      : `Dò ${sysRes.perDraw.length}/${sysRes.span} kỳ: Trúng ${sysTotalWonCombs.toLocaleString('vi-VN')} bộ · tổng ${fmtMoney(sysTotalKnownGross)}${sysGot < sysTotalKnownGross ? `, sau thuế còn khoảng ${fmtMoney(sysGot)}` : ''}.`
                   : !sysWon
                     ? `${sysRes.settlement.label} (${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ): Không trúng.`
                     : sysRes.settlement.hasUnresolvedJackpot
                       ? `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ (có giải Jackpot chia theo kỳ quay${sysRes.settlement.knownGross > 0 ? ` + ${fmtMoney(sysRes.settlement.knownGross)} giải cố định` : ''}).`
-                      : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? ` (sau thuế còn khoảng ${fmtMoney(sysGot)})` : ''}.`}
+                      : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? `, sau thuế còn khoảng ${fmtMoney(sysGot)}` : ''}.`}
               </p>
-              {sysWon && (
-                <button
-                  className="linkish tk__replay"
-                  type="button"
-                  onClick={() => setFwKey((k) => k + 1)}
-                >
-                  <Icon name="sparkles" />
-                  Bắn lại pháo hoa
-                </button>
-              )}
-              <button
-                className="linkish tk__share"
-                type="button"
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  setShareMsg('');
-                  const { shareCheckCard } = await import('../share-cards');
-                  const lastSettled =
-                    sysRes.perDraw[sysRes.perDraw.length - 1]?.d ?? sysRes.d;
-                  const drawLabel =
-                    sysRes.span > 1
-                      ? `Kỳ ${fmtId(g, sysRes.d.draw_id)}–${fmtId(g, sysRes.d.draw_id + sysRes.span - 1)}`
-                      : `Kỳ ${fmtId(g, sysRes.d.draw_id)}`;
-                  const msg = await shareCheckCard({
-                    id: `${game}-${sysRes.d.draw_id}-bao-${sysRes.span}`,
-                    game,
-                    drawLabel,
-                    drawDateLabel: fmtVN(Date.parse(lastSettled.draw_at)).slice(
-                      0,
-                      10,
-                    ),
-                    ticketLines: [pickText(systemPickToPick(sysRes.pick))],
-                    drawnText:
-                      sysRes.perDraw.length === 1
-                        ? sysRes.d.numbers.join(' - ')
-                        : undefined,
-                    verdict: !sysWon
-                      ? `${sysRes.settlement.label}: Không trúng`
-                      : sysHasUnresolvedJackpot
-                        ? `Trúng ${sysTotalWonCombs} bộ (có giải Jackpot)`
-                        : `Trúng ${sysTotalWonCombs} bộ · ${fmtMoney(sysGot > 0 ? sysGot : sysTotalKnownGross)}`,
-                    subVerdict:
-                      sysRes.pendingIds.length > 0
-                        ? `Còn ${sysRes.pendingIds.length} kỳ chưa quay`
-                        : sysGot < sysTotalKnownGross && sysGot > 0
-                          ? `Tổng trước thuế ${fmtMoney(sysTotalKnownGross)}`
-                          : undefined,
-                    won: sysWon,
-                  });
-                  if (msg) setShareMsg(msg);
-                }}
-              >
-                <Icon name="image" />
-                Gửi ảnh kết quả
-              </button>
-              <button
-                className="linkish tk__save"
-                type="button"
-                disabled={saving || Boolean(saveSuccessMsg)}
-                onClick={handleSaveToLedger}
-              >
-                <Icon name="book" />
-                <span>
-                  {saving
-                    ? 'Đang lưu…'
-                    : saveSuccessMsg
-                      ? 'Đã lưu vào Sổ vé'
-                      : 'Lưu vào Sổ vé'}
-                </span>
-              </button>
+              <details className="more check__res-more">
+                <summary>Thêm</summary>
+                <div className="check__tools">
+                  {sysWon && (
+                    <button
+                      className="linkish tk__replay"
+                      type="button"
+                      onClick={() => setFwKey((k) => k + 1)}
+                    >
+                      <Icon name="sparkles" />
+                      Bắn lại pháo hoa
+                    </button>
+                  )}
+                  <button
+                    className="linkish tk__share"
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      setShareMsg('');
+                      const { shareCheckCard } = await import('../share-cards');
+                      const lastSettled =
+                        sysRes.perDraw[sysRes.perDraw.length - 1]?.d ??
+                        sysRes.d;
+                      const drawLabel =
+                        sysRes.span > 1
+                          ? `Kỳ ${fmtId(g, sysRes.d.draw_id)}–${fmtId(g, sysRes.d.draw_id + sysRes.span - 1)}`
+                          : `Kỳ ${fmtId(g, sysRes.d.draw_id)}`;
+                      const msg = await shareCheckCard({
+                        id: `${game}-${sysRes.d.draw_id}-bao-${sysRes.span}`,
+                        game,
+                        drawLabel,
+                        drawDateLabel: fmtVN(
+                          Date.parse(lastSettled.draw_at),
+                        ).slice(0, 10),
+                        ticketLines: [pickText(systemPickToPick(sysRes.pick))],
+                        drawnText:
+                          sysRes.perDraw.length === 1
+                            ? sysRes.d.numbers.join(' - ')
+                            : undefined,
+                        verdict: !sysWon
+                          ? `${sysRes.settlement.label}: Không trúng`
+                          : sysHasUnresolvedJackpot
+                            ? `Trúng ${sysTotalWonCombs} bộ (có giải Jackpot)`
+                            : `Trúng ${sysTotalWonCombs} bộ · ${fmtMoney(sysGot > 0 ? sysGot : sysTotalKnownGross)}`,
+                        subVerdict:
+                          sysRes.pendingIds.length > 0
+                            ? `Còn ${sysRes.pendingIds.length} kỳ chưa quay`
+                            : sysGot < sysTotalKnownGross && sysGot > 0
+                              ? `Tổng trước thuế ${fmtMoney(sysTotalKnownGross)}`
+                              : undefined,
+                        won: sysWon,
+                      });
+                      if (msg) setShareMsg(msg);
+                    }}
+                  >
+                    <Icon name="image" />
+                    Gửi ảnh kết quả
+                  </button>
+                </div>
+              </details>
             </div>
             {shareMsg && (
               <p className="meta tk__note" role="status">
@@ -1707,54 +1490,242 @@ export function Check({
           </div>
         )}
       </div>
-      <div className="check__lookup">
-        <label className="field">
-          <span>Dò kỳ cũ theo ngày (60 ngày)</span>
-          <input
-            className="input sm"
-            type="date"
-            min={minDate}
-            max={today}
-            value={dateFilter}
-            onChange={(e) => handleDateChange(e.target.value)}
-          />
-        </label>
-        <form
-          className="field"
-          onSubmit={(e) => {
-            e.preventDefault();
-            lookupDrawId();
-          }}
-        >
-          <span>Hoặc nhập mã kỳ</span>
-          <div className="check__id-group">
-            <input
-              className="input sm num"
-              type="number"
-              inputMode="numeric"
-              placeholder="VD: 195219"
-              value={drawIdInput}
-              onChange={(e) => setDrawIdInput(e.target.value)}
-            />
+      <details
+        className="more check__more"
+        open={moreOpen}
+        onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+      >
+        <summary>Thêm</summary>
+        <div className="check__assist">
+          <div className="check__tools">
+            {isMatrixGame(game) && (
+              <button
+                type="button"
+                className="linkish"
+                aria-expanded={showGrid}
+                onClick={() => setShowGrid((v) => !v)}
+              >
+                <Icon name="grid" />
+                <span>
+                  {showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}
+                </span>
+              </button>
+            )}
             <button
-              className="btn ghost sm"
-              type="submit"
-              disabled={lookupBusy || !drawIdInput.trim()}
+              type="button"
+              className="linkish"
+              disabled={ocrBusy}
+              onClick={() => setLiveCamOpen(true)}
             >
-              {lookupBusy ? 'Đang tìm…' : 'Tìm kỳ'}
+              <Icon name="camera" />
+              <span>Mở máy ảnh</span>
             </button>
+            <label className="linkish">
+              <Icon name="image" />
+              <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="visually-hidden"
+                disabled={ocrBusy}
+                onChange={handleScanFile}
+                aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
+              />
+            </label>
+            <button type="button" className="linkish" onClick={pasteClipboard}>
+              <Icon name="copy" />
+              <span>Dán tin nhắn</span>
+            </button>
+            {/* biome-ignore format: preserve backtest button signature for a11y test */}
+            <button className="linkish" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}><Icon name="clock" /><span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span></button>
+            {lastOcrFile && (
+              <>
+                <button
+                  type="button"
+                  className="linkish"
+                  disabled={ocrBusy}
+                  onClick={() => setCropOpen(true)}
+                >
+                  <Icon name="crop" />
+                  <span>Cắt vùng số</span>
+                </button>
+                <button
+                  type="button"
+                  className="linkish"
+                  disabled={ocrBusy}
+                  onClick={() =>
+                    void runOcrFile(
+                      lastOcrFile,
+                      ((ocrRotation + 90) % 360) as OcrRotation,
+                    )
+                  }
+                >
+                  <Icon name="refresh" />
+                  <span>Xoay ảnh 90°</span>
+                </button>
+              </>
+            )}
           </div>
-        </form>
-        {isFiltered && (
-          <button
-            className="btn ghost sm check__reset"
-            type="button"
-            onClick={() => loadRecentDraws(game)}
-          >
-            30 kỳ gần nhất
-          </button>
-        )}
-      </div>
+          <label className="field check__draw-count">
+            <span>Số kỳ liên tiếp</span>
+            <select
+              className="input"
+              value={drawCount}
+              onChange={(e) => {
+                setDrawCount(Number(e.target.value));
+                setRes(null);
+                setSysRes(null);
+                setShareMsg('');
+                setSaveSuccessMsg('');
+              }}
+            >
+              {[1, 2, 3, 4, 5, 6].map((cnt) => (
+                <option key={cnt} value={cnt}>{`${cnt} kỳ`}</option>
+              ))}
+            </select>
+          </label>
+          {gameFavorites.length > 0 && (
+            <fieldset className="fav-picks" aria-label="Số ruột đã lưu">
+              <span className="meta">Số ruột đã lưu</span>
+              <div className="chips plain">
+                {gameFavorites.map((f) => {
+                  const inputVal = pickToInputText(f.pick);
+                  const isSel = text.trim() === inputVal.trim();
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={isSel}
+                      onClick={() => {
+                        if (parsePick(game, inputVal)) {
+                          updateText(inputVal);
+                        }
+                      }}
+                    >
+                      {f.label ? <strong>{f.label}: </strong> : null}
+                      <span>{pickText(f.pick)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          )}
+          {showGrid && isMatrixGame(game) && (
+            <>
+              {isSystemBetGame(game) && (
+                <fieldset
+                  className="chips plain check__bao-modes"
+                  aria-label="Chọn loại vé đơn hoặc vé Bao"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={baoMode === 'single'}
+                    onClick={() => setBaoMode('single')}
+                  >
+                    {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
+                  </button>
+                  {game === 'lotto535' ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={baoMode === 'db'}
+                        onClick={() => setBaoMode('db')}
+                      >
+                        Bao ĐB
+                      </button>
+                      {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={baoMode === n}
+                          onClick={() => setBaoMode(n)}
+                        >
+                          {`Bao ${n}`}
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={baoMode === n}
+                        onClick={() => setBaoMode(n)}
+                      >
+                        {`Bao ${n}`}
+                      </button>
+                    ))
+                  )}
+                </fieldset>
+              )}
+              <NumberGrid
+                game={game}
+                value={text}
+                onChange={updateText}
+                showInput={false}
+                primaryLimit={
+                  baoMode === 'single'
+                    ? undefined
+                    : baoMode === 'db'
+                      ? 5
+                      : baoMode
+                }
+                specialLimit={
+                  game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
+                }
+              />
+            </>
+          )}
+          <div className="check__lookup">
+            <label className="field">
+              <span>Kỳ cũ theo ngày</span>
+              <input
+                className="input sm"
+                type="date"
+                min={minDate}
+                max={today}
+                value={dateFilter}
+                onChange={(e) => handleDateChange(e.target.value)}
+              />
+            </label>
+            <form
+              className="field"
+              onSubmit={(e) => {
+                e.preventDefault();
+                lookupDrawId();
+              }}
+            >
+              <span>Mã kỳ</span>
+              <div className="check__id-group">
+                <input
+                  className="input sm num"
+                  type="number"
+                  inputMode="numeric"
+                  placeholder="VD: 195219"
+                  value={drawIdInput}
+                  onChange={(e) => setDrawIdInput(e.target.value)}
+                />
+                <button
+                  className="btn ghost sm"
+                  type="submit"
+                  disabled={lookupBusy || !drawIdInput.trim()}
+                >
+                  {lookupBusy ? 'Đang tìm…' : 'Tìm kỳ'}
+                </button>
+              </div>
+            </form>
+            {isFiltered && (
+              <button
+                className="linkish check__reset"
+                type="button"
+                onClick={() => loadRecentDraws(game)}
+              >
+                30 kỳ gần nhất
+              </button>
+            )}
+          </div>
+        </div>
+      </details>
       {cropOpen && lastOcrFile && (
         <OcrCropDialog
           file={lastOcrFile}
@@ -1789,38 +1760,38 @@ function History({
   h: ReturnType<typeof historyCheck> & { first: string; last: string };
   game: GameCode;
 }) {
-  const d = (x: string) => x.split('-').reverse().join('/'),
-    per = (v: number) => fmtMoney(Math.round((v / h.spent) * 1000) * 10);
+  const d = (x: string) => x.split('-').reverse().join('/');
   const where =
     h.got > h.others.max
-      ? 'cao hơn cả 20 bộ số ngẫu nhiên. Đó là may mắn trong quá khứ: kỳ sau mọi bộ số vẫn có cơ hội như nhau.'
+      ? 'Bộ số này từng may hơn, nhưng kỳ sau mọi bộ số vẫn như nhau.'
       : h.got < h.others.min
-        ? 'thấp hơn cả 20 bộ số ngẫu nhiên, nhưng kỳ sau nó vẫn có cơ hội như mọi bộ số khác.'
-        : 'nằm trong khoảng của các bộ số ngẫu nhiên: bộ số ruột không trúng nhiều hơn số bất kỳ.';
+        ? 'Bộ số này từng kém may hơn, nhưng kỳ sau mọi bộ số vẫn như nhau.'
+        : 'Bộ số này không hơn gì chọn bừa.';
   const won = Object.entries(h.won).sort((a, b) => a[1] - b[1]);
   // biome-ignore format: preserve History container signature for a11y test
   return (
     <div className="check__res check__hist" data-game={game} role="status" aria-live="polite">
       <p>
-        Nếu mua bộ số này ở cả{' '}
-        <b className="num">{h.n.toLocaleString('vi-VN')}</b> kỳ{' '}
-        {GAMES[game].name} (từ {d(h.first)} đến {d(h.last)}): chi{' '}
-        <b className="num">{fmtMoney(h.spent)}</b>, nhận{' '}
-        <b className="num">{fmtMoney(h.got)}</b> ({per(h.got)} mỗi 10.000 đ).
+        Mua bộ số này ở cả <b className="num">{h.n.toLocaleString('vi-VN')}</b>{' '}
+        kỳ {GAMES[game].name} thì chi <b className="num">{fmtMoney(h.spent)}</b>
+        , nhận lại <b className="num">{fmtMoney(h.got)}</b>.
       </p>
       <p className="meta">
-        {won.length
-          ? `Trúng: ${won.map(([l, n]) => `${l.replace(/^Trúng /, '')} ${n} lần`).join(', ')}.`
-          : 'Chưa trúng lần nào.'}
-        {h.best
-          ? ` Lớn nhất: ${h.best.label.replace(/^Trúng /, '')} ${fmtMoney(h.best.amount)}, ngày ${d(h.best.draw.draw_date)}.`
-          : ''}
+        Chọn bừa 20 bộ số khác thì nhận lại từ {fmtMoney(h.others.min)} đến{' '}
+        {fmtMoney(h.others.max)}. {where}
       </p>
-      <p className="meta">
-        20 bộ số ngẫu nhiên trên cùng các kỳ nhận từ {fmtMoney(h.others.min)}{' '}
-        đến {fmtMoney(h.others.max)} (trung bình {per(h.others.mean)} mỗi 10.000
-        đ). Bộ số của bạn {where}
-      </p>
+      <details className="more">
+        <summary>Chi tiết</summary>
+        <p className="meta">
+          Từ {d(h.first)} đến {d(h.last)}.{' '}
+          {won.length
+            ? `Trúng ${won.map(([l, n]) => `${l.replace(/^Trúng /, '')} ${n} lần`).join(', ')}.`
+            : 'Chưa trúng lần nào.'}
+          {h.best
+            ? ` Lớn nhất là ${h.best.label.replace(/^Trúng /, '')} ${fmtMoney(h.best.amount)}, ngày ${d(h.best.draw.draw_date)}.`
+            : ''}
+        </p>
+      </details>
     </div>
   );
 }

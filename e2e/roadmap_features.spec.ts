@@ -6,6 +6,13 @@ test.beforeEach(async ({ page }) => {
   await autoExpandTicketSheet(page);
 });
 
+/** Opens a "Thêm" / "Lọc" disclosure (details.more) the way a user would, if it is still closed. */
+async function openMore(page: Page, selector: string) {
+  const d = page.locator(selector).first();
+  if ((await d.getAttribute('open')) === null)
+    await d.locator('> summary').click();
+}
+
 export interface MockUser {
   id: string;
   email: string;
@@ -906,6 +913,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         buffer: png,
       });
 
+      await openMore(page, '.check__more');
       const cropBtn = page.getByRole('button', { name: /Cắt vùng số/i });
       await expect(cropBtn).toBeVisible();
       await cropBtn.click();
@@ -1062,10 +1070,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const assist = page.locator('.check__nums, .check__assist, .check');
-      const pasteBtn = assist.getByRole('button', {
-        name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
-      });
+      const pasteBtn = assist.getByRole('button', { name: /Dán tin nhắn/i });
       await expect(pasteBtn).toBeVisible();
       await pasteBtn.click();
       await expect(page.locator('.check input')).toHaveValue(
@@ -1127,6 +1134,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -1150,6 +1158,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -1170,6 +1179,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -1192,6 +1202,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -1209,6 +1220,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -1515,11 +1527,10 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.goto('/ket-qua#check-h');
       await page.locator('.check select').first().selectOption('mega645');
 
-      const drawCountBtn = page
-        .locator('.check__draw-count')
-        .getByRole('button', { name: '2 kỳ' });
-      await expect(drawCountBtn.first()).toBeVisible();
-      await drawCountBtn.first().click();
+      await openMore(page, '.check__more');
+      const drawCount = page.locator('.check__draw-count select');
+      await expect(drawCount).toBeVisible();
+      await drawCount.selectOption('2');
 
       await page.locator('.check input').fill('04 12 19 25 38 40');
       const saveBtn = page.getByRole('button', { name: /Lưu (vào Sổ )?vé/i });
@@ -1652,6 +1663,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -1667,6 +1679,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -1682,6 +1695,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -1697,6 +1711,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const meFilter = page.locator(
         '.mine__family-filters button:has-text("Mẹ"), .family-filter-chips button:has-text("Mẹ")',
       );
@@ -1712,11 +1727,13 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
       await expect(searchInput.first()).toBeVisible();
       await searchInput.first().fill('Bố');
+      await openMore(page, '.mine__filter');
       const clearBtn = page.locator(
         '.mine__search button[aria-label="Xóa tìm kiếm"], button.clear-search',
       );
@@ -1749,7 +1766,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         '#pinned-today-h, .pinned-today__head, .mine__pinned',
       );
       await expect(pinnedHead.first()).toBeVisible();
-      await expect(pinnedHead.first()).toContainText('Vé chờ quay');
+      await expect(pinnedHead.first()).toContainText('Chờ quay hôm nay');
     });
 
     test('TC-F10-03: Pinned tickets display Chờ quay tag and game details', async ({
@@ -1760,8 +1777,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
 
       const pinned = page.locator('section.pinned-today, .mine__pinned');
       await expect(pinned.first()).toBeVisible();
-      const waitingTag = pinned.locator('.tag.open, .tag:has-text("Chờ quay")');
-      await expect(waitingTag.first()).toBeVisible();
+      // The group heading states the status once; the cards under it carry the game and numbers.
+      await expect(pinned.locator('#pinned-today-h')).toContainText('Chờ quay');
+      await expect(pinned.locator('.tk .game').first()).toBeVisible();
     });
 
     test('TC-F10-04: Pinned section is hidden when user has 0 open tickets for today', async ({
@@ -2183,6 +2201,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', {
         name: /Mở máy ảnh|Mở camera trực tiếp|Quét trực tiếp|Quét bằng Camera/i,
       });
@@ -2201,6 +2220,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', {
         name: /Mở máy ảnh|Mở camera trực tiếp|Quét trực tiếp|Quét bằng Camera/i,
       });
@@ -2219,6 +2239,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', {
         name: /Mở máy ảnh|Mở camera trực tiếp|Quét trực tiếp|Quét bằng Camera/i,
       });
@@ -2239,6 +2260,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', {
         name: /Mở máy ảnh|Mở camera trực tiếp|Quét trực tiếp|Quét bằng Camera/i,
       });
@@ -2715,6 +2737,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const bao7Btn = page
@@ -2738,6 +2761,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
       await page.locator('.check select').first().selectOption('power655');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -2750,6 +2774,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
       await page.locator('.check select').first().selectOption('lotto535');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -2762,6 +2787,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
       await page.locator('.check select').first().selectOption('mega645');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -2773,6 +2799,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
       const grid = page.locator('.check__assist .number-grid');
@@ -3163,6 +3190,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -3180,6 +3208,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -3195,6 +3224,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const filterBtn = page.getByRole('button', { name: /Trúng thưởng/i });
       await expect(filterBtn.first()).toBeVisible();
       await filterBtn.first().click();
@@ -3208,6 +3238,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -3222,6 +3253,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
+      await openMore(page, '.mine__filter');
       const searchInput = page.locator(
         '.mine__search input, input.mine__search-input, input[type="search"]',
       );
@@ -3279,7 +3311,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/so-ve');
-      await expect(page.getByText('Xem trước giao diện Sổ vé')).toBeVisible();
+      await expect(page.getByText('Ví dụ sổ vé')).toBeVisible();
     });
   });
 
@@ -3359,6 +3391,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         await route.fallback();
       });
       await page.goto('/so-ve');
+      await openMore(page, '.tk:has(.group-tag) .tk__more');
       const shareLinkBtn = page.getByRole('button', {
         name: /Link dò chung|Chia sẻ nhóm/i,
       });
@@ -3636,6 +3669,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', { name: /Mở máy ảnh/i });
       await expect(camBtn.first()).toBeVisible();
       await camBtn.first().click();
@@ -3652,6 +3686,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await mockMediaDevices(page, { hasTorch: false });
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', { name: /Mở máy ảnh/i });
       await expect(camBtn.first()).toBeVisible();
       await camBtn.first().click();
@@ -3668,6 +3703,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', { name: /Mở máy ảnh/i });
       await expect(camBtn.first()).toBeVisible();
       await camBtn.first().click();
@@ -3750,6 +3786,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
 
+      await openMore(page, '.check__more');
       const camBtn = page.getByRole('button', { name: /Mở máy ảnh/i });
       await expect(camBtn.first()).toBeVisible();
       await camBtn.first().click();
@@ -3923,8 +3960,9 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await installRoadmapMocks(page, false);
     await page.goto('/ket-qua#check-h');
 
+    await openMore(page, '.check__more');
     const pasteBtn = page.locator('.check-sec').getByRole('button', {
-      name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+      name: /Dán tin nhắn/i,
     });
     await expect(pasteBtn).toBeVisible();
     await pasteBtn.click();
@@ -3945,6 +3983,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await installRoadmapMocks(page, true);
     await page.goto('/so-ve');
 
+    await openMore(page, '.mine__filter');
     const searchInput = page.locator(
       '.mine__search input, input.mine__search-input, input[type="search"]',
     );
@@ -3963,8 +4002,9 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await installRoadmapMocks(page, true);
     await page.goto('/ket-qua#check-h');
 
+    await openMore(page, '.check__more');
     const pasteBtn = page.locator('.check-sec').getByRole('button', {
-      name: /Dán SMS \/ bộ nhớ tạm|Dán SMS/i,
+      name: /Dán tin nhắn/i,
     });
     await expect(pasteBtn).toBeVisible();
     await pasteBtn.click();
@@ -4119,6 +4159,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
   }) => {
     await installRoadmapMocks(page, true);
     await page.goto('/so-ve');
+    await openMore(page, '.mine__filter');
     const boChip = page.locator(
       '.mine__family-filters button:has-text("Bố"), .family-filter-chips button:has-text("Bố")',
     );
@@ -4185,6 +4226,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await installRoadmapMocks(page, true);
     await page.goto('/ket-qua#check-h');
 
+    await openMore(page, '.check__more');
     const camBtn = page.getByRole('button', { name: /Mở máy ảnh/i });
     await expect(camBtn.first()).toBeVisible();
     await camBtn.first().click();
@@ -4262,6 +4304,7 @@ test.describe('Tier 4: Real-World Application Scenarios', () => {
     await saveBtn.first().click();
 
     await page.goto('/so-ve');
+    await openMore(page, '.mine__filter');
     const searchInput = page.locator(
       '.mine__search input, input.mine__search-input',
     );
@@ -4321,6 +4364,7 @@ test.describe('Tier 4: Real-World Application Scenarios', () => {
     await page.goto('/ket-qua#check-h');
 
     // Trigger live camera guide modal
+    await openMore(page, '.check__more');
     const camBtn = page.getByRole('button', {
       name: /Mở máy ảnh|Mở camera trực tiếp|Quét trực tiếp|Quét bằng Camera/i,
     });
@@ -4455,8 +4499,8 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await expect(firstMethod.locator('details')).toHaveCount(0);
 
     await page.goto('/so-ve');
-    await expect(page.getByText('Xem trước giao diện Sổ vé')).toBeVisible();
-    await expect(page.getByText('Mẫu minh họa')).toBeVisible();
+    await expect(page.getByText('Ví dụ sổ vé')).toBeVisible();
+    await expect(page.locator('.ledger-preview .tk')).toHaveCount(2);
     await assertNoOverflowAndCleanAxe(page, 'signed-out /so-ve preview');
   });
 
@@ -4466,19 +4510,20 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await installRoadmapMocks(page, true);
     await page.goto('/ket-qua');
 
-    await expect(page.locator('.overview-sec .start-head button')).toHaveCount(
-      0,
-    );
+    await expect(page.locator('.overview-sec')).toHaveCount(0);
+    await openMore(page, '.draws__find');
     await expect(
       page.getByRole('button', { name: 'Kiểm tra kết quả mới' }),
     ).toHaveCount(1);
 
     await expect(page.locator('.check input')).toHaveCount(1);
+    await openMore(page, '.check__more');
     const favBtn = page.getByRole('button', { name: /Số ruột Power/ });
     await expect(favBtn).toBeVisible();
     await favBtn.click();
     await expect(page.locator('.check input')).toHaveValue('03 14 23 37 43 52');
 
+    await openMore(page, '.check__more');
     await page.getByRole('button', { name: 'Chọn trên bảng số' }).click();
     await expect(page.locator('.check input')).toHaveCount(1);
     const grid = page.locator('.check__assist .number-grid');
@@ -4573,12 +4618,11 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
 
     await page.goto('/so-ve');
     const teamTag = page.locator('.group-tag', {
-      hasText: 'Nhóm 4 người · Team Dev',
+      hasText: 'Nhóm 4 người, Team Dev',
     });
     await expect(teamTag).toBeVisible();
-    await expect(page.locator('.tk__group-split').first()).toContainText(
-      'Mỗi người góp',
-    );
+    await expect(teamTag).toContainText('mỗi người góp');
+    await openMore(page, '.tk:has(.group-tag) .tk__more');
     await expect(
       page.getByRole('button', { name: /Link dò chung/i }).first(),
     ).toBeVisible();
@@ -4683,6 +4727,7 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await expect(res).toContainText('Bao 7');
     await expect(res.locator('.check__bao-tiers')).toBeVisible();
 
+    await openMore(page, '.check__more');
     await page.getByRole('button', { name: 'Chọn trên bảng số' }).click();
     await expect(page.locator('.check__bao-modes')).toBeVisible();
     await page
@@ -4701,6 +4746,7 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
       buffer: pngBuffer,
     });
     await expect(page.locator('.check__ocr-msg')).toBeVisible();
+    await openMore(page, '.check__more');
     const rotateBtn = page.getByRole('button', { name: /Xoay ảnh 90°/ });
     await expect(rotateBtn).toBeVisible();
     await rotateBtn.click();

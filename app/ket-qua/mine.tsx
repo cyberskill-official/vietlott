@@ -31,7 +31,7 @@ import {
   splitGroupMoney,
 } from '@/lib/group';
 import { computeClaimWarning, getOutbox, getOutboxTickets } from '@/lib/outbox';
-import type { GameCode, Pick } from '@/lib/picks';
+import type { GameCode } from '@/lib/picks';
 import { afterTax, settle } from '@/lib/prizes';
 import { dataGameOf, GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, ResultBalls } from '../balls';
@@ -253,6 +253,7 @@ export const MyTickets = memo(function MyTickets({
   const renderTicket = (
     r: Extract<LedgerRow, { kind: 'ticket' }>,
     keyPrefix = '',
+    hideStatus = false,
   ) => {
     const g = dataGameOf(r.t.game),
       out = drawn[`${g}_${r.t.draw_id}`];
@@ -280,6 +281,7 @@ export const MyTickets = memo(function MyTickets({
       : null;
     const isOutboxPending = outboxIds.has(r.t.id);
     const claimWarn = computeClaimWarning(r.t, ctx.settlements[r.t.id], now);
+    const needsAmount = effUnknown && r.t.actual_won == null;
     return (
       <li
         key={`${keyPrefix}${r.t.id}`}
@@ -290,27 +292,17 @@ export const MyTickets = memo(function MyTickets({
         <div className="tk__head">
           <span className="game">{GAMES[r.t.game].name}</span>
           <span className="meta num">
-            {fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}
+            {fmtVN(r.at).slice(0, 5)} {fmtVN(r.at).slice(11, 16)}, kỳ{' '}
+            {fmtId(r.t.game, r.t.draw_id)}
           </span>
-          {group && (
-            <span className="tag group-tag">
-              <Icon name="users" />
-              Nhóm {group.members} người
-              {group.name ? ` · ${group.name}` : ''}
-            </span>
-          )}
           {isOutboxPending ? (
-            <span className="tag is-pending outbox-badge">Chờ đồng bộ</span>
+            <span className="meta is-pending outbox-badge">Chờ đồng bộ</span>
+          ) : won ? (
+            <span className="tag win">Trúng</span>
+          ) : b.stage === 'waiting' ? (
+            !hideStatus && <span className="tag open">Chờ quay</span>
           ) : (
-            <span className={`tag ${b.cls}`}>
-              {won && <Icon name="sparkles" />}
-              {b.text}
-            </span>
-          )}
-          {claimWarn && (
-            <span className={claimWarn.badgeCls} role="status">
-              {claimWarn.badgeText}
-            </span>
+            <span className="meta tk__status">{sentence(b.text)}</span>
           )}
         </div>
         <div className="tk__body">
@@ -320,16 +312,12 @@ export const MyTickets = memo(function MyTickets({
               mini
               hit={out ? hitsOf(g, out) : undefined}
             />
-            {r.t.method === 'Tự chọn' ? (
-              <span className="meta">(tự chọn)</span>
-            ) : null}
           </span>
           <span className="tk__money">
             <span className="meta">Chi</span>{' '}
             <span className="num">{fmtMoney(totalCost)}</span>
-            {hasResult(effStatus) && (
-              <>
-                <span className="meta">, nhận</span>{' '}
+            {hasResult(effStatus) &&
+              (needsAmount ? (
                 <Received
                   id={r.t.id}
                   got={effGot}
@@ -337,16 +325,144 @@ export const MyTickets = memo(function MyTickets({
                   unknown={effUnknown}
                   onSaved={reload}
                 />
-              </>
+              ) : (
+                <>
+                  <span className="meta">nhận</span>{' '}
+                  <span
+                    className={`num nowrap${effGot > 0 ? ' pos tk__won' : ''}`}
+                  >
+                    {effGot > 0 ? `+${fmtMoney(effGot)}` : fmtMoney(effGot)}
+                  </span>
+                </>
+              ))}
+          </span>
+        </div>
+        {won && out && g !== 'max3d' && g !== 'max3dpro' && (
+          <div className="tk__res">
+            <span className="meta">Kỳ này ra</span>
+            <ResultBalls game={g} r={out} mini />
+          </div>
+        )}
+        {(group || won || claimWarn || cleanNote) && (
+          <p className="meta tk__note">
+            {won && effLabel ? (
+              <span>{effLabel.replace(/^Trúng /, '')}</span>
+            ) : null}
+            {claimWarn && (
+              <span
+                className={claimWarn.badgeCls.replace(/^tag /, '')}
+                role="status"
+              >
+                {claimWarn.badgeText}
+              </span>
             )}
-            {groupSplit && group && (
-              <span className="meta tk__group-split">
-                · Mỗi người góp{' '}
-                <b className="num">{fmtMoney(groupSplit.costEach)}</b>
-                {hasResult(effStatus) && effGot > 0
-                  ? `, nhận ${fmtMoney(groupSplit.gotEach)}/người`
+            {group && (
+              <span className="group-tag">
+                <Icon name="users" />
+                Nhóm {group.members} người
+                {group.name ? `, ${group.name}` : ''}
+                {groupSplit
+                  ? `, mỗi người góp ${fmtMoney(groupSplit.costEach)}`
+                  : ''}
+                {groupSplit && hasResult(effStatus) && effGot > 0
+                  ? `, nhận ${fmtMoney(groupSplit.gotEach)}`
                   : ''}
               </span>
+            )}
+            {cleanNote && <span>{cleanNote}</span>}
+          </p>
+        )}
+        <details className="more tk__more">
+          <summary>Thêm</summary>
+          {out && !(won && g !== 'max3d' && g !== 'max3dpro') && (
+            <div className="tk__res tk__drawn-fold">
+              <span className="meta">Kỳ này ra</span>
+              <ResultBalls
+                game={g}
+                r={out}
+                mini
+                mark={
+                  g === 'max3d' || g === 'max3dpro'
+                    ? 'num' in r.t.pick
+                      ? [r.t.pick.num]
+                      : 'a' in r.t.pick
+                        ? [r.t.pick.a, r.t.pick.b]
+                        : []
+                    : undefined
+                }
+              />
+            </div>
+          )}
+          {r.t.method === 'Tự chọn' && <p className="meta">Số tự chọn.</p>}
+          {hasResult(effStatus) &&
+            !needsAmount &&
+            (effGot > 0 || r.t.actual_won != null) && (
+              <p className="meta tk__recv">
+                Tiền nhận{' '}
+                <Received
+                  id={r.t.id}
+                  got={effGot}
+                  actual={r.t.actual_won}
+                  unknown={effUnknown}
+                  onSaved={reload}
+                />
+              </p>
+            )}
+          <div className="tk__edit-act">
+            <button
+              className="linkish"
+              type="button"
+              disabled={busyId === r.t.id}
+              onClick={() => {
+                if (groupEditId === r.t.id) {
+                  setGroupEditId(null);
+                } else {
+                  setGroupEditId(r.t.id);
+                  setGroupEditMembers(group?.members ?? 4);
+                  setGroupEditName(group?.name ?? '');
+                }
+              }}
+            >
+              {group ? 'Sửa nhóm' : 'Chia nhóm'}
+            </button>
+            {canEdit && (
+              <button
+                className="linkish"
+                type="button"
+                disabled={busyId === r.t.id}
+                onClick={() => setSheetTarget({ kind: 'edit', ticket: r.t })}
+              >
+                Sửa vé
+              </button>
+            )}
+            {canDel && (
+              <button
+                className="linkish is-danger"
+                type="button"
+                disabled={busyId === r.t.id}
+                onClick={async () => {
+                  if (
+                    !confirm(
+                      now < Date.parse(r.t.draw_at)
+                        ? 'Hoàn tác vé này? Tiền sẽ trừ khỏi thống kê chi.'
+                        : 'Xóa vĩnh viễn vé này khỏi Sổ vé?',
+                    )
+                  )
+                    return;
+                  setBusyId(r.t.id);
+                  setActionErr('');
+                  try {
+                    await undo(r.t.id);
+                    reload();
+                  } catch (e) {
+                    setActionErr((e as Error).message);
+                  } finally {
+                    setBusyId('');
+                  }
+                }}
+              >
+                {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé'}
+              </button>
             )}
             {group && (
               <>
@@ -403,7 +519,7 @@ export const MyTickets = memo(function MyTickets({
                     setShareMsg((m) => ({
                       ...m,
                       [r.t.id]:
-                        'Đã chép link dò chung chỉ-đọc để gửi vào nhóm chat.',
+                        'Đã chép link. Gửi vào nhóm để mọi người cùng dò.',
                     }));
                     setTimeout(() => setCopiedLinkId(''), 4000);
                   }}
@@ -432,81 +548,53 @@ export const MyTickets = memo(function MyTickets({
                 <button className="linkish tk__replay" type="button" onClick={() => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 }))}><Icon name="sparkles" />Bắn lại pháo hoa</button>
               </>
             )}
-          </span>
-        </div>
-        {out && <Drawn g={g} r={out} pick={r.t.pick} won={won} />}
-        {cleanNote && <p className="meta tk__note">{cleanNote}</p>}
-        {groupEditId === r.t.id && (
-          <div className="group-pool__fields" style={{ marginTop: '6px' }}>
-            <label className="buy__k">
-              <span className="meta">Số người</span>
+          </div>
+          {groupEditId === r.t.id && (
+            <div className="group-pool__fields">
+              <label className="buy__k">
+                <span className="meta">Số người</span>
+                <input
+                  className="input num w-s"
+                  type="number"
+                  inputMode="numeric"
+                  min={2}
+                  max={20}
+                  value={groupEditMembers}
+                  onChange={(e) =>
+                    setGroupEditMembers(
+                      clampGroupMembers(Number(e.target.value) || 2),
+                    )
+                  }
+                  aria-label="Số người chia nhóm"
+                />
+              </label>
               <input
-                className="input num w-s"
-                type="number"
-                inputMode="numeric"
-                min={2}
-                max={20}
-                value={groupEditMembers}
-                onChange={(e) =>
-                  setGroupEditMembers(
-                    clampGroupMembers(Number(e.target.value) || 2),
-                  )
-                }
-                aria-label="Số người chia nhóm"
+                className="input sm"
+                type="text"
+                maxLength={30}
+                placeholder="Tên nhóm"
+                value={groupEditName}
+                onChange={(e) => setGroupEditName(e.target.value)}
+                aria-label="Tên nhóm chia tiền"
               />
-            </label>
-            <input
-              className="input sm"
-              type="text"
-              maxLength={30}
-              placeholder="Tên nhóm (tùy chọn)"
-              value={groupEditName}
-              onChange={(e) => setGroupEditName(e.target.value)}
-              aria-label="Tên nhóm chia tiền"
-            />
-            <button
-              className="btn ghost sm"
-              type="button"
-              disabled={busyId === r.t.id}
-              onClick={async () => {
-                setBusyId(r.t.id);
-                setActionErr('');
-                try {
-                  const nextNote = formatGroupNote(
-                    {
-                      members: clampGroupMembers(groupEditMembers),
-                      name: groupEditName,
-                    },
-                    cleanNote,
-                  );
-                  const { error } = await supabase
-                    .from('vietlott_tickets')
-                    .update({ note: nextNote })
-                    .eq('id', r.t.id);
-                  if (error) throw new Error(error.message);
-                  setGroupEditId(null);
-                  reload();
-                } catch (ex) {
-                  setActionErr((ex as Error).message);
-                } finally {
-                  setBusyId('');
-                }
-              }}
-            >
-              Lưu nhóm
-            </button>
-            {group && (
               <button
-                className="linkish"
+                className="btn ghost sm"
                 type="button"
                 disabled={busyId === r.t.id}
                 onClick={async () => {
                   setBusyId(r.t.id);
                   setActionErr('');
                   try {
+                    const nextNote = formatGroupNote(
+                      {
+                        members: clampGroupMembers(groupEditMembers),
+                        name: groupEditName,
+                      },
+                      cleanNote,
+                    );
                     const { error } = await supabase
                       .from('vietlott_tickets')
-                      .update({ note: cleanNote || null })
+                      .update({ note: nextNote })
                       .eq('id', r.t.id);
                     if (error) throw new Error(error.message);
                     setGroupEditId(null);
@@ -518,75 +606,44 @@ export const MyTickets = memo(function MyTickets({
                   }
                 }}
               >
-                Bỏ chia nhóm
+                Lưu nhóm
               </button>
-            )}
-            <button
-              className="linkish"
-              type="button"
-              onClick={() => setGroupEditId(null)}
-            >
-              Đóng
-            </button>
-          </div>
-        )}
-        <div className="tk__edit-act">
-          <button
-            className="linkish"
-            type="button"
-            disabled={busyId === r.t.id}
-            onClick={() => {
-              if (groupEditId === r.t.id) {
-                setGroupEditId(null);
-              } else {
-                setGroupEditId(r.t.id);
-                setGroupEditMembers(group?.members ?? 4);
-                setGroupEditName(group?.name ?? '');
-              }
-            }}
-          >
-            {group ? 'Sửa nhóm' : 'Chia nhóm'}
-          </button>
-          {canEdit && (
-            <button
-              className="linkish"
-              type="button"
-              disabled={busyId === r.t.id}
-              onClick={() => setSheetTarget({ kind: 'edit', ticket: r.t })}
-            >
-              Sửa vé
-            </button>
+              {group && (
+                <button
+                  className="linkish"
+                  type="button"
+                  disabled={busyId === r.t.id}
+                  onClick={async () => {
+                    setBusyId(r.t.id);
+                    setActionErr('');
+                    try {
+                      const { error } = await supabase
+                        .from('vietlott_tickets')
+                        .update({ note: cleanNote || null })
+                        .eq('id', r.t.id);
+                      if (error) throw new Error(error.message);
+                      setGroupEditId(null);
+                      reload();
+                    } catch (ex) {
+                      setActionErr((ex as Error).message);
+                    } finally {
+                      setBusyId('');
+                    }
+                  }}
+                >
+                  Bỏ chia nhóm
+                </button>
+              )}
+              <button
+                className="linkish"
+                type="button"
+                onClick={() => setGroupEditId(null)}
+              >
+                Đóng
+              </button>
+            </div>
           )}
-          {canDel && (
-            <button
-              className="linkish is-danger"
-              type="button"
-              disabled={busyId === r.t.id}
-              onClick={async () => {
-                if (
-                  !confirm(
-                    now < Date.parse(r.t.draw_at)
-                      ? 'Hoàn tác vé này? Tiền sẽ trừ khỏi thống kê chi.'
-                      : 'Xóa vĩnh viễn vé này khỏi Sổ vé?',
-                  )
-                )
-                  return;
-                setBusyId(r.t.id);
-                setActionErr('');
-                try {
-                  await undo(r.t.id);
-                  reload();
-                } catch (e) {
-                  setActionErr((e as Error).message);
-                } finally {
-                  setBusyId('');
-                }
-              }}
-            >
-              {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé'}
-            </button>
-          )}
-        </div>
+        </details>
         {shareMsg[r.t.id] && (
           <p className="meta tk__note share-link" role="status">
             {shareMsg[r.t.id]}
@@ -626,49 +683,20 @@ export const MyTickets = memo(function MyTickets({
   return (
     <section className="section" aria-labelledby="mine-h">
       <div className="mine-head">
-        <h2 id="mine-h">Tổng kết & Danh sách vé</h2>
-        <div className="mine-head__act">
-          <button
-            className="btn ghost sm sync-btn"
-            type="button"
-            disabled={syncing}
-            onClick={async () => {
-              setSyncing(true);
-              setActionErr('');
-              try {
-                await triggerSyncLatest(true);
-                reload();
-              } finally {
-                setSyncing(false);
-              }
-            }}
-          >
-            <Icon name="clock" />
-            {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
-          </button>
-          <button
-            className="btn ghost sm"
-            type="button"
-            disabled={filtered.length === 0}
-            onClick={() => exportTicketsCsv(filtered)}
-          >
-            <Icon name="download" />
-            Xuất CSV
-          </button>
-          <button
-            className="btn ghost sm"
-            type="button"
-            onClick={() =>
-              setSheetTarget({
-                kind: 'free',
-                defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
-              })
-            }
-          >
-            <Icon name="plus" />
-            Ghi vé / Dán SMS
-          </button>
-        </div>
+        <h2 id="mine-h">Vé đã mua</h2>
+        <button
+          className="btn sm"
+          type="button"
+          onClick={() =>
+            setSheetTarget({
+              kind: 'free',
+              defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
+            })
+          }
+        >
+          <Icon name="plus" />
+          Ghi vé
+        </button>
       </div>
 
       {actionErr && (
@@ -680,46 +708,15 @@ export const MyTickets = memo(function MyTickets({
 
       {showPinned && (
         <section
-          className="section pinned-today mine__pinned"
+          className="pinned-today mine__pinned"
           aria-labelledby="pinned-today-h"
-          style={{
-            marginTop: 'var(--space-md)',
-            padding: 'var(--space-md)',
-            borderRadius: 'var(--radius-card)',
-            background: 'var(--color-card)',
-            border: '1px solid var(--color-rule)',
-            borderLeft: '4px solid var(--color-accent)',
-          }}
         >
-          <div
-            className="pinned-today__head"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 'var(--space-xs)',
-              marginBottom: 'var(--space-2xs)',
-            }}
-          >
-            <h3
-              id="pinned-today-h"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 'var(--space-xs)',
-                margin: 0,
-                fontSize: 'var(--text-md)',
-                fontWeight: 600,
-                color: 'var(--color-ink)',
-              }}
-            >
-              <Icon name="clock" />
-              <span>Vé chờ quay hôm nay ({todayWaitingTickets.length} vé)</span>
-            </h3>
-            <span className="tag open">Chờ quay</span>
+          <div className="pinned-today__head start-head">
+            <h3 id="pinned-today-h">Chờ quay hôm nay</h3>
+            <span className="meta">{todayWaitingTickets.length} vé</span>
           </div>
           <ul className="tks">
-            {todayWaitingTickets.map((r) => renderTicket(r, 'pinned-'))}
+            {todayWaitingTickets.map((r) => renderTicket(r, 'pinned-', true))}
           </ul>
         </section>
       )}
@@ -736,167 +733,120 @@ export const MyTickets = memo(function MyTickets({
         }}
       />
 
-      <div
-        className="mine__search-bar"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 'var(--space-xs)',
-          marginTop: 'var(--space-sm)',
-        }}
-      >
-        <div
-          className="mine__search"
-          style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            width: '100%',
-          }}
-        >
-          <span
-            style={{
-              position: 'absolute',
-              left: 'var(--space-sm)',
-              display: 'flex',
-              alignItems: 'center',
-              color: 'var(--color-muted)',
-              pointerEvents: 'none',
-            }}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-          </span>
-          <input
-            type="search"
-            className="input sm mine__search-input"
-            style={{
-              width: '100%',
-              paddingLeft: '2.25rem',
-              paddingRight: '2.25rem',
-              minHeight: '44px',
-            }}
-            placeholder="Tìm theo số vé (VD: 04 12), kỳ (#1585), ghi chú, nhãn người thân…"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setLimit(PAGE_SIZE);
-            }}
-            aria-label="Tìm kiếm trong Sổ vé"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              className="iconbtn sm mine__search-clear clear-search"
-              style={{ position: 'absolute', right: 'var(--space-xs)' }}
-              aria-label="Xóa tìm kiếm"
-              onClick={() => {
-                setSearchQuery('');
+      <details className="more mine__filter">
+        <summary>
+          {searchQuery.trim() || statusFilter !== 'all' || gameFilter !== 'all'
+            ? `Đang lọc, còn ${filtered.length} vé`
+            : 'Lọc'}
+        </summary>
+        <div className="mine__search-bar">
+          <div className="mine__search">
+            <input
+              type="search"
+              className="input sm mine__search-input"
+              placeholder="Tìm số, kỳ, ghi chú"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
                 setLimit(PAGE_SIZE);
               }}
-            >
-              <Icon name="close" size={16} />
-            </button>
+              aria-label="Tìm kiếm trong Sổ vé"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="iconbtn sm mine__search-clear clear-search"
+                aria-label="Xóa tìm kiếm"
+                onClick={() => {
+                  setSearchQuery('');
+                  setLimit(PAGE_SIZE);
+                }}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            )}
+          </div>
+
+          {familyTags.length > 0 && (
+            <div className="mine__family-chips mine__family-filters family-filter-chips">
+              <span className="meta">Người thân</span>
+              <fieldset
+                className="chips plain"
+                aria-label="Lọc theo người thân"
+              >
+                {['Tất cả', ...familyTags].map((tag) => {
+                  const active =
+                    tag === 'Tất cả'
+                      ? !searchQuery
+                      : searchQuery.trim().toLowerCase() === tag.toLowerCase();
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (tag === 'Tất cả') {
+                          setSearchQuery('');
+                        } else {
+                          setSearchQuery((prev) =>
+                            prev.trim().toLowerCase() === tag.toLowerCase()
+                              ? ''
+                              : tag,
+                          );
+                        }
+                        setLimit(PAGE_SIZE);
+                      }}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </fieldset>
+            </div>
           )}
         </div>
 
-        {familyTags.length > 0 && (
-          <div
-            className="mine__family-chips mine__family-filters family-filter-chips"
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 'var(--space-xs)',
+        <div className="mine-filters">
+          <fieldset className="chips" aria-label="Trạng thái">
+            {STATUS_FILTERS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                data-status={s.id}
+                aria-label={s.ariaLabel}
+                aria-pressed={statusFilter === s.id}
+                onClick={() => {
+                  setStatusFilter(s.id);
+                  setLimit(PAGE_SIZE);
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </fieldset>
+          <select
+            className="input sm mine__game-select"
+            aria-label="Lọc theo trò chơi"
+            value={gameFilter}
+            onChange={(e) => {
+              setGameFilter(e.target.value as 'all' | GameCode);
+              setLimit(PAGE_SIZE);
             }}
           >
-            <span className="meta">Lọc người thân:</span>
-            <fieldset className="chips plain" aria-label="Lọc theo người thân">
-              {['Tất cả', ...familyTags].map((tag) => {
-                const active =
-                  tag === 'Tất cả'
-                    ? !searchQuery
-                    : searchQuery.trim().toLowerCase() === tag.toLowerCase();
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      if (tag === 'Tất cả') {
-                        setSearchQuery('');
-                      } else {
-                        setSearchQuery((prev) =>
-                          prev.trim().toLowerCase() === tag.toLowerCase()
-                            ? ''
-                            : tag,
-                        );
-                      }
-                      setLimit(PAGE_SIZE);
-                    }}
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
-            </fieldset>
-          </div>
-        )}
-      </div>
-
-      <div className="mine-filters">
-        <fieldset className="chips" aria-label="Trạng thái">
-          {STATUS_FILTERS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              data-status={s.id}
-              aria-label={s.ariaLabel}
-              aria-pressed={statusFilter === s.id}
-              onClick={() => {
-                setStatusFilter(s.id);
-                setLimit(PAGE_SIZE);
-              }}
-            >
-              {s.label}
-            </button>
-          ))}
-        </fieldset>
-        <select
-          className="input sm mine__game-select"
-          aria-label="Lọc theo trò chơi"
-          value={gameFilter}
-          onChange={(e) => {
-            setGameFilter(e.target.value as 'all' | GameCode);
-            setLimit(PAGE_SIZE);
-          }}
-        >
-          <option value="all">Tất cả trò ({tickets.length})</option>
-          {TICKET_GAMES.map((g) => (
-            <option key={g} value={g}>
-              {GAMES[g].name}
-            </option>
-          ))}
-        </select>
-      </div>
+            <option value="all">Tất cả trò ({tickets.length})</option>
+            {TICKET_GAMES.map((g) => (
+              <option key={g} value={g}>
+                {GAMES[g].name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </details>
 
       <ul className="tks">
         {tickets.length === 0 && (
           <li className="meta sove-empty" role="status">
-            Chưa có vé nào. Vé hiện ở đây sau khi bấm “Tôi đã mua” ở Hôm nay
-            hoặc “Ghi vé / Dán SMS” ở góc trên.
+            Chưa có vé nào. Bấm “Ghi vé” để thêm vé đã mua.
           </li>
         )}
         {tickets.length > 0 && filtered.length === 0 && (
@@ -917,20 +867,17 @@ export const MyTickets = memo(function MyTickets({
       <div className="mine__more">
         <MyStats ctx={ctx} rows={L.rows} now={now} />
         <YearCard ctx={ctx} rows={L.rows} now={now} />
-        <details className="more hint">
-          <summary>Tiền chi và tiền nhận được tính thế nào?</summary>
+        <details className="more">
+          <summary>Cách tính tiền</summary>
           <p className="meta">
-            Tiền chi là giá vé, cộng phí nếu bạn trả qua MoMo. Tiền nhận là tiền
-            thưởng sau thuế, ứng dụng tự tính theo số tiền Vietlott đã trả cho
-            vé trúng ở kỳ đó (kể cả jackpot và ngày Lotto chia giải). Nếu số bạn
-            thực nhận khác, bấm “Sửa” cạnh số tiền để ghi lại.
+            Tiền chi là giá vé cộng phí nếu có. Tiền nhận là tiền thưởng sau
+            thuế theo kết quả Vietlott công bố. Nếu số thực nhận khác, mở Thêm
+            trên vé rồi bấm “Sửa tiền nhận”.
           </p>
         </details>
         {skipped.length > 0 && (
           <details className="more">
-            <summary>
-              {skipped.length} vé trong kế hoạch bạn không mua (không tốn tiền)
-            </summary>
+            <summary>{skipped.length} vé đã bỏ qua</summary>
             <p className="meta">
               {skipped
                 .map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`)
@@ -939,6 +886,38 @@ export const MyTickets = memo(function MyTickets({
             </p>
           </details>
         )}
+        <details className="more">
+          <summary>Thêm</summary>
+          <div className="tk__edit-act">
+            <button
+              className="linkish sync-btn"
+              type="button"
+              disabled={syncing}
+              onClick={async () => {
+                setSyncing(true);
+                setActionErr('');
+                try {
+                  await triggerSyncLatest(true);
+                  reload();
+                } finally {
+                  setSyncing(false);
+                }
+              }}
+            >
+              <Icon name="clock" />
+              {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+            </button>
+            <button
+              className="linkish"
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => exportTicketsCsv(filtered)}
+            >
+              <Icon name="download" />
+              Tải danh sách vé
+            </button>
+          </div>
+        </details>
       </div>
 
       <TicketSheet
@@ -952,39 +931,7 @@ export const MyTickets = memo(function MyTickets({
   );
 });
 
-/** Winning tickets highlight drawn balls directly; non-winning settled tickets collapse raw draw numbers into a subtle 1-line disclosure. */
-function Drawn({
-  g,
-  r,
-  pick,
-  won,
-}: {
-  g: DataGame;
-  r: (number | string)[];
-  pick: Pick;
-  won: boolean;
-}) {
-  const mine = 'num' in pick ? [pick.num] : 'a' in pick ? [pick.a, pick.b] : [];
-  if (won && g !== 'max3d' && g !== 'max3dpro') {
-    return (
-      <div className="tk__res">
-        <span className="meta">Kỳ này ra</span>
-        <ResultBalls game={g} r={r} mini />
-      </div>
-    );
-  }
-  return (
-    <details className="more tk__res tk__drawn-fold" open={won}>
-      <summary>Xem bộ số kỳ quay</summary>
-      <ResultBalls
-        game={g}
-        r={r}
-        mini
-        mark={g === 'max3d' || g === 'max3dpro' ? mine : undefined}
-      />
-    </details>
-  );
-}
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const TONE = {
   won: 'win',
@@ -1101,7 +1048,7 @@ function Received({
             setEdit(true);
           }}
         >
-          Sửa
+          Sửa tiền nhận
         </button>
       )}
     </span>

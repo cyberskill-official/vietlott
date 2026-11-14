@@ -1,5 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+
+/** Opens a "Thêm" / "Lọc" disclosure (details.more) the way a user would, if it is still closed. */
+async function openMore(page: Page, selector: string) {
+  const d = page.locator(selector).first();
+  if ((await d.getAttribute('open')) === null)
+    await d.locator('> summary').click();
+}
 
 test.describe('Accessibility: ARIA Labels & Live Region', () => {
   test('Skip navigation: bypass block routes keyboard focus to main content', async ({
@@ -161,6 +168,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await page.goto('/ket-qua');
     await expect(page.locator('.check select').first()).toBeVisible();
 
+    await openMore(page, '.check__more');
     const backtestBtn = page.getByRole('button', { name: /Dò với mọi kỳ/ });
     // Empty input: button is natively disabled
     await expect(backtestBtn).toBeDisabled();
@@ -187,10 +195,10 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(hist).toHaveAttribute('aria-live', 'polite');
 
     // Complete backtest statistics are present
-    await expect(hist).toContainText('Nếu mua bộ số này');
+    await expect(hist).toContainText('Mua bộ số này');
     await expect(hist).toContainText('chi');
     await expect(hist).toContainText('nhận');
-    await expect(hist).toContainText('20 bộ số ngẫu nhiên');
+    await expect(hist).toContainText('Chọn bừa 20 bộ số');
 
     // Capture screenshot for PR artifact
     await page.screenshot({
@@ -267,6 +275,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(winContainer).not.toHaveAttribute('tabindex', '0'); // -1 only: focused by script after a check, never a tab stop
 
     // 3. Dedicated replay button exists with accessible name "Bắn lại pháo hoa" (Requirements 1, 3, 4)
+    await openMore(page, '.check__res-more');
     const replayBtn = page.getByRole('button', { name: 'Bắn lại pháo hoa' });
     await expect(replayBtn).toBeVisible();
     await expect(replayBtn).toHaveAttribute('type', 'button');
@@ -748,10 +757,10 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
   const routes = [
     {
       path: '/so-ve',
-      expectedHeading: 'Sổ vé của tôi',
+      expectedHeading: 'Sổ vé',
       name: 'Tickets Ledger',
     },
-    { path: '/ket-qua', expectedHeading: 'Kết quả xổ số', name: 'Results' },
+    { path: '/ket-qua', expectedHeading: 'Kết quả', name: 'Results' },
     {
       path: '/phuong-phap',
       expectedHeading: 'Phương pháp chọn vé',
