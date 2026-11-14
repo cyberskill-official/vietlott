@@ -3,7 +3,7 @@
 // answered with them as one plain page (app theme from localStorage, colours copied from app/globals.css). With nothing
 // saved (guests, any route) it only says the page needs a connection.
 // Sổ vé: navigations are network-first and keep a copy of each page's HTML in SHELL_CACHE (/_next/static/* is
-// cache-first there too; app/so-ve/page.tsx also warms it on first visit), so an offline reload of /so-ve boots the
+// network-first with a cache fallback there too; app/so-ve/page.tsx also warms it on first visit), so an offline reload of /so-ve boots the
 // real app, which reads its localStorage ticket cache. Without a shell, the tickets mirrored to /__vf-sove
 // (lib/outbox.ts saveSoveCache) are shown as a plain page.
 const SHELL_CACHE = 'vf-shell-v1';
@@ -86,16 +86,17 @@ self.addEventListener('fetch', (e) => {
   }
   if (e.request.method !== 'GET' || reqUrl.origin !== self.location.origin) return;
   if (reqUrl.pathname.startsWith('/_next/static/')) {
-    e.respondWith((async () => {
-      const hit = await caches.match(e.request).catch(() => null);
-      if (hit) return hit;
-      const res = await fetch(e.request);
+    // Network-first (fresh chunks under `next dev`, whose chunk URLs don't change between edits), cache fallback offline.
+    e.respondWith(fetch(e.request).then((res) => {
       if (res.ok) {
         const copy = res.clone();
         caches.open(SHELL_CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
       }
       return res;
-    })());
+    }).catch(async () => {
+      const hit = await caches.open(SHELL_CACHE).then((c) => c.match(e.request)).catch(() => null);
+      return hit || (await caches.match(e.request).catch(() => null)) || Response.error();
+    }));
     return;
   }
   // Next.js RSC fetches (client navigation / router refresh): network only, but answer an offline failure with an
@@ -129,19 +130,62 @@ self.addEventListener('fetch', (e) => {
 
 const GAME_NAMES = { mega645: 'Mega 6/45', power655: 'Power 6/55', lotto535: 'Lotto 5/35', max3d: 'Max 3D', max3dplus: 'Max 3D+', max3dpro: 'Max 3D Pro', bingo18: 'Bingo18', keno: 'Keno' };
 const pad2 = (n) => (typeof n === 'number' ? String(n).padStart(2, '0') : String(n ?? ''));
+// Fallbacks for tickets saved without precomputed `numbers`/`raw` (lib/outbox.ts saveSoveCache without a formatter):
+// ports of pickText / bingoBetText / pickToInputText in lib/app.ts.
+function pickSpecials(p) {
+  return Array.isArray(p.specials) && p.specials.length > 0 ? p.specials : p.special != null ? [p.special] : [];
+}
+function bingoBetText(b) {
+  if (!b || typeof b !== 'object') return '';
+  if (b.type === 'one') return `1 số: ${b.num}`;
+  if (b.type === 'two') return `2 số trùng: ${b.num}${b.num}`;
+  if (b.type === 'three') return `3 số trùng: ${b.num}${b.num}${b.num}`;
+  if (b.type === 'triple_any') return '3 số trùng bất kỳ';
+  if (b.type === 'sum') return `Cộng tổng: ${b.total}`;
+  return b.size === 'small' ? 'Nhỏ (3–9)' : b.size === 'draw' ? 'Hòa (10–11)' : 'Lớn (12–18)';
+}
+function pickText(p) {
+  if (!p || typeof p !== 'object') return '';
+  if (Array.isArray(p.nums)) {
+    const sps = pickSpecials(p), n = p.nums.length;
+    const prefix = p.bao === 5 && n === 5 ? 'Bao 5: '
+      : sps.length > 0 && (n > 5 || sps.length > 1) ? (n === 5 ? 'Bao ĐB: ' : sps.length === 1 ? `Bao ${n}: ` : `Bao ${n}×${sps.length} ĐB: `)
+      : sps.length === 0 && n > 6 ? `Bao ${n}: ` : '';
+    return `${prefix}${p.nums.map(pad2).join(' ')}${sps.length > 0 ? ` ĐB ${sps.map(pad2).join(' ')}` : ''}`;
+  }
+  if (p.num != null) return String(p.num);
+  if (p.a != null) return `${p.a} ${p.b ?? ''}`.trim();
+  return bingoBetText(p.bet);
+}
+function pickToInputText(p) {
+  if (!p || typeof p !== 'object') return '';
+  if (Array.isArray(p.nums)) {
+    const sps = pickSpecials(p), s = p.nums.map(pad2).join(' ');
+    return sps.length > 0 ? `${s} ĐB ${sps.map(pad2).join(' ')}` : s;
+  }
+  if (p.num != null) return String(p.num);
+  if (p.a != null) return `${p.a} ${p.b ?? ''}`.trim();
+  const b = p.bet;
+  if (!b || typeof b !== 'object') return '';
+  if (b.type === 'one') return String(b.num);
+  if (b.type === 'two') return `${b.num}${b.num}`;
+  if (b.type === 'three') return `${b.num}${b.num}${b.num}`;
+  if (b.type === 'triple_any') return '3 số bất kỳ';
+  if (b.type === 'sum') return `Tổng ${b.total}`;
+  return b.size === 'small' ? 'Nhỏ' : b.size === 'draw' ? 'Hòa' : 'Lớn';
+}
 function offlineSovePage(sove) {
   const at = sove.cachedAt ? new Date(sove.cachedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
   const items = sove.tickets.slice(0, 50).map((t) => {
-    const nums = Array.isArray(t?.pick?.nums) ? t.pick.nums : [];
-    const special = t?.pick?.special != null ? ` | ${pad2(t.pick.special)}` : '';
-    const spaced = nums.map(pad2).join(' ') + special;
-    const raw = nums.join(' ');
-    const when = [t?.draw_date, t?.draw_id ? 'kỳ #' + String(t.draw_id).padStart(5, '0') : ''].filter(Boolean).join(', ');
-    return `<li class="tk" data-game="${esc(t?.game)}"><div class="top"><b>${esc(GAME_NAMES[t?.game] || t?.game)}</b><span>${esc(when)}</span></div><div class="row"><div class="num">${esc(spaced)}</div><span class="raw" aria-hidden="true">${esc(raw)}</span><button type="button" class="cp" data-copy="${esc(raw)}">Chép số</button></div>${t?.note ? `<p class="note">${esc(t.note)}</p>` : ''}</li>`;
+    const numbers = typeof t?.numbers === 'string' && t.numbers ? t.numbers : pickText(t?.pick);
+    const raw = typeof t?.raw === 'string' && t.raw ? t.raw : pickToInputText(t?.pick) || numbers;
+    const id = t?.draw_id ? (t.game === 'bingo18' ? '#' + t.draw_id : '#' + String(t.draw_id).padStart(5, '0')) : '';
+    const when = [t?.draw_date, id ? 'kỳ ' + id : ''].filter(Boolean).join(', ');
+    return `<li class="tk" data-game="${esc(t?.game)}"><div class="top"><b>${esc(GAME_NAMES[t?.game] || t?.game)}</b><span>${esc(when)}</span></div><div class="row"><div class="num">${esc(numbers)}</div><button type="button" class="cp" data-copy="${esc(raw)}">Chép số</button></div>${t?.note ? `<p class="note">${esc(t.note)}</p>` : ''}</li>`;
   }).join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sổ vé (ngoại tuyến)</title>
 <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.style.colorScheme=t}catch(e){}</script>
-<style>${OFFLINE_CSS}.offline-banner{margin:8px 0 12px;padding:10px 12px;border-radius:12px;font-weight:600;background:light-dark(oklch(94% 0.06 85),oklch(30% 0.05 85))}.raw{font-size:13px;opacity:.6}.note{margin-top:4px}</style></head>
+<style>${OFFLINE_CSS}.offline-banner{margin:8px 0 12px;padding:10px 12px;border-radius:12px;font-weight:600;background:light-dark(oklch(94% 0.06 85),oklch(30% 0.05 85))}.note{margin-top:4px}</style></head>
 <body><h1>Sổ vé</h1><div class="offline-banner" role="alert">Đang ngoại tuyến — hiển thị vé lưu gần nhất trên máy</div>${at ? `<p>Lưu trên máy lúc ${esc(at)}.</p>` : ''}<ul class="tks">${items}</ul><button class="retry" onclick="location.reload()">Thử lại</button>
 ${COPY_SCRIPT}</body></html>`;
 }
