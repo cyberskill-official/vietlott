@@ -37,6 +37,7 @@ import {
   type Row,
   remainingBudget,
   saveFavorite,
+  slotFromDrawId,
   slotTimingNotice,
   supabase,
   systemBetMeta,
@@ -180,6 +181,10 @@ export function TicketSheet({
     slot: Slot;
   } | null>(null);
   const [smsText, setSmsText] = useState('');
+  // The pasted text that could not be read (message shows only while it is still in the box), and whether the
+  // numbers now in the form came from a paste (so a later unreadable paste clears them, but never typed ones).
+  const [smsBadText, setSmsBadText] = useState('');
+  const smsFilledRef = useRef(false);
   const [multiPicks, setMultiPicks] = useState<Pick[] | null>(null);
   const [checkedCands, setCheckedCands] = useState<number[]>([]);
   const [rerollSeq, setRerollSeq] = useState(0);
@@ -225,6 +230,7 @@ export function TicketSheet({
 
     setSlotOverride(null);
     setSmsText('');
+    smsFilledRef.current = false;
     setMultiPicks(null);
     setCheckedCands([]);
     setRerollSeq(0);
@@ -502,7 +508,21 @@ export function TicketSheet({
         parseSmsDrawId(raw) ??
         (smsRange && smsRange.startId > 0 ? smsRange.startId : null);
       if (smsDraw) {
-        void syncDrawFromSmsId(effG, smsDraw);
+        // An upcoming draw is not in the results table yet: with no date in the text, work it out from the kỳ.
+        const last = ctx.last[dataGameOf(effG)];
+        const ahead =
+          !smsDate && effG !== 'bingo18' && last && smsDraw > last.draw_id
+            ? slotFromDrawId(effG, smsDraw, {
+                id: last.draw_id,
+                date: last.draw_date,
+              })
+            : null;
+        if (ahead) {
+          setDrawDate(ahead.date);
+          if (effG === 'lotto535') setTi(ahead.ti);
+        } else {
+          void syncDrawFromSmsId(effG, smsDraw);
+        }
       }
     }
   }
@@ -637,6 +657,7 @@ export function TicketSheet({
   }
 
   function applyOwnInput(raw: string) {
+    smsFilledRef.current = false;
     setFavSavedMsg('');
     setBad('');
     setCheckedCands([]);
@@ -698,6 +719,7 @@ export function TicketSheet({
     const parsedMany =
       parsePicks(effG, raw) ?? (smsG ? parsePicks(smsG, raw) : null);
     if (parsedMany && parsedMany.length > 0) {
+      smsFilledRef.current = true;
       setOwn(pickToInputText(parsedMany[0]));
       setMultiPicks(
         parsedMany.length > 1 && target?.kind !== 'edit' ? parsedMany : null,
@@ -707,9 +729,21 @@ export function TicketSheet({
     }
     const anyParsed = parseAnyPick(effG, raw);
     if (anyParsed && 'pick' in anyParsed) {
+      smsFilledRef.current = true;
       setMultiPicks(null);
       syncBaoModeFromPick(effG, anyParsed.pick);
       setOwn(pickToInputText(anyParsed.pick));
+      return;
+    }
+    setSmsBadText(raw);
+    if (smsFilledRef.current) {
+      smsFilledRef.current = false;
+      setOwn('');
+      setMultiPicks(null);
+      setBaoMode('single');
+      setK(1);
+      setDrawCount(1);
+      if (target?.kind === 'free') setDrawDate(today);
     }
   }
 
@@ -1319,6 +1353,15 @@ export function TicketSheet({
                     placeholder="Dán tin nhắn SMS để tự điền trò chơi, kỳ quay, mệnh giá và các dãy số…"
                     onChange={(e) => handleSmsPasteBox(e.target.value)}
                   />
+                  {smsBadText.trim().length >= 6 && smsBadText === smsText && (
+                    <p className="notice is-error" role="alert">
+                      <Icon name="alert" />
+                      <span>
+                        Không đọc được tin nhắn này. Hãy dán nguyên tin nhắn
+                        Vietlott, hoặc tự chọn số bên dưới.
+                      </span>
+                    </p>
+                  )}
                 </div>
                 <div className="ticket-sheet__row">
                   <label className="field">
@@ -1555,6 +1598,16 @@ export function TicketSheet({
                       placeholder="Dán tin nhắn SMS (9969 / MoMo) để tự điền bộ số và kiểm tra đúng kỳ quay…"
                       onChange={(e) => handleSmsPasteBox(e.target.value)}
                     />
+                    {smsBadText.trim().length >= 6 &&
+                      smsBadText === smsText && (
+                        <p className="notice is-error" role="alert">
+                          <Icon name="alert" />
+                          <span>
+                            Không đọc được tin nhắn này. Hãy dán nguyên tin nhắn
+                            Vietlott, hoặc tự chọn số bên dưới.
+                          </span>
+                        </p>
+                      )}
                   </div>
                 </details>
               </div>
@@ -1589,7 +1642,7 @@ export function TicketSheet({
                   <Icon name="clock" />
                   <span>
                     {activeGame === 'lotto535'
-                      ? 'Kỳ Lotto 5/35 này đang đánh dấu “Chưa đáng mua” (Jackpot chưa vượt mốc 12 tỷ để mở kỳ Chia giải ~100% hoàn trả). Nếu vẫn muốn chơi, bạn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới.'
+                      ? 'Kỳ Lotto 5/35 này đang đánh dấu “Chưa đáng mua” (Jackpot chưa vượt mốc 12 tỷ để mở kỳ Chia giải, là kỳ nhận lại gần đủ tiền vé). Nếu vẫn muốn chơi, bạn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới.'
                       : `Kỳ ${GAMES[activeGame].name} này đang đánh dấu “Chưa đáng mua” do Jackpot chưa đạt ngưỡng kỳ vọng. Bạn vẫn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới để mua.`}
                   </span>
                 </p>
@@ -1812,6 +1865,13 @@ export function TicketSheet({
                           ))
                         )}
                       </fieldset>
+                    )}
+                    {isSystemBetGame(activeGame) && (
+                      <p className="meta">
+                        Vé Bao: chọn nhiều số hơn (hoặc ít hơn) một vé thường,
+                        máy tự ghép thành mọi bộ số có thể và tính tiền theo số
+                        bộ.
+                      </p>
                     )}
                     {activeSysPick && (
                       <p className="meta" role="status">

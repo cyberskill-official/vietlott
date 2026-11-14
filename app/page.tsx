@@ -323,6 +323,28 @@ function CandidatePicker({
   );
 }
 
+/** A custom-scheme link does nothing when the app is not installed: if the page is still visible ~1.5 s after the tap, show a hint. */
+function useLaunchHint() {
+  const [stuck, setStuck] = useState(false);
+  const arm = () => {
+    setStuck(false);
+    setTimeout(() => setStuck(!document.hidden), 1500);
+  };
+  return [stuck, arm] as const;
+}
+
+function LaunchHint() {
+  return (
+    <p className="notice" role="status">
+      <Icon name="alert" />
+      <span>
+        Chưa thấy ứng dụng mở ra? Hãy tự mở MoMo hoặc Vietlott SMS trên điện
+        thoại để mua (bộ số đã chép sẵn), rồi quay lại bấm “Tôi đã mua”.
+      </span>
+    </p>
+  );
+}
+
 /** Clean 1-tap purchase action row: default 1-tap "Tôi đã mua", app handoff ("Mở MoMo" / "Mở Vietlott SMS") with auto-copy, and "Đổi số". */
 function QuickBuyBar({
   ctx,
@@ -363,6 +385,7 @@ function QuickBuyBar({
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
   const handoff = getAppHandoff(game, momo);
+  const [stuck, armHint] = useLaunchHint();
 
   function submitDefault(allowOver = false) {
     if (quickDisabled || (budgetExceeded && !allowOver) || !ctx.user) return;
@@ -490,6 +513,7 @@ function QuickBuyBar({
                 method,
               });
               handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
+              armHint();
             }}
             aria-label={`Mở ứng dụng ${handoff.appName}`}
           >
@@ -522,6 +546,7 @@ function QuickBuyBar({
           {momo ? <span className="meta">qua MoMo</span> : null}
         </span>
       </div>
+      {stuck && <LaunchHint />}
       {budgetMsg && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
@@ -560,6 +585,12 @@ export default function Plan() {
   const [selCand, setSelCand] = useState<Record<string, number>>({});
   const [, setActiveSlot] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  // Buying the hero ticket swaps the card for the next one at once: say so where the user is looking, with an undo.
+  const [bought, setBought] = useState<{
+    id: string;
+    slotId: string;
+    text: string;
+  } | null>(null);
   const [hideSteps, setHideSteps] = useState(false);
   const [optimisticTickets, setOptimisticTickets] = useState<Ticket[] | null>(
     null,
@@ -842,6 +873,12 @@ export default function Plan() {
   ) {
     setBusy(id);
     setActErr('');
+    setBought(null);
+    if (opt?.action === 'buy' && opt.source === 'next' && opt.announcement) {
+      const tid = `${opt.slotId}_${ctx?.user?.id}`;
+      setBought({ id: tid, slotId: opt.slotId, text: opt.announcement });
+      setTimeout(() => setBought((b) => (b?.id === tid ? null : b)), 10_000);
+    }
     if (opt) {
       setActiveSlot(opt.slotId);
       const prevTickets = effectiveCtx
@@ -875,6 +912,7 @@ export default function Plan() {
         setActErr('');
       } else {
         setOptimisticTickets(null);
+        setBought(null);
         setActErr((e as Error).message);
         if (opt) {
           setLiveAnnouncement(`Lỗi: ${(e as Error).message}`);
@@ -1202,24 +1240,6 @@ export default function Plan() {
         </p>
       )}
 
-      <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
-
-      {effectiveCtx.tickets.length === 0 &&
-        !hideSteps &&
-        effectiveCtx.history.length === 0 && (
-          <section className="section" aria-labelledby="start-h">
-            <div className="start-head">
-              <h2 id="start-h">Bắt đầu trong 3 bước</h2>
-              <button className="linkish" type="button" onClick={dismissSteps}>
-                Ẩn hướng dẫn
-              </button>
-            </div>
-            <Steps />
-          </section>
-        )}
-
-      <PwaPromptCard ctx={effectiveCtx} now={now} />
-
       <nav className="date-bar" aria-label="Chọn ngày xem vé">
         <div className="date-bar__quick">
           <button
@@ -1311,6 +1331,31 @@ export default function Plan() {
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchCancel}
       >
+        {bought && (
+          <p className="notice is-ok">
+            <Icon name="check" />
+            <span>
+              {bought.text}.{' '}
+              <button
+                className="linkish"
+                type="button"
+                disabled={!!busy}
+                onClick={() =>
+                  act(bought.id, () => undo(bought.id), {
+                    apply: (tickets) =>
+                      tickets.filter((x) => x.id !== bought.id),
+                    slotId: bought.slotId,
+                    source: 'next',
+                    action: 'undo',
+                    announcement: 'Đã hoàn tác vé vừa ghi',
+                  })
+                }
+              >
+                Hoàn tác
+              </button>
+            </span>
+          </p>
+        )}
         {sel === today &&
           (paused ? (
             <section className="next is-clear">
@@ -1453,6 +1498,8 @@ export default function Plan() {
             )
           ))}
 
+        <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
+
         {!paused && sel === today && <SplitSoon ctx={effectiveCtx} now={now} />}
         {split.length > 0 && !paused && sel === today && (
           <SplitCard
@@ -1498,6 +1545,22 @@ export default function Plan() {
           onStartHandoff={startHandoff}
         />
       </div>
+
+      {effectiveCtx.tickets.length === 0 &&
+        !hideSteps &&
+        effectiveCtx.history.length === 0 && (
+          <section className="section" aria-labelledby="start-h">
+            <div className="start-head">
+              <h2 id="start-h">Bắt đầu trong 3 bước</h2>
+              <button className="linkish" type="button" onClick={dismissSteps}>
+                Ẩn hướng dẫn
+              </button>
+            </div>
+            <Steps />
+          </section>
+        )}
+
+      <PwaPromptCard ctx={effectiveCtx} now={now} />
 
       <TicketSheet
         ctx={effectiveCtx}
@@ -1805,21 +1868,33 @@ function Claims({
   if (!list.length) return null;
   return (
     <section className="section claim" aria-labelledby="claim-h">
-      <h2 id="claim-h">
-        <Icon name="star" />
+      <h2 id="claim-h" className="visually-hidden">
         Bạn có vé trúng cần lĩnh thưởng
       </h2>
       {list.map((c) => (
-        <div key={c.t.id} className="claim__item" data-game={c.t.game}>
+        <details key={c.t.id} className="more claim__item" data-game={c.t.game}>
+          <summary>
+            <Icon name="star" />
+            <span className="claim__sum">
+              <span className="game">{GAMES[c.t.game].name}</span>
+              <span>
+                trúng{' '}
+                <b className="num">
+                  {c.amount != null ? fmtMoney(c.amount) : c.label}
+                </b>
+              </span>
+              <span
+                className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}
+              >
+                còn <b className="num">{c.daysLeft}</b> ngày để lĩnh
+              </span>
+            </span>
+          </summary>
           <p>
-            <b>{GAMES[c.t.game].name}</b>, kỳ {fmtId(c.t.game, c.t.draw_id)}{' '}
-            ngày {(c.t.draw_date ?? '').split('-').reverse().join('/')}:{' '}
-            {c.label}
-            {c.amount != null ? `, ${fmtMoney(c.amount)}` : ''}.
-          </p>
-          <p className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}>
-            Còn <b className="num">{c.daysLeft}</b> ngày (hạn{' '}
-            {(c.deadline ?? '').split('-').reverse().join('/')}). Quá hạn thì vé
+            Kỳ {fmtId(c.t.game, c.t.draw_id)} ngày{' '}
+            {(c.t.draw_date ?? '').split('-').reverse().join('/')}: {c.label}
+            {c.amount != null ? `, ${fmtMoney(c.amount)}` : ''}. Hạn lĩnh{' '}
+            {(c.deadline ?? '').split('-').reverse().join('/')}, quá hạn thì vé
             không còn giá trị.
           </p>
           <ol className="claim__steps">
@@ -1849,7 +1924,10 @@ function Claims({
               Đã nhận tiền
             </button>
           </div>
-        </div>
+          <p className="meta">
+            Ghi số tiền đã nhận để ứng dụng tính đúng và thôi nhắc.
+          </p>
+        </details>
       ))}
       {err && (
         <p className="notice is-error" role="alert">
@@ -1857,10 +1935,6 @@ function Claims({
           <span>{err}</span>
         </p>
       )}
-      <p className="meta">
-        Theo quy định lĩnh thưởng của Vietlott. Ghi số tiền đã nhận để ứng dụng
-        tính đúng và thôi nhắc.
-      </p>
     </section>
   );
 }
@@ -2031,15 +2105,7 @@ function BudgetStatusBar({
 
   return (
     <div className="budget-pill-wrap">
-      <Link
-        className={`budget-pill${over ? ' is-over' : ''}`}
-        href="/so-ve"
-        aria-label={
-          free
-            ? `Chế độ Tự do theo trò tháng ${m}, mở Sổ vé`
-            : `Ngân sách tháng ${m}, mở Sổ vé`
-        }
-      >
+      <Link className={`budget-pill${over ? ' is-over' : ''}`} href="/so-ve">
         {free ? (
           <span>
             Chế độ Tự do: tháng {m} đã chi{' '}
@@ -2821,9 +2887,9 @@ function Skip({
               </span>
             ) : null}
             <span>
-              Kỳ thường chỉ hoàn trả khoảng {per10k(r.rtp)}/10k — để dành vốn
-              chờ kỳ 21:00 Chia giải (vượt mốc 12 tỷ không ai trúng Độc đắc,
-              hoàn trả ~10.000 đ/10k).
+              Kỳ thường: bỏ 10.000 đ, nhận lại trung bình {per10k(r.rtp)}. Để
+              dành tiền chờ kỳ 21:00 Chia giải (vượt mốc 12 tỷ không ai trúng
+              Độc đắc), khi đó nhận lại gần đủ 10.000 đ.
             </span>
           </>
         ) : (
@@ -2927,6 +2993,7 @@ function SplitCard({
   const [copiedGroupLink, setCopiedGroupLink] = useState(false);
   const each = momo ? momoFee(GAMES.lotto535.stake) : Number(fee) || 0;
   const handoff = getAppHandoff('lotto535', momo);
+  const [stuck, armHint] = useLaunchHint();
   const groups = Array.from({ length: Math.ceil(rows.length / 6) }, (_, i) =>
     rows.slice(i * 6, i * 6 + 6),
   );
@@ -3086,6 +3153,7 @@ function SplitCard({
                           handoff.deepLink,
                           handoff.fallbackUrl,
                         );
+                        armHint();
                       }}
                       aria-label={`Mở ${handoff.appName} cho lần đặt ${i + 1}`}
                     >
@@ -3111,6 +3179,7 @@ function SplitCard({
           </div>
         ))}
       </div>
+      {stuck && <LaunchHint />}
       <div className="act done">
         {todo.length > 0 && !closed && (
           <>
@@ -3485,17 +3554,26 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
     () => monthRows(sampleCtx, p.y, p.m).filter((r) => !r.slot.released),
     [sampleCtx, p.y, p.m],
   );
-  const sample = useMemo(
-    () =>
-      todayRows(sampleCtx, now)
-        .filter((r) => !r.slot.split)
-        .slice(0, 3),
-    [sampleCtx, now],
-  );
+  // todayRows looks 45 days ahead: keep this month only, and today's draws alone when there are any.
+  const today = vnDate(now);
+  const sample = useMemo(() => {
+    const inMonth = todayRows(sampleCtx, now).filter(
+      (r) => !r.slot.split && r.slot.date.startsWith(today.slice(0, 7)),
+    );
+    const todays = inMonth.filter((r) => r.slot.date === today);
+    return (todays.length ? todays : inMonth).slice(0, 3);
+  }, [sampleCtx, now, today]);
   return (
     <section className="section guest-preview" aria-labelledby="preview-h">
       <div className="start-head">
-        <h2 id="preview-h">Xem thử gợi ý vé hôm nay</h2>
+        <h2 id="preview-h">
+          Xem thử gợi ý vé
+          {sample.length === 0
+            ? ''
+            : sample[0].slot.date === today
+              ? ' hôm nay'
+              : ' sắp tới'}
+        </h2>
         <fieldset className="chips" aria-label="Mức chi thử nghiệm">
           {[300_000, 500_000, 1_000_000].map((b) => (
             <button
@@ -3549,8 +3627,8 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
         </ul>
       ) : (
         <p className="meta">
-          Các kỳ mở thưởng kế tiếp sẽ được lên lịch tự động khi bạn lưu kế
-          hoạch.
+          Tháng này không còn kỳ nào cần mua. Lịch tháng sau sẽ tự lên khi bạn
+          lưu kế hoạch.
         </p>
       )}
       <div className="done">

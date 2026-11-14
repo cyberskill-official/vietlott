@@ -2722,9 +2722,7 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
       home.includes('date-bar') &&
       home.includes('heroSlotId'),
   );
-  assert.ok(
-    home.includes('GuestPreview') && home.includes('Xem thử gợi ý vé hôm nay'),
-  );
+  assert.ok(home.includes('GuestPreview') && home.includes('Xem thử gợi ý vé'));
   assert.ok(home.includes('vf-hide-steps'));
 
   const results = read('app/ket-qua/page.tsx');
@@ -3384,7 +3382,7 @@ test('CI RLS & UI SVG sizing contracts: policy_test.sql, rls.yml, icons.tsx, and
 
   const cssSrc = fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8');
   assert.match(cssSrc, /\.split__group li svg\s*\{\s*width:\s*16px/);
-  assert.match(cssSrc, /\.claim h2 svg\s*\{\s*width:\s*20px/);
+  assert.match(cssSrc, /\.claim__item > summary > svg\s*\{\s*width:\s*20px/);
   assert.match(cssSrc, /\.back-link svg\s*\{\s*width:\s*16px/);
   assert.match(
     cssSrc,
