@@ -1650,7 +1650,10 @@ function YearSim({
         ? 'gần như không'
         : `khoảng ${Math.round(p * 100)} trên 100 lần`;
   const top = r ? Math.max(r.spent, q(0.9)) * 1.08 : 1,
-    at = (v: number) => `${Math.min(100, (v / top) * 100)}%`;
+    at = (v: number) => `${Math.min(100, (v / top) * 100)}%`,
+    // near either end of the bar "hòa vốn" hangs inward from its tick so the clipped <details> never cuts it
+    evenPct = r ? Math.min(100, (r.spent / top) * 100) : 50,
+    evenEdge = evenPct > 80 ? ' is-end' : evenPct < 20 ? ' is-start' : '';
   return (
     <details
       className="more sim"
@@ -1685,7 +1688,10 @@ function YearSim({
               }}
             />
             <span className="sim__mid" style={{ left: at(q(0.5)) }} />
-            <span className="sim__even" style={{ left: at(r.spent) }}>
+            <span
+              className={`sim__even${evenEdge}`}
+              style={{ left: at(r.spent) }}
+            >
               <small>hòa vốn</small>
             </span>
           </div>
