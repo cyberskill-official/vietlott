@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { Settlement, Ticket } from './app.ts';
 import {
   clearOutbox,
+  clearSoveCache,
   computeClaimWarning,
   enqueueOutbox,
   flushOutbox,
@@ -13,6 +14,7 @@ import {
   mirrorSoveCache,
   OFFLINE_CACHE_NAME,
   OUTBOX_QUEUE_KEY,
+  SHELL_CACHE_NAME,
   SOVE_CACHE_KEY,
   SOVE_CACHE_URL,
   saveSoveCache,
@@ -101,20 +103,28 @@ test('saveSoveCache: handles QuotaExceededError safely without throwing', () => 
 
 function setupMockCaches(opts: { rejectOpen?: boolean } = {}) {
   const puts: { cacheName: string; key: string; body: Promise<string> }[] = [];
+  const deletes: { cacheName: string; key: string }[] = [];
+  const names = new Set<string>(['vf-offline', 'vf-offline-v1', 'vf-shell-v1']);
   const mockCaches = {
-    open: (cacheName: string) =>
-      opts.rejectOpen
-        ? Promise.reject(new Error('SecurityError'))
-        : Promise.resolve({
-            put: (key: string, res: Response) => {
-              puts.push({ cacheName, key, body: res.text() });
-              return Promise.resolve();
-            },
-          }),
+    keys: () => Promise.resolve([...names]),
+    open: (cacheName: string) => {
+      if (opts.rejectOpen) return Promise.reject(new Error('SecurityError'));
+      names.add(cacheName);
+      return Promise.resolve({
+        put: (key: string, res: Response) => {
+          puts.push({ cacheName, key, body: res.text() });
+          return Promise.resolve();
+        },
+        delete: (key: string) => {
+          deletes.push({ cacheName, key });
+          return Promise.resolve(true);
+        },
+      });
+    },
   };
   // biome-ignore lint/suspicious/noExplicitAny: test mock
   (globalThis as any).caches = mockCaches;
-  return puts;
+  return Object.assign(puts, { deletes });
 }
 
 function clearMockCaches() {
@@ -190,6 +200,112 @@ test('saveSoveCache: QuotaExceededError still mirrors to Cache Storage', async (
     assert.doesNotThrow(() => saveSoveCache([], {}));
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(puts.length, 1);
+  } finally {
+    clearMockCaches();
+  }
+});
+
+test('saveSoveCache: formatter adds numbers/raw to the Cache Storage copy only', async () => {
+  setupMockStorage();
+  const puts = setupMockCaches();
+  try {
+    const ticket = {
+      id: 'tk_fmt',
+      game: 'lotto535',
+      pick: { nums: [5, 11, 18, 27, 34], specials: [1, 2] },
+    } as unknown as Ticket;
+    const other = { id: 'tk_boom', game: 'max3d', pick: { num: '007' } };
+    saveSoveCache([ticket, other as unknown as Ticket], {}, (t) => {
+      if (t.id === 'tk_boom') throw new Error('formatter failed');
+      return { numbers: 'Bao ĐB: 05 11 18 27 34 ĐB 01 02', raw: 'RAW' };
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const cached = JSON.parse(await puts[0].body);
+    assert.equal(cached.tickets[0].numbers, 'Bao ĐB: 05 11 18 27 34 ĐB 01 02');
+    assert.equal(cached.tickets[0].raw, 'RAW');
+    assert.equal(
+      cached.tickets[1].numbers,
+      undefined,
+      'throwing formatter falls back to the raw ticket',
+    );
+    assert.equal(cached.tickets[1].pick.num, '007');
+    const local = JSON.parse(
+      // biome-ignore lint/suspicious/noExplicitAny: mock check
+      (globalThis as any).localStorage.getItem(SOVE_CACHE_KEY),
+    );
+    assert.equal(local.tickets[0].numbers, undefined);
+    assert.equal(local.tickets.length, 2);
+  } finally {
+    clearMockCaches();
+  }
+});
+
+test('saveSoveCache: an empty server list overwrites stale cached tickets', async () => {
+  setupMockStorage();
+  const puts = setupMockCaches();
+  try {
+    saveSoveCache(
+      [{ id: 'old', pick: { nums: [1] } } as unknown as Ticket],
+      {},
+    );
+    saveSoveCache([], {});
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(loadOfflineCache()?.tickets.length, 0);
+    assert.equal(puts.length, 2);
+    assert.equal(JSON.parse(await puts[1].body).tickets.length, 0);
+  } finally {
+    clearMockCaches();
+  }
+});
+
+test('clearSoveCache: wipes localStorage caches, /__vf-sove and /__vf-today everywhere, and the /so-ve shell', async () => {
+  setupMockStorage();
+  const puts = setupMockCaches();
+  try {
+    saveSoveCache([{ id: 'tk', pick: { nums: [1] } } as unknown as Ticket], {});
+    // biome-ignore lint/suspicious/noExplicitAny: mock storage
+    const ls = (globalThis as any).localStorage as Storage;
+    ls.setItem(OUTBOX_QUEUE_KEY, '[]');
+    await clearSoveCache();
+    assert.equal(ls.getItem(SOVE_CACHE_KEY), null);
+    assert.equal(ls.getItem(MINE_CACHE_KEY), null);
+    assert.equal(
+      ls.getItem(OUTBOX_QUEUE_KEY),
+      '[]',
+      'outbox queue is left alone',
+    );
+    assert.equal(loadOfflineCache(), null);
+    const del = puts.deletes.map((d) => `${d.cacheName} ${d.key}`);
+    for (const name of ['vf-offline', OFFLINE_CACHE_NAME, SHELL_CACHE_NAME]) {
+      assert.ok(
+        del.includes(`${name} ${SOVE_CACHE_URL}`),
+        `${name} /__vf-sove`,
+      );
+      assert.ok(del.includes(`${name} /__vf-today`), `${name} /__vf-today`);
+    }
+    assert.ok(del.includes(`${SHELL_CACHE_NAME} /so-ve`));
+  } finally {
+    clearMockCaches();
+  }
+});
+
+test('clearSoveCache: never throws without Cache Storage or when caches.open rejects', async () => {
+  setupMockStorage();
+  clearMockCaches();
+  saveSoveCache([], {});
+  await clearSoveCache();
+  // biome-ignore lint/suspicious/noExplicitAny: mock check
+  assert.equal((globalThis as any).localStorage.getItem(SOVE_CACHE_KEY), null);
+  setupMockStorage();
+  setupMockCaches({ rejectOpen: true });
+  try {
+    saveSoveCache([], {});
+    await clearSoveCache();
+    assert.equal(
+      // biome-ignore lint/suspicious/noExplicitAny: mock check
+      (globalThis as any).localStorage.getItem(MINE_CACHE_KEY),
+      null,
+    );
   } finally {
     clearMockCaches();
   }

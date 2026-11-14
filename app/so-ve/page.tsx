@@ -1,10 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/app';
+import { pickText, pickToInputText, supabase } from '@/lib/app';
 import {
-  loadOfflineCache,
-  mirrorSoveCache,
+  clearSoveCache,
   registerOutboxAutoFlush,
+  SHELL_CACHE_NAME,
   saveSoveCache,
 } from '@/lib/outbox';
 import { Balls, hitsOf } from '../balls';
@@ -16,8 +16,22 @@ import { NeedsLogin } from '../shell';
 const SAMPLE_WIN_PICK = { nums: [5, 14, 23, 31, 36, 42] };
 const SAMPLE_WIN_DRAW = [5, 14, 23, 28, 39, 44];
 const SAMPLE_SPLIT_PICK = { nums: [4, 13, 19, 28, 34], special: 8 };
-// Must match SHELL_CACHE in public/sw.js.
-const SHELL_CACHE = 'vf-shell-v1';
+
+/** Same-origin /_next/static JS and CSS URLs referenced by the current document. */
+function documentStaticAssets(): Set<string> {
+  const urls = new Set<string>();
+  for (const el of document.querySelectorAll<
+    HTMLScriptElement | HTMLLinkElement
+  >(
+    'script[src*="/_next/static/"], link[rel="stylesheet"][href*="/_next/static/"]',
+  )) {
+    const raw = el instanceof HTMLScriptElement ? el.src : el.href;
+    if (!raw) continue;
+    const u = new URL(raw, window.location.href);
+    if (u.origin === window.location.origin) urls.add(u.href);
+  }
+  return urls;
+}
 
 export default function TicketsLedgerPage() {
   const { ctx, err, reload } = useCtx();
@@ -52,20 +66,21 @@ export default function TicketsLedgerPage() {
     ) {
       return;
     }
-    if (ctx.tickets?.length) {
-      saveSoveCache(ctx.tickets, ctx.settlements);
+    if (!ctx.user) {
+      // Signed out (or another device session ended): never keep someone's tickets on this device.
+      void clearSoveCache();
       return;
     }
-    // Empty server list: keep a non-empty saved cache (never overwrite it with []), but make sure the
-    // service worker's Cache Storage copy (/__vf-sove) mirrors it for offline reloads.
-    const saved = loadOfflineCache();
-    if (saved?.tickets.length) {
-      void mirrorSoveCache(JSON.stringify(saved));
-    }
+    // Always mirror the server's list, even when empty, so deleted tickets don't linger offline.
+    saveSoveCache(ctx.tickets, ctx.settlements, (t) => ({
+      numbers: pickText(t.pick),
+      raw: pickToInputText(t.pick),
+    }));
   }, [ctx]);
 
   // Warm the SW shell cache so an offline reload of /so-ve boots this page even on the very first
-  // visit (the document and chunks loaded before /sw.js was registered, so it never saw them).
+  // visit (the document and chunks loaded before /sw.js was registered, so it never saw them), and
+  // prune /_next/static entries this document no longer references so old builds don't pile up.
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
@@ -77,7 +92,7 @@ export default function TicketsLedgerPage() {
     let cancelled = false;
     const warm = async () => {
       try {
-        const cache = await caches.open(SHELL_CACHE);
+        const cache = await caches.open(SHELL_CACHE_NAME);
         const res = await fetch('/so-ve', {
           credentials: 'same-origin',
           headers: { Accept: 'text/html' },
@@ -89,21 +104,25 @@ export default function TicketsLedgerPage() {
         ) {
           await cache.put('/so-ve', res);
         }
-        const urls = new Set<string>();
-        for (const el of document.querySelectorAll<
-          HTMLScriptElement | HTMLLinkElement
-        >(
-          'script[src*="/_next/static/"], link[rel="stylesheet"][href*="/_next/static/"]',
-        )) {
-          const raw = el instanceof HTMLScriptElement ? el.src : el.href;
-          if (!raw) continue;
-          const u = new URL(raw, window.location.href);
-          if (u.origin === window.location.origin) urls.add(u.href);
-        }
+        const urls = documentStaticAssets();
         for (const url of urls) {
           if (cancelled) return;
           if (await cache.match(url)) continue;
           await cache.add(url).catch(() => {});
+        }
+        if (cancelled) return;
+        // Re-read the DOM: chunks loaded while warming are live too and must survive the prune.
+        const live = documentStaticAssets();
+        if (live.size === 0) return;
+        for (const req of await cache.keys()) {
+          const u = new URL(req.url);
+          if (
+            u.origin === window.location.origin &&
+            u.pathname.startsWith('/_next/static/') &&
+            !live.has(u.href)
+          ) {
+            await cache.delete(req).catch(() => false);
+          }
         }
       } catch {
         // Best effort: shell warming must never break the page.

@@ -77,9 +77,18 @@ export function clearOutbox(): void {
   } catch {}
 }
 
+/** Display text precomputed per ticket for the service worker's offline Sổ vé page (see public/sw.js). */
+export interface SovePickDisplay {
+  /** As shown in the app, e.g. "Bao ĐB: 05 11 18 27 34 ĐB 01 02" or "1 số: 7". */
+  numbers: string;
+  /** As typed into the Vietlott app (what "Chép số" copies), e.g. "03 14 23 37 43 52 ĐB 07". */
+  raw: string;
+}
+
 export function saveSoveCache(
   tickets: Ticket[],
   settlements: Record<string, Settlement>,
+  format?: (t: Ticket) => SovePickDisplay,
 ): void {
   const s = getStorage();
   if (!s) return;
@@ -92,13 +101,22 @@ export function saveSoveCache(
         recentSettlements[id] = setl;
       }
     }
+    const cachedAt = Date.now();
     const payload = JSON.stringify({
       tickets: recentTickets,
       settlements: recentSettlements,
-      cachedAt: Date.now(),
+      cachedAt,
     });
     // Cache Storage mirror first (async, never throws) so it still lands if localStorage hits its quota.
-    void mirrorSoveCache(payload);
+    void mirrorSoveCache(
+      format
+        ? JSON.stringify({
+            tickets: recentTickets.map((t) => withDisplay(t, format)),
+            settlements: recentSettlements,
+            cachedAt,
+          })
+        : payload,
+    );
     s.setItem(SOVE_CACHE_KEY, payload);
     s.setItem(MINE_CACHE_KEY, payload);
   } catch (e) {
@@ -106,10 +124,29 @@ export function saveSoveCache(
   }
 }
 
+function withDisplay(
+  t: Ticket,
+  format: (t: Ticket) => SovePickDisplay,
+): Ticket & Partial<SovePickDisplay> {
+  try {
+    const { numbers, raw } = format(t);
+    return { ...t, numbers, raw };
+  } catch {
+    return t; // public/sw.js has its own fallback formatter
+  }
+}
+
 /** Cache Storage bucket shared with public/sw.js for the offline Sổ vé fallback page. */
 export const OFFLINE_CACHE_NAME = 'vf-offline-v1';
 /** Cache Storage key public/sw.js reads when /so-ve is navigated to offline without a cached shell. */
 export const SOVE_CACHE_URL = '/__vf-sove';
+/** Must match SHELL_CACHE in public/sw.js. */
+export const SHELL_CACHE_NAME = 'vf-shell-v1';
+
+function getCaches(): CacheStorage | null {
+  const cs = (globalThis as { caches?: CacheStorage }).caches;
+  return cs && typeof cs.open === 'function' ? cs : null;
+}
 
 /**
  * Mirror a Sổ vé JSON payload into Cache Storage (`/__vf-sove`) so the service worker can render cached tickets
@@ -117,10 +154,8 @@ export const SOVE_CACHE_URL = '/__vf-sove';
  */
 export function mirrorSoveCache(payload: string): Promise<void> {
   try {
-    const cs = (globalThis as { caches?: CacheStorage }).caches;
-    if (typeof cs === 'undefined' || !cs || typeof cs.open !== 'function') {
-      return Promise.resolve();
-    }
+    const cs = getCaches();
+    if (!cs) return Promise.resolve();
     return Promise.resolve(cs.open(OFFLINE_CACHE_NAME))
       .then((c) =>
         c.put(
@@ -129,6 +164,46 @@ export function mirrorSoveCache(payload: string): Promise<void> {
             headers: { 'content-type': 'application/json; charset=utf-8' },
           }),
         ),
+      )
+      .then(
+        () => undefined,
+        () => undefined,
+      );
+  } catch {
+    return Promise.resolve();
+  }
+}
+
+/**
+ * Forget every locally cached ticket (signed out / account switch): the localStorage Sổ vé caches, the
+ * `/__vf-sove` and `/__vf-today` Cache Storage entries in every cache, and the `/so-ve` shell. The localStorage part
+ * is synchronous; the returned promise (for tests) never rejects.
+ */
+export function clearSoveCache(): Promise<void> {
+  const s = getStorage();
+  try {
+    s?.removeItem(SOVE_CACHE_KEY);
+    s?.removeItem(MINE_CACHE_KEY);
+  } catch {}
+  try {
+    const cs = getCaches();
+    if (!cs) return Promise.resolve();
+    const keysP: Promise<string[]> =
+      typeof cs.keys === 'function'
+        ? Promise.resolve(cs.keys())
+        : Promise.resolve([OFFLINE_CACHE_NAME]);
+    return keysP
+      .then((names) =>
+        Promise.all([
+          ...names.map((n) =>
+            Promise.resolve(cs.open(n)).then((c) =>
+              Promise.all([c.delete(SOVE_CACHE_URL), c.delete('/__vf-today')]),
+            ),
+          ),
+          Promise.resolve(cs.open(SHELL_CACHE_NAME)).then((c) =>
+            c.delete('/so-ve'),
+          ),
+        ]),
       )
       .then(
         () => undefined,
