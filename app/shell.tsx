@@ -41,6 +41,34 @@ const TABS = [
   ['/thiet-lap', 'Kế hoạch', 'sliders'],
 ] as const;
 
+// Sign-out privacy: wipe this user's cached tickets right away, even if the
+// device goes offline before /so-ve gets a chance to clean up.
+function clearCachedTickets() {
+  try {
+    localStorage.removeItem('vf_sove_cache_v1');
+    localStorage.removeItem('vf_mine_cache_v1');
+  } catch {}
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  caches
+    .keys()
+    .then((names) =>
+      Promise.all(
+        names.map((n) =>
+          caches
+            .open(n)
+            .then((c) =>
+              Promise.all([
+                c.delete('/__vf-sove'),
+                c.delete('/__vf-today'),
+                n === 'vf-shell-v1' ? c.delete('/so-ve') : false,
+              ]),
+            ),
+        ),
+      ),
+    )
+    .catch(() => {});
+}
+
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const now = useNow();
@@ -107,6 +135,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
       if (!s) setProfileName(undefined);
+      if (event === 'SIGNED_OUT') clearCachedTickets();
       if (event === 'PASSWORD_RECOVERY') {
         setRecovering(true);
         dlg.current?.showModal();
