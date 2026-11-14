@@ -792,9 +792,11 @@ test.describe('Round 2: offline /__vf-sove fallback formats every game', () => {
   test('raw pick shapes in the mirror are formatted by the service worker', async ({
     page,
   }) => {
-    await installMocks(page);
+    await installMocks(page, { signedIn: false });
     await page.goto('/ket-qua');
+    await expect(page.getByRole('heading', { name: 'Kết quả' })).toBeVisible();
     await swReady(page);
+    await page.context().setOffline(true);
     await page.evaluate(
       async (picks) => {
         const tickets = picks.map((t, i) => ({
@@ -817,7 +819,6 @@ test.describe('Round 2: offline /__vf-sove fallback formats every game', () => {
       },
       OFFLINE_PICKS.map(({ id, game, pick }) => ({ id, game, pick })),
     );
-    await page.context().setOffline(true);
     await page.goto('/so-ve');
     await expectOfflineSoveRows(page);
     await page.context().setOffline(false);
@@ -852,15 +853,16 @@ test.describe('Round 2: offline /__vf-sove fallback formats every game', () => {
         { timeout: 15_000 },
       )
       .toBe(OFFLINE_PICKS.length);
-    // drop the app shell (as if it were never cached) so the SW answers with the plain fallback page
+    await page.context().setOffline(true);
+    // drop the app shell (as if it were never cached) after going offline so nothing re-populates it
     await expect
       .poll(() =>
-        page.evaluate(async () =>
-          (await caches.open('vf-shell-v1')).delete('/so-ve'),
-        ),
+        page.evaluate(async () => {
+          await (await caches.open('vf-shell-v1')).delete('/so-ve');
+          return !(await (await caches.open('vf-shell-v1')).match('/so-ve'));
+        }),
       )
       .toBe(true);
-    await page.context().setOffline(true);
     await page.goto('/so-ve');
     await expectOfflineSoveRows(page);
     await page.context().setOffline(false);
