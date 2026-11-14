@@ -3619,9 +3619,17 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         },
       ];
       await installRoadmapMocks(page, true, { outbox: mockOutbox });
+      // The app flushes the queue as soon as it starts online, so read what the page found at startup, before the flush.
+      await page.addInitScript(() => {
+        (
+          window as unknown as { __outboxAtStart: string | null }
+        ).__outboxAtStart = window.localStorage.getItem('vf_outbox_queue_v1');
+      });
       await page.goto('/');
-      const raw = await page.evaluate(() =>
-        window.localStorage.getItem('vf_outbox_queue_v1'),
+      const raw = await page.evaluate(
+        () =>
+          (window as unknown as { __outboxAtStart: string | null })
+            .__outboxAtStart,
       );
       expect(raw).toContain('restart_sync_1');
     });
