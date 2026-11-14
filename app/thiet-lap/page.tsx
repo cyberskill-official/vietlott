@@ -1565,7 +1565,14 @@ export default function SettingsPage() {
                 ·{' '}
               </>
             ) : null}
-            <Link href="/phuong-phap">
+            <Link
+              href="/phuong-phap"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                minHeight: 44,
+              }}
+            >
               Vì sao ứng dụng chọn như vậy? Xem phương pháp →
             </Link>
           </p>
