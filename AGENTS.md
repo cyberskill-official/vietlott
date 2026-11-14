@@ -36,19 +36,17 @@ On `git commit`:
 
 Hook execution completes in milliseconds.
 
-## CI Workflow
-Pull request validation runs in `.github/workflows/checks.yml`:
-1. `npm ci`
-2. `npm run lint:ts` (Biome verification)
-3. `npm test` (Unit tests)
-4. `npx tsc --noEmit -p .` (TypeScript compiler checks)
-5. `pip install -r crawler/requirements.txt -r crawler/requirements-dev.txt`
-6. `npm run lint:py` (Ruff verification)
-7. Python selftests: crawler, remind, maintain
-8. Playwright browser E2E tests
+## CI Workflow & Local `nektos/act`
+Fast-gate validation and full E2E checks are configured in `.github/workflows/checks.yml`, `.actrc`, `scripts/ci-act.sh`, and `.husky/pre-push`:
+- **Push to `main` (GitHub Actions)**: runs only the Fast Gate (~40–60s: `npm run check:ts`, `npm test`, `npx tsc --noEmit -p .`, cached `npm run build`, `npm run lint:py`, and Python `--selftest` scripts). Documentation-only changes (`**.md`, `design/**`, `LICENSE*`) are ignored via `paths-ignore`.
+- **Pull Requests, Manual Dispatch & Local `act`**: additionally install Chromium (cached) and run `npm run e2e` with `PLAYWRIGHT_SKIP_BUILD=1` across parallel workers (`playwright.config.ts`).
+- **Local `act` commands**:
+  - `npm run ci:act` — runs full `.github/workflows/checks.yml` locally in Linux container (including Playwright E2E) and records `.agents/act-last-passed-sha` for clean commits.
+  - `npm run ci:act:fast` — runs local container Fast Gate (`ACT_SKIP_E2E=1`).
+- **Git `pre-push` hook (`.husky/pre-push`)**: automatically runs `npm run ci:act` before pushing (skips duplicate run if clean `HEAD` matches `.agents/act-last-passed-sha`). Override flags: `SKIP_ACT=1` (skip), `ACT_FAST=1` (fast gate only), `FORCE_ACT=1` (force re-run).
 
 ## Post-Task Git Workflow
-Whenever an implementation or bug-fix task is completed and all applicable checks and tests pass (`npm run check`, `npx tsc --noEmit -p .`, `npm test`, Python `--selftest` scripts, and Playwright E2E tests):
+Whenever an implementation or bug-fix task is completed and all applicable checks and tests pass (`npm run check`, `npx tsc --noEmit -p .`, `npm test`, Python `--selftest` scripts, and Playwright E2E tests or `npm run ci:act`):
 - Automatically stage the task's changes, create a concise Conventional Commit (`feat:`, `fix:`, `chore:`, etc.), and push to `origin main` (`git push origin main`) without waiting for a separate prompt, unless the user explicitly asks not to commit or push.
 
 <!-- BEGIN:nextjs-agent-rules -->

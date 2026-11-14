@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-process.env.NEXT_PUBLIC_SUPABASE_URL ??= 'http://localhost';
-process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= 'x';
+process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://localhost';
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'x';
 
 const {
   buildGroupShareUrl,

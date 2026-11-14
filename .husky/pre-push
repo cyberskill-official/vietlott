@@ -1,0 +1,46 @@
+#!/usr/bin/env sh
+
+if [ "${SKIP_ACT:-}" = "1" ]; then
+  echo "[pre-push] SKIP_ACT=1 — bỏ qua kiểm tra act local."
+  exit 0
+fi
+
+if [ "${CI:-}" = "true" ] || [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  exit 0
+fi
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+has_lines=0
+has_non_delete=0
+
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  if [ -z "${local_sha:-}" ]; then
+    continue
+  fi
+  has_lines=1
+  if [ "$local_sha" != "$ZERO_SHA" ]; then
+    has_non_delete=1
+  fi
+done
+
+if [ "$has_lines" -eq 1 ] && [ "$has_non_delete" -eq 0 ]; then
+  exit 0
+fi
+
+if [ "${ACT_FAST:-}" = "1" ]; then
+  exec npm run ci:act:fast
+fi
+
+HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
+SHORT_SHA="$(git rev-parse --short HEAD 2>/dev/null || true)"
+
+if [ "${FORCE_ACT:-}" != "1" ] && [ -n "$HEAD_SHA" ] && [ -f .agents/act-last-passed-sha ] && [ -z "$(git status --porcelain)" ]; then
+  LAST_PASSED="$(cat .agents/act-last-passed-sha 2>/dev/null || true)"
+  if [ "$LAST_PASSED" = "$HEAD_SHA" ]; then
+    echo "[pre-push] Commit ${SHORT_SHA} đã pass full ci:act — bỏ qua chạy lặp (dùng FORCE_ACT=1 để ép chạy lại)."
+    exit 0
+  fi
+fi
+
+echo "[pre-push] Đang chạy kiểm tra CI cục bộ qua nektos/act (bỏ qua nhanh bằng SKIP_ACT=1 hoặc chạy nhanh bằng ACT_FAST=1)..."
+exec npm run ci:act

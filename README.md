@@ -33,6 +33,8 @@ npm run check                            # check format and lint: Biome and Ruff
 npx tsc --noEmit -p .                    # TypeScript typecheck
 npm test                                 # unit, OCR, group codec & contract tests
 npm run e2e                              # browser tests (Playwright) on phone & desktop (prod build)
+npm run ci:act                           # full CI + Playwright E2E locally in Linux container via nektos/act
+npm run ci:act:fast                      # fast local CI gate via nektos/act (skip Playwright E2E)
 node scripts/verify_m1_boundaries.mjs    # viewport boundary audit (320px/375px/390px/1280px)
 python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
 python3 crawler/crawl.py --selftest      # offline crawler checks (parsers, consensus, settlement, alerts)

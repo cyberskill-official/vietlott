@@ -17,6 +17,8 @@
     "check": "npm run check:ts && npm run check:py",
     "check:ts": "biome check app lib scripts e2e",
     "check:py": "ruff check crawler",
+    "ci:act": "bash scripts/ci-act.sh",
+    "ci:act:fast": "bash scripts/ci-act.sh --fast",
     "prepare": "husky"
   },
   "lint-staged": {
