@@ -23,9 +23,9 @@ import {
   accountState,
   type Ctx,
   claims,
+  hasOpenTodayTicket,
   loadCtx,
   supabase,
-  todayRows,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 
@@ -58,10 +58,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     registered = account === 'registered';
 
   const soVeBadge = !!ctx && claims(ctx, now).length > 0;
-  const todayBadge =
-    registered &&
-    !!ctx &&
-    todayRows(ctx, now).some((r) => !r.ticket && now < r.slot.closeAt);
+  const todayBadge = registered && !!ctx && hasOpenTodayTicket(ctx, now);
 
   const handleTabClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -109,13 +106,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
-      loadCtx()
-        .then(setCtx)
-        .catch(() => {});
       if (!s) setProfileName(undefined);
       if (event === 'PASSWORD_RECOVERY') {
         setRecovering(true);
         dlg.current?.showModal();
+      }
+      if (
+        event === 'SIGNED_IN' ||
+        event === 'SIGNED_OUT' ||
+        event === 'USER_UPDATED'
+      ) {
+        setTimeout(() => {
+          loadCtx()
+            .then(setCtx)
+            .catch(() => {});
+        }, 0);
       }
     });
     const onName = (e: Event) => {
@@ -508,11 +513,26 @@ function Login() {
         className="seg auth__tabs"
         role="tablist"
         aria-label="Đăng nhập hay tạo tài khoản"
+        onKeyDown={(e) => {
+          let next: 'in' | 'up' | null = null;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+            next = mode === 'in' ? 'up' : 'in';
+          else if (e.key === 'Home') next = 'in';
+          else if (e.key === 'End') next = 'up';
+          if (!next) return;
+          e.preventDefault();
+          setMode(next);
+          setMsg('');
+          document.getElementById(`auth-tab-${next}`)?.focus();
+        }}
       >
         <button
           type="button"
           role="tab"
+          id="auth-tab-in"
+          aria-controls="auth-panel"
           aria-selected={mode === 'in'}
+          tabIndex={mode === 'in' ? 0 : -1}
           onClick={() => {
             setMode('in');
             setMsg('');
@@ -523,7 +543,10 @@ function Login() {
         <button
           type="button"
           role="tab"
+          id="auth-tab-up"
+          aria-controls="auth-panel"
           aria-selected={mode === 'up'}
+          tabIndex={mode === 'up' ? 0 : -1}
           onClick={() => {
             setMode('up');
             setMsg('');
@@ -532,113 +555,120 @@ function Login() {
           Tạo tài khoản
         </button>
       </div>
-      <button
-        className="btn ghost google"
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          signInWithGoogle().catch((e) => setMsg(authMsg(e.message)))
-        }
+      <div
+        id="auth-panel"
+        role="tabpanel"
+        aria-labelledby={mode === 'in' ? 'auth-tab-in' : 'auth-tab-up'}
+        style={{ display: 'grid', gap: 'var(--space-sm)' }}
       >
-        <GoogleG />
-        Đăng nhập bằng Google
-      </button>
-      <p className="auth__or meta">
-        <span>hoặc dùng email</span>
-      </p>
-      {mode === 'up' && (
+        <button
+          className="btn ghost google"
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            signInWithGoogle().catch((e) => setMsg(authMsg(e.message)))
+          }
+        >
+          <GoogleG />
+          Đăng nhập bằng Google
+        </button>
+        <p className="auth__or meta">
+          <span>hoặc dùng email</span>
+        </p>
+        {mode === 'up' && (
+          <label className="field">
+            <span>Tên</span>
+            <input
+              className="input"
+              type="text"
+              autoComplete="name"
+              maxLength={50}
+              placeholder="Có thể bỏ trống"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+        )}
         <label className="field">
-          <span>Tên</span>
+          <span>Email</span>
           <input
             className="input"
-            type="text"
-            autoComplete="name"
-            maxLength={50}
-            placeholder="Có thể bỏ trống"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
           />
         </label>
-      )}
-      <label className="field">
-        <span>Email</span>
-        <input
-          className="input"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </label>
-      <div className="field">
-        <div className="field__row">
-          <label htmlFor="auth-pwd">Mật khẩu</label>
-          {mode === 'in' && (
+        <div className="field">
+          <div className="field__row">
+            <label htmlFor="auth-pwd">Mật khẩu</label>
+            {mode === 'in' && (
+              <button
+                className="linkish"
+                type="button"
+                disabled={busy}
+                onClick={reset}
+              >
+                Quên mật khẩu?
+              </button>
+            )}
+          </div>
+          <div className="pwd-box">
+            <input
+              id="auth-pwd"
+              className="input"
+              type={showPwd ? 'text' : 'password'}
+              autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+              placeholder={mode === 'up' ? 'Ít nhất 6 ký tự' : undefined}
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
             <button
-              className="linkish"
+              className="iconbtn sm pwd-toggle"
               type="button"
-              disabled={busy}
-              onClick={reset}
+              aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              aria-pressed={showPwd}
+              onClick={() => setShowPwd((v) => !v)}
             >
-              Quên mật khẩu?
+              <Icon name={showPwd ? 'eyeOff' : 'eye'} />
             </button>
-          )}
+          </div>
         </div>
-        <div className="pwd-box">
-          <input
-            id="auth-pwd"
-            className="input"
-            type={showPwd ? 'text' : 'password'}
-            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-            placeholder={mode === 'up' ? 'Ít nhất 6 ký tự' : undefined}
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <button
-            className="iconbtn sm pwd-toggle"
-            type="button"
-            aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-            aria-pressed={showPwd}
-            onClick={() => setShowPwd((v) => !v)}
-          >
-            <Icon name={showPwd ? 'eyeOff' : 'eye'} />
+        {mode === 'up' && (
+          <div className="field">
+            <label htmlFor="auth-pwd-confirm">Nhập lại mật khẩu</label>
+            <input
+              id="auth-pwd-confirm"
+              className="input"
+              type={showPwd ? 'text' : 'password'}
+              autoComplete="new-password"
+              required
+              minLength={6}
+              value={confirmPwd}
+              onChange={(e) => setConfirmPwd(e.target.value)}
+            />
+          </div>
+        )}
+        {msg && (
+          <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
+            <Icon name={bad ? 'alert' : 'check'} />
+            <span>{msg}</span>
+          </p>
+        )}
+        <p className="meta">
+          <a href="/chinh-sach-rieng-tu" target="_blank" rel="noopener">
+            Chính sách quyền riêng tư
+          </a>
+        </p>
+        <div className="done">
+          <button className="btn" type="submit" disabled={busy}>
+            {mode === 'in' ? 'Đăng nhập' : 'Tạo tài khoản'}
           </button>
         </div>
       </div>
-      {mode === 'up' && (
-        <div className="field">
-          <label htmlFor="auth-pwd-confirm">Nhập lại mật khẩu</label>
-          <input
-            id="auth-pwd-confirm"
-            className="input"
-            type={showPwd ? 'text' : 'password'}
-            autoComplete="new-password"
-            required
-            minLength={6}
-            value={confirmPwd}
-            onChange={(e) => setConfirmPwd(e.target.value)}
-          />
-        </div>
-      )}
-      {msg && (
-        <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
-          <Icon name={bad ? 'alert' : 'check'} />
-          <span>{msg}</span>
-        </p>
-      )}
-      <div className="done">
-        <button className="btn" type="submit" disabled={busy}>
-          {mode === 'in' ? 'Đăng nhập' : 'Tạo tài khoản'}
-        </button>
-      </div>
-      <p className="meta">
-        <a href="/chinh-sach-rieng-tu" target="_blank" rel="noopener">
-          Chính sách quyền riêng tư
-        </a>
-      </p>
     </form>
   );
 }

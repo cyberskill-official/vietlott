@@ -1251,7 +1251,8 @@ export function TicketSheet({
       <dialog
         ref={dlgRef}
         className="modal ticket-sheet"
-        aria-labelledby="ticket-sheet-h"
+        aria-labelledby={target ? 'ticket-sheet-h' : undefined}
+        aria-label={target ? undefined : 'Ghi vé'}
         onClose={() => onClose()}
         onCancel={() => closeAndRestore()}
       >

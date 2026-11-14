@@ -85,20 +85,43 @@ type MultiDrawSysOutcome = {
   settlement: SystemSettlement;
 };
 
-export function Check({
-  ctx: ctxProp,
-  reload: reloadProp,
-  favorites = [],
-}: {
+type CheckProps = {
   ctx?: Ctx | null;
   reload?: () => Promise<void> | void;
   favorites?: FavoritePick[];
-}) {
-  const fetchCheckCtx = useCallback(() => loadCtx(), []);
-  const hookCtx = useCtx(fetchCheckCtx);
-  const ctx = ctxProp ?? hookCtx.ctx;
-  const reload = reloadProp ?? hookCtx.reload;
+};
 
+const noopReload = () => {};
+
+// Controlled when the parent owns useCtx() and passes `ctx` (null while loading):
+// no second ctx fetch, auth listener or polling timer. Standalone otherwise.
+export function Check(props: CheckProps) {
+  if (props.ctx !== undefined)
+    return (
+      <CheckInner
+        ctx={props.ctx}
+        reload={props.reload ?? noopReload}
+        favorites={props.favorites}
+      />
+    );
+  return <CheckWithOwnCtx favorites={props.favorites} />;
+}
+
+function CheckWithOwnCtx({ favorites }: { favorites?: FavoritePick[] }) {
+  const fetchCheckCtx = useCallback(() => loadCtx(), []);
+  const { ctx, reload } = useCtx(fetchCheckCtx);
+  return <CheckInner ctx={ctx} reload={reload} favorites={favorites} />;
+}
+
+function CheckInner({
+  ctx,
+  reload,
+  favorites = [],
+}: {
+  ctx: Ctx | null;
+  reload: () => Promise<void> | void;
+  favorites?: FavoritePick[];
+}) {
   const [game, setGame] = useState<GameCode>('power655');
   const [draws, setDraws] = useState<Draw[]>([]);
   const [id, setId] = useState<number | null>(null);

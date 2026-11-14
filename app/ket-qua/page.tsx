@@ -288,7 +288,7 @@ export default function Results() {
     <div data-game={game}>
       <div className="start-head">
         <h1>Kết quả</h1>
-        <a className="btn ghost sm" href="#check-h">
+        <a className="btn ghost sm jump-check" href="#check-h">
           <Icon name="check" />
           Dò vé
         </a>
@@ -303,7 +303,7 @@ export default function Results() {
             </span>
           )}
         </div>
-        <fieldset className="chips" aria-label="Trò chơi">
+        <fieldset className="chips" aria-label="Lọc kết quả theo trò chơi">
           {DATA_GAMES.map((g) => (
             <button
               key={g}
@@ -473,7 +473,7 @@ export default function Results() {
         )}
       </section>
 
-      <Check favorites={ctx?.favorites} />
+      <Check ctx={ctx} reload={reload} favorites={ctx?.favorites} />
 
       <PrizeGuide game={game} />
     </div>
