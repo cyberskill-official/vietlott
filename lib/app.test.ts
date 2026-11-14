@@ -2706,7 +2706,7 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
   const sheet = read('app/ticket-sheet.tsx');
   assert.ok(
     sheet.includes('export function TicketSheet') &&
-      sheet.includes('Ghi vé đã mua / Dán SMS') &&
+      sheet.includes("? 'Ghi vé'") &&
       sheet.includes('NumberGrid'),
   );
 
@@ -2722,7 +2722,7 @@ test('UI/UX v5 contracts across 4-tab shell, TicketSheet, Sổ vé, Hôm nay, K�
       home.includes('date-bar') &&
       home.includes('heroSlotId'),
   );
-  assert.ok(home.includes('GuestPreview') && home.includes('Xem thử gợi ý vé'));
+  assert.ok(home.includes('GuestPreview') && home.includes('Gợi ý vé'));
   assert.ok(home.includes('vf-hide-steps'));
 
   const results = read('app/ket-qua/page.tsx');
@@ -3208,9 +3208,9 @@ test('Single-player privacy, personal "Tên", and "Chưa đáng mua" override co
 
   const home = fs.readFileSync(path.join(root, 'app/page.tsx'), 'utf8');
   assert.ok(home.includes('Chưa đáng mua'));
-  assert.ok(home.includes('Xem số / Vẫn mua'));
+  assert.ok(home.includes('Vẫn mua'));
   assert.ok(home.includes('mốc chia giải'));
-  assert.ok(home.includes('vượt mốc 12 tỷ'));
+  assert.ok(home.includes('vượt 12 tỷ'));
 });
 
 test('Wave 2 (#1, #2, #3): paidPrize split/jackpot lookup, parseSmsStake, date-aware claims PIT, and split-aware yearStats', async () => {

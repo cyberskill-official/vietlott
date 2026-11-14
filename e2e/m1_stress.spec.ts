@@ -1,5 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { autoExpandTicketSheet } from './sheet_helpers';
+
+test.beforeEach(async ({ page }) => {
+  await autoExpandTicketSheet(page);
+});
 
 const mockUser = {
   id: '00000000-0000-0000-0000-000000000001',
@@ -88,7 +93,9 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
       await page.goto('/');
 
       // Open TicketSheet free modal
-      await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
       const sheetDlg = page.locator('dialog[open]');
       await expect(sheetDlg).toBeVisible();
 
@@ -162,7 +169,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await setupAuthenticated(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
 
@@ -171,7 +178,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await expect(grid).toBeVisible();
 
     const badge = grid.locator('.number-grid__bar .number-grid__badge').first();
-    await expect(badge).toHaveText('Số chính: 0/5 số');
+    await expect(badge).toHaveText('Số chính 0/5 số');
 
     const ball07 = grid.getByRole('button', { name: 'Số 07', exact: true });
     await expect(ball07).toHaveAttribute('aria-pressed', 'false');
@@ -181,7 +188,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await ball07.click();
     await expect(ball07).toHaveAttribute('aria-pressed', 'true');
     await expect(ball07).toHaveClass(/is-selected/);
-    await expect(badge).toHaveText('Số chính: 1/5 số');
+    await expect(badge).toHaveText('Số chính 1/5 số');
 
     // Verify input text synchronization
     const syncInput = grid.locator('.number-grid__sync input');
@@ -191,14 +198,14 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await ball07.click();
     await expect(ball07).toHaveAttribute('aria-pressed', 'false');
     await expect(ball07).not.toHaveClass(/is-selected/);
-    await expect(badge).toHaveText('Số chính: 0/5 số');
+    await expect(badge).toHaveText('Số chính 0/5 số');
     await expect(syncInput).toHaveValue('');
 
     // 3. Selection count limit: Select 5 balls (01, 02, 03, 04, 05)
     for (const n of ['01', '02', '03', '04', '05']) {
       await grid.getByRole('button', { name: `Số ${n}`, exact: true }).click();
     }
-    await expect(badge).toHaveText('Số chính: 5/5 số');
+    await expect(badge).toHaveText('Số chính 5/5 số');
     await expect(badge).toHaveClass(/is-full/);
 
     // Unselected balls must now be disabled
@@ -211,18 +218,18 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
 
     // 4. Toggle off one ball when at limit
     await ball03.click();
-    await expect(badge).toHaveText('Số chính: 4/5 số');
+    await expect(badge).toHaveText('Số chính 4/5 số');
     await expect(badge).not.toHaveClass(/is-full/);
     // Ball 06 should be re-enabled
     await expect(ball06).toBeEnabled();
 
     // Re-select ball 03 to reach 5/5
     await ball03.click();
-    await expect(badge).toHaveText('Số chính: 5/5 số');
+    await expect(badge).toHaveText('Số chính 5/5 số');
 
     // 5. Special ball selection: 1 ball limit
     const spBadge = grid.locator('.number-grid__sec .number-grid__badge');
-    await expect(spBadge).toHaveText('Số đặc biệt (ĐB): 0/1 số');
+    await expect(spBadge).toHaveText('Số đặc biệt 0/1 số');
 
     const spBall04 = grid.getByRole('button', {
       name: 'Số đặc biệt 04',
@@ -230,7 +237,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     });
     await spBall04.click();
     await expect(spBall04).toHaveAttribute('aria-pressed', 'true');
-    await expect(spBadge).toHaveText('Số đặc biệt (ĐB): 1/1 số');
+    await expect(spBadge).toHaveText('Số đặc biệt 1/1 số');
     await expect(spBadge).toHaveClass(/is-full/);
 
     // Other special balls must be disabled
@@ -245,14 +252,14 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await expect(clearBtn).toBeEnabled();
     await clearBtn.click();
 
-    await expect(badge).toHaveText('Số chính: 0/5 số');
-    await expect(spBadge).toHaveText('Số đặc biệt (ĐB): 0/1 số');
+    await expect(badge).toHaveText('Số chính 0/5 số');
+    await expect(spBadge).toHaveText('Số đặc biệt 0/1 số');
     await expect(clearBtn).toBeDisabled();
     await expect(syncInput).toHaveValue('');
 
     // 7. Input typing two-way sync
     await syncInput.fill('08 19 23 31 34-09');
-    await expect(badge).toHaveText('Số chính: 5/5 số');
+    await expect(badge).toHaveText('Số chính 5/5 số');
     await expect(
       grid.getByRole('button', { name: 'Số 08', exact: true }),
     ).toHaveClass(/is-selected/);
@@ -277,7 +284,7 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await setupAuthenticated(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
 
@@ -322,7 +329,9 @@ test.describe('Adversarial Stress: Bottom Modals, Focus Traps & Viewports', () =
     await setupAuthenticated(page);
     await page.goto('/');
 
-    const triggerBtn = page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i });
+    const triggerBtn = page.getByRole('button', {
+      name: /^Ghi vé( \/ Dán SMS)?$/i,
+    });
     await triggerBtn.focus();
     await triggerBtn.click();
 
@@ -377,7 +386,7 @@ test.describe('Adversarial Stress: Bottom Modals, Focus Traps & Viewports', () =
     await setupAuthenticated(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const sheetDlg = page.locator('dialog.modal.ticket-sheet[open]');
     await expect(sheetDlg).toBeVisible();
 
@@ -447,7 +456,7 @@ test.describe('Adversarial Stress: Full Phone axe-core WCAG Audits', () => {
     await setupAuthenticated(page);
     await page.goto('/');
 
-    await page.getByRole('button', { name: /Ghi vé \/ Dán SMS/i }).click();
+    await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const sheetDlg = page.locator('dialog[open]');
     await expect(sheetDlg).toBeVisible();
     await sheetDlg.locator('select').first().selectOption('lotto535');

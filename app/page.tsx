@@ -17,6 +17,7 @@ import {
   fmtMoney,
   fmtTime,
   fmtTy,
+  fmtVN,
   getAppHandoff,
   type HowToStep,
   handleAppLaunch,
@@ -90,7 +91,7 @@ import {
 } from '@/lib/schedule';
 import { Balls } from './balls';
 import { Clock } from './clock';
-import { Upcoming, upcoming } from './community';
+import { upcoming } from './community';
 import { Fireworks } from './fireworks-ui';
 import { openAuth, useCtx, useNow } from './hooks';
 import { Icon } from './icons';
@@ -171,9 +172,7 @@ function Pay({
       </fieldset>
       {!momo && (
         <label className="buy__k">
-          <span className="meta">
-            {each ? 'Phí mỗi vé (nếu có)' : 'Phí (nếu có)'}
-          </span>
+          <span className="meta">{each ? 'Phí mỗi vé' : 'Phí'}</span>
           <input
             className="input num w-s"
             inputMode="numeric"
@@ -188,42 +187,14 @@ function Pay({
   );
 }
 
-function PickTools({ row }: { row: Row }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    if (await copyText(pickToInputText(row.pick))) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  }
-  return (
-    <span className="picktools">
-      <button
-        className="iconbtn sm"
-        type="button"
-        onClick={copy}
-        aria-label={copied ? 'Đã chép bộ số' : 'Sao chép bộ số'}
-        title={copied ? 'Đã chép' : 'Sao chép bộ số'}
-      >
-        <Icon name={copied ? 'check' : 'copy'} />
-      </button>
-      <SpeakButton
-        text={() => spoken(row.game, row.pick)}
-        label="Đọc to bộ số"
-      />
-    </span>
-  );
-}
-
-/** Expandable 1..5 candidate pick drawer: lets users inspect alternate distinct-edge lines, switch active pick in 1 tap, or select multiple lines to buy together. */
-function CandidatePicker({
+/** The other suggested number sets for one draw: tap one to use it, or tick several to buy them together. */
+function CandidatePanel({
   row,
   selIdx,
   onSelect,
   onOpenSheet,
   primary,
   disabled,
-  guest,
 }: {
   row: Row;
   selIdx: number;
@@ -231,13 +202,9 @@ function CandidatePicker({
   onOpenSheet?: (target: TicketSheetTarget) => void;
   primary?: boolean;
   disabled?: boolean;
-  guest?: boolean;
 }) {
   const cands = row.candidates ?? [];
-  const [open, setOpen] = useState(false);
   const [checked, setChecked] = useState<number[]>([0]);
-
-  if (cands.length <= 1) return null;
 
   function toggleCheck(idx: number) {
     setChecked((prev) =>
@@ -248,78 +215,168 @@ function CandidatePicker({
   }
 
   return (
-    <>
-      <button
-        type="button"
-        className="cand-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span>
-          +{cands.length - 1} gợi ý {open ? '▴' : '▾'}
-        </span>
-      </button>
-      {open && (
-        <section
-          className="cand-panel"
-          aria-label={`Các bộ số gợi ý cho ${GAMES[row.game].name}`}
-        >
-          <ul className="cand-list">
-            {cands.map((c, idx) => {
-              const isSel = selIdx === idx;
-              const isChecked = checked.includes(idx);
-              return (
-                <li
-                  key={pickToInputText(c.pick)}
-                  className={`cand-item${isSel ? ' is-sel' : ''}`}
-                >
-                  {!guest && onOpenSheet && (
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      disabled={disabled}
-                      onChange={() => toggleCheck(idx)}
-                      aria-label={`Tích chọn mua dãy ${idx + 1}`}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="cand-item__btn"
-                    aria-pressed={isSel}
-                    onClick={() => onSelect(idx)}
-                  >
-                    <span className="cand-item__idx num">#{idx + 1}</span>
-                    <Balls pick={c.pick} mini />
-                    <span className="meta cand-item__note">{c.note}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {!guest && onOpenSheet && checked.length >= 2 && (
-            <div className="cand-panel__foot">
+    <section
+      className="cand-panel"
+      aria-label={`Các bộ số gợi ý cho ${GAMES[row.game].name}`}
+    >
+      <ul className="cand-list">
+        {cands.map((c, idx) => {
+          const isSel = selIdx === idx;
+          return (
+            <li
+              key={pickToInputText(c.pick)}
+              className={`cand-item${isSel ? ' is-sel' : ''}`}
+            >
+              {onOpenSheet && (
+                <input
+                  type="checkbox"
+                  checked={checked.includes(idx)}
+                  disabled={disabled}
+                  onChange={() => toggleCheck(idx)}
+                  aria-label={`Chọn mua bộ số ${idx + 1}`}
+                />
+              )}
               <button
                 type="button"
-                className="btn ghost sm"
-                disabled={disabled}
-                onClick={() =>
-                  onOpenSheet({
-                    kind: 'slot',
-                    row,
-                    primary,
-                    disabled,
-                    initialPicks: checked.map((i) => cands[i].pick),
-                  })
-                }
+                className="cand-item__btn"
+                aria-pressed={isSel}
+                onClick={() => onSelect(idx)}
               >
-                Mua {checked.length} dãy đã chọn (
-                {fmtMoney(checked.length * GAMES[row.game].stake)})
+                <Balls pick={c.pick} mini />
+                <span className="meta cand-item__note">{c.note}</span>
               </button>
-            </div>
-          )}
-        </section>
+            </li>
+          );
+        })}
+      </ul>
+      {onOpenSheet && checked.length >= 2 && (
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={disabled}
+          onClick={() =>
+            onOpenSheet({
+              kind: 'slot',
+              row,
+              primary,
+              disabled,
+              initialPicks: checked.map((i) => cands[i].pick),
+            })
+          }
+        >
+          Mua {checked.length} bộ số{' '}
+          <span className="num">
+            {fmtMoney(checked.length * GAMES[row.game].stake)}
+          </span>
+        </button>
       )}
-    </>
+    </section>
+  );
+}
+
+/** Everything about one suggested ticket besides buying it, folded under "Thêm": copy, read aloud, change the numbers,
+ *  the other suggestions, how to buy, and why these numbers. `row` carries the chosen pick, `baseRow` the draw's own. */
+function TicketMore({
+  row,
+  baseRow,
+  selIdx,
+  onSelect,
+  onOpenSheet,
+  primary,
+  disabled,
+  busy,
+}: {
+  row: Row;
+  baseRow: Row;
+  selIdx: number;
+  onSelect: (idx: number) => void;
+  onOpenSheet: (target: TicketSheetTarget) => void;
+  primary?: boolean;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [panel, setPanel] = useState<'cand' | 'how' | 'why' | null>(null);
+  async function copy() {
+    if (await copyText(pickToInputText(row.pick))) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }
+  }
+  const tab = (k: 'cand' | 'how' | 'why', label: string) => (
+    <button
+      type="button"
+      className="linkish"
+      aria-expanded={panel === k}
+      onClick={() => setPanel(panel === k ? null : k)}
+    >
+      {label}
+    </button>
+  );
+  const jt = jackpotText(row.game, row.jackpots);
+  return (
+    <details className="more ticket-more">
+      <summary>Thêm</summary>
+      <div className="ticket-more__links">
+        <button
+          className="linkish"
+          type="button"
+          onClick={copy}
+          aria-label={copied ? 'Đã chép bộ số' : 'Sao chép bộ số'}
+        >
+          {copied ? 'Đã chép' : 'Sao chép'}
+        </button>
+        <SpeakButton
+          text={() => spoken(row.game, row.pick)}
+          label="Đọc to bộ số"
+        >
+          Đọc to
+        </SpeakButton>
+        <button
+          className="linkish"
+          type="button"
+          disabled={busy || disabled}
+          aria-label="Đổi số, dán SMS, chọn mệnh giá hoặc cách trả tiền"
+          onClick={() =>
+            onOpenSheet({
+              kind: 'slot',
+              row: baseRow,
+              initialPick: row.pick,
+              primary,
+              disabled,
+            })
+          }
+        >
+          Đổi số
+        </button>
+        {(baseRow.candidates?.length ?? 0) > 1 && tab('cand', 'Bộ số khác')}
+        {tab('how', 'Cách mua')}
+        {tab('why', 'Vì sao')}
+      </div>
+      {panel === 'cand' && (
+        <CandidatePanel
+          row={baseRow}
+          selIdx={selIdx}
+          onSelect={onSelect}
+          onOpenSheet={onOpenSheet}
+          primary={primary}
+          disabled={disabled}
+        />
+      )}
+      {panel === 'how' && (
+        <ol className="howto__steps">
+          {howToSteps(row).map((x) => (
+            <li key={JSON.stringify(x)}>{renderHowToStep(x)}</li>
+          ))}
+        </ol>
+      )}
+      {panel === 'why' && (
+        <p className="meta">
+          {row.method}. {jt ? `${jt}. ` : ''}Mỗi 10.000 đ mua vé nhận lại khoảng{' '}
+          {per10k(row.rtp)}. <Link href="/phuong-phap">Xem phương pháp</Link>
+        </p>
+      )}
+    </details>
   );
 }
 
@@ -346,8 +403,8 @@ function LaunchHint() {
     <p className="notice" role="status">
       <Icon name="alert" />
       <span>
-        Chưa thấy ứng dụng mở ra? Hãy tự mở MoMo hoặc Vietlott SMS trên điện
-        thoại để mua (bộ số đã chép sẵn), rồi quay lại bấm “Tôi đã mua”.
+        Ứng dụng chưa mở thì hãy tự mở MoMo hoặc Vietlott SMS để mua. Bộ số đã
+        chép sẵn.
       </span>
     </p>
   );
@@ -357,26 +414,22 @@ function LaunchHint() {
 function QuickBuyBar({
   ctx,
   row,
-  baseRow,
   now,
   act,
   busy,
   disabled = false,
   primary,
   setActiveSlot,
-  onOpenSheet,
   onStartHandoff,
 }: {
   ctx: Ctx;
   row: Row;
-  baseRow?: Row;
   now?: number;
   act: Act;
   busy: boolean;
   disabled?: boolean;
   primary?: boolean;
   setActiveSlot?: (slotId: string) => void;
-  onOpenSheet: (target: TicketSheetTarget) => void;
   onStartHandoff?: (h: PendingHandoff) => void;
 }) {
   const { game, slot, pick, method } = row;
@@ -529,24 +582,6 @@ function QuickBuyBar({
             </span>
           </a>
         )}
-        <button
-          className="btn ghost sm"
-          type="button"
-          disabled={busy || disabled}
-          aria-label="Đổi số, dán SMS, chọn mệnh giá hoặc cách trả tiền"
-          onClick={() =>
-            onOpenSheet({
-              kind: 'slot',
-              row: baseRow ?? row,
-              initialPick: pick,
-              primary,
-              disabled,
-            })
-          }
-        >
-          <Icon name="edit" />
-          <span>Đổi số</span>
-        </button>
         <span className="buy__sum">
           <span className="num">{fmtMoney(totalCost)}</span>
           {momo ? <span className="meta">qua MoMo</span> : null}
@@ -565,7 +600,7 @@ function QuickBuyBar({
                 disabled={busy}
                 onClick={() => submitDefault(true)}
               >
-                Vẫn ghi vé này (vượt hạn mức)
+                Vẫn ghi vé này
               </button>
             )}
           </span>
@@ -1011,56 +1046,58 @@ export default function Plan() {
 
       <div className="home-head">
         <h1>Hôm nay</h1>
-        <div className="home-head__act">
-          <button
-            className="btn ghost sm"
-            type="button"
-            disabled={all.filter((r) => r.slot.date === sel).length === 0}
-            onClick={async () => {
-              setDayShareMsg('');
-              const dayRows = all.filter((r) => r.slot.date === sel);
-              const { shareTodayPicksCard } = await import('./share-cards');
-              const msg = await shareTodayPicksCard({
-                dateLabel: sel.split('-').reverse().join('/'),
-                items: dayRows.map((r) => {
-                  const slotDid = slotDrawId(r);
-                  const rowKey = `${r.game}_${r.slot.key}`;
-                  const chosenPick =
-                    r.ticket?.pick ??
-                    r.candidates?.[selCand[rowKey] ?? 0]?.pick ??
-                    r.pick;
-                  return {
-                    game: r.game,
-                    drawInfo:
-                      slotDid != null
-                        ? `${fmtTime(r.slot.drawAt)} · Kỳ ${fmtId(r.game, slotDid)}`
-                        : fmtTime(r.slot.drawAt),
-                    numbers: pickText(chosenPick),
-                    status: r.ticket ? 'Đã mua' : 'Dự kiến',
-                  };
-                }),
-              });
-              if (msg) setDayShareMsg(msg);
-            }}
-          >
-            <Icon name="image" />
-            Gửi ảnh bộ số
-          </button>
-          <button
-            className="btn ghost sm"
-            type="button"
-            onClick={() => setSheetTarget({ kind: 'free' })}
-          >
-            <Icon name="plus" />
-            Ghi vé / Dán SMS
-          </button>
-        </div>
+        <button
+          className="btn ghost sm"
+          type="button"
+          onClick={() => setSheetTarget({ kind: 'free' })}
+        >
+          <Icon name="plus" />
+          Ghi vé
+        </button>
+        <details className="more home-more">
+          <summary>Thêm</summary>
+          <div>
+            <button
+              className="linkish"
+              type="button"
+              disabled={all.filter((r) => r.slot.date === sel).length === 0}
+              onClick={async () => {
+                setDayShareMsg('');
+                const dayRows = all.filter((r) => r.slot.date === sel);
+                const { shareTodayPicksCard } = await import('./share-cards');
+                const msg = await shareTodayPicksCard({
+                  dateLabel: sel.split('-').reverse().join('/'),
+                  items: dayRows.map((r) => {
+                    const slotDid = slotDrawId(r);
+                    const rowKey = `${r.game}_${r.slot.key}`;
+                    const chosenPick =
+                      r.ticket?.pick ??
+                      r.candidates?.[selCand[rowKey] ?? 0]?.pick ??
+                      r.pick;
+                    return {
+                      game: r.game,
+                      drawInfo:
+                        slotDid != null
+                          ? `${fmtTime(r.slot.drawAt)} · Kỳ ${fmtId(r.game, slotDid)}`
+                          : fmtTime(r.slot.drawAt),
+                      numbers: pickText(chosenPick),
+                      status: r.ticket ? 'Đã mua' : 'Dự kiến',
+                    };
+                  }),
+                });
+                if (msg) setDayShareMsg(msg);
+              }}
+            >
+              Gửi ảnh bộ số
+            </button>
+            {dayShareMsg && (
+              <span className="meta" role="status">
+                {dayShareMsg}
+              </span>
+            )}
+          </div>
+        </details>
       </div>
-      {dayShareMsg && (
-        <p className="meta" role="status">
-          {dayShareMsg}
-        </p>
-      )}
 
       <BudgetStatusBar
         ctx={effectiveCtx}
@@ -1078,19 +1115,18 @@ export default function Plan() {
           aria-label="Xác nhận mua vé sau khi mở ứng dụng"
         >
           <span>
-            Bạn vừa mở <b>{pendingHandoff.appName}</b> mua <b>Bingo18</b> (
-            {pendingHandoff.pickLabel}). Vì mỗi kỳ chỉ cách nhau 6 phút, hãy
-            chọn đúng mã kỳ in trên vé:
+            Bạn vừa mở {pendingHandoff.appName} mua Bingo18. Chọn đúng mã kỳ in
+            trên vé.
           </span>
           <span className="handoff-banner__act">
             <button
-              className="btn sm"
+              className="btn ghost sm"
               type="button"
               disabled={!!busy}
               onClick={() => confirmBingoHandoffSlot(bingoOrigSlot)}
             >
-              Đã mua kỳ {fmtId('bingo18', bingoOrigSlot.expectedId)} (
-              {fmtTime(bingoOrigSlot.drawAt)})
+              Kỳ {fmtId('bingo18', bingoOrigSlot.expectedId)},{' '}
+              {fmtTime(bingoOrigSlot.drawAt)}
             </button>
             {bingoNextSlot && (
               <button
@@ -1099,12 +1135,12 @@ export default function Plan() {
                 disabled={!!busy}
                 onClick={() => confirmBingoHandoffSlot(bingoNextSlot)}
               >
-                Lệch sang kỳ {fmtId('bingo18', bingoNextSlot.expectedId)} (
-                {fmtTime(bingoNextSlot.drawAt)})
+                Kỳ {fmtId('bingo18', bingoNextSlot.expectedId)},{' '}
+                {fmtTime(bingoNextSlot.drawAt)}
               </button>
             )}
             <button
-              className="btn ghost sm"
+              className="linkish"
               type="button"
               onClick={() => {
                 const templateRow =
@@ -1130,13 +1166,9 @@ export default function Plan() {
                 }
               }}
             >
-              Mã kỳ khác / Dán SMS
+              Mã kỳ khác
             </button>
-            <button
-              className="btn ghost sm"
-              type="button"
-              onClick={clearHandoff}
-            >
+            <button className="linkish" type="button" onClick={clearHandoff}>
               Đóng
             </button>
           </span>
@@ -1149,20 +1181,16 @@ export default function Plan() {
             aria-label="Xác nhận mua vé sau khi mở ứng dụng"
           >
             <span>
-              Bạn vừa mở <b>{pendingHandoff.appName}</b> cho{' '}
-              <b>{GAMES[handoffRow.game].name}</b>
-              {slotDrawId(handoffRow) != null ? (
-                <>
-                  {' '}
-                  kỳ <b>{fmtId(handoffRow.game, slotDrawId(handoffRow))}</b>
-                </>
-              ) : null}{' '}
-              (quay {fmtTime(handoffRow.slot.drawAt)},{' '}
-              {pendingHandoff.pickLabel}, đã chép số) — xác nhận đã mua?
+              Bạn vừa mở {pendingHandoff.appName} để mua{' '}
+              {GAMES[handoffRow.game].name}
+              {slotDrawId(handoffRow) != null
+                ? ` kỳ ${fmtId(handoffRow.game, slotDrawId(handoffRow))}`
+                : ''}
+              , bộ số {pendingHandoff.pickLabel}. Mua xong thì xác nhận ở đây.
             </span>
             <span className="handoff-banner__act">
               <button
-                className="btn sm"
+                className="btn ghost sm"
                 type="button"
                 disabled={!!busy}
                 onClick={() => {
@@ -1191,7 +1219,7 @@ export default function Plan() {
                 Xác nhận đã mua
               </button>
               <button
-                className="btn ghost sm"
+                className="linkish"
                 type="button"
                 onClick={() => {
                   clearHandoff();
@@ -1203,13 +1231,9 @@ export default function Plan() {
                   });
                 }}
               >
-                Dán SMS / Đổi kỳ
+                Dán SMS
               </button>
-              <button
-                className="btn ghost sm"
-                type="button"
-                onClick={clearHandoff}
-              >
+              <button className="linkish" type="button" onClick={clearHandoff}>
                 Đóng
               </button>
             </span>
@@ -1229,9 +1253,9 @@ export default function Plan() {
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
           <span>
-            Số liệu jackpot (
-            {conflictJackpots.map((g) => GAMES[g].name).join(', ')}) đang có sai
-            lệch giữa các nguồn.
+            Số liệu jackpot{' '}
+            {conflictJackpots.map((g) => GAMES[g].name).join(', ')} đang lệch
+            giữa các nguồn.
           </span>
         </p>
       )}
@@ -1239,9 +1263,8 @@ export default function Plan() {
         <p className="notice" role="status">
           <Icon name="clock" />
           <span>
-            Số liệu jackpot (
-            {staleJackpots.map((g) => GAMES[g].name).join(', ')}) đang chờ cập
-            nhật mới.
+            Số liệu jackpot {staleJackpots.map((g) => GAMES[g].name).join(', ')}{' '}
+            đang chờ cập nhật.
           </span>
         </p>
       )}
@@ -1378,7 +1401,6 @@ export default function Plan() {
                     .join('/')}
                 </span>
                 <p className="meta">
-                  Ứng dụng không gợi ý mua vé trong thời gian này.{' '}
                   <Link href="/thiet-lap#pause-h">Chơi lại ngay</Link>
                 </p>
               </div>
@@ -1415,27 +1437,14 @@ export default function Plan() {
                           : ''}
                       </span>
                     </div>
-                    <div className="pickrow">
-                      <Balls pick={activeNext.pick} />
-                      <PickTools row={activeNext} />
-                      <CandidatePicker
-                        row={next}
-                        selIdx={nextCandIdx}
-                        onSelect={(idx) =>
-                          setSelCand((prev) => ({ ...prev, [nextSlotId]: idx }))
-                        }
-                        onOpenSheet={setSheetTarget}
-                        primary
-                        disabled={nextBlocked}
-                      />
-                    </div>
+                    <Balls pick={activeNext.pick} />
                     {nextBlocked && (
                       <p className="notice is-error" role="alert">
                         <Icon name="alert" />
                         <span>
                           {nextConflict
-                            ? 'Số liệu jackpot đang có sai lệch giữa các nguồn, tạm dừng gợi ý mua vé.'
-                            : 'Số liệu jackpot đang chờ cập nhật mới, tạm dừng gợi ý mua vé.'}{' '}
+                            ? 'Chưa nên mua vé này. Số liệu jackpot đang lệch giữa các nguồn.'
+                            : 'Chưa nên mua vé này. Số liệu jackpot đang chờ cập nhật.'}{' '}
                           <button
                             className="linkish"
                             type="button"
@@ -1446,7 +1455,7 @@ export default function Plan() {
                               })
                             }
                           >
-                            Đã mua ngoài đại lý / SMS? Ghi vé vào sổ →
+                            Đã mua rồi thì ghi vé
                           </button>
                         </span>
                       </p>
@@ -1468,14 +1477,12 @@ export default function Plan() {
                     <QuickBuyBar
                       ctx={effectiveCtx}
                       row={activeNext}
-                      baseRow={next}
                       now={now}
                       act={act}
                       busy={!!busy}
                       disabled={nextBlocked}
                       primary
                       setActiveSlot={setActiveSlot}
-                      onOpenSheet={setSheetTarget}
                       onStartHandoff={startHandoff}
                     />
                   </div>
@@ -1485,7 +1492,18 @@ export default function Plan() {
                     </span>
                     <Clock target={next.slot.closeAt} big onExpire={reload} />
                   </div>
-                  <Info row={activeNext} />
+                  <TicketMore
+                    row={activeNext}
+                    baseRow={next}
+                    selIdx={nextCandIdx}
+                    onSelect={(idx) =>
+                      setSelCand((prev) => ({ ...prev, [nextSlotId]: idx }))
+                    }
+                    onOpenSheet={setSheetTarget}
+                    primary
+                    disabled={nextBlocked}
+                    busy={!!busy}
+                  />
                 </section>
               );
             })()
@@ -1514,7 +1532,6 @@ export default function Plan() {
             now={now}
             busy={!!busy}
             act={act}
-            reload={reload}
             setActiveSlot={setActiveSlot}
             onOpenSheet={setSheetTarget}
           />
@@ -1559,7 +1576,7 @@ export default function Plan() {
             <div className="start-head">
               <h2 id="start-h">Bắt đầu trong 3 bước</h2>
               <button className="linkish" type="button" onClick={dismissSteps}>
-                Ẩn hướng dẫn
+                Ẩn
               </button>
             </div>
             <Steps />
@@ -1581,10 +1598,6 @@ export default function Plan() {
   );
 }
 
-function howTo(row: Row): HowToStep[] {
-  return howToSteps(row);
-}
-
 function renderHowToStep(step: HowToStep) {
   if (!step.links || step.links.length === 0) {
     return step.text;
@@ -1602,7 +1615,7 @@ function renderHowToStep(step: HowToStep) {
       >
         {sms.label}
       </a>{' '}
-      (hoặc{' '}
+      hoặc{' '}
       <a
         href={momo.deepLink}
         data-fallback={momo.fallbackUrl}
@@ -1611,24 +1624,9 @@ function renderHowToStep(step: HowToStep) {
         onClick={(e) => handleAppLaunch(e, momo.deepLink, momo.fallbackUrl)}
       >
         {momo.label}
-      </a>{' '}
-      → Vietlott).
+      </a>
+      .
     </span>
-  );
-}
-
-function HowTo({ row }: { row: Row }) {
-  return (
-    <details className="more howto">
-      <summary>Cách mua vé này</summary>
-      <ol className="howto__steps">
-        {howTo(row).map((x) => (
-          <li key={typeof x === 'string' ? x : JSON.stringify(x)}>
-            {renderHowToStep(x)}
-          </li>
-        ))}
-      </ol>
-    </details>
   );
 }
 
@@ -1654,45 +1652,6 @@ export function Steps({ guest }: { guest?: boolean }) {
         <span>Ứng dụng tự dò kết quả, tính tiền trúng và báo cho bạn.</span>
       </li>
     </ol>
-  );
-}
-
-function Info({ row }: { row: Row }) {
-  const [open, setOpen] = useState<'how' | 'why' | null>(null);
-  const t = (k: 'how' | 'why', label: string) => (
-    <button
-      type="button"
-      className="info__t"
-      aria-expanded={open === k}
-      onClick={() => setOpen(open === k ? null : k)}
-    >
-      {label}
-    </button>
-  );
-  const jt = jackpotText(row.game, row.jackpots);
-  return (
-    <div className="next__why">
-      <div className="info__tabs">
-        {t('how', 'Cách mua vé này')}
-        {t('why', 'Vì sao bộ số này')}
-      </div>
-      {open === 'how' && (
-        <ol className="howto__steps">
-          {howTo(row).map((x) => (
-            <li key={typeof x === 'string' ? x : JSON.stringify(x)}>
-              {renderHowToStep(x)}
-            </li>
-          ))}
-        </ol>
-      )}
-      {open === 'why' && (
-        <p className="meta">
-          {row.method}. {jt ? `${jt}. ` : ''}Trung bình mỗi 10.000 đ tiền vé
-          nhận lại {per10k(row.rtp)}.{' '}
-          <Link href="/phuong-phap">Xem phương pháp →</Link>
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -1955,10 +1914,9 @@ function SplitSoon({ ctx, now }: { ctx: Ctx; now: number }) {
     <p className="notice split-soon" data-game="lotto535">
       <Icon name="star" />
       <span>
-        <b>Lotto 5/35 sắp có ngày chia giải.</b> Jackpot đang {fmtTy(L.jackpot)}
-        , mốc là 12 tỷ. Nếu vượt mốc mà kỳ 13:00 hôm sau vẫn không ai trúng Độc
-        đắc, kỳ 21:00 tối hôm đó sẽ chia giải (chỉ đặt sau 13:05). Kế hoạch của
-        bạn mua {n} vé: nên để dành khoảng {fmtMoney(n * 10000)}.
+        Để dành khoảng {fmtMoney(n * 10000)} cho ngày chia giải Lotto 5/35.
+        Jackpot đang {fmtTy(L.jackpot)}, vượt 12 tỷ mà không ai trúng thì kỳ
+        21:00 hôm sau chia giải.
       </span>
     </p>
   );
@@ -2080,7 +2038,7 @@ function SaveOffline({
   return null;
 }
 
-/** 1-line month budget & progress pill linking directly to /so-ve. */
+/** One plain line: money left this month and tickets bought, linking to /so-ve. */
 function BudgetStatusBar({
   ctx,
   rows,
@@ -2114,34 +2072,32 @@ function BudgetStatusBar({
       <Link className={`budget-pill${over ? ' is-over' : ''}`} href="/so-ve">
         {free ? (
           <span>
-            Chế độ Tự do: tháng {m} đã chi{' '}
-            <b className="num">{fmtMoney(spent)}</b> (
-            <b className="num">{bought.length}</b> vé)
+            Tháng {m} đã chi <b className="num">{fmtMoney(spent)}</b>,{' '}
+            <b className="num">{bought.length}</b> vé
           </span>
         ) : (
           <span>
-            Tháng {m}: còn <b className="num">{fmtMoney(left)}</b> · đã mua{' '}
+            Tháng {m} còn <b className="num">{fmtMoney(left)}</b>, đã mua{' '}
             <b className="num">
               {bought.length}/{live.length}
             </b>{' '}
             vé
           </span>
         )}
-        <span className="budget-pill__go">Sổ vé →</span>
       </Link>
       {midMonthStart && (
         <p className="meta">
-          Đang tính lịch từ ngày{' '}
-          {(midMonthStart ?? '').split('-').reverse().join('/')} (
-          <Link href="/thiet-lap">đổi ngày bắt đầu</Link>).
+          Lịch tính từ ngày{' '}
+          {(midMonthStart ?? '').split('-').reverse().join('/')}.{' '}
+          <Link href="/thiet-lap">Đổi ngày</Link>
         </p>
       )}
       {over && (
         <p className="notice is-error summary__over" role="status">
           <Icon name="alert" />
           <span>
-            Tháng này đã chi {fmtMoney(spent)}, vượt ngân sách{' '}
-            {fmtMoney(mSettings.budget)}. Nên dừng lại tới tháng sau.
+            Nên dừng mua tới tháng sau. Tháng này đã chi {fmtMoney(spent)}, vượt
+            mức {fmtMoney(mSettings.budget)}.
           </span>
         </p>
       )}
@@ -2235,23 +2191,20 @@ function DayBulkBar({
         <button
           className="btn ghost"
           type="button"
-          title="Mua tất cả vé trong ngày"
           disabled={busy || budgetExceeded}
           onClick={submitBulk}
         >
-          Tôi đã mua tất cả ({pending.length} vé)
+          Đã mua cả {pending.length} vé
         </button>
-        <span className="buy__sum">
-          <span className="num">{fmtMoney(totalCost)}</span>
-        </span>
+        <span className="buy__sum num">{fmtMoney(totalCost)}</span>
         <label className="check-line day__bulk-pay">
           <input
             type="checkbox"
             checked={momo}
             onChange={(e) => setMomo(e.target.checked)}
-            aria-label="Thanh toán qua MoMo (+3% phí)"
+            aria-label="Trả qua MoMo, thêm 3% phí"
           />
-          <span>MoMo (+3% phí)</span>
+          <span>Trả qua MoMo</span>
         </label>
       </div>
       {(bad || budgetMsg) && (
@@ -2473,35 +2426,28 @@ function Day({
                   ? `, kỳ ${fmtId(r.game, slotDrawId(r))}`
                   : ''}
               </span>
-              {st === 'open' || st === 'later' ? (
-                <div className="pickrow">
-                  <Balls pick={activeRow.pick} mini />
-                  <PickTools row={activeRow} />
-                  <CandidatePicker
-                    row={r}
-                    selIdx={candIdx}
-                    onSelect={(idx) => onSelectCand(slotId, idx)}
-                    onOpenSheet={onOpenSheet}
-                    disabled={rowDisabled}
-                  />
-                </div>
-              ) : (
-                <Balls pick={t?.pick ?? r.pick} mini />
-              )}
+              <Balls
+                pick={
+                  st === 'open' || st === 'later'
+                    ? activeRow.pick
+                    : (t?.pick ?? r.pick)
+                }
+                mini
+              />
               <span className="dayrow__act">
                 {t && st === 'bought' ? (
                   <>
                     {isOutbox && (
-                      <span className="tag is-pending outbox-badge">
+                      <span className="status off outbox-badge">
+                        <Icon name="clock" />
                         Chờ đồng bộ
                       </span>
                     )}
                     {won ? (
                       <>
                         <span className="tag win">
-                          <span aria-hidden="true">🎉 </span>
                           {res?.text ?? ''}
-                          {got > 0 ? ` (+${fmtMoney(got)})` : ''}
+                          {got > 0 ? ` +${fmtMoney(got)}` : ''}
                         </span>
                         <button
                           className="linkish tk__share"
@@ -2538,13 +2484,13 @@ function Day({
                       <span className="status ok">
                         <Icon name="check" />
                         Đã mua
-                        {slotCount > 1 ? ` (${slotCount} vé)` : ''}
+                        {slotCount > 1 ? ` ${slotCount} vé` : ''}
                         {t.method === 'Tự chọn' ? ', số tự chọn' : ''}
                       </span>
                     )}
                     {!won && res && res.stage !== 'waiting' && (
                       <span
-                        className={`tag${res.stage === 'lost' ? '' : ' wait'}`}
+                        className={res.stage === 'lost' ? 'meta' : 'tag wait'}
                       >
                         {res.text}
                       </span>
@@ -2552,14 +2498,6 @@ function Day({
                     {t.note && <span className="meta">{t.note}</span>}
                     {!closed && (
                       <>
-                        <button
-                          className="btn ghost sm"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onOpenSheet({ kind: 'slot', row: r })}
-                        >
-                          Mua thêm vé
-                        </button>
                         <button
                           className="btn ghost sm"
                           type="button"
@@ -2581,6 +2519,14 @@ function Day({
                         >
                           Hoàn tác
                         </button>
+                        <button
+                          className="linkish"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onOpenSheet({ kind: 'slot', row: r })}
+                        >
+                          Mua thêm vé
+                        </button>
                       </>
                     )}
                     {closed && canEditTicketCore(t, now) && (
@@ -2595,7 +2541,7 @@ function Day({
                     )}
                     {closed && canDeleteTicket(t, now) && (
                       <button
-                        className="btn ghost sm"
+                        className="linkish"
                         type="button"
                         disabled={busy}
                         onClick={() => {
@@ -2652,21 +2598,27 @@ function Day({
                     <QuickBuyBar
                       ctx={ctx}
                       row={activeRow}
-                      baseRow={r}
                       now={now}
                       act={act}
                       busy={busy}
                       disabled={rowDisabled}
                       setActiveSlot={setActiveSlot}
-                      onOpenSheet={onOpenSheet}
                       onStartHandoff={onStartHandoff}
                     />
-                    <HowTo row={activeRow} />
+                    <TicketMore
+                      row={activeRow}
+                      baseRow={r}
+                      selIdx={candIdx}
+                      onSelect={(idx) => onSelectCand(slotId, idx)}
+                      onOpenSheet={onOpenSheet}
+                      disabled={rowDisabled}
+                      busy={busy}
+                    />
                   </>
                 ) : r.game === 'bingo18' ? (
-                  <span className="meta">Mở bán trong ngày (06:00–21:53)</span>
+                  <span className="meta">Mở bán từ 06:00 đến 21:53</span>
                 ) : (
-                  <Later>
+                  <>
                     {(() => {
                       const timingMsg = slotTimingNotice(r.game, r.slot, now);
                       return timingMsg ? (
@@ -2676,18 +2628,27 @@ function Day({
                         </p>
                       ) : null;
                     })()}
-                    <QuickBuyBar
-                      ctx={ctx}
+                    <Later>
+                      <QuickBuyBar
+                        ctx={ctx}
+                        row={activeRow}
+                        now={now}
+                        act={act}
+                        busy={busy}
+                        setActiveSlot={setActiveSlot}
+                        onStartHandoff={onStartHandoff}
+                      />
+                    </Later>
+                    <TicketMore
                       row={activeRow}
                       baseRow={r}
-                      now={now}
-                      act={act}
-                      busy={busy}
-                      setActiveSlot={setActiveSlot}
+                      selIdx={candIdx}
+                      onSelect={(idx) => onSelectCand(slotId, idx)}
                       onOpenSheet={onOpenSheet}
-                      onStartHandoff={onStartHandoff}
+                      disabled={rowDisabled}
+                      busy={busy}
                     />
-                  </Later>
+                  </>
                 )}
               </span>
             </li>
@@ -2744,19 +2705,18 @@ function Day({
                     ? `, kỳ ${fmtId('lotto535', splitDrawId)}`
                     : ''}
                 </span>
-                <span className="tag wait">
-                  <Icon name="star" />
-                  Chia giải: {sum.total} vé, đã mua {sum.bought}
+                <span className="dayrow__note">
+                  Chia giải, {sum.total} vé
+                  {sum.bought === 0 && !splitClosed ? ', chưa mua' : ''}
                 </span>
                 <span className="dayrow__act">
                   {sum.bought > 0 ? (
                     <>
                       {splitWon ? (
                         <span className="tag win">
-                          <span aria-hidden="true">🎉 </span>
                           {sum.text}
                           {sum.totalGot > 0
-                            ? ` (+${fmtMoney(sum.totalGot)})`
+                            ? ` +${fmtMoney(sum.totalGot)}`
                             : ''}
                         </span>
                       ) : (
@@ -2764,13 +2724,13 @@ function Day({
                           <Icon name="check" />
                           Đã mua
                           {sum.bought < sum.total
-                            ? ` (${sum.bought}/${sum.total} vé)`
+                            ? ` ${sum.bought}/${sum.total} vé`
                             : ''}
                         </span>
                       )}
                       {!splitWon && sum.stage !== 'waiting' && (
                         <span
-                          className={`tag${sum.stage === 'lost' ? '' : ' wait'}`}
+                          className={sum.stage === 'lost' ? 'meta' : 'tag wait'}
                         >
                           {sum.text}
                         </span>
@@ -2780,7 +2740,7 @@ function Day({
                         href="/so-ve"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {splitWon ? 'Xem vé trúng →' : 'Xem Sổ vé →'}
+                        {splitWon ? 'Xem vé trúng' : 'Xem Sổ vé'}
                       </Link>
                     </>
                   ) : splitClosed ? (
@@ -2892,11 +2852,7 @@ function Skip({
                 </span>
               </span>
             ) : null}
-            <span>
-              Kỳ thường: bỏ 10.000 đ, nhận lại trung bình {per10k(r.rtp)}. Để
-              dành tiền chờ kỳ 21:00 Chia giải (vượt mốc 12 tỷ không ai trúng
-              Độc đắc), khi đó nhận lại gần đủ 10.000 đ.
-            </span>
+            <span>Chờ ngày chia giải, khi jackpot vượt 12 tỷ.</span>
           </>
         ) : (
           <>
@@ -2919,10 +2875,7 @@ function Skip({
                 </span>
               </span>
             ) : null}
-            <span>
-              {cur && need ? 'Bỏ' : 'Jackpot còn nhỏ: bỏ'} 10.000 đ chỉ nhận lại
-              khoảng {per10k(r.rtp)}, chưa đáng mua.
-            </span>
+            <span>Mỗi 10.000 đ chỉ nhận lại khoảng {per10k(r.rtp)}.</span>
           </>
         )}
       </span>
@@ -2935,7 +2888,7 @@ function Skip({
             disabled={busy}
             onClick={() => onOpenSheet({ kind: 'slot', row: r })}
           >
-            Xem số / Vẫn mua
+            Vẫn mua
           </button>
         ) : !tooOld ? (
           <button
@@ -2969,7 +2922,6 @@ function SplitCard({
   now,
   busy,
   act,
-  reload,
   setActiveSlot,
   onOpenSheet,
 }: {
@@ -2978,7 +2930,6 @@ function SplitCard({
   now: number;
   busy: boolean;
   act: Act;
-  reload?: () => void;
   setActiveSlot?: (slotId: string) => void;
   onOpenSheet?: (target: TicketSheetTarget) => void;
 }) {
@@ -2992,6 +2943,10 @@ function SplitCard({
   const [fee, setFee] = useState('0');
   const [bad, setBad] = useState('');
   const [copiedGroup, setCopiedGroup] = useState<number | null>(null);
+  // one group of six on screen at a time: start at the first group that still has a ticket to buy
+  const [groupIdx, setGroupIdx] = useState(() =>
+    Math.max(0, Math.floor(rows.findIndex((r) => !r.ticket) / 6)),
+  );
   const [groupOn, setGroupOn] = useState(false);
   const [groupMembers, setGroupMembers] = useState(4);
   const [groupName, setGroupName] = useState('');
@@ -3086,283 +3041,136 @@ function SplitCard({
           `${'ABCDEF'[j]}: ${pickToInputText(r.ticket ? r.ticket.pick : r.pick)}`,
       )
       .join('\n');
+  const gi = Math.min(groupIdx, groups.length - 1);
+  const g = groups[gi];
+  const waiting = guard.phase === 'before_13h';
   const splitBody = (
     <>
-      <div className="split__groups">
-        {groups.map((g, i) => (
-          <div
-            key={g[0]?.slot.key ?? `split-group-${g.length}`}
-            className="split__group"
+      <fieldset className="chips plain" aria-label="Lần đặt">
+        {groups.map((x, i) => (
+          <button
+            key={x[0].slot.key}
+            type="button"
+            aria-pressed={i === gi}
+            aria-label={`Lần đặt ${i + 1}${x.every((r) => r.ticket) ? ', đã mua' : ''}`}
+            onClick={() => setGroupIdx(i)}
           >
-            <div className="split__head">
-              <span className="cap">Lần đặt {i + 1}</span>
-              <div className="split__tools">
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  onClick={async () => {
-                    if (await copyText(groupCopyText(g))) {
-                      setCopiedGroup(i);
-                      setTimeout(
-                        () => setCopiedGroup((c) => (c === i ? null : c)),
-                        1500,
-                      );
-                    }
-                  }}
-                  aria-label={
-                    copiedGroup === i
-                      ? `Đã chép cụm lần đặt ${i + 1}`
-                      : `Sao chép cụm lần đặt ${i + 1}`
-                  }
-                >
-                  <Icon name={copiedGroup === i ? 'check' : 'copy'} />
-                  <span>{copiedGroup === i ? 'Đã chép' : 'Chép cụm'}</span>
-                </button>
-                <SpeakButton
-                  text={() =>
-                    g
-                      .map(
-                        (r, j) =>
-                          `Dãy ${'ABCDEF'[j]}: ${spoken('lotto535', r.ticket ? r.ticket.pick : r.pick)}`,
-                      )
-                      .join('. ')
-                  }
-                  label={`Đọc cụm lần đặt ${i + 1}`}
-                />
-                {!closed &&
-                  (guard.phase === 'before_13h' ? (
-                    <button
-                      className="btn ghost sm app-handoff"
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      aria-label={`Mở ${handoff.appName} cho lần đặt ${i + 1}`}
-                    >
-                      <Icon name="external" />
-                      <span>
-                        {handoff.target === 'momo'
-                          ? 'Mở MoMo'
-                          : 'Mở Vietlott SMS'}
-                      </span>
-                    </button>
-                  ) : (
-                    <a
-                      className="btn ghost sm app-handoff"
-                      href={handoff.deepLink}
-                      data-fallback={handoff.fallbackUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        void copyText(groupCopyText(g));
-                        handleAppLaunch(
-                          e,
-                          handoff.deepLink,
-                          handoff.fallbackUrl,
-                        );
-                        armHint();
-                      }}
-                      aria-label={`Mở ${handoff.appName} cho lần đặt ${i + 1}`}
-                    >
-                      <Icon name="external" />
-                      <span>
-                        {handoff.target === 'momo'
-                          ? 'Mở MoMo'
-                          : 'Mở Vietlott SMS'}
-                      </span>
-                    </a>
-                  ))}
-              </div>
-            </div>
-            <ol>
-              {g.map((r, j) => (
-                <li key={r.slot.key} className={r.ticket ? 'is-done' : ''}>
-                  <span className="split__l">{'ABCDEF'[j]}</span>
-                  <Balls pick={r.ticket ? r.ticket.pick : r.pick} mini />
-                  {r.ticket && <Icon name="check" />}
-                </li>
-              ))}
-            </ol>
-          </div>
+            {x.every((r) => r.ticket) && <Icon name="check" />}
+            Lần {i + 1}
+          </button>
         ))}
+      </fieldset>
+      <div className="split__group">
+        <ol>
+          {g.map((r, j) => (
+            <li key={r.slot.key} className={r.ticket ? 'is-done' : ''}>
+              <span className="split__l">{'ABCDEF'[j]}</span>
+              <Balls pick={r.ticket ? r.ticket.pick : r.pick} mini />
+              {r.ticket && <Icon name="check" />}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="buy__row split__tools">
+        <button
+          type="button"
+          className="btn ghost sm"
+          onClick={async () => {
+            if (await copyText(groupCopyText(g))) {
+              setCopiedGroup(gi);
+              setTimeout(
+                () => setCopiedGroup((c) => (c === gi ? null : c)),
+                1500,
+              );
+            }
+          }}
+          aria-label={
+            copiedGroup === gi
+              ? `Đã chép cụm lần đặt ${gi + 1}`
+              : `Sao chép cụm lần đặt ${gi + 1}`
+          }
+        >
+          <Icon name={copiedGroup === gi ? 'check' : 'copy'} />
+          <span>
+            {copiedGroup === gi ? 'Đã chép' : `Chép ${g.length} bộ số`}
+          </span>
+        </button>
+        {!closed &&
+          (waiting ? (
+            <button
+              className="btn ghost sm app-handoff"
+              type="button"
+              disabled
+              aria-disabled="true"
+              aria-label={`Mở ${handoff.appName} cho lần đặt ${gi + 1}`}
+            >
+              <Icon name="external" />
+              <span>
+                {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
+              </span>
+            </button>
+          ) : (
+            <a
+              className="btn ghost sm app-handoff"
+              href={handoff.deepLink}
+              data-fallback={handoff.fallbackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                void copyText(groupCopyText(g));
+                handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
+                armHint();
+              }}
+              aria-label={`Mở ${handoff.appName} cho lần đặt ${gi + 1}`}
+            >
+              <Icon name="external" />
+              <span>
+                {handoff.target === 'momo' ? 'Mở MoMo' : 'Mở Vietlott SMS'}
+              </span>
+            </a>
+          ))}
       </div>
       {stuck && <LaunchHint />}
-      <div className="act done">
-        {todo.length > 0 && !closed && (
-          <>
-            <Pay momo={momo} setMomo={setMomo} fee={fee} setFee={setFee} each />
-            <div className="split__group-pool">
-              <button
-                type="button"
-                className="btn ghost sm"
-                aria-pressed={groupOn}
-                onClick={() => setGroupOn((v) => !v)}
-              >
-                <Icon name="users" />
-                <span>
-                  {groupOn
-                    ? `Mua chung (${clampGroupMembers(groupMembers)} người)`
-                    : 'Mua chung nhóm bạn'}
-                </span>
-              </button>
-              {groupOn && (
-                <div className="group-pool__fields">
-                  <label className="buy__k">
-                    <span className="meta">Số người</span>
-                    <input
-                      className="input num w-s"
-                      type="number"
-                      inputMode="numeric"
-                      min={2}
-                      max={20}
-                      value={groupMembers}
-                      onChange={(e) =>
-                        setGroupMembers(
-                          clampGroupMembers(Number(e.target.value) || 2),
-                        )
-                      }
-                      aria-label="Số người góp mua chung"
-                    />
-                  </label>
-                  <input
-                    className="input sm"
-                    type="text"
-                    maxLength={30}
-                    placeholder="Tên nhóm (VD: Phòng IT)"
-                    value={groupName}
-                    onChange={(e) => setGroupName(e.target.value)}
-                    aria-label="Tên nhóm mua chung"
-                  />
-                  <span className="meta">
-                    Mỗi người góp:{' '}
-                    <b className="num">
-                      {fmtMoney(
-                        splitGroupMoney(totalCost, 0, groupMembers).costEach,
-                      )}
-                    </b>
-                  </span>
-                  <button
-                    type="button"
-                    className="linkish"
-                    onClick={async () => {
-                      setShareMsg('');
-                      const { shareGroupTicketCard } = await import(
-                        './share-cards'
-                      );
-                      const msg = await shareGroupTicketCard({
-                        id: `split-${s.date}`,
-                        game: 'lotto535',
-                        drawId: s.expectedId ?? null,
-                        at: s.drawAt,
-                        picks: todo.slice(0, k).map((r) => r.pick),
-                        totalCost,
-                        statusText: `Kỳ chia giải 21:00 · ${k} vé`,
-                        group: {
-                          members: clampGroupMembers(groupMembers),
-                          name: groupName.trim() || null,
-                        },
-                      });
-                      if (msg) setShareMsg(msg);
-                    }}
-                  >
-                    <Icon name="upload" />
-                    Chia sẻ phiếu nhóm
-                  </button>
-                  <button
-                    type="button"
-                    className="linkish"
-                    onClick={async () => {
-                      if (typeof window === 'undefined') return;
-                      const url = buildGroupShareUrl(window.location.origin, {
-                        game: 'lotto535',
-                        drawDate: s.date,
-                        drawTime: '21:00',
-                        drawId: s.expectedId ?? null,
-                        picks: todo.slice(0, k).map((r) => r.pick),
-                        stake: GAMES.lotto535.stake,
-                        fee: each * k,
-                        members: clampGroupMembers(groupMembers),
-                        name: groupName.trim() || null,
-                      });
-                      const ok = await copyText(url);
-                      if (ok) {
-                        setCopiedGroupLink(true);
-                        setShareMsg(
-                          'Đã chép link dò chung chỉ-đọc để gửi vào nhóm chat.',
-                        );
-                        setTimeout(() => setCopiedGroupLink(false), 2000);
-                      }
-                    }}
-                  >
-                    <Icon name={copiedGroupLink ? 'check' : 'copy'} />
-                    {copiedGroupLink ? 'Đã chép link nhóm' : 'Link dò chung'}
-                  </button>
-                </div>
-              )}
-              {shareMsg && (
-                <span className="meta" role="status">
-                  {shareMsg}
-                </span>
-              )}
-            </div>
-            <label className="buy__k">
-              <span className="meta">Số vé đã mua</span>
-              <input
-                className="input num w-s"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={todo.length}
-                value={k}
-                onChange={(e) => setN(Number(e.target.value) || 1)}
-                aria-label="Số vé đã mua"
-              />
-              <span className="meta">/ {todo.length}</span>
-            </label>
-            <button
-              className="btn ghost"
-              type="button"
-              disabled={busy || budgetExceeded || guard.phase === 'before_13h'}
-              onClick={buySplit}
-            >
-              {k === todo.length
-                ? `Tôi đã mua cả ${k} vé`
-                : `Tôi đã mua ${k} vé đầu`}
-            </button>
-            {onOpenSheet && (
-              <button
-                className="btn ghost"
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onOpenSheet({
-                    kind: 'slot',
-                    row: todo[0],
-                    late: false,
-                    openSms: true,
-                  })
-                }
-              >
-                Dán SMS đã mua
-              </button>
-            )}
-            <span className="buy__sum num">{fmtMoney(totalCost)}</span>
-            {(bad || budgetMsg) && (
-              <p className="notice is-error" role="alert">
-                <Icon name="alert" />
-                <span>{bad || budgetMsg}</span>
-              </p>
-            )}
-          </>
-        )}
+      {todo.length > 0 && !closed && (
+        <div className="buy__row">
+          <button
+            className="btn ghost"
+            type="button"
+            disabled={busy || budgetExceeded || waiting}
+            onClick={buySplit}
+          >
+            {k === todo.length
+              ? `Tôi đã mua cả ${k} vé`
+              : `Tôi đã mua ${k} vé đầu`}
+          </button>
+          <span className="buy__sum">
+            <span className="num">{fmtMoney(totalCost)}</span>
+            {momo ? <span className="meta">qua MoMo</span> : null}
+          </span>
+        </div>
+      )}
+      {(bad || budgetMsg) && todo.length > 0 && !closed && (
+        <p className="notice is-error" role="alert">
+          <Icon name="alert" />
+          <span>{bad || budgetMsg}</span>
+        </p>
+      )}
+      <div className="split__status">
         {done > 0 && (
           <span className="status ok">
             <Icon name="check" />
             Đã mua {done}/{rows.length}
           </span>
         )}
+        {closed && todo.length > 0 && (
+          <span className="status off">
+            <Icon name="clock" />
+            Hết hạn mua, còn {todo.length} vé chưa mua
+          </span>
+        )}
         {done > 0 && !closed && (
           <button
-            className="btn ghost sm"
+            className="linkish"
             type="button"
             disabled={busy}
             onClick={undoSplit}
@@ -3370,32 +3178,180 @@ function SplitCard({
             Hoàn tác
           </button>
         )}
-        {closed && todo.length > 0 && (
-          <>
-            <span className="status off">
-              <Icon name="clock" />
-              Đã hết hạn mua: {todo.length} vé chưa mua
-            </span>
-            {onOpenSheet && (
-              <button
-                className="btn ghost sm"
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  onOpenSheet({
-                    kind: 'slot',
-                    row: todo[0],
-                    late: true,
-                    openSms: true,
-                  })
-                }
-              >
-                Dán SMS đã mua
-              </button>
-            )}
-          </>
+        {onOpenSheet && todo.length > 0 && (
+          <button
+            className="linkish"
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              onOpenSheet({
+                kind: 'slot',
+                row: todo[0],
+                late: closed,
+                openSms: true,
+              })
+            }
+          >
+            Dán SMS đã mua
+          </button>
         )}
       </div>
+      <details className="more">
+        <summary>Thêm</summary>
+        <div className="split__more">
+          <SpeakButton
+            text={() =>
+              g
+                .map(
+                  (r, j) =>
+                    `Bộ ${'ABCDEF'[j]}: ${spoken('lotto535', r.ticket ? r.ticket.pick : r.pick)}`,
+                )
+                .join('. ')
+            }
+            label={`Đọc cụm lần đặt ${gi + 1}`}
+          >
+            Đọc to lần {gi + 1}
+          </SpeakButton>
+          {todo.length > 0 && !closed && (
+            <>
+              <Pay
+                momo={momo}
+                setMomo={setMomo}
+                fee={fee}
+                setFee={setFee}
+                each
+              />
+              <label className="buy__k">
+                <span className="meta">Số vé đã mua</span>
+                <input
+                  className="input num w-s"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={todo.length}
+                  value={k}
+                  onChange={(e) => setN(Number(e.target.value) || 1)}
+                  aria-label="Số vé đã mua"
+                />
+                <span className="meta">trên {todo.length}</span>
+              </label>
+              <div className="split__group-pool">
+                <button
+                  type="button"
+                  className="linkish"
+                  aria-pressed={groupOn}
+                  onClick={() => setGroupOn((v) => !v)}
+                >
+                  {groupOn ? 'Bỏ mua chung' : 'Mua chung nhóm bạn'}
+                </button>
+                {groupOn && (
+                  <div className="group-pool__fields">
+                    <label className="buy__k">
+                      <span className="meta">Số người</span>
+                      <input
+                        className="input num w-s"
+                        type="number"
+                        inputMode="numeric"
+                        min={2}
+                        max={20}
+                        value={groupMembers}
+                        onChange={(e) =>
+                          setGroupMembers(
+                            clampGroupMembers(Number(e.target.value) || 2),
+                          )
+                        }
+                        aria-label="Số người góp mua chung"
+                      />
+                    </label>
+                    <input
+                      className="input sm"
+                      type="text"
+                      maxLength={30}
+                      placeholder="Tên nhóm"
+                      value={groupName}
+                      onChange={(e) => setGroupName(e.target.value)}
+                      aria-label="Tên nhóm mua chung"
+                    />
+                    <span className="meta">
+                      Mỗi người góp{' '}
+                      <b className="num">
+                        {fmtMoney(
+                          splitGroupMoney(totalCost, 0, groupMembers).costEach,
+                        )}
+                      </b>
+                    </span>
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={async () => {
+                        setShareMsg('');
+                        const { shareGroupTicketCard } = await import(
+                          './share-cards'
+                        );
+                        const msg = await shareGroupTicketCard({
+                          id: `split-${s.date}`,
+                          game: 'lotto535',
+                          drawId: s.expectedId ?? null,
+                          at: s.drawAt,
+                          picks: todo.slice(0, k).map((r) => r.pick),
+                          totalCost,
+                          statusText: `Kỳ chia giải 21:00, ${k} vé`,
+                          group: {
+                            members: clampGroupMembers(groupMembers),
+                            name: groupName.trim() || null,
+                          },
+                        });
+                        if (msg) setShareMsg(msg);
+                      }}
+                    >
+                      <Icon name="upload" />
+                      Chia sẻ phiếu nhóm
+                    </button>
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={async () => {
+                        if (typeof window === 'undefined') return;
+                        const url = buildGroupShareUrl(window.location.origin, {
+                          game: 'lotto535',
+                          drawDate: s.date,
+                          drawTime: '21:00',
+                          drawId: s.expectedId ?? null,
+                          picks: todo.slice(0, k).map((r) => r.pick),
+                          stake: GAMES.lotto535.stake,
+                          fee: each * k,
+                          members: clampGroupMembers(groupMembers),
+                          name: groupName.trim() || null,
+                        });
+                        const ok = await copyText(url);
+                        if (ok) {
+                          setCopiedGroupLink(true);
+                          setShareMsg(
+                            'Đã chép link, gửi vào nhóm để mọi người cùng dò.',
+                          );
+                          setTimeout(() => setCopiedGroupLink(false), 2000);
+                        }
+                      }}
+                    >
+                      <Icon name={copiedGroupLink ? 'check' : 'copy'} />
+                      {copiedGroupLink ? 'Đã chép link nhóm' : 'Link dò chung'}
+                    </button>
+                  </div>
+                )}
+                {shareMsg && (
+                  <span className="meta" role="status">
+                    {shareMsg}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+          <p className="meta">
+            Ngày này mỗi 10.000 đ nhận lại khoảng {per10k(rows[0].rtp)}, cao
+            nhất trong các trò.
+          </p>
+        </div>
+      </details>
     </>
   );
   return (
@@ -3407,28 +3363,20 @@ function SplitCard({
       <div className="next__info">
         <div className="ticket__head">
           <span className="game lg">{GAMES.lotto535.name}</span>
-          <span className="tag wait">
-            <Icon name="star" />
-            Chia giải
-          </span>
           <span className="next__t">
-            quay {fmtTime(s.drawAt)}{' '}
+            Chia giải, quay {fmtTime(s.drawAt)}{' '}
             {dayLabel(vnDate(s.drawAt), now).toLowerCase()}
             {s.expectedId != null
               ? `, kỳ ${fmtId('lotto535', s.expectedId)}`
               : ''}
-            : {rows.length} vé
           </span>
         </div>
-        {!closed && guard.phase === 'before_13h' && (
+        {!closed && waiting && (
           <p className="notice" role="status">
             <Icon name="clock" />
             <span>
-              <b>Chưa đặt vội trước 13:00!</b> Hiện ứng dụng Vietlott SMS / MoMo
-              mặc định mở bán <b>kỳ 13:00 trưa nay (chưa chia giải)</b>, và{' '}
-              <b>kỳ 21:00 tối nay</b> chỉ chia giải nếu kỳ 13:00 không có người
-              trúng Độc đắc. Hãy đợi <b>sau 13:05</b> rồi mới đặt {rows.length}{' '}
-              vé này.
+              Đợi sau 13:05 hãy đặt. Trước giờ đó ứng dụng Vietlott còn bán kỳ
+              13:00, chưa chia giải.
             </span>
           </p>
         )}
@@ -3436,69 +3384,46 @@ function SplitCard({
           <p className="notice" role="status">
             <Icon name="clock" />
             <span>
-              <b>Đang chờ kết quả kỳ 13:00 cập nhật.</b> Trước khi đặt{' '}
-              {rows.length} vé dưới đây, hãy kiểm tra trên Vietlott SMS chắc
-              chắn kỳ 13:00 không ai trúng Độc đắc (Jackpot vẫn trên 12 tỷ) và
-              ứng dụng đang chọn <b>kỳ quay 21:00</b>.
+              Xem kết quả kỳ 13:00 trước khi đặt. Chỉ đặt khi không ai trúng Độc
+              đắc và ứng dụng đang bán kỳ 21:00.
             </span>
           </p>
         )}
         <p className="meta">
-          Ngày này mỗi 10.000 đ nhận lại khoảng {per10k(rows[0].rtp)}, tốt nhất
-          trong mọi trò. Trong ứng dụng Vietlott, mỗi lần đặt nhập được 6 dãy
-          (A–F): nhập lần lượt từng nhóm dưới đây (chọn đúng kỳ quay 21:00).
+          {rows.length} vé, hạn mua {fmtTime(s.closeAt)}. Mỗi lần đặt nhập 6 bộ
+          số, chọn kỳ quay 21:00.
         </p>
         {deferPreview ? (
           <details className="more split__defer">
-            <summary>
-              Xem trước {rows.length} bộ số dự kiến kỳ 21:00 (chỉ đặt sau 13:05)
-            </summary>
+            <summary>Xem trước {rows.length} bộ số</summary>
             <div className="split__defer-body">{splitBody}</div>
           </details>
         ) : (
           splitBody
         )}
       </div>
-      {!closed && (
-        <div className="next__clock">
-          {guard.phase === 'before_13h' ? (
-            <>
-              <span className="next__l">Chờ qua kỳ 13:00, còn</span>
-              <Clock target={guard.middayDrawAt} big onExpire={reload} />
-              <span className="next__s">
-                Chỉ đặt vé kỳ 21:00 sau 13:05 (hạn {fmtTime(s.closeAt)})
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="next__l">Hạn mua {fmtTime(s.closeAt)}, còn</span>
-              <Clock target={s.closeAt} big onExpire={reload} />
-            </>
-          )}
-        </div>
-      )}
     </section>
   );
 }
 
-/** Streamlined 3-block public landing for guests: 1) Hero + live sample picks, 2) Upcoming draws, 3) Expected return bars + /phuong-phap link. */
+/** Public landing for guests: what the app does and one action, a sample of today's suggestions, the next draws, the return bars. */
 function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
-  const first = upcoming(ctx, now)[0];
+  const draws = upcoming(ctx, now);
+  const first = draws[0];
   return (
     <>
       <div className="hero">
         <div className="hero__text">
           <h1>Chơi Vietlott có kế hoạch</h1>
           <p className="lede">
-            Đặt mức chi mỗi tháng. Ứng dụng chọn vé đáng mua nhất, nhắc giờ mua
-            và tự dò kết quả.
+            Đặt mức chi mỗi tháng, ứng dụng chỉ vé nên mua và tự dò kết quả.
           </p>
           <div className="done">
             <Link className="btn" href="/thiet-lap">
-              Dùng thử lập kế hoạch
+              Lập kế hoạch
             </Link>
-            <button className="btn ghost" type="button" onClick={openAuth}>
-              Tạo tài khoản / Lưu vé
+            <button className="linkish" type="button" onClick={openAuth}>
+              Tạo tài khoản
             </button>
           </div>
         </div>
@@ -3517,17 +3442,32 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         )}
       </div>
       <GuestPreview ctx={ctx} now={now} />
-      <Upcoming ctx={ctx} now={now} from={1} />
+      <section aria-labelledby="up-h">
+        <h2 id="up-h">Kỳ sắp quay</h2>
+        <ul className="sync up">
+          {draws.slice(1).map(({ g, slot, id, jt }) => (
+            <li key={g} data-game={g}>
+              <span className="game">{GAMES[g].name}</span>
+              <span>
+                Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}
+                {jt ? `, ${jt.replaceAll('Jackpot', 'jackpot')}` : ''}
+              </span>
+            </li>
+          ))}
+          <li data-game="bingo18">
+            <span className="game">{GAMES.bingo18.name}</span>
+            <span>quay mỗi 6 phút từ 06:06 đến 21:54</span>
+          </li>
+        </ul>
+      </section>
       <section className="section" aria-labelledby="back-h">
         <div className="start-head">
-          <h2 id="back-h">Mỗi 10.000 đ tiền vé trả lại bao nhiêu</h2>
+          <h2 id="back-h">Nhận lại bao nhiêu</h2>
           <Link className="linkish" href="/phuong-phap">
-            Xem chi tiết phương pháp →
+            Xem phương pháp
           </Link>
         </div>
-        <p className="meta">
-          Trung bình lâu dài, sau thuế. Dưới 10.000 đ là lỗ.
-        </p>
+        <p className="meta">Cho mỗi 10.000 đ mua vé, tính lâu dài sau thuế.</p>
         <ReturnBars cur={jackpotsAt(ctx)(now)} />
       </section>
       <p className="meta fine links">
@@ -3539,9 +3479,40 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
   );
 }
 
+function GuestRow({ r, now }: { r: Row; now: number }) {
+  const [idx, setIdx] = useState(0);
+  const [open, setOpen] = useState(false);
+  const many = (r.candidates?.length ?? 0) > 1;
+  return (
+    <li data-game={r.game} className="guest-preview__row">
+      <span className="game">{GAMES[r.game].name}</span>
+      <span className="dayrow__t num">
+        {fmtTime(r.slot.drawAt)}{' '}
+        {dayLabel(vnDate(r.slot.drawAt), now).toLowerCase()}
+        {r.slot.expectedId != null
+          ? `, kỳ ${fmtId(r.game, r.slot.expectedId)}`
+          : ''}
+      </span>
+      <Balls pick={r.candidates?.[idx]?.pick ?? r.pick} mini />
+      {many && (
+        <button
+          type="button"
+          className="linkish"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          Bộ số khác
+        </button>
+      )}
+      {many && open && (
+        <CandidatePanel row={r} selIdx={idx} onSelect={setIdx} />
+      )}
+    </li>
+  );
+}
+
 function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
   const [budget, setBudget] = useState(500_000);
-  const [selCand, setSelCand] = useState<Record<string, number>>({});
   const p = vnParts(now);
   const sampleCtx = useMemo<Ctx>(
     () => ({
@@ -3571,77 +3542,39 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
   }, [sampleCtx, now, today]);
   return (
     <section className="section guest-preview" aria-labelledby="preview-h">
-      <div className="start-head">
-        <h2 id="preview-h">
-          Xem thử gợi ý vé
-          {sample.length === 0
-            ? ''
-            : sample[0].slot.date === today
-              ? ' hôm nay'
-              : ' sắp tới'}
-        </h2>
-        <fieldset className="chips" aria-label="Mức chi thử nghiệm">
-          {[300_000, 500_000, 1_000_000].map((b) => (
-            <button
-              key={b}
-              type="button"
-              aria-pressed={budget === b}
-              onClick={() => setBudget(b)}
-            >
-              {fmtMoney(b)}
-            </button>
-          ))}
-        </fieldset>
-      </div>
+      <h2 id="preview-h">
+        Gợi ý vé
+        {sample.length === 0
+          ? ''
+          : sample[0].slot.date === today
+            ? ' hôm nay'
+            : ' sắp tới'}
+      </h2>
+      <fieldset className="chips plain" aria-label="Mức chi mỗi tháng">
+        {[300_000, 500_000, 1_000_000].map((b) => (
+          <button
+            key={b}
+            type="button"
+            aria-pressed={budget === b}
+            onClick={() => setBudget(b)}
+          >
+            {fmtMoney(b)}
+          </button>
+        ))}
+      </fieldset>
       <p className="meta">
-        Với ngân sách <b className="num">{fmtMoney(budget)}/tháng</b>, kế hoạch
-        dự kiến <b className="num">{month.length} vé</b> còn lại trong tháng{' '}
-        {p.m} (<b className="num">{fmtMoney(month.length * 10_000)}</b>):
+        Chi <b className="num">{fmtMoney(budget)}</b> mỗi tháng thì tháng {p.m}{' '}
+        còn mua <b className="num">{month.length} vé</b>.
       </p>
       {sample.length > 0 ? (
         <ul className="guest-preview__list">
-          {sample.map((r) => {
-            const slotId = `${r.game}_${r.slot.key}`;
-            const candIdx = selCand[slotId] ?? 0;
-            const activePick = r.candidates?.[candIdx]?.pick ?? r.pick;
-            return (
-              <li
-                key={slotId}
-                data-game={r.game}
-                className="guest-preview__row"
-              >
-                <span className="game">{GAMES[r.game].name}</span>
-                <span className="dayrow__t num">
-                  {fmtTime(r.slot.drawAt)}{' '}
-                  {dayLabel(vnDate(r.slot.drawAt), now).toLowerCase()}
-                  {r.slot.expectedId != null
-                    ? `, kỳ ${fmtId(r.game, r.slot.expectedId)}`
-                    : ''}
-                </span>
-                <Balls pick={activePick} mini />
-                <CandidatePicker
-                  row={r}
-                  selIdx={candIdx}
-                  onSelect={(idx) =>
-                    setSelCand((prev) => ({ ...prev, [slotId]: idx }))
-                  }
-                  guest
-                />
-              </li>
-            );
-          })}
+          {sample.map((r) => (
+            <GuestRow key={`${r.game}_${r.slot.key}`} r={r} now={now} />
+          ))}
         </ul>
       ) : (
-        <p className="meta">
-          Tháng này không còn kỳ nào cần mua. Lịch tháng sau sẽ tự lên khi bạn
-          lưu kế hoạch.
-        </p>
+        <p className="meta">Tháng này không còn kỳ nào cần mua.</p>
       )}
-      <div className="done">
-        <button className="btn ghost sm" type="button" onClick={openAuth}>
-          Lưu kế hoạch {fmtMoney(budget)}/tháng này
-        </button>
-      </div>
     </section>
   );
 }

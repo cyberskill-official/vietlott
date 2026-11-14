@@ -384,7 +384,7 @@ const BINGO_TABS: { type: BingoBet['type']; label: string }[] = [
   { type: 'three', label: '3 số trùng' },
   { type: 'triple_any', label: '3 số bất kỳ' },
   { type: 'sum', label: 'Cộng tổng' },
-  { type: 'size', label: 'Lớn / Hòa / Nhỏ' },
+  { type: 'size', label: 'Lớn, Hòa, Nhỏ' },
 ];
 
 /** Interactive number grid selector with touch chips, count feedback, and quick clear action. */
@@ -418,7 +418,7 @@ export function NumberGrid({
           <span className="number-grid__badge" role="status" aria-live="polite">
             {activeBet ? (
               <>
-                Đã chọn: <b>{bingoBetText(activeBet)}</b>
+                Đã chọn <b>{bingoBetText(activeBet)}</b>
               </>
             ) : (
               'Chọn kiểu cược Bingo18'
@@ -592,12 +592,10 @@ export function NumberGrid({
           <div className="number-grid__sync">
             <div className="field">
               <div className="field__row">
-                <label htmlFor="bingo-sync-input">
-                  Hoặc nhập / dán dãy số:
-                </label>
+                <label htmlFor="bingo-sync-input">Hoặc nhập bộ số</label>
                 <button
                   type="button"
-                  className="btn ghost sm"
+                  className="linkish"
                   onClick={async () => {
                     if (
                       typeof navigator === 'undefined' ||
@@ -611,7 +609,7 @@ export function NumberGrid({
                   }}
                   title="Dán từ bộ nhớ tạm"
                 >
-                  <Icon name="copy" size={14} /> Dán bộ nhớ tạm
+                  Dán
                 </button>
               </div>
               <input
@@ -704,7 +702,7 @@ export function NumberGrid({
           role="status"
           aria-live="polite"
         >
-          {game === 'lotto535' ? 'Số chính: ' : 'Đã chọn: '}
+          {game === 'lotto535' ? 'Số chính ' : 'Đã chọn '}
           <b>{`${primaryCount}/${effPrimaryLimit}`}</b> số
         </span>
         <div className="number-grid__actions">
@@ -796,7 +794,7 @@ export function NumberGrid({
               role="status"
               aria-live="polite"
             >
-              Số đặc biệt (ĐB): <b>{`${specialCount}/${effSpecialLimit}`}</b> số
+              Số đặc biệt <b>{`${specialCount}/${effSpecialLimit}`}</b> số
             </span>
           </div>
           <fieldset
@@ -836,7 +834,7 @@ export function NumberGrid({
               </label>
               <button
                 type="button"
-                className="btn ghost sm"
+                className="linkish"
                 onClick={async () => {
                   if (
                     typeof navigator === 'undefined' ||
@@ -850,7 +848,7 @@ export function NumberGrid({
                 }}
                 title="Dán từ bộ nhớ tạm"
               >
-                <Icon name="copy" size={14} /> Dán bộ nhớ tạm
+                Dán
               </button>
             </div>
             <input

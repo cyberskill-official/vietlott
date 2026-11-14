@@ -181,6 +181,8 @@ export function TicketSheet({
     slot: Slot;
   } | null>(null);
   const [smsText, setSmsText] = useState('');
+  const [smsOpen, setSmsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   // The pasted text that could not be read (message shows only while it is still in the box), and whether the
   // numbers now in the form came from a paste (so a later unreadable paste clears them, but never typed ones).
   const [smsBadText, setSmsBadText] = useState('');
@@ -225,6 +227,8 @@ export function TicketSheet({
     if (!dlg) return;
     if (!target) {
       if (dlg.open) dlg.close();
+      // the form unmounts now: a fold left open must not come back open on the next ticket
+      setMoreOpen(false);
       return;
     }
     const active = document.activeElement as HTMLElement | null;
@@ -232,6 +236,10 @@ export function TicketSheet({
 
     setSlotOverride(null);
     setSmsText('');
+    setSmsOpen(
+      target.kind === 'slot' && Boolean(target.late || target.openSms),
+    );
+    setMoreOpen(false);
     smsFilledRef.current = false;
     setMultiPicks(null);
     setCheckedCands([]);
@@ -756,7 +764,7 @@ export function TicketSheet({
     setOcrRotation(effectiveRot);
     if (scan.picks.length === 0) {
       setBad(
-        'Chưa nhận diện rõ số trên ảnh. Hãy bấm “Cắt vùng số” hoặc “Xoay ảnh 90°” nếu ảnh chụp rộng/ngược, hoặc nhập/dán SMS.',
+        'Chưa đọc được số trên ảnh. Hãy bấm “Cắt vùng số” hoặc “Xoay ảnh”, hoặc tự chọn số.',
       );
       return;
     }
@@ -789,10 +797,10 @@ export function TicketSheet({
     if (scan.picks.length === 1) {
       syncBaoModeFromPick(nextGame, scan.picks[0]);
     }
-    const rotNote = effectiveRot ? ` (xoay ${effectiveRot}°)` : '';
-    const countNote = scan.drawCount > 1 ? ` · ${scan.drawCount} kỳ` : '';
+    const rotNote = effectiveRot ? `, đã xoay ${effectiveRot}°` : '';
+    const countNote = scan.drawCount > 1 ? `, ${scan.drawCount} kỳ` : '';
     setOcrMsg(
-      `Đã đọc ${scan.picks.length} dãy ${GAMES[nextGame].name}${scan.drawId != null ? ` · kỳ #${scan.drawId}` : ''}${countNote}${rotNote} — kiểm tra lại số trước khi lưu.`,
+      `Đã đọc ${scan.picks.length} bộ số ${GAMES[nextGame].name}${scan.drawId != null ? `, kỳ #${scan.drawId}` : ''}${countNote}${rotNote}. Xem lại số trước khi lưu.`,
     );
   }
 
@@ -903,7 +911,7 @@ export function TicketSheet({
     }
     if (!resolvedSlot) {
       if (activeGame === 'bingo18') {
-        setBad('Nhập mã kỳ Bingo18 in trên vé hoặc trong tin nhắn SMS.');
+        setBad('Nhập mã kỳ Bingo18 in trên vé hoặc trong tin nhắn.');
       } else {
         const allowed = GAMES[activeGame].days
           .map((d) => DAY_NAMES[d])
@@ -1230,12 +1238,13 @@ export function TicketSheet({
 
   const title =
     target?.kind === 'edit'
-      ? 'Sửa thông tin vé đã ghi'
+      ? 'Sửa vé'
       : target?.kind === 'free'
-        ? 'Ghi vé đã mua / Dán SMS'
+        ? 'Ghi vé'
         : target?.late
-          ? 'Ghi bù vé đã mua'
-          : 'Đổi số & Chi tiết vé';
+          ? 'Ghi bù vé'
+          : 'Đổi số';
+  const smsShown = smsOpen || Boolean(smsText);
 
   return (
     <>
@@ -1266,18 +1275,14 @@ export function TicketSheet({
             <div className="ticket-sheet__scan">
               <button
                 type="button"
-                className="btn ghost sm"
+                className="linkish"
                 disabled={ocrBusy}
                 onClick={() => setLiveCamOpen(true)}
               >
-                <Icon name="camera" />
-                <span>Mở máy ảnh</span>
+                Mở máy ảnh
               </button>
-              <label className="btn ghost sm">
-                <Icon name="camera" />
-                <span>
-                  {ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé / màn hình'}
-                </span>
+              <label className="linkish">
+                <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Chọn ảnh'}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -1287,20 +1292,35 @@ export function TicketSheet({
                   aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
                 />
               </label>
+              <button
+                type="button"
+                className="linkish"
+                aria-expanded={smsShown}
+                onClick={async () => {
+                  setSmsOpen(!smsShown);
+                  // one tap: open the box and fill it from the clipboard when the browser allows reading it
+                  if (smsShown || !navigator.clipboard?.readText) return;
+                  try {
+                    const text = await navigator.clipboard.readText();
+                    if (text?.trim()) handleSmsPasteBox(text.trim());
+                  } catch {}
+                }}
+              >
+                Dán tin nhắn
+              </button>
               {lastOcrFile && (
                 <>
                   <button
                     type="button"
-                    className="btn ghost sm"
+                    className="linkish"
                     disabled={ocrBusy}
                     onClick={() => setCropOpen(true)}
                   >
-                    <Icon name="crop" />
-                    <span>Cắt vùng số</span>
+                    Cắt vùng số
                   </button>
                   <button
                     type="button"
-                    className="btn ghost sm"
+                    className="linkish"
                     disabled={ocrBusy}
                     onClick={() =>
                       void runOcrFile(
@@ -1309,8 +1329,7 @@ export function TicketSheet({
                       )
                     }
                   >
-                    <Icon name="refresh" />
-                    <span>Xoay ảnh 90°</span>
+                    Xoay ảnh
                   </button>
                 </>
               )}
@@ -1322,209 +1341,108 @@ export function TicketSheet({
               )}
             </div>
 
+            {smsShown && (
+              <div className="field">
+                <label htmlFor="sheet-sms">Tin nhắn Vietlott</label>
+                <textarea
+                  id="sheet-sms"
+                  className="input num ticket-sheet__sms"
+                  rows={2}
+                  value={smsText}
+                  placeholder="Dán tin nhắn mua vé vào đây, ứng dụng tự điền bộ số và kỳ quay"
+                  onChange={(e) => handleSmsPasteBox(e.target.value)}
+                />
+                {smsBadText.trim().length >= 6 && smsBadText === smsText && (
+                  <p className="notice is-error" role="alert">
+                    <Icon name="alert" />
+                    <span>
+                      Không đọc được tin nhắn này. Hãy dán nguyên tin nhắn
+                      Vietlott, hoặc tự chọn số bên dưới.
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+
             {target.kind === 'free' ? (
-              <>
-                <div className="field">
-                  <div className="field__row">
-                    <label htmlFor="sheet-sms-free">
-                      Dán nhanh tin nhắn SMS Vietlott (không bắt buộc)
-                    </label>
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      onClick={async () => {
-                        if (
-                          typeof navigator === 'undefined' ||
-                          !navigator.clipboard?.readText
-                        )
-                          return;
-                        try {
-                          const text = await navigator.clipboard.readText();
-                          if (text?.trim()) handleSmsPasteBox(text.trim());
-                        } catch {}
-                      }}
-                      title="Dán tin nhắn từ bộ nhớ tạm"
-                    >
-                      <Icon name="copy" size={14} /> Dán SMS / bộ nhớ tạm
-                    </button>
-                  </div>
-                  <textarea
-                    id="sheet-sms-free"
-                    className="input num ticket-sheet__sms"
-                    rows={2}
-                    value={smsText}
-                    placeholder="Dán tin nhắn SMS để tự điền trò chơi, kỳ quay, mệnh giá và các dãy số…"
-                    onChange={(e) => handleSmsPasteBox(e.target.value)}
-                  />
-                  {smsBadText.trim().length >= 6 && smsBadText === smsText && (
-                    <p className="notice is-error" role="alert">
-                      <Icon name="alert" />
-                      <span>
-                        Không đọc được tin nhắn này. Hãy dán nguyên tin nhắn
-                        Vietlott, hoặc tự chọn số bên dưới.
-                      </span>
-                    </p>
-                  )}
-                </div>
-                <div className="ticket-sheet__row">
+              <div className="ticket-sheet__row">
+                <label className="field">
+                  <span>Trò chơi</span>
+                  <select
+                    className="input"
+                    value={game}
+                    onChange={(e) => {
+                      setGame(e.target.value as GameCode);
+                      setOwn('');
+                      setMultiPicks(null);
+                      setBaoMode('single');
+                      setBad('');
+                    }}
+                  >
+                    {TICKET_GAMES.map((g) => (
+                      <option key={g} value={g}>
+                        {GAMES[g].name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {activeGame === 'bingo18' ? (
                   <label className="field">
-                    <span>Trò chơi</span>
-                    <select
-                      className="input"
-                      value={game}
+                    <span>Mã kỳ trên vé</span>
+                    <input
+                      className="input num"
+                      inputMode="numeric"
+                      value={bingoId}
+                      placeholder="195376"
                       onChange={(e) => {
-                        setGame(e.target.value as GameCode);
-                        setOwn('');
-                        setMultiPicks(null);
-                        setBaoMode('single');
+                        setBingoId(e.target.value.replace(/\D/g, ''));
                         setBad('');
                       }}
-                    >
-                      {TICKET_GAMES.map((g) => (
-                        <option key={g} value={g}>
-                          {GAMES[g].name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </label>
-                  {activeGame === 'bingo18' ? (
-                    <label className="field">
-                      <span>Mã kỳ trên vé / SMS</span>
-                      <input
-                        className="input num"
-                        inputMode="numeric"
-                        value={bingoId}
-                        placeholder="VD: 195376"
-                        onChange={(e) => {
-                          setBingoId(e.target.value.replace(/\D/g, ''));
-                          setBad('');
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <label className="field">
-                      <span>Ngày quay trên vé</span>
-                      <input
-                        className="input"
-                        type="date"
-                        min={minDate}
-                        max={maxDate}
-                        value={drawDate}
-                        onChange={(e) => {
-                          setDrawDate(e.target.value);
-                          setBad('');
-                        }}
-                      />
-                      {guessedDate && guessedDate === drawDate && (
-                        <span className="meta" role="status">
-                          Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott
-                          có nghỉ quay (ví dụ dịp Tết).
-                        </span>
-                      )}
-                    </label>
-                  )}
-                  {activeGame === 'lotto535' && (
-                    <div className="field">
-                      <span>Giờ quay</span>
-                      <fieldset
-                        className="seg"
-                        aria-label="Giờ quay Lotto 5/35"
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={ti === 0}
-                          onClick={() => setTi(0)}
-                        >
-                          13:00
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={ti === 1}
-                          onClick={() => setTi(1)}
-                        >
-                          21:00
-                        </button>
-                      </fieldset>
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : target.kind === 'edit' ? (
-              <div className="ticket-sheet__slot">
-                <span className="game" data-game={activeGame}>
-                  {GAMES[activeGame].name}
-                </span>
-                {resolvedSlot && (
-                  <span className="meta num">
-                    quay {fmtTime(resolvedSlot.drawAt)} ngày{' '}
-                    {resolvedSlot.date.split('-').reverse().join('/')}
-                    {resolvedSlot.expectedId != null
-                      ? `, kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}`
-                      : ''}
-                  </span>
+                ) : (
+                  <label className="field">
+                    <span>Ngày quay trên vé</span>
+                    <input
+                      className="input"
+                      type="date"
+                      min={minDate}
+                      max={maxDate}
+                      value={drawDate}
+                      onChange={(e) => {
+                        setDrawDate(e.target.value);
+                        setBad('');
+                      }}
+                    />
+                    {guessedDate && guessedDate === drawDate && (
+                      <span className="meta" role="status">
+                        Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott có
+                        nghỉ quay, ví dụ dịp Tết.
+                      </span>
+                    )}
+                  </label>
                 )}
-                <div
-                  className="ticket-sheet__row"
-                  style={{ marginTop: 'var(--space-2xs)' }}
-                >
-                  {activeGame === 'bingo18' ? (
-                    <label className="field">
-                      <span>Mã kỳ trên vé / SMS</span>
-                      <input
-                        className="input num"
-                        inputMode="numeric"
-                        value={bingoId}
-                        onChange={(e) => {
-                          setBingoId(e.target.value.replace(/\D/g, ''));
-                          setBad('');
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <label className="field">
-                      <span>Ngày quay trên vé</span>
-                      <input
-                        className="input"
-                        type="date"
-                        value={drawDate}
-                        onChange={(e) => {
-                          setDrawDate(e.target.value);
-                          setBad('');
-                        }}
-                      />
-                      {guessedDate && guessedDate === drawDate && (
-                        <span className="meta" role="status">
-                          Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott
-                          có nghỉ quay (ví dụ dịp Tết).
-                        </span>
-                      )}
-                    </label>
-                  )}
-                  {activeGame === 'lotto535' && (
-                    <div className="field">
-                      <span>Giờ quay</span>
-                      <fieldset
-                        className="seg"
-                        aria-label="Giờ quay Lotto 5/35"
+                {activeGame === 'lotto535' && (
+                  <div className="field">
+                    <span>Giờ quay</span>
+                    <fieldset className="seg" aria-label="Giờ quay Lotto 5/35">
+                      <button
+                        type="button"
+                        aria-pressed={ti === 0}
+                        onClick={() => setTi(0)}
                       >
-                        <button
-                          type="button"
-                          aria-pressed={ti === 0}
-                          onClick={() => setTi(0)}
-                        >
-                          13:00
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={ti === 1}
-                          onClick={() => setTi(1)}
-                        >
-                          21:00
-                        </button>
-                      </fieldset>
-                    </div>
-                  )}
-                </div>
+                        13:00
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={ti === 1}
+                        onClick={() => setTi(1)}
+                      >
+                        21:00
+                      </button>
+                    </fieldset>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="ticket-sheet__slot">
@@ -1541,90 +1459,91 @@ export function TicketSheet({
                   </span>
                 )}
                 {slotOverride && (
-                  <span
-                    className="tag ok"
-                    style={{ marginTop: 'var(--space-2xs)' }}
-                  >
-                    Đã chuyển sang lưu đúng kỳ trên SMS
+                  <span className="meta ok">
+                    <Icon name="check" />
+                    Đã chuyển sang đúng kỳ trên tin nhắn
                   </span>
                 )}
-                {activeGame === 'bingo18' && (
-                  <label
-                    className="field"
-                    style={{ marginTop: 'var(--space-2xs)' }}
-                  >
-                    <span>
-                      Mã kỳ trên vé / SMS (sửa nếu mua lệch kỳ 6 phút)
-                    </span>
-                    <input
-                      className="input num w-s"
-                      inputMode="numeric"
-                      value={bingoId}
-                      placeholder={
-                        target.row.slot.expectedId
-                          ? String(target.row.slot.expectedId)
-                          : 'VD: 195377'
-                      }
-                      onChange={(e) =>
-                        setBingoId(e.target.value.replace(/\D/g, ''))
-                      }
-                    />
-                  </label>
-                )}
-                <details
-                  className="more"
-                  open={Boolean(target.late || target.openSms || smsText)}
-                  style={{ marginTop: 'var(--space-2xs)' }}
-                >
-                  <summary>
-                    Dán SMS Vietlott đã mua để tự điền số & kiểm tra kỳ
-                  </summary>
-                  <div
-                    className="field"
-                    style={{ marginTop: 'var(--space-2xs)' }}
-                  >
-                    <div className="field__row">
-                      <span className="meta">
-                        Nội dung SMS (9969 / MoMo / ZaloPay)
-                      </span>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={async () => {
-                          if (
-                            typeof navigator === 'undefined' ||
-                            !navigator.clipboard?.readText
-                          )
-                            return;
-                          try {
-                            const text = await navigator.clipboard.readText();
-                            if (text?.trim()) handleSmsPasteBox(text.trim());
-                          } catch {}
-                        }}
-                        title="Dán tin nhắn từ bộ nhớ tạm"
-                      >
-                        <Icon name="copy" size={14} /> Dán SMS / bộ nhớ tạm
-                      </button>
-                    </div>
-                    <textarea
-                      className="input num ticket-sheet__sms"
-                      rows={2}
-                      value={smsText}
-                      placeholder="Dán tin nhắn SMS (9969 / MoMo) để tự điền bộ số và kiểm tra đúng kỳ quay…"
-                      onChange={(e) => handleSmsPasteBox(e.target.value)}
-                    />
-                    {smsBadText.trim().length >= 6 &&
-                      smsBadText === smsText && (
-                        <p className="notice is-error" role="alert">
-                          <Icon name="alert" />
-                          <span>
-                            Không đọc được tin nhắn này. Hãy dán nguyên tin nhắn
-                            Vietlott, hoặc tự chọn số bên dưới.
+                {target.kind === 'edit' ? (
+                  <div className="ticket-sheet__row">
+                    {activeGame === 'bingo18' ? (
+                      <label className="field">
+                        <span>Mã kỳ trên vé</span>
+                        <input
+                          className="input num"
+                          inputMode="numeric"
+                          value={bingoId}
+                          onChange={(e) => {
+                            setBingoId(e.target.value.replace(/\D/g, ''));
+                            setBad('');
+                          }}
+                        />
+                      </label>
+                    ) : (
+                      <label className="field">
+                        <span>Ngày quay trên vé</span>
+                        <input
+                          className="input"
+                          type="date"
+                          value={drawDate}
+                          onChange={(e) => {
+                            setDrawDate(e.target.value);
+                            setBad('');
+                          }}
+                        />
+                        {guessedDate && guessedDate === drawDate && (
+                          <span className="meta" role="status">
+                            Ngày này được tính từ số kỳ. Hãy xem lại nếu
+                            Vietlott có nghỉ quay, ví dụ dịp Tết.
                           </span>
-                        </p>
-                      )}
+                        )}
+                      </label>
+                    )}
+                    {activeGame === 'lotto535' && (
+                      <div className="field">
+                        <span>Giờ quay</span>
+                        <fieldset
+                          className="seg"
+                          aria-label="Giờ quay Lotto 5/35"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={ti === 0}
+                            onClick={() => setTi(0)}
+                          >
+                            13:00
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={ti === 1}
+                            onClick={() => setTi(1)}
+                          >
+                            21:00
+                          </button>
+                        </fieldset>
+                      </div>
+                    )}
                   </div>
-                </details>
+                ) : (
+                  activeGame === 'bingo18' && (
+                    <label className="field">
+                      <span>Mã kỳ trên vé</span>
+                      <input
+                        className="input num w-s"
+                        inputMode="numeric"
+                        value={bingoId}
+                        placeholder={
+                          target.row.slot.expectedId
+                            ? String(target.row.slot.expectedId)
+                            : '195377'
+                        }
+                        onChange={(e) =>
+                          setBingoId(e.target.value.replace(/\D/g, ''))
+                        }
+                      />
+                    </label>
+                  )
+                )}
               </div>
             )}
 
@@ -1632,10 +1551,9 @@ export function TicketSheet({
               <p className="notice is-error" role="alert">
                 <Icon name="alert" />
                 <span>
-                  <b>Khác kỳ quay!</b> Tin nhắn SMS là của{' '}
-                  <b>{smsMismatch.label}</b>, khác với kỳ đang chọn
+                  Tin nhắn SMS là của {smsMismatch.label}, khác kỳ đang chọn
                   {resolvedSlot
-                    ? ` (${GAMES[activeGame].name}${resolvedSlot.expectedId != null ? ` kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}` : ''} · ${fmtTime(resolvedSlot.drawAt)} ngày ${resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')})`
+                    ? `, ${GAMES[activeGame].name}${resolvedSlot.expectedId != null ? ` kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}` : ''} quay ${fmtTime(resolvedSlot.drawAt)} ngày ${resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')}`
                     : ''}
                   .{' '}
                   <button
@@ -1643,7 +1561,7 @@ export function TicketSheet({
                     type="button"
                     onClick={applySmsSlotSwitch}
                   >
-                    Chuyển sang lưu đúng {smsMismatch.label} →
+                    Chuyển sang lưu đúng {smsMismatch.label}
                   </button>
                 </span>
               </p>
@@ -1657,8 +1575,8 @@ export function TicketSheet({
                   <Icon name="clock" />
                   <span>
                     {activeGame === 'lotto535'
-                      ? 'Kỳ Lotto 5/35 này đang đánh dấu “Chưa đáng mua” (Jackpot chưa vượt mốc 12 tỷ để mở kỳ Chia giải, là kỳ nhận lại gần đủ tiền vé). Nếu vẫn muốn chơi, bạn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới.'
-                      : `Kỳ ${GAMES[activeGame].name} này đang đánh dấu “Chưa đáng mua” do Jackpot chưa đạt ngưỡng kỳ vọng. Bạn vẫn có thể chọn 1 hoặc nhiều dãy gợi ý bên dưới để mua.`}
+                      ? 'Kỳ này chưa đáng mua, nên chờ ngày chia giải. Nếu vẫn muốn chơi, chọn bộ số bên dưới.'
+                      : 'Kỳ này chưa đáng mua vì jackpot còn nhỏ. Nếu vẫn muốn chơi, chọn bộ số bên dưới.'}
                   </span>
                 </p>
               )}
@@ -1683,11 +1601,12 @@ export function TicketSheet({
               <p className="meta">
                 Kỳ {fmtId(activeGame, resolvedSlot.expectedId)}, quay{' '}
                 {fmtTime(resolvedSlot.drawAt)} ngày{' '}
-                {resolvedSlot.date.split('-').reverse().join('/')}
+                {resolvedSlot.date.split('-').reverse().join('/')}.
                 {suggested && !own.trim() ? (
                   <>
-                    {' · '}để trống ô số sẽ lưu số gợi ý{' '}
-                    <b>{pickText(suggested.pick)}</b>
+                    {' '}
+                    Để trống ô số sẽ lưu bộ số gợi ý{' '}
+                    <b className="num">{pickText(suggested.pick)}</b>.
                   </>
                 ) : null}
               </p>
@@ -1695,8 +1614,8 @@ export function TicketSheet({
 
             {existingSlotCount > 0 && (
               <p className="meta ok" role="status">
-                <Icon name="check" /> Đã có {existingSlotCount} vé ở kỳ này — vé
-                mới sẽ được lưu thêm (#{existingSlotCount + 1}).
+                <Icon name="check" /> Kỳ này đã có {existingSlotCount} vé, vé
+                mới sẽ được lưu thêm.
               </p>
             )}
 
@@ -1705,14 +1624,9 @@ export function TicketSheet({
                 className="cand-sheet"
                 aria-label="Gợi ý bộ số cho kỳ này"
               >
-                <div className="cand-sheet__head">
-                  <span className="cand-sheet__title">
-                    Gợi ý tối ưu cho kỳ này ({slotCandidates.length} dãy)
-                  </span>
-                  <span className="meta">
-                    Chạm để chọn 1 dãy hoặc tích chọn nhiều dãy mua cùng lúc
-                  </span>
-                </div>
+                <span className="meta">
+                  Chọn một bộ số, hoặc tích nhiều ô để mua cùng lúc.
+                </span>
                 <ul className="plain cand-list">
                   {slotCandidates.map((c, idx) => {
                     const candInput = pickToInputText(c.pick);
@@ -1735,7 +1649,7 @@ export function TicketSheet({
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleCandidateCheck(idx)}
-                          aria-label={`Chọn mua dãy gợi ý ${idx + 1}`}
+                          aria-label={`Chọn mua bộ số gợi ý ${idx + 1}`}
                         />
                         <button
                           type="button"
@@ -1743,7 +1657,6 @@ export function TicketSheet({
                           aria-pressed={isSingleActive}
                           onClick={() => selectSingleCandidate(idx)}
                         >
-                          <span className="cand-item__idx num">#{idx + 1}</span>
                           <Balls pick={c.pick} mini />
                           <span className="meta cand-item__note">{c.note}</span>
                         </button>
@@ -1753,8 +1666,8 @@ export function TicketSheet({
                 </ul>
                 {checkedCands.length >= 2 && (
                   <div className="cand-sheet__foot">
-                    <span className="tag ok">
-                      Đang chọn mua cùng lúc {checkedCands.length} dãy gợi ý
+                    <span className="meta">
+                      Đang chọn {checkedCands.length} bộ số
                     </span>
                     <button
                       className="linkish"
@@ -1763,7 +1676,7 @@ export function TicketSheet({
                         selectSingleCandidate(checkedCands[0] ?? 0)
                       }
                     >
-                      Chỉ mua 1 dãy / tự chỉnh tay
+                      Chỉ mua một bộ
                     </button>
                   </div>
                 )}
@@ -1773,15 +1686,15 @@ export function TicketSheet({
             {checkedCands.length >= 2 ? null : multiPicks &&
               multiPicks.length > 1 ? (
               <div className="ticket-sheet__multi">
-                <span className="tag ok">
+                <span className="meta">
                   {smsText.trim()
-                    ? `Đã nhận diện ${multiPicks.length} dãy số từ SMS`
-                    : `Đang chọn ${multiPicks.length} dãy số để mua cùng lúc`}
+                    ? `Đã đọc ${multiPicks.length} bộ số từ tin nhắn`
+                    : `Đang chọn ${multiPicks.length} bộ số`}
                 </span>
                 <ul className="plain ticket-sheet__lines">
                   {multiPicks.map((p, i) => (
                     <li key={`${'ABCDEF'[i] ?? i + 1}-${pickToInputText(p)}`}>
-                      <span className="meta">Dãy {'ABCDEF'[i] ?? i + 1}</span>
+                      <span className="meta">{'ABCDEF'[i] ?? i + 1}</span>
                       <Balls pick={p} mini />
                     </li>
                   ))}
@@ -1794,7 +1707,7 @@ export function TicketSheet({
                     setCheckedCands([]);
                   }}
                 >
-                  Chỉ lưu 1 dãy đầu / sửa tay
+                  Chỉ lưu bộ đầu
                 </button>
               </div>
             ) : (
@@ -1833,7 +1746,92 @@ export function TicketSheet({
 
                 {isMatrixGame(activeGame) ? (
                   <>
-                    {isSystemBetGame(activeGame) && (
+                    {activeSysPick && (
+                      <p className="meta" role="status">
+                        {(() => {
+                          const meta = systemBetMeta(activeSysPick);
+                          return `Đang chọn ${meta.label}, gồm ${meta.combinations.toLocaleString('vi-VN')} bộ số, ${fmtMoney(meta.stake)} mỗi kỳ`;
+                        })()}
+                      </p>
+                    )}
+                    <NumberGrid
+                      game={activeGame}
+                      value={own}
+                      onChange={applyOwnInput}
+                      placeholder={
+                        suggested ? pickToInputText(suggested.pick) : ''
+                      }
+                      hintId="sheet_pick_hint"
+                      primaryLimit={
+                        baoMode === 'single'
+                          ? undefined
+                          : baoMode === 'db'
+                            ? 5
+                            : baoMode
+                      }
+                      specialLimit={
+                        activeGame === 'lotto535' && baoMode !== 'single'
+                          ? 12
+                          : undefined
+                      }
+                    />
+                  </>
+                ) : (
+                  <label className="field">
+                    <span>
+                      {suggested
+                        ? `Bộ số, để trống là dùng ${pickText(suggested.pick)}`
+                        : 'Bộ số trên vé'}
+                    </span>
+                    <input
+                      className="input num"
+                      inputMode="numeric"
+                      value={own}
+                      placeholder={
+                        suggested
+                          ? pickToInputText(suggested.pick)
+                          : PICK_HINT[activeGame]
+                      }
+                      onChange={(e) => applyOwnInput(e.target.value)}
+                      aria-describedby="sheet_pick_hint"
+                    />
+                    <span className="meta" id="sheet_pick_hint">
+                      {PICK_HINT[activeGame]}
+                    </span>
+                  </label>
+                )}
+
+                {target.kind !== 'edit' && (
+                  <button
+                    type="button"
+                    className="linkish"
+                    onClick={rollAnotherRandom}
+                  >
+                    Đổi bộ số khác
+                  </button>
+                )}
+              </>
+            )}
+
+            <details
+              className="more ticket-sheet__more"
+              open={
+                moreOpen ||
+                baoMode !== 'single' ||
+                effectiveDrawCount > 1 ||
+                (multi && k > 1) ||
+                groupOn ||
+                Boolean(note)
+              }
+              onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+            >
+              <summary>Thêm</summary>
+              <div className="ticket-sheet__opts">
+                {isMatrixGame(activeGame) &&
+                  isSystemBetGame(activeGame) &&
+                  !(multiPicks && multiPicks.length > 1) && (
+                    <div className="field">
+                      <span>Vé Bao</span>
                       <fieldset
                         className="chips plain check__bao-modes"
                         aria-label="Chọn loại vé đơn hoặc vé Bao"
@@ -1844,8 +1842,8 @@ export function TicketSheet({
                           onClick={() => handleSelectBaoMode('single')}
                         >
                           {activeGame === 'lotto535'
-                            ? 'Vé đơn (5+1)'
-                            : 'Vé đơn (6 số)'}
+                            ? 'Vé đơn 5+1'
+                            : 'Vé đơn 6 số'}
                         </button>
                         {activeGame === 'lotto535' ? (
                           <>
@@ -1880,94 +1878,172 @@ export function TicketSheet({
                           ))
                         )}
                       </fieldset>
-                    )}
-                    {isSystemBetGame(activeGame) && (
-                      <p className="meta">
-                        Vé Bao: chọn nhiều số hơn (hoặc ít hơn) một vé thường,
-                        máy tự ghép thành mọi bộ số có thể và tính tiền theo số
-                        bộ.
-                      </p>
-                    )}
-                    {activeSysPick && (
-                      <p className="meta" role="status">
-                        {(() => {
-                          const meta = systemBetMeta(activeSysPick);
-                          return `Đang chọn ${meta.label} · ${meta.combinations.toLocaleString('vi-VN')} bộ vé đơn · ${fmtMoney(meta.stake)}/kỳ`;
-                        })()}
-                      </p>
-                    )}
-                    <NumberGrid
-                      game={activeGame}
-                      value={own}
-                      onChange={applyOwnInput}
-                      placeholder={
-                        suggested ? pickToInputText(suggested.pick) : ''
-                      }
-                      hintId="sheet_pick_hint"
-                      primaryLimit={
-                        baoMode === 'single'
-                          ? undefined
-                          : baoMode === 'db'
-                            ? 5
-                            : baoMode
-                      }
-                      specialLimit={
-                        activeGame === 'lotto535' && baoMode !== 'single'
-                          ? 12
-                          : undefined
-                      }
-                    />
-                  </>
-                ) : (
-                  <label className="field">
-                    <span>
-                      Bộ số tự chọn (
-                      {suggested
-                        ? `để trống nếu dùng số gợi ý ${pickText(suggested.pick)}`
-                        : 'nhập bộ số trên vé'}
-                      )
-                    </span>
-                    <input
-                      className="input num"
-                      inputMode="numeric"
-                      value={own}
-                      placeholder={
-                        suggested
-                          ? pickToInputText(suggested.pick)
-                          : PICK_HINT[activeGame]
-                      }
-                      onChange={(e) => applyOwnInput(e.target.value)}
-                      aria-describedby="sheet_pick_hint"
-                    />
-                    <span className="meta" id="sheet_pick_hint">
-                      {PICK_HINT[activeGame]}
-                    </span>
-                  </label>
-                )}
-
-                {target.kind !== 'edit' && (
-                  <div className="cand-reroll">
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      onClick={rollAnotherRandom}
-                    >
-                      Đổi bộ ngẫu nhiên khác
-                    </button>
-                    {slotCandidates.length === 1 && (
                       <span className="meta">
-                        Trò giải cố định không chia thưởng — mọi bộ số có cùng
-                        tỷ lệ kỳ vọng nên hệ thống gợi ý 1 bộ chuẩn.
+                        Vé Bao chọn nhiều số hơn một vé thường, tiền tính theo
+                        số bộ ghép được.
                       </span>
-                    )}
+                    </div>
+                  )}
+                {target.kind !== 'edit' && (
+                  <div className="field ticket-sheet__draws">
+                    <span>Số kỳ liên tiếp</span>
+                    <fieldset
+                      className="chips plain"
+                      aria-label="Số kỳ liên tiếp"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={drawCount === n}
+                          onClick={() => setDrawCount(n)}
+                        >
+                          {n} kỳ
+                        </button>
+                      ))}
+                    </fieldset>
                   </div>
                 )}
-
-                {own.trim() ? (
+                {multi && (
+                  <div className="field">
+                    <span>Mệnh giá</span>
+                    <fieldset className="chips plain" aria-label="Mệnh giá">
+                      {[1, 2, 5, 10].map((x) => (
+                        <button
+                          key={x}
+                          type="button"
+                          aria-pressed={k === x}
+                          onClick={() => setK(x)}
+                        >
+                          {fmtMoney(x * 10_000)}
+                        </button>
+                      ))}
+                    </fieldset>
+                  </div>
+                )}
+                <div className="field">
+                  <span>Trả tiền</span>
+                  <div className="ticket-sheet__pay">
+                    <fieldset className="seg" aria-label="Cách trả tiền">
+                      <button
+                        type="button"
+                        aria-pressed={momo}
+                        onClick={() => setMomo(true)}
+                      >
+                        MoMo +3%
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={!momo}
+                        onClick={() => setMomo(false)}
+                      >
+                        Cách khác
+                      </button>
+                    </fieldset>
+                    {!momo && (
+                      <label className="buy__k">
+                        <span className="meta">Phí</span>
+                        <input
+                          className="input num w-s"
+                          inputMode="numeric"
+                          value={fee}
+                          onChange={(e) =>
+                            setFee(e.target.value.replace(/\D/g, ''))
+                          }
+                          aria-label="Phí (đ)"
+                        />
+                        <span className="meta">đ</span>
+                      </label>
+                    )}
+                  </div>
+                </div>
+                <div className="group-box">
+                  <button
+                    type="button"
+                    className="linkish"
+                    aria-pressed={groupOn}
+                    onClick={() => setGroupOn((v) => !v)}
+                  >
+                    {groupOn ? 'Bỏ mua chung' : 'Mua chung nhóm bạn'}
+                  </button>
+                  {groupOn && (
+                    <span className="meta">
+                      Mỗi người góp{' '}
+                      <b className="num">
+                        {fmtMoney(
+                          splitGroupMoney(totalCost, 0, groupMembers).costEach,
+                        )}
+                      </b>
+                    </span>
+                  )}
+                  {groupOn && (
+                    <div className="group-pool__fields">
+                      <label className="buy__k">
+                        <span className="meta">Số người</span>
+                        <input
+                          className="input num w-s"
+                          type="number"
+                          inputMode="numeric"
+                          min={2}
+                          max={20}
+                          value={groupMembers}
+                          onChange={(e) =>
+                            setGroupMembers(
+                              clampGroupMembers(Number(e.target.value) || 2),
+                            )
+                          }
+                          aria-label="Số người góp mua chung"
+                        />
+                      </label>
+                      <input
+                        className="input sm"
+                        type="text"
+                        maxLength={30}
+                        placeholder="Tên nhóm"
+                        value={groupName}
+                        onChange={(e) => setGroupName(e.target.value)}
+                        aria-label="Tên nhóm mua chung"
+                      />
+                    </div>
+                  )}
+                </div>
+                <label className="field">
+                  <span>Ghi chú</span>
+                  <input
+                    className="input"
+                    maxLength={200}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </label>
+                <div className="field ticket-sheet__family-tags">
+                  <span>Mua cho ai</span>
+                  <fieldset
+                    className="chips plain family-chips"
+                    aria-label="Nhãn người thân"
+                  >
+                    {FAMILY_TAGS.map((tag) => {
+                      const active = hasFamilyTag(note, tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setNote((prev) => toggleFamilyTag(prev, tag))
+                          }
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </fieldset>
+                </div>
+                {own.trim() && !(multiPicks && multiPicks.length > 1) ? (
                   <div className="fav-save">
                     <input
                       className="input sm"
-                      placeholder="Tên gợi nhớ (không bắt buộc)"
+                      placeholder="Tên gợi nhớ"
                       value={favLabel}
                       onChange={(e) => setFavLabel(e.target.value)}
                       maxLength={30}
@@ -1990,176 +2066,8 @@ export function TicketSheet({
                     )}
                   </div>
                 ) : null}
-              </>
-            )}
-
-            <div className="ticket-sheet__pay">
-              {target.kind !== 'edit' && (
-                <div className="ticket-sheet__draws">
-                  <span className="meta">Mua nhiều kỳ liên tiếp</span>
-                  <fieldset
-                    className="chips plain"
-                    aria-label="Số kỳ liên tiếp"
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={drawCount === n}
-                        onClick={() => setDrawCount(n)}
-                      >
-                        {n === 1 ? '1 kỳ' : `${n} kỳ`}
-                      </button>
-                    ))}
-                  </fieldset>
-                </div>
-              )}
-              {multi && (
-                <fieldset className="seg" aria-label="Mệnh giá">
-                  {[1, 2, 5, 10].map((x) => (
-                    <button
-                      key={x}
-                      type="button"
-                      aria-pressed={k === x}
-                      onClick={() => setK(x)}
-                    >
-                      {x * 10}k
-                    </button>
-                  ))}
-                </fieldset>
-              )}
-              <fieldset className="seg" aria-label="Cách trả tiền">
-                <button
-                  type="button"
-                  aria-pressed={momo}
-                  onClick={() => setMomo(true)}
-                >
-                  MoMo +3%
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={!momo}
-                  onClick={() => setMomo(false)}
-                >
-                  Cách khác
-                </button>
-              </fieldset>
-              {!momo && (
-                <label className="buy__k">
-                  <span className="meta">Phí</span>
-                  <input
-                    className="input num w-s"
-                    inputMode="numeric"
-                    value={fee}
-                    onChange={(e) => setFee(e.target.value.replace(/\D/g, ''))}
-                    aria-label="Phí (đ)"
-                  />
-                  <span className="meta">đ</span>
-                </label>
-              )}
-            </div>
-
-            <div className="group-box">
-              <div className="group-box__head">
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  aria-pressed={groupOn}
-                  onClick={() => setGroupOn((v) => !v)}
-                >
-                  <Icon name="users" />
-                  <span>
-                    {groupOn
-                      ? `Đang bật Mua chung (${clampGroupMembers(groupMembers)} người)`
-                      : 'Mua chung nhóm bạn'}
-                  </span>
-                </button>
-                {groupOn && (
-                  <span className="meta">
-                    Mỗi người góp:{' '}
-                    <b className="num">
-                      {fmtMoney(
-                        splitGroupMoney(totalCost, 0, groupMembers).costEach,
-                      )}
-                    </b>
-                  </span>
-                )}
               </div>
-              {groupOn && (
-                <div className="group-pool__fields">
-                  <label className="buy__k">
-                    <span className="meta">Số người (2–20)</span>
-                    <input
-                      className="input num w-s"
-                      type="number"
-                      inputMode="numeric"
-                      min={2}
-                      max={20}
-                      value={groupMembers}
-                      onChange={(e) =>
-                        setGroupMembers(
-                          clampGroupMembers(Number(e.target.value) || 2),
-                        )
-                      }
-                      aria-label="Số người góp mua chung"
-                    />
-                  </label>
-                  <input
-                    className="input sm"
-                    type="text"
-                    maxLength={30}
-                    placeholder="Tên nhóm (VD: Phòng IT)"
-                    value={groupName}
-                    onChange={(e) => setGroupName(e.target.value)}
-                    aria-label="Tên nhóm mua chung"
-                  />
-                </div>
-              )}
-            </div>
-
-            <label className="field">
-              <span>Ghi chú (không bắt buộc)</span>
-              <input
-                className="input"
-                maxLength={200}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </label>
-
-            <div
-              className="ticket-sheet__family-tags"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 'var(--space-2xs)',
-                marginTop: 'calc(-1 * var(--space-2xs))',
-              }}
-            >
-              <span className="meta" style={{ fontSize: 'var(--text-xs)' }}>
-                Nhãn người thân:
-              </span>
-              <fieldset
-                className="chips plain family-chips"
-                aria-label="Nhãn người thân"
-              >
-                {FAMILY_TAGS.map((tag) => {
-                  const active = hasFamilyTag(note, tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() =>
-                        setNote((prev) => toggleFamilyTag(prev, tag))
-                      }
-                    >
-                      {tag}
-                    </button>
-                  );
-                })}
-              </fieldset>
-            </div>
+            </details>
 
             {(bad || (budgetMsg && !allowOverBudget)) && (
               <p className="notice is-error" role="alert">
@@ -2178,7 +2086,7 @@ export function TicketSheet({
                     if (e.target.checked && bad === budgetMsg) setBad('');
                   }}
                 />
-                <span>Vẫn ghi vé này dù vượt hạn mức tháng ({budgetMsg})</span>
+                <span>Vẫn ghi vé này dù vượt mức chi tháng</span>
               </label>
             )}
 
@@ -2192,21 +2100,22 @@ export function TicketSheet({
                   (target.kind === 'slot' && Boolean(target.disabled))
                 }
               >
-                {busy
-                  ? 'Đang lưu…'
-                  : target.kind === 'edit'
-                    ? `Cập nhật vé (${fmtMoney(totalCost)})`
-                    : `${
-                        target.kind === 'free'
-                          ? lineCount * effectiveDrawCount > 1
-                            ? `Lưu ${lineCount * effectiveDrawCount} vé`
-                            : 'Lưu vào Sổ vé'
-                          : target.late
-                            ? 'Lưu vé đã mua'
-                            : lineCount * effectiveDrawCount > 1
-                              ? `Tôi đã mua ${lineCount * effectiveDrawCount} vé`
-                              : 'Tôi đã mua'
-                      } (${fmtMoney(totalCost)})`}
+                {busy ? (
+                  'Đang lưu…'
+                ) : (
+                  <>
+                    {target.kind === 'edit'
+                      ? 'Cập nhật vé'
+                      : target.kind === 'free' || target.late
+                        ? lineCount * effectiveDrawCount > 1
+                          ? `Lưu ${lineCount * effectiveDrawCount} vé`
+                          : 'Lưu vé'
+                        : lineCount * effectiveDrawCount > 1
+                          ? `Tôi đã mua ${lineCount * effectiveDrawCount} vé`
+                          : 'Tôi đã mua'}{' '}
+                    <span className="num">{fmtMoney(totalCost)}</span>
+                  </>
+                )}
               </button>
               <button
                 className="btn ghost"
