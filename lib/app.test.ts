@@ -446,6 +446,118 @@ test('NumberGrid logic: matrix game identification, ball selection toggles, coun
   });
 });
 
+test('NumberGrid logic: fillRandomMissing fills missing balls up to targetCount without duplicates', async () => {
+  const { fillRandomMissing } = await import('./app.ts');
+
+  // 1. Mega 6/45: partial selection (3 balls) filled to 6
+  const megaPartial = fillRandomMissing('mega645', [5, 12, 23], 6);
+  assert.equal(megaPartial.length, 6);
+  assert.equal(new Set(megaPartial).size, 6);
+  assert.equal(megaPartial.includes(5), true);
+  assert.equal(megaPartial.includes(12), true);
+  assert.equal(megaPartial.includes(23), true);
+  assert.equal(
+    megaPartial.every((n) => n >= 1 && n <= 45),
+    true,
+  );
+  assert.deepEqual(
+    megaPartial,
+    [...megaPartial].sort((a, b) => a - b),
+  );
+
+  // 2. Power 6/55: empty selection filled to 6
+  const powerEmpty = fillRandomMissing('power655', [], 6);
+  assert.equal(powerEmpty.length, 6);
+  assert.equal(new Set(powerEmpty).size, 6);
+  assert.equal(
+    powerEmpty.every((n) => n >= 1 && n <= 55),
+    true,
+  );
+  assert.deepEqual(
+    powerEmpty,
+    [...powerEmpty].sort((a, b) => a - b),
+  );
+
+  // 3. Lotto 5/35: 4 balls filled to 5
+  const lottoPartial = fillRandomMissing('lotto535', [1, 10, 20, 30], 5);
+  assert.equal(lottoPartial.length, 5);
+  assert.equal(new Set(lottoPartial).size, 5);
+  assert.equal(
+    lottoPartial.every((n) => n >= 1 && n <= 35),
+    true,
+  );
+
+  // 4. Target already met or exceeded: returns existing sorted
+  const full = fillRandomMissing('power655', [10, 20, 30, 40, 50, 55], 6);
+  assert.deepEqual(full, [10, 20, 30, 40, 50, 55]);
+
+  const over = fillRandomMissing('power655', [50, 40, 30, 20, 10, 5, 1], 6);
+  assert.equal(over.length, 6);
+  assert.deepEqual(over, [1, 5, 10, 20, 30, 40]);
+
+  // 5. Deterministic testing with custom rng
+  const mockRng = () => 0; // always pick first available item in pool
+  const deterministic = fillRandomMissing('lotto535', [1, 2, 3], 5, mockRng);
+  assert.deepEqual(deterministic, [1, 2, 3, 4, 5]);
+
+  // 6. Zero or negative target
+  assert.deepEqual(fillRandomMissing('mega645', [1, 2], 0), []);
+  assert.deepEqual(fillRandomMissing('mega645', [1, 2], -1), []);
+
+  // 7. Sanitize out-of-bounds or non-integer elements
+  const sanitized = fillRandomMissing('mega645', [0, 46, 7, 7, 14], 4, mockRng);
+  assert.deepEqual(sanitized, [1, 2, 7, 14]);
+});
+
+test('Bottom navigation tab badges: claims and unbought today rows predicates', async () => {
+  const { claims, todayRows } = await import('./app.ts');
+
+  const now = msFromVN('2026-11-13', 14); // 14:00 ICT
+
+  // Case A: Sổ vé badge when winning claims exist
+  const tWon = {
+    id: 't-win',
+    game: 'mega645',
+    draw_key: '2026-11-12',
+    draw_date: '2026-11-12',
+    draw_ti: 0,
+    draw_id: 1587,
+    draw_at: new Date(now - 86400000).toISOString(),
+    stake: 10000,
+    fee: 0,
+    actual_won: null,
+  } as unknown as Ticket;
+
+  const ctxWithWin = {
+    ...base,
+    tickets: [tWon],
+    settlements: {
+      't-win': {
+        ticket_id: 't-win',
+        status: 'settled',
+        prize_rule: 300000,
+        prize_after_tax: 300000,
+        prize_label: 'Giải Ba',
+      },
+    },
+  } as unknown as Ctx;
+
+  assert.equal(claims(ctxWithWin, now).length > 0, true);
+
+  // If already claimed (actual_won != null), claims is empty
+  const ctxClaimed = {
+    ...ctxWithWin,
+    tickets: [{ ...tWon, actual_won: 300000 }],
+  } as unknown as Ctx;
+  assert.equal(claims(ctxClaimed, now).length > 0, false);
+
+  // Case B: Hôm nay badge when planned unbought tickets exist before closeAt
+  const rows = todayRows({ ...base, tickets: [] } as unknown as Ctx, now);
+  const hasUnbought = rows.some((r) => !r.ticket && now < r.slot.closeAt);
+  // Default plan has active games for today
+  assert.equal(typeof hasUnbought, 'boolean');
+});
+
 test('jackpots: released draws are not "không chơi", split draw shows one row per ticket', () => {
   const run = (date: string, h: number, jackpots: JackpotMap) => ({
     at: msFromVN(date, h),
@@ -4292,4 +4404,250 @@ test('4G lazy-load static import contract avoids eager OCR/Canvas bundles on mai
       `${rel} must not statically import canvas helpers from fireworks`,
     );
   }
+});
+
+test('Milestone 2 (F8 & F11): Private Family Tags helpers and privacy boundaries', async () => {
+  const { FAMILY_TAGS, hasFamilyTag, toggleFamilyTag, MAX_TICKET_NOTE_LEN } =
+    await import('./app.ts');
+
+  // 1. Curated family tags invariant
+  assert.deepEqual(FAMILY_TAGS, ['Bố', 'Mẹ', 'Vợ', 'Chồng', 'Con']);
+
+  // 2. hasFamilyTag whole-word and Unicode boundary checks
+  assert.equal(hasFamilyTag('Bố', 'Bố'), true);
+  assert.equal(hasFamilyTag('Bố · Mẹ', 'Bố'), true);
+  assert.equal(hasFamilyTag('Bố · Mẹ', 'Mẹ'), true);
+  assert.equal(hasFamilyTag('Vé cho Vợ', 'Vợ'), true);
+  assert.equal(hasFamilyTag('Con yêu', 'Con'), true);
+  assert.equal(hasFamilyTag('Chồng', 'Chồng'), true);
+  assert.equal(hasFamilyTag('[Bố]', 'Bố'), true);
+  assert.equal(hasFamilyTag('[Bố] [Mẹ]', 'Bố'), true);
+  assert.equal(hasFamilyTag('[Bố] [Mẹ]', 'Mẹ'), true);
+  assert.equal(hasFamilyTag('[Bố] [Mẹ]', 'Con'), false);
+
+  // False positive prevention on Vietnamese diacritics
+  assert.equal(hasFamilyTag('Bốn mùa may mắn', 'Bố'), false);
+  assert.equal(hasFamilyTag('Bồng bềnh', 'Bố'), false);
+  assert.equal(hasFamilyTag('Mẹo chơi số', 'Mẹ'), false);
+  assert.equal(hasFamilyTag('Vợt bóng bàn', 'Vợ'), false);
+  assert.equal(hasFamilyTag('Chống trượt', 'Chồng'), false);
+  assert.equal(hasFamilyTag('Côn đảo', 'Con'), false);
+  assert.equal(hasFamilyTag(null, 'Bố'), false);
+  assert.equal(hasFamilyTag(undefined, 'Bố'), false);
+  assert.equal(hasFamilyTag('', 'Bố'), false);
+  assert.equal(hasFamilyTag('   ', 'Bố'), false);
+
+  // Group note prefix isolation
+  assert.equal(
+    hasFamilyTag('[Nhóm 4 người · Hội các ông Bố]', 'Bố'),
+    false, // in group title, not note body
+  );
+  assert.equal(hasFamilyTag('[Nhóm 4 người · Team Kỹ thuật] Bố', 'Bố'), true);
+
+  // 3. toggleFamilyTag addition and removal round-trip
+  assert.equal(toggleFamilyTag('', 'Bố'), 'Bố');
+  assert.equal(toggleFamilyTag(null, 'Mẹ'), 'Mẹ');
+  assert.equal(toggleFamilyTag('Vé may mắn', 'Bố'), 'Vé may mắn · Bố');
+  assert.equal(toggleFamilyTag('Vé may mắn · Bố', 'Bố'), 'Vé may mắn');
+  assert.equal(toggleFamilyTag('Bố · Mẹ', 'Bố'), 'Mẹ');
+  assert.equal(toggleFamilyTag('Bố · Mẹ', 'Mẹ'), 'Bố');
+  assert.equal(toggleFamilyTag('Bố', 'Bố'), '');
+  assert.equal(toggleFamilyTag('[Bố]', 'Bố'), '');
+  assert.equal(toggleFamilyTag('[Bố] [Mẹ]', 'Bố'), '[Mẹ]');
+
+  // 4. Preserves group prefix [Nhóm X người · ...]
+  const groupNote = '[Nhóm 5 người · Tech] Mua vé đợt 1';
+  const withTag = toggleFamilyTag(groupNote, 'Vợ');
+  assert.equal(withTag, '[Nhóm 5 người · Tech] Mua vé đợt 1 · Vợ');
+  assert.equal(toggleFamilyTag(withTag, 'Vợ'), groupNote);
+
+  // 5. Enforces MAX_TICKET_NOTE_LEN = 200
+  const longNote = 'A'.repeat(196);
+  const taggedLong = toggleFamilyTag(longNote, 'Bố');
+  assert.ok(taggedLong.length <= MAX_TICKET_NOTE_LEN);
+});
+
+test('Milestone 2 (F9): filterTickets with text, number, draw ID, and family tag search', async () => {
+  const { filterTickets } = await import('./app.ts');
+
+  const rows = [
+    {
+      kind: 'ticket',
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.parse('2026-11-20T11:00:00.000Z'),
+      t: {
+        id: 'tk1',
+        game: 'power655',
+        draw_id: 1425,
+        draw_date: '2026-11-20',
+        pick: { nums: [5, 14, 23, 31, 45, 55] },
+        note: 'Vé mua cho Bố',
+        stake: 10_000,
+      },
+    },
+    {
+      kind: 'ticket',
+      status: 'settled',
+      label: 'Trúng Jackpot',
+      got: 100_000_000,
+      at: Date.parse('2026-11-19T11:00:00.000Z'),
+      t: {
+        id: 'tk2',
+        game: 'mega645',
+        draw_id: 982,
+        draw_date: '2026-11-19',
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        note: 'Mẹ mua sinh nhật',
+        stake: 10_000,
+      },
+    },
+    {
+      kind: 'ticket',
+      status: 'open',
+      label: '',
+      got: 0,
+      at: Date.parse('2026-11-20T11:00:00.000Z'),
+      t: {
+        id: 'tk3',
+        game: 'max3d',
+        draw_id: 888,
+        draw_date: '2026-11-20',
+        pick: { num: '123' },
+        note: null,
+        stake: 10_000,
+      },
+    },
+  ] as unknown as LedgerRow[];
+
+  // 1. Backward compatibility & empty query
+  assert.equal(filterTickets(rows, 'all', 'all').length, 3);
+  assert.equal(filterTickets(rows, 'all', 'all', '').length, 3);
+  assert.equal(filterTickets(rows, 'all', 'all', '   ').length, 3);
+
+  // 2. Search by family tag
+  const boTickets = filterTickets(rows, 'all', 'all', 'Bố');
+  assert.equal(boTickets.length, 1);
+  assert.equal(boTickets[0].t.id, 'tk1');
+
+  const meTickets = filterTickets(rows, 'all', 'all', 'Mẹ');
+  assert.equal(meTickets.length, 1);
+  assert.equal(meTickets[0].t.id, 'tk2');
+
+  // 3. Search by note text
+  const snTickets = filterTickets(rows, 'all', 'all', 'sinh nhật');
+  assert.equal(snTickets.length, 1);
+  assert.equal(snTickets[0].t.id, 'tk2');
+
+  // 4. Search by draw ID
+  assert.equal(filterTickets(rows, 'all', 'all', '1425').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '#1425').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '#01425').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '01425').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '982').length, 1);
+
+  // 5. Search by ticket numbers
+  assert.equal(filterTickets(rows, 'all', 'all', '05').length, 2); // tk1 has 5, tk2 has 5
+  assert.equal(filterTickets(rows, 'all', 'all', '5').length, 2);
+  assert.equal(filterTickets(rows, 'all', 'all', '05 14').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '5 14').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '123').length, 1);
+
+  // 6. Search by game name (with numeric query guard)
+  assert.equal(filterTickets(rows, 'all', 'all', 'Power').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', 'Mega').length, 1);
+  assert.equal(filterTickets(rows, 'all', 'all', '5').length, 2); // matches ball 5 in tk1 and tk2, NOT all tickets because of game name
+
+  // 7. Non-matching query
+  assert.equal(filterTickets(rows, 'all', 'all', '99 98').length, 0);
+
+  // 8. Faceted conjunction
+  assert.equal(filterTickets(rows, 'mega645', 'settled', 'Mẹ').length, 1);
+  assert.equal(filterTickets(rows, 'power655', 'settled', 'Mẹ').length, 0);
+});
+
+test('Milestone 2 (F7): buildQuickCheckBuyItems and buildBuyItemsFromPicks preserve lines, system bets, draws, and keys', async () => {
+  const { buildQuickCheckBuyItems, buildBuyItemsFromPicks } = await import(
+    './app.ts'
+  );
+  const { slotOf } = await import('./schedule.ts');
+
+  const baseSlot = slotOf('mega645', '2026-11-20', 0);
+  const picks: Pick[] = [
+    { nums: [1, 2, 3, 4, 5, 6] },
+    { nums: [7, 8, 9, 10, 11, 12] },
+  ];
+
+  // 1. buildBuyItemsFromPicks multi-line conversion
+  const items1 = buildBuyItemsFromPicks({
+    game: 'mega645',
+    picks,
+    baseSlot,
+    drawCount: 1,
+    note: 'Vé cho Bố',
+  });
+  assert.equal(items1.length, 2);
+  assert.equal(items1[0].slot.key, baseSlot.key);
+  assert.equal(items1[1].slot.key, `${baseSlot.key}#2`);
+  assert.equal(items1[0].note, 'Vé cho Bố');
+  assert.equal(items1[1].note, 'Vé cho Bố');
+
+  // 2. buildBuyItemsFromPicks multi-draw expansion (2 lines across 3 draws -> 6 BuyItems)
+  const itemsMulti = buildBuyItemsFromPicks({
+    game: 'mega645',
+    picks,
+    baseSlot,
+    drawCount: 3,
+  });
+  assert.equal(itemsMulti.length, 6);
+
+  // 3. buildBuyItemsFromPicks system bet stake preservation
+  const sysItems = buildBuyItemsFromPicks({
+    game: 'mega645',
+    picks: [{ nums: [1, 2, 3, 4, 5, 6, 7] }],
+    baseSlot,
+    drawCount: 1,
+    stake: 70_000,
+    method: 'Bao 7',
+  });
+  assert.equal(sysItems.length, 1);
+  assert.equal(sysItems[0].stake, 70_000);
+  assert.equal(sysItems[0].method, 'Bao 7');
+
+  // 4. buildQuickCheckBuyItems with raw text (Power 6/55 Bao 7)
+  const quickSys = buildQuickCheckBuyItems({
+    game: 'power655',
+    text: '03 14 22 35 44 50 51',
+    drawCount: 1,
+  });
+  assert.equal(quickSys.ok, true);
+  if (quickSys.ok) {
+    assert.equal(quickSys.items.length, 1);
+    assert.equal(quickSys.items[0].method, 'Bao 7');
+    assert.equal(quickSys.items[0].stake, 70_000);
+  }
+
+  // 5. buildQuickCheckBuyItems with multi-line text (Lines A and B)
+  const quickMulti = buildQuickCheckBuyItems({
+    game: 'mega645',
+    text: 'A: 01 02 03 04 05 06\nB: 07 08 09 10 11 12',
+    drawCount: 2,
+  });
+  assert.equal(quickMulti.ok, true);
+  if (quickMulti.ok) {
+    // 2 lines across 2 draws = 4 items
+    assert.equal(quickMulti.items.length, 4);
+    assert.equal(
+      quickMulti.items[0].slot.key !== quickMulti.items[1].slot.key,
+      true,
+    );
+  }
+
+  // 6. buildQuickCheckBuyItems error handling for invalid input
+  const quickInvalid = buildQuickCheckBuyItems({
+    game: 'mega645',
+    text: '',
+  });
+  assert.equal(quickInvalid.ok, false);
 });

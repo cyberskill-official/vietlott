@@ -4,8 +4,11 @@
 // "Dò với mọi kỳ" (bộ số ruột): the same numbers on every draw ever stored (Bingo18: the newest 5.000), against 20
 // random picks on the same draws (historyCheck in lib/backtest.ts).
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  buildQuickCheckBuyItems,
+  buyMany,
+  type Ctx,
   type FavoritePick,
   fetchHistoricalDraws,
   fmtId,
@@ -13,6 +16,7 @@ import {
   fmtVN,
   isMatrixGame,
   isSystemBetGame,
+  loadCtx,
   PICK_HINT,
   paidPrize,
   paidSystemPrize,
@@ -30,6 +34,7 @@ import {
   supabase,
   systemBetMeta,
   systemPickToPick,
+  type User,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
 import type { OcrRotation, OcrScanResult } from '@/lib/ocr';
@@ -43,6 +48,7 @@ import {
 import { addDays, dataGameOf, GAME_ORDER, GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, NumberGrid, ResultBalls, SystemBalls } from '../balls';
 import { Fireworks } from '../fireworks-ui';
+import { openAuth, useCtx } from '../hooks';
 import { Icon } from '../icons';
 
 const OcrCropDialog = dynamic(
@@ -68,13 +74,29 @@ type MultiDrawSysOutcome = {
   settlement: SystemSettlement;
 };
 
-export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
+export function Check({
+  ctx: ctxProp,
+  reload: reloadProp,
+  favorites = [],
+}: {
+  ctx?: Ctx | null;
+  reload?: () => Promise<void> | void;
+  favorites?: FavoritePick[];
+}) {
+  const fetchCheckCtx = useCallback(() => loadCtx(), []);
+  const hookCtx = useCtx(fetchCheckCtx);
+  const ctx = ctxProp ?? hookCtx.ctx;
+  const reload = reloadProp ?? hookCtx.reload;
+
   const [game, setGame] = useState<GameCode>('power655');
   const [draws, setDraws] = useState<Draw[]>([]);
   const [id, setId] = useState<number | null>(null);
   const [text, setText] = useState('');
   const [err, setErr] = useState('');
   const [drawCount, setDrawCount] = useState(1);
+  const [isSharedSession, setIsSharedSession] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [res, setRes] = useState<{
     picks: { pick: Pick; prize: Prize }[];
     d: Draw;
@@ -665,6 +687,89 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     await runOcrFile(file);
   }
 
+  async function handleSaveToLedger() {
+    if (saving) return;
+    setSaving(true);
+    let currentUser: User | null = ctx?.user ?? null;
+    if (!currentUser) {
+      try {
+        const { data: sessData } = await supabase.auth.getSession();
+        if (sessData.session?.user) {
+          currentUser = sessData.session.user as unknown as User;
+        } else {
+          const { data } = await supabase.auth.getUser();
+          currentUser = data.user as unknown as User;
+        }
+      } catch {}
+    }
+    if (!currentUser) {
+      setSaving(false);
+      openAuth('quick-check-save');
+      setErr('Vui lòng đăng nhập để lưu vé vào Sổ vé.');
+      return;
+    }
+    setErr('');
+    setSaveSuccessMsg('');
+    const res = buildQuickCheckBuyItems({
+      game,
+      text,
+      targetId: id,
+      drawCount,
+      draws,
+      lastKnown: ctx?.last?.[dataGameOf(game)] ?? null,
+      existingTickets: ctx?.tickets ?? [],
+      today,
+    });
+    if (!res.ok) {
+      setSaving(false);
+      setErr(res.err);
+      return;
+    }
+    try {
+      if (typeof window !== 'undefined' && !navigator.onLine) {
+        throw new Error('offline');
+      }
+      await buyMany(currentUser.id, res.items);
+      if (reload) await reload();
+      setSaveSuccessMsg(`Đã lưu ${res.items.length} vé vào Sổ vé.`);
+      setIsSharedSession(false);
+    } catch (e: unknown) {
+      if (
+        typeof window !== 'undefined' &&
+        (!navigator.onLine ||
+          (e instanceof Error &&
+            (e.message === 'offline' || e.message.includes('fetch'))))
+      ) {
+        try {
+          const currentOutbox = JSON.parse(
+            window.localStorage.getItem('vf_outbox_queue_v1') || '[]',
+          );
+          currentOutbox.push({
+            id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            type: 'buyMany',
+            userId: currentUser.id,
+            payload: { items: res.items },
+            createdAt: Date.now(),
+          });
+          window.localStorage.setItem(
+            'vf_outbox_queue_v1',
+            JSON.stringify(currentOutbox),
+          );
+          setSaveSuccessMsg(
+            `Đang ngoại tuyến — đã lưu tạm ${res.items.length} vé vào hàng đợi đồng bộ.`,
+          );
+          setIsSharedSession(false);
+          return;
+        } catch {
+          // ignore localStorage error and fall through
+        }
+      }
+      setErr(e instanceof Error ? e.message : 'Không lưu được vé.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const shareInitRef = useRef({ runOcrFile, updateText, check });
   shareInitRef.current = { runOcrFile, updateText, check };
 
@@ -675,6 +780,8 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
     const smsParam = params.get('sms');
     const coldFile = params.get('shared_file_cold') === '1';
     if (!isShared && !smsParam && !coldFile) return;
+
+    setIsSharedSession(true);
 
     window.history.replaceState(
       null,
@@ -769,6 +876,87 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
         Dán tin nhắn SMS Vietlott, chọn trên bảng số, quét ảnh vé hoặc nhập bộ
         số (nhiều dãy A–F cách nhau bằng dấu ;) để dò ngay. Không lưu lại gì.
       </p>
+
+      {isSharedSession && (
+        <aside
+          className="share-target-banner notice is-ok"
+          aria-label="Nội dung chia sẻ từ Zalo / Tin nhắn"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 'var(--space-sm)',
+            padding: 'var(--space-sm) var(--space-md)',
+            marginTop: 'var(--space-sm)',
+            marginBottom: 'var(--space-sm)',
+            borderRadius: 'var(--radius-inner)',
+          }}
+        >
+          <div
+            className="share-target-banner__content"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-sm)',
+            }}
+          >
+            <Icon name="upload" />
+            <div>
+              <strong>Đã nhận vé chia sẻ từ Zalo / Tin nhắn</strong>
+              <p className="meta" style={{ margin: 0 }}>
+                {GAMES[game]?.name}
+                {text.trim()
+                  ? ` · ${text.trim().slice(0, 36)}${text.trim().length > 36 ? '…' : ''}`
+                  : ''}
+                {drawCount > 1 ? ` · ${drawCount} kỳ` : ''}
+              </p>
+            </div>
+          </div>
+          <div
+            className="share-target-banner__actions"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-xs)',
+            }}
+          >
+            <button
+              type="button"
+              className="btn sm"
+              aria-label="Lưu thẳng vào Sổ vé"
+              onClick={handleSaveToLedger}
+              disabled={saving || Boolean(saveSuccessMsg)}
+            >
+              <Icon name="book" />
+              <span>
+                {saving
+                  ? 'Đang lưu…'
+                  : saveSuccessMsg
+                    ? 'Đã lưu vào Sổ vé'
+                    : 'Lưu thẳng vào Sổ vé'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="iconbtn sm"
+              onClick={() => setIsSharedSession(false)}
+              aria-label="Đóng thông báo chia sẻ"
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {saveSuccessMsg && (
+        <p className="notice is-ok toast" role="status">
+          <Icon name="check" />
+          <span>{saveSuccessMsg} </span>
+          <a href="/so-ve" className="linkish">
+            Xem trong Sổ vé →
+          </a>
+        </p>
+      )}
       <div className="check__assist">
         <div className="check__tools">
           {isMatrixGame(game) && (
@@ -999,9 +1187,46 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               ))}
             </select>
           </label>
-          <label className="field check__nums">
-            <span>Số trên vé</span>
+          <div className="field check__nums">
+            <div className="field__row">
+              <label htmlFor="check-nums-input">Số trên vé</label>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={async () => {
+                  if (
+                    typeof navigator === 'undefined' ||
+                    !navigator.clipboard?.readText
+                  )
+                    return;
+                  try {
+                    const clip = await navigator.clipboard.readText();
+                    if (!clip?.trim()) return;
+                    const cleaned = clip
+                      .trim()
+                      .replace(/\s*[\r\n]+\s*/g, ' ; ');
+                    const gSms = parseSmsGame(cleaned);
+                    const targetGame = gSms ?? game;
+                    if (gSms && gSms !== game) setGame(gSms);
+                    updateText(cleaned);
+                    const smsRange = parseSmsDrawRange(cleaned);
+                    const smsDid = smsRange?.startId ?? parseSmsDrawId(cleaned);
+                    if (smsDid != null && parsePicks(targetGame, cleaned)) {
+                      await check(
+                        cleaned,
+                        targetGame,
+                        smsRange?.count ?? drawCount,
+                      );
+                    }
+                  } catch {}
+                }}
+                title="Dán SMS / bộ nhớ tạm"
+              >
+                <Icon name="copy" size={14} /> Dán SMS / bộ nhớ tạm
+              </button>
+            </div>
             <input
+              id="check-nums-input"
               className="input num"
               inputMode="numeric"
               value={text}
@@ -1028,7 +1253,7 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               }}
               onChange={(e) => updateText(e.target.value)}
             />
-          </label>
+          </div>
           <div className="check__btns">
             <button
               className="btn"
@@ -1044,6 +1269,33 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
             </button>
             {/* biome-ignore format: preserve backtest button signature for a11y test */}
             <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</button>
+            {(() => {
+              const targetSaveGame = parseSmsGame(text) ?? game;
+              const hasValidPick = Boolean(
+                text.trim() &&
+                  (parsePicks(targetSaveGame, text) ||
+                    (isSystemBetGame(targetSaveGame) &&
+                      parseSystemPick(targetSaveGame, text)?.ok)),
+              );
+              return (
+                <button
+                  className="btn ghost tk__save"
+                  type="button"
+                  aria-label="Lưu vào Sổ vé"
+                  disabled={!hasValidPick || saving || Boolean(saveSuccessMsg)}
+                  onClick={handleSaveToLedger}
+                >
+                  <Icon name="book" />
+                  <span>
+                    {saving
+                      ? 'Đang lưu…'
+                      : saveSuccessMsg
+                        ? 'Đã lưu vào Sổ vé'
+                        : 'Lưu vào Sổ vé'}
+                  </span>
+                </button>
+              );
+            })()}
           </div>
         </form>
         {err && (
@@ -1224,6 +1476,22 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
                 <Icon name="image" />
                 Gửi ảnh kết quả
               </button>
+              <button
+                className="linkish tk__save"
+                type="button"
+                aria-label="Lưu vào Sổ vé"
+                disabled={saving || Boolean(saveSuccessMsg)}
+                onClick={handleSaveToLedger}
+              >
+                <Icon name="book" />
+                <span>
+                  {saving
+                    ? 'Đang lưu…'
+                    : saveSuccessMsg
+                      ? 'Đã lưu vào Sổ vé'
+                      : 'Lưu vào Sổ vé'}
+                </span>
+              </button>
             </div>
             {shareMsg && (
               <p className="meta tk__note" role="status">
@@ -1367,6 +1635,22 @@ export function Check({ favorites = [] }: { favorites?: FavoritePick[] }) {
               >
                 <Icon name="image" />
                 Gửi ảnh kết quả
+              </button>
+              <button
+                className="linkish tk__save"
+                type="button"
+                aria-label="Lưu vào Sổ vé"
+                disabled={saving || Boolean(saveSuccessMsg)}
+                onClick={handleSaveToLedger}
+              >
+                <Icon name="book" />
+                <span>
+                  {saving
+                    ? 'Đang lưu…'
+                    : saveSuccessMsg
+                      ? 'Đã lưu vào Sổ vé'
+                      : 'Lưu vào Sổ vé'}
+                </span>
               </button>
             </div>
             {shareMsg && (

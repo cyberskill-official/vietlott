@@ -9,10 +9,12 @@ import {
   type Ctx,
   consecutiveSlots,
   detectSmsSlotMismatch,
+  FAMILY_TAGS,
   fmtId,
   fmtMoney,
   fmtTime,
   formatGridSelection,
+  hasFamilyTag,
   isMatrixGame,
   isSystemBetGame,
   lastPaidByMomo,
@@ -40,6 +42,7 @@ import {
   systemBetMeta,
   type Ticket,
   ticketsForSlot,
+  toggleFamilyTag,
   toSystemPick,
   updateTicket,
 } from '@/lib/app';
@@ -1090,6 +1093,7 @@ export function TicketSheet({
         onClose={() => onClose()}
         onCancel={() => closeAndRestore()}
       >
+        <div className="sheet-drag-handle" aria-hidden="true" />
         <button
           className="iconbtn modal__x"
           type="button"
@@ -1158,16 +1162,39 @@ export function TicketSheet({
 
             {target.kind === 'free' ? (
               <>
-                <label className="field">
-                  <span>Dán nhanh tin nhắn SMS Vietlott (không bắt buộc)</span>
+                <div className="field">
+                  <div className="field__row">
+                    <label htmlFor="sheet-sms-free">
+                      Dán nhanh tin nhắn SMS Vietlott (không bắt buộc)
+                    </label>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={async () => {
+                        if (
+                          typeof navigator === 'undefined' ||
+                          !navigator.clipboard?.readText
+                        )
+                          return;
+                        try {
+                          const text = await navigator.clipboard.readText();
+                          if (text?.trim()) handleSmsPasteBox(text.trim());
+                        } catch {}
+                      }}
+                      title="Dán tin nhắn từ bộ nhớ tạm"
+                    >
+                      <Icon name="copy" size={14} /> Dán SMS / bộ nhớ tạm
+                    </button>
+                  </div>
                   <textarea
+                    id="sheet-sms-free"
                     className="input num ticket-sheet__sms"
                     rows={2}
                     value={smsText}
                     placeholder="Dán tin nhắn SMS để tự điền trò chơi, kỳ quay, mệnh giá và các dãy số…"
                     onChange={(e) => handleSmsPasteBox(e.target.value)}
                   />
-                </label>
+                </div>
                 <div className="ticket-sheet__row">
                   <label className="field">
                     <span>Trò chơi</span>
@@ -1369,13 +1396,41 @@ export function TicketSheet({
                   <summary>
                     Dán SMS Vietlott đã mua để tự điền số & kiểm tra kỳ
                   </summary>
-                  <textarea
-                    className="input num ticket-sheet__sms"
-                    rows={2}
-                    value={smsText}
-                    placeholder="Dán tin nhắn SMS (9969 / MoMo) để tự điền bộ số và kiểm tra đúng kỳ quay…"
-                    onChange={(e) => handleSmsPasteBox(e.target.value)}
-                  />
+                  <div
+                    className="field"
+                    style={{ marginTop: 'var(--space-2xs)' }}
+                  >
+                    <div className="field__row">
+                      <span className="meta">
+                        Nội dung SMS (9969 / MoMo / ZaloPay)
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={async () => {
+                          if (
+                            typeof navigator === 'undefined' ||
+                            !navigator.clipboard?.readText
+                          )
+                            return;
+                          try {
+                            const text = await navigator.clipboard.readText();
+                            if (text?.trim()) handleSmsPasteBox(text.trim());
+                          } catch {}
+                        }}
+                        title="Dán tin nhắn từ bộ nhớ tạm"
+                      >
+                        <Icon name="copy" size={14} /> Dán SMS / bộ nhớ tạm
+                      </button>
+                    </div>
+                    <textarea
+                      className="input num ticket-sheet__sms"
+                      rows={2}
+                      value={smsText}
+                      placeholder="Dán tin nhắn SMS (9969 / MoMo) để tự điền bộ số và kiểm tra đúng kỳ quay…"
+                      onChange={(e) => handleSmsPasteBox(e.target.value)}
+                    />
+                  </div>
                 </details>
               </div>
             )}
@@ -1674,6 +1729,7 @@ export function TicketSheet({
                     </span>
                     <input
                       className="input num"
+                      inputMode="numeric"
                       value={own}
                       placeholder={
                         suggested
@@ -1836,6 +1892,7 @@ export function TicketSheet({
                     <input
                       className="input num w-s"
                       type="number"
+                      inputMode="numeric"
                       min={2}
                       max={20}
                       value={groupMembers}
@@ -1869,6 +1926,40 @@ export function TicketSheet({
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
+
+            <div
+              className="ticket-sheet__family-tags"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-2xs)',
+                marginTop: 'calc(-1 * var(--space-2xs))',
+              }}
+            >
+              <span className="meta" style={{ fontSize: 'var(--text-xs)' }}>
+                Nhãn người thân:
+              </span>
+              <fieldset
+                className="chips plain family-chips"
+                aria-label="Nhãn người thân"
+              >
+                {FAMILY_TAGS.map((tag) => {
+                  const active = hasFamilyTag(note, tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setNote((prev) => toggleFamilyTag(prev, tag))
+                      }
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </fieldset>
+            </div>
 
             {(bad || (budgetMsg && !allowOverBudget)) && (
               <p className="notice is-error" role="alert">

@@ -8,6 +8,7 @@ import {
   copyText,
   type DataGame,
   exportTicketsCsv,
+  FAMILY_TAGS,
   filterTickets,
   fmtId,
   fmtMoney,
@@ -30,7 +31,7 @@ import {
 } from '@/lib/group';
 import type { GameCode, Pick } from '@/lib/picks';
 import { afterTax, settle } from '@/lib/prizes';
-import { dataGameOf, GAMES } from '@/lib/schedule';
+import { dataGameOf, GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, ResultBalls } from '../balls';
 import { Fireworks } from '../fireworks-ui';
 import { triggerSyncLatest } from '../hooks';
@@ -78,6 +79,7 @@ export const MyTickets = memo(function MyTickets({
   const [gameFilter, setGameFilter] = useState<'all' | GameCode>('all');
   const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [searchQuery, setSearchQuery] = useState('');
   const [drawn, setDrawn] = useState<
     Record<string, (number | string)[] | null>
   >({});
@@ -94,13 +96,25 @@ export const MyTickets = memo(function MyTickets({
   const [groupEditName, setGroupEditName] = useState('');
   const [copiedLinkId, setCopiedLinkId] = useState('');
 
+  const today = vnDate(now);
+  const todayWaitingTickets = useMemo(() => {
+    return L.rows.filter(
+      (r): r is Extract<LedgerRow, { kind: 'ticket' }> =>
+        r.kind === 'ticket' &&
+        (r.t.draw_date === today ||
+          ('slot' in r &&
+            (r as { slot?: { date?: string } }).slot?.date === today)) &&
+        !hasResult(r.status),
+    );
+  }, [L.rows, today]);
+
   const tickets = L.rows.flatMap((r) => (r.kind === 'ticket' ? [r] : []));
   const skipped = L.rows.flatMap((r) => (r.kind === 'skipped' ? [r] : []));
-  const filtered = filterTickets(L.rows, gameFilter, statusFilter);
+  const filtered = filterTickets(L.rows, gameFilter, statusFilter, searchQuery);
   const shown = filtered.slice(0, limit);
 
-  // Draws needed for currently visible tickets that have not been queried yet
-  const needed = shown
+  // Draws needed for currently visible tickets and today's waiting tickets that have not been queried yet
+  const needed = [...shown, ...todayWaitingTickets]
     .filter((r) => r.status !== 'open' && r.t.draw_id != null)
     .map((r) => ({ g: dataGameOf(r.t.game), id: r.t.draw_id as number }))
     .filter(({ g, id }) => drawn[`${g}_${id}`] === undefined);
@@ -198,6 +212,368 @@ export const MyTickets = memo(function MyTickets({
 
   const nextBatch = Math.min(PAGE_SIZE, filtered.length - shown.length);
 
+  const renderTicket = (
+    r: Extract<LedgerRow, { kind: 'ticket' }>,
+    keyPrefix = '',
+  ) => {
+    const g = dataGameOf(r.t.game),
+      out = drawn[`${g}_${r.t.draw_id}`];
+    const livePrize =
+      r.status === 'unverified' && Array.isArray(out)
+        ? settle(r.t.game, r.t.pick, out, r.t.stake)
+        : null;
+    const effStatus = livePrize ? 'settled' : r.status;
+    const effLabel = livePrize ? livePrize.label : r.label;
+    const effGot = livePrize
+      ? (r.t.actual_won ??
+        (livePrize.amount == null ? 0 : afterTax(livePrize.amount, true)))
+      : r.got;
+    const effUnknown = livePrize
+      ? livePrize.amount == null
+      : ctx.settlements[r.t.id]?.prize_rule == null;
+    const b = badge(effStatus, effLabel),
+      won = b.stage === 'won';
+    const canEdit = canEditTicketCore(r.t, now);
+    const canDel = canDeleteTicket(r.t, now);
+    const { group, cleanNote } = parseGroupNote(r.t.note);
+    const totalCost = r.t.stake + (r.t.fee ?? 0);
+    const groupSplit = group
+      ? splitGroupMoney(totalCost, effGot, group.members)
+      : null;
+    return (
+      <li
+        key={`${keyPrefix}${r.t.id}`}
+        className={`tk${won ? ' is-win' : ''}`}
+        data-game={r.t.game}
+      >
+        {won && <Fireworks replayKey={fwKey[r.t.id] ?? 0} />}
+        <div className="tk__head">
+          <span className="game">{GAMES[r.t.game].name}</span>
+          <span className="meta num">
+            {fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}
+          </span>
+          {group && (
+            <span className="tag group-tag">
+              <Icon name="users" />
+              Nhóm {group.members} người
+              {group.name ? ` · ${group.name}` : ''}
+            </span>
+          )}
+          <span className={`tag ${b.cls}`}>
+            {won && <span aria-hidden="true">🎉 </span>}
+            {b.text}
+          </span>
+        </div>
+        <div className="tk__body">
+          <span className="tk__pick">
+            <Balls
+              pick={r.t.pick}
+              mini
+              hit={out ? hitsOf(g, out) : undefined}
+            />
+            {r.t.method === 'Tự chọn' ? (
+              <span className="meta">(tự chọn)</span>
+            ) : null}
+          </span>
+          <span className="tk__money">
+            <span className="meta">Chi</span>{' '}
+            <span className="num">{fmtMoney(totalCost)}</span>
+            {hasResult(effStatus) && (
+              <>
+                <span className="meta">, nhận</span>{' '}
+                <Received
+                  id={r.t.id}
+                  got={effGot}
+                  actual={r.t.actual_won}
+                  unknown={effUnknown}
+                  onSaved={reload}
+                />
+              </>
+            )}
+            {groupSplit && group && (
+              <span className="meta tk__group-split">
+                · Mỗi người góp{' '}
+                <b className="num">{fmtMoney(groupSplit.costEach)}</b>
+                {hasResult(effStatus) && effGot > 0
+                  ? `, nhận ${fmtMoney(groupSplit.gotEach)}/người`
+                  : ''}
+              </span>
+            )}
+            {group && (
+              <>
+                <button
+                  className="linkish tk__group-share"
+                  type="button"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
+                    const { shareGroupTicketCard } = await import(
+                      '../share-cards'
+                    );
+                    const msg = await shareGroupTicketCard({
+                      id: r.t.id,
+                      game: r.t.game,
+                      drawId: r.t.draw_id,
+                      at: r.at,
+                      picks: [r.t.pick],
+                      totalCost,
+                      statusText: b.text,
+                      got: effGot,
+                      won,
+                      group,
+                      cleanNote,
+                    });
+                    if (msg) setShareMsg((m) => ({ ...m, [r.t.id]: msg }));
+                  }}
+                >
+                  <Icon name="users" />
+                  Chia sẻ phiếu nhóm
+                </button>
+                <button
+                  className="linkish tk__group-link"
+                  type="button"
+                  aria-label="Link dò chung chia sẻ nhóm"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    if (typeof window === 'undefined') return;
+                    const url = buildGroupShareUrl(window.location.origin, {
+                      game: r.t.game,
+                      drawDate: r.t.draw_date,
+                      drawTime: fmtVN(r.at).slice(0, 5),
+                      drawId: r.t.draw_id,
+                      picks: [r.t.pick],
+                      stake: r.t.stake,
+                      fee: r.t.fee ?? 0,
+                      members: group.members,
+                      name: group.name,
+                    });
+                    try {
+                      await copyText(url);
+                    } catch {}
+                    setCopiedLinkId(r.t.id);
+                    setShareMsg((m) => ({
+                      ...m,
+                      [r.t.id]:
+                        'Đã chép link dò chung chỉ-đọc để gửi vào nhóm chat.',
+                    }));
+                    setTimeout(() => setCopiedLinkId(''), 4000);
+                  }}
+                >
+                  <Icon name={copiedLinkId === r.t.id ? 'check' : 'copy'} />
+                  {copiedLinkId === r.t.id
+                    ? 'Đã chép link nhóm'
+                    : 'Link dò chung'}
+                </button>
+              </>
+            )}
+            {won && (
+              <>
+                <button
+                  className="linkish tk__share"
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    shareWin(r, effLabel, effGot);
+                  }}
+                >
+                  <Icon name="upload" />
+                  Khoe vé trúng
+                </button>
+                {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
+                <button className="linkish tk__replay" type="button" onClick={() => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 }))}><Icon name="sparkles" />Bắn lại pháo hoa</button>
+              </>
+            )}
+          </span>
+        </div>
+        {out && <Drawn g={g} r={out} pick={r.t.pick} won={won} />}
+        {cleanNote && <p className="meta tk__note">{cleanNote}</p>}
+        {groupEditId === r.t.id && (
+          <div className="group-pool__fields" style={{ marginTop: '6px' }}>
+            <label className="buy__k">
+              <span className="meta">Số người</span>
+              <input
+                className="input num w-s"
+                type="number"
+                inputMode="numeric"
+                min={2}
+                max={20}
+                value={groupEditMembers}
+                onChange={(e) =>
+                  setGroupEditMembers(
+                    clampGroupMembers(Number(e.target.value) || 2),
+                  )
+                }
+                aria-label="Số người chia nhóm"
+              />
+            </label>
+            <input
+              className="input sm"
+              type="text"
+              maxLength={30}
+              placeholder="Tên nhóm (tùy chọn)"
+              value={groupEditName}
+              onChange={(e) => setGroupEditName(e.target.value)}
+              aria-label="Tên nhóm chia tiền"
+            />
+            <button
+              className="btn ghost sm"
+              type="button"
+              disabled={busyId === r.t.id}
+              onClick={async () => {
+                setBusyId(r.t.id);
+                setActionErr('');
+                try {
+                  const nextNote = formatGroupNote(
+                    {
+                      members: clampGroupMembers(groupEditMembers),
+                      name: groupEditName,
+                    },
+                    cleanNote,
+                  );
+                  const { error } = await supabase
+                    .from('vietlott_tickets')
+                    .update({ note: nextNote })
+                    .eq('id', r.t.id);
+                  if (error) throw new Error(error.message);
+                  setGroupEditId(null);
+                  reload();
+                } catch (ex) {
+                  setActionErr((ex as Error).message);
+                } finally {
+                  setBusyId('');
+                }
+              }}
+            >
+              Lưu nhóm
+            </button>
+            {group && (
+              <button
+                className="linkish"
+                type="button"
+                disabled={busyId === r.t.id}
+                onClick={async () => {
+                  setBusyId(r.t.id);
+                  setActionErr('');
+                  try {
+                    const { error } = await supabase
+                      .from('vietlott_tickets')
+                      .update({ note: cleanNote || null })
+                      .eq('id', r.t.id);
+                    if (error) throw new Error(error.message);
+                    setGroupEditId(null);
+                    reload();
+                  } catch (ex) {
+                    setActionErr((ex as Error).message);
+                  } finally {
+                    setBusyId('');
+                  }
+                }}
+              >
+                Bỏ chia nhóm
+              </button>
+            )}
+            <button
+              className="linkish"
+              type="button"
+              onClick={() => setGroupEditId(null)}
+            >
+              Đóng
+            </button>
+          </div>
+        )}
+        <div className="tk__edit-act">
+          <button
+            className="linkish"
+            type="button"
+            disabled={busyId === r.t.id}
+            onClick={() => {
+              if (groupEditId === r.t.id) {
+                setGroupEditId(null);
+              } else {
+                setGroupEditId(r.t.id);
+                setGroupEditMembers(group?.members ?? 4);
+                setGroupEditName(group?.name ?? '');
+              }
+            }}
+          >
+            {group ? 'Sửa nhóm' : 'Chia nhóm'}
+          </button>
+          {canEdit && (
+            <button
+              className="linkish"
+              type="button"
+              disabled={busyId === r.t.id}
+              onClick={() => setSheetTarget({ kind: 'edit', ticket: r.t })}
+            >
+              Sửa vé
+            </button>
+          )}
+          {canDel && (
+            <button
+              className="linkish is-danger"
+              type="button"
+              disabled={busyId === r.t.id}
+              onClick={async () => {
+                if (
+                  !confirm(
+                    now < Date.parse(r.t.draw_at)
+                      ? 'Hoàn tác vé này? Tiền sẽ trừ khỏi thống kê chi.'
+                      : 'Xóa vĩnh viễn vé này khỏi Sổ vé?',
+                  )
+                )
+                  return;
+                setBusyId(r.t.id);
+                setActionErr('');
+                try {
+                  await undo(r.t.id);
+                  reload();
+                } catch (e) {
+                  setActionErr((e as Error).message);
+                } finally {
+                  setBusyId('');
+                }
+              }}
+            >
+              {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé'}
+            </button>
+          )}
+        </div>
+        {shareMsg[r.t.id] && (
+          <p className="meta tk__note share-link" role="status">
+            {shareMsg[r.t.id]}
+          </p>
+        )}
+        {copiedLinkId === r.t.id && group && (
+          <div
+            className="share-link-box"
+            style={{ marginTop: 'var(--space-2xs)' }}
+          >
+            <input
+              type="text"
+              readOnly
+              className="input sm share-link"
+              value={buildGroupShareUrl(
+                typeof window !== 'undefined' ? window.location.origin : '',
+                {
+                  game: r.t.game,
+                  drawDate: r.t.draw_date,
+                  drawTime: fmtVN(r.at).slice(0, 5),
+                  drawId: r.t.draw_id,
+                  picks: [r.t.pick],
+                  stake: r.t.stake,
+                  fee: r.t.fee ?? 0,
+                  members: group.members,
+                  name: group.name,
+                },
+              )}
+              aria-label="Link dò chung nhóm"
+            />
+          </div>
+        )}
+      </li>
+    );
+  };
+
   return (
     <section className="section" aria-labelledby="mine-h">
       <div className="mine-head">
@@ -253,6 +629,52 @@ export const MyTickets = memo(function MyTickets({
         </p>
       )}
 
+      {todayWaitingTickets.length > 0 && !searchQuery.trim() && (
+        <section
+          className="section pinned-today mine__pinned"
+          aria-labelledby="pinned-today-h"
+          style={{
+            marginTop: 'var(--space-md)',
+            padding: 'var(--space-md)',
+            borderRadius: 'var(--radius-card)',
+            background: 'var(--color-card)',
+            border: '1px solid var(--color-rule)',
+            borderLeft: '4px solid var(--color-accent)',
+          }}
+        >
+          <div
+            className="pinned-today__head"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-xs)',
+              marginBottom: 'var(--space-2xs)',
+            }}
+          >
+            <h3
+              id="pinned-today-h"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+                margin: 0,
+                fontSize: 'var(--text-md)',
+                fontWeight: 600,
+                color: 'var(--color-ink)',
+              }}
+            >
+              <Icon name="clock" />
+              <span>Vé chờ quay hôm nay ({todayWaitingTickets.length} vé)</span>
+            </h3>
+            <span className="tag open">Chờ quay</span>
+          </div>
+          <ul className="tks">
+            {todayWaitingTickets.map((r) => renderTicket(r, 'pinned-'))}
+          </ul>
+        </section>
+      )}
+
       <MonthReport
         ctx={ctx}
         rows={L.rows}
@@ -264,6 +686,124 @@ export const MyTickets = memo(function MyTickets({
           net: L.net,
         }}
       />
+
+      <div
+        className="mine__search-bar"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-xs)',
+          marginTop: 'var(--space-sm)',
+        }}
+      >
+        <div
+          className="mine__search"
+          style={{
+            position: 'relative',
+            display: 'flex',
+            alignItems: 'center',
+            width: '100%',
+          }}
+        >
+          <span
+            style={{
+              position: 'absolute',
+              left: 'var(--space-sm)',
+              display: 'flex',
+              alignItems: 'center',
+              color: 'var(--color-muted)',
+              pointerEvents: 'none',
+            }}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
+          <input
+            type="search"
+            className="input sm mine__search-input"
+            style={{
+              width: '100%',
+              paddingLeft: '2.25rem',
+              paddingRight: '2.25rem',
+              minHeight: '38px',
+            }}
+            placeholder="Tìm theo số vé (VD: 04 12), kỳ (#1585), ghi chú, nhãn người thân…"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setLimit(PAGE_SIZE);
+            }}
+            aria-label="Tìm kiếm trong Sổ vé"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="iconbtn sm mine__search-clear clear-search"
+              style={{ position: 'absolute', right: 'var(--space-xs)' }}
+              aria-label="Xóa tìm kiếm"
+              onClick={() => {
+                setSearchQuery('');
+                setLimit(PAGE_SIZE);
+              }}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          )}
+        </div>
+
+        <div
+          className="mine__family-chips mine__family-filters family-filter-chips"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 'var(--space-xs)',
+          }}
+        >
+          <span className="meta">Lọc người thân:</span>
+          <fieldset className="chips plain" aria-label="Lọc theo người thân">
+            {['Tất cả', ...FAMILY_TAGS].map((tag) => {
+              const active =
+                tag === 'Tất cả'
+                  ? !searchQuery
+                  : searchQuery.trim().toLowerCase() === tag.toLowerCase();
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (tag === 'Tất cả') {
+                      setSearchQuery('');
+                    } else {
+                      setSearchQuery((prev) =>
+                        prev.trim().toLowerCase() === tag.toLowerCase()
+                          ? ''
+                          : tag,
+                      );
+                    }
+                    setLimit(PAGE_SIZE);
+                  }}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </fieldset>
+        </div>
+      </div>
 
       <div className="mine-filters">
         <fieldset className="chips" aria-label="Trạng thái">
@@ -311,338 +851,7 @@ export const MyTickets = memo(function MyTickets({
         {tickets.length > 0 && filtered.length === 0 && (
           <li className="meta">Không có vé nào phù hợp với bộ lọc.</li>
         )}
-        {shown.map((r) => {
-          const g = dataGameOf(r.t.game),
-            out = drawn[`${g}_${r.t.draw_id}`];
-          const livePrize =
-            r.status === 'unverified' && Array.isArray(out)
-              ? settle(r.t.game, r.t.pick, out, r.t.stake)
-              : null;
-          const effStatus = livePrize ? 'settled' : r.status;
-          const effLabel = livePrize ? livePrize.label : r.label;
-          const effGot = livePrize
-            ? (r.t.actual_won ??
-              (livePrize.amount == null ? 0 : afterTax(livePrize.amount, true)))
-            : r.got;
-          const effUnknown = livePrize
-            ? livePrize.amount == null
-            : ctx.settlements[r.t.id]?.prize_rule == null;
-          const b = badge(effStatus, effLabel),
-            won = b.stage === 'won';
-          const canEdit = canEditTicketCore(r.t, now);
-          const canDel = canDeleteTicket(r.t, now);
-          const { group, cleanNote } = parseGroupNote(r.t.note);
-          const totalCost = r.t.stake + (r.t.fee ?? 0);
-          const groupSplit = group
-            ? splitGroupMoney(totalCost, effGot, group.members)
-            : null;
-          return (
-            <li
-              key={r.t.id}
-              className={`tk${won ? ' is-win' : ''}`}
-              data-game={r.t.game}
-            >
-              {won && <Fireworks replayKey={fwKey[r.t.id] ?? 0} />}
-              <div className="tk__head">
-                <span className="game">{GAMES[r.t.game].name}</span>
-                <span className="meta num">
-                  {fmtVN(r.at).slice(0, 16)}, kỳ {fmtId(r.t.game, r.t.draw_id)}
-                </span>
-                {group && (
-                  <span className="tag group-tag">
-                    <Icon name="users" />
-                    Nhóm {group.members} người
-                    {group.name ? ` · ${group.name}` : ''}
-                  </span>
-                )}
-                <span className={`tag ${b.cls}`}>
-                  {won && <span aria-hidden="true">🎉 </span>}
-                  {b.text}
-                </span>
-              </div>
-              <div className="tk__body">
-                <span className="tk__pick">
-                  <Balls
-                    pick={r.t.pick}
-                    mini
-                    hit={out ? hitsOf(g, out) : undefined}
-                  />
-                  {r.t.method === 'Tự chọn' ? (
-                    <span className="meta">(tự chọn)</span>
-                  ) : null}
-                </span>
-                <span className="tk__money">
-                  <span className="meta">Chi</span>{' '}
-                  <span className="num">{fmtMoney(totalCost)}</span>
-                  {hasResult(effStatus) && (
-                    <>
-                      <span className="meta">, nhận</span>{' '}
-                      <Received
-                        id={r.t.id}
-                        got={effGot}
-                        actual={r.t.actual_won}
-                        unknown={effUnknown}
-                        onSaved={reload}
-                      />
-                    </>
-                  )}
-                  {groupSplit && group && (
-                    <span className="meta tk__group-split">
-                      · Mỗi người góp{' '}
-                      <b className="num">{fmtMoney(groupSplit.costEach)}</b>
-                      {hasResult(effStatus) && effGot > 0
-                        ? `, nhận ${fmtMoney(groupSplit.gotEach)}/người`
-                        : ''}
-                    </span>
-                  )}
-                  {group && (
-                    <>
-                      <button
-                        className="linkish tk__group-share"
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          setShareMsg((m) => ({ ...m, [r.t.id]: '' }));
-                          const { shareGroupTicketCard } = await import(
-                            '../share-cards'
-                          );
-                          const msg = await shareGroupTicketCard({
-                            id: r.t.id,
-                            game: r.t.game,
-                            drawId: r.t.draw_id,
-                            at: r.at,
-                            picks: [r.t.pick],
-                            totalCost,
-                            statusText: b.text,
-                            got: effGot,
-                            won,
-                            group,
-                            cleanNote,
-                          });
-                          if (msg)
-                            setShareMsg((m) => ({ ...m, [r.t.id]: msg }));
-                        }}
-                      >
-                        <Icon name="users" />
-                        Chia sẻ phiếu nhóm
-                      </button>
-                      <button
-                        className="linkish tk__group-link"
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          if (typeof window === 'undefined') return;
-                          const url = buildGroupShareUrl(
-                            window.location.origin,
-                            {
-                              game: r.t.game,
-                              drawDate: r.t.draw_date,
-                              drawTime: fmtVN(r.at).slice(0, 5),
-                              drawId: r.t.draw_id,
-                              picks: [r.t.pick],
-                              stake: r.t.stake,
-                              fee: r.t.fee ?? 0,
-                              members: group.members,
-                              name: group.name,
-                            },
-                          );
-                          const ok = await copyText(url);
-                          if (ok) {
-                            setCopiedLinkId(r.t.id);
-                            setShareMsg((m) => ({
-                              ...m,
-                              [r.t.id]:
-                                'Đã chép link dò chung chỉ-đọc để gửi vào nhóm chat.',
-                            }));
-                            setTimeout(() => setCopiedLinkId(''), 2000);
-                          }
-                        }}
-                      >
-                        <Icon
-                          name={copiedLinkId === r.t.id ? 'check' : 'copy'}
-                        />
-                        {copiedLinkId === r.t.id
-                          ? 'Đã chép link nhóm'
-                          : 'Link dò chung'}
-                      </button>
-                    </>
-                  )}
-                  {won && (
-                    <>
-                      <button
-                        className="linkish tk__share"
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          shareWin(r, effLabel, effGot);
-                        }}
-                      >
-                        <Icon name="upload" />
-                        Khoe vé trúng
-                      </button>
-                      {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
-                      <button className="linkish tk__replay" type="button" onClick={() => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 }))}><Icon name="sparkles" />Bắn lại pháo hoa</button>
-                    </>
-                  )}
-                </span>
-              </div>
-              {out && <Drawn g={g} r={out} pick={r.t.pick} won={won} />}
-              {cleanNote && <p className="meta tk__note">{cleanNote}</p>}
-              {groupEditId === r.t.id && (
-                <div
-                  className="group-pool__fields"
-                  style={{ marginTop: '6px' }}
-                >
-                  <label className="buy__k">
-                    <span className="meta">Số người</span>
-                    <input
-                      className="input num w-s"
-                      type="number"
-                      min={2}
-                      max={20}
-                      value={groupEditMembers}
-                      onChange={(e) =>
-                        setGroupEditMembers(
-                          clampGroupMembers(Number(e.target.value) || 2),
-                        )
-                      }
-                      aria-label="Số người chia nhóm"
-                    />
-                  </label>
-                  <input
-                    className="input sm"
-                    type="text"
-                    maxLength={30}
-                    placeholder="Tên nhóm (tùy chọn)"
-                    value={groupEditName}
-                    onChange={(e) => setGroupEditName(e.target.value)}
-                    aria-label="Tên nhóm chia tiền"
-                  />
-                  <button
-                    className="btn ghost sm"
-                    type="button"
-                    disabled={busyId === r.t.id}
-                    onClick={async () => {
-                      setBusyId(r.t.id);
-                      setActionErr('');
-                      try {
-                        const nextNote = formatGroupNote(
-                          {
-                            members: clampGroupMembers(groupEditMembers),
-                            name: groupEditName,
-                          },
-                          cleanNote,
-                        );
-                        const { error } = await supabase
-                          .from('vietlott_tickets')
-                          .update({ note: nextNote })
-                          .eq('id', r.t.id);
-                        if (error) throw new Error(error.message);
-                        setGroupEditId(null);
-                        reload();
-                      } catch (ex) {
-                        setActionErr((ex as Error).message);
-                      } finally {
-                        setBusyId('');
-                      }
-                    }}
-                  >
-                    Lưu nhóm
-                  </button>
-                  {group && (
-                    <button
-                      className="linkish"
-                      type="button"
-                      disabled={busyId === r.t.id}
-                      onClick={async () => {
-                        setBusyId(r.t.id);
-                        setActionErr('');
-                        try {
-                          const { error } = await supabase
-                            .from('vietlott_tickets')
-                            .update({ note: cleanNote || null })
-                            .eq('id', r.t.id);
-                          if (error) throw new Error(error.message);
-                          setGroupEditId(null);
-                          reload();
-                        } catch (ex) {
-                          setActionErr((ex as Error).message);
-                        } finally {
-                          setBusyId('');
-                        }
-                      }}
-                    >
-                      Bỏ chia nhóm
-                    </button>
-                  )}
-                  <button
-                    className="linkish"
-                    type="button"
-                    onClick={() => setGroupEditId(null)}
-                  >
-                    Đóng
-                  </button>
-                </div>
-              )}
-              <div className="tk__edit-act">
-                <button
-                  className="linkish"
-                  type="button"
-                  disabled={busyId === r.t.id}
-                  onClick={() => {
-                    if (groupEditId === r.t.id) {
-                      setGroupEditId(null);
-                    } else {
-                      setGroupEditId(r.t.id);
-                      setGroupEditMembers(group?.members ?? 4);
-                      setGroupEditName(group?.name ?? '');
-                    }
-                  }}
-                >
-                  {group ? 'Sửa nhóm' : 'Chia nhóm'}
-                </button>
-                {canEdit && (
-                  <button
-                    className="linkish"
-                    type="button"
-                    disabled={busyId === r.t.id}
-                    onClick={() =>
-                      setSheetTarget({ kind: 'edit', ticket: r.t })
-                    }
-                  >
-                    Sửa vé
-                  </button>
-                )}
-                {canDel && (
-                  <button
-                    className="linkish"
-                    type="button"
-                    disabled={busyId === r.t.id}
-                    onClick={async () => {
-                      setBusyId(r.t.id);
-                      setActionErr('');
-                      try {
-                        await undo(r.t.id);
-                        reload();
-                      } catch (e) {
-                        setActionErr((e as Error).message);
-                      } finally {
-                        setBusyId('');
-                      }
-                    }}
-                  >
-                    {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé'}
-                  </button>
-                )}
-              </div>
-              {shareMsg[r.t.id] && (
-                <p className="meta tk__note" role="status">
-                  {shareMsg[r.t.id]}
-                </p>
-              )}
-            </li>
-          );
-        })}
+        {shown.map((r) => renderTicket(r))}
       </ul>
       {shown.length < filtered.length && (
         <button
