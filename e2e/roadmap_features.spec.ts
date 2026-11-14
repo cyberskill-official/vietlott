@@ -4372,14 +4372,14 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     page,
   }) => {
     await page.goto('/phuong-phap');
-    await expect(
-      page.getByText('Né dãy số đám đông ở giải chia thưởng'),
-    ).toBeVisible();
     await expect(page.locator('body')).not.toContainText('10 / 100');
 
     const foldSec = page.locator('details.fold-sec');
     await expect(foldSec).toBeVisible({ timeout: 15_000 });
     await page.locator('details.fold-sec > summary').first().click();
+    await expect(
+      page.getByText('Né dãy số đám đông ở giải chia thưởng'),
+    ).toBeVisible();
     const firstMethod = page.locator('details.method').first();
     await page.locator('details.method > summary').first().click();
     await expect(firstMethod.locator('table').first()).toBeVisible();

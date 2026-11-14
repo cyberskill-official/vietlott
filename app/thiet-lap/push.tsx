@@ -92,34 +92,31 @@ export function PushToggle() {
   if (st === 'loading') return null;
   return (
     <div className="push">
-      <h3>Thông báo trên điện thoại</h3>
+      <h3>Thông báo</h3>
       {st === 'unsupported' && (
         <p className="meta">
           {isAppleMobile()
-            ? 'Trên iPhone/iPad: bấm Chia sẻ → Thêm vào MH chính và mở từ biểu tượng mới để nhận thông báo đẩy (ngoài thông báo qua email).'
-            : 'Trình duyệt hiện tại chưa hỗ trợ thông báo đẩy Web Push (bạn vẫn nhận đủ thông báo qua email ở trên).'}
+            ? 'Trên iPhone, iPad: bấm Chia sẻ, chọn Thêm vào MH chính rồi mở ứng dụng từ biểu tượng mới để bật thông báo.'
+            : 'Trình duyệt này chưa hỗ trợ thông báo. Bạn vẫn nhận tin qua email.'}
         </p>
       )}
       {st === 'ios' && (
         <p className="meta">
-          Trên iPhone/iPad, thông báo chỉ chạy khi ứng dụng đã được thêm vào màn
-          hình chính. Trong Safari hoặc Chrome, bấm nút <b>Chia sẻ</b> →{' '}
-          <b>Thêm vào MH chính</b>, mở ứng dụng từ biểu tượng mới, rồi vào lại
-          đây để bật thông báo.
+          Bấm nút Chia sẻ của Safari hoặc Chrome, chọn Thêm vào MH chính, mở ứng
+          dụng từ biểu tượng mới rồi vào lại đây. iPhone, iPad chỉ cho thông báo
+          khi ứng dụng nằm ở màn hình chính.
         </p>
       )}
       {st === 'denied' && (
         <p className="meta">
-          Trình duyệt đang chặn thông báo của trang này. Mở cài đặt trang (biểu
-          tượng ổ khóa cạnh địa chỉ) → Thông báo → Cho phép, rồi tải lại trang.
+          Bấm biểu tượng ổ khóa cạnh địa chỉ trang, chọn Thông báo, Cho phép rồi
+          tải lại trang. Trình duyệt đang chặn thông báo của trang này.
         </p>
       )}
       {st === 'off' && (
         <>
           <p className="meta">
-            Nhắc giờ mua mỗi ngày (độ chính xác 15 phút) và hỏi lại nếu bạn quên
-            bấm “Tôi đã mua”, báo ngay trên máy này khi trúng thưởng, khi có
-            ngày Lotto chia giải, khi jackpot đáng mua và khi có tổng kết tháng.
+            Bật để máy này nhắc giờ mua và báo khi trúng thưởng.
           </p>
           <button
             className="btn ghost"
@@ -128,15 +125,15 @@ export function PushToggle() {
             onClick={on}
           >
             <Icon name="bell" />
-            Bật thông báo trên máy này
+            Bật thông báo
           </button>
         </>
       )}
       {st === 'on' && (
         <>
-          <p className="notice is-ok">
+          <p className="meta ok">
             <Icon name="check" />
-            <span>Đã bật thông báo trên máy này.</span>
+            Đã bật thông báo trên máy này.
           </p>
           <button
             className="linkish"
@@ -144,7 +141,7 @@ export function PushToggle() {
             disabled={busy}
             onClick={off}
           >
-            Tắt thông báo trên máy này
+            Tắt thông báo
           </button>
         </>
       )}
@@ -185,24 +182,16 @@ export function InstallApp() {
   if (st === 'hidden') return null;
   return (
     <div className="push">
-      <h3>Cài ứng dụng lên điện thoại</h3>
+      <h3>Cài ứng dụng</h3>
       {st === 'prompt' ? (
-        <>
-          <p className="meta">
-            Thêm Vietlott Fortune vào màn hình chính để mở nhanh như một ứng
-            dụng.
-          </p>
-          <button className="btn ghost" type="button" onClick={install}>
-            <Icon name="download" />
-            Cài ứng dụng
-          </button>
-        </>
+        <button className="btn ghost" type="button" onClick={install}>
+          <Icon name="download" />
+          Cài ứng dụng
+        </button>
       ) : (
         <p className="meta">
-          Trong Safari hoặc Chrome, bấm nút <b>Chia sẻ</b> (Chrome: ở góc trên
-          bên phải thanh địa chỉ) → <b>Thêm vào MH chính</b>. Sau đó mở Vietlott
-          Fortune từ biểu tượng mới; cách này cũng cần để bật thông báo trên
-          iPhone/iPad.
+          Bấm nút Chia sẻ của Safari hoặc Chrome, chọn Thêm vào MH chính rồi mở
+          ứng dụng từ biểu tượng mới.
         </p>
       )}
     </div>

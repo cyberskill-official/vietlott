@@ -849,7 +849,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     for (const [routePath, marker] of [
       ['/so-ve', 'Sổ vé'],
       ['/ket-qua', 'Kết quả các kỳ quay'],
-      ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
+      ['/phuong-phap', 'Tiền nhận lại'],
       ['/thiet-lap', 'Ngân sách'],
       ['/ung-ho', 'Ủng hộ tác giả'],
       ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
@@ -902,7 +902,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       ['/', 'Chơi Vietlott có kế hoạch'],
       ['/so-ve', 'Sổ vé của tôi'],
       ['/ket-qua', 'Kết quả các kỳ quay'],
-      ['/phuong-phap', 'Giá trị kỳ vọng trên mỗi 10.000 đ tiền vé'],
+      ['/phuong-phap', 'Tiền nhận lại'],
       ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
       ['/ung-ho', 'Ủng hộ tác giả'],
       ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
