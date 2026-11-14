@@ -2767,12 +2767,12 @@ test('Personal MoMo / VietQR donate card: credentials and copy match personal ca
   );
   assert.ok(momoSrc.includes("account: 'PSP2612713400000310'"));
   assert.ok(momoSrc.includes("name: 'TRINH THAI ANH'"));
-  assert.ok(momoSrc.includes('Số tài khoản VietQR (MoMo)'));
+  assert.ok(momoSrc.includes('Số tài khoản'));
   const donatePage = fs.readFileSync(
     path.join(root, 'app/ung-ho/page.tsx'),
     'utf8',
   );
-  assert.ok(donatePage.includes('Ví MoMo / VietQR cá nhân'));
+  assert.ok(donatePage.includes('Mã chuyển tiền'));
   assert.ok(donatePage.includes('width={936}'));
   assert.ok(donatePage.includes('height={1024}'));
   assert.ok(fs.existsSync(path.join(root, 'public/momo-qr.jpg')));

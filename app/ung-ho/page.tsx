@@ -6,7 +6,7 @@ import { Icon } from '../icons';
 import { MomoActions } from './momo';
 
 export const metadata: Metadata = {
-  title: 'Ủng hộ tác giả · Vietlott Fortune',
+  title: 'Ủng hộ tác giả',
 };
 
 export default function Support() {
@@ -15,20 +15,14 @@ export default function Support() {
       <BackLink />
       <h1>Ủng hộ tác giả</h1>
       <p className="lede">
-        Vietlott Fortune miễn phí và không có quảng cáo. Nếu ứng dụng giúp ích
-        cho bạn, một ly cà phê sẽ giúp tác giả duy trì và làm tiếp.
-      </p>
-      <p className="meta">
-        Đây không phải tiền mua vé số. Ủng hộ là tự nguyện, không ảnh hưởng gì
-        đến việc dùng ứng dụng.
+        Ứng dụng miễn phí và không quảng cáo, ủng hộ là tự nguyện.
       </p>
 
       <div className="support__ways">
         <section className="section" aria-labelledby="momo-h">
-          <h2 id="momo-h">Ví MoMo / VietQR cá nhân</h2>
+          <h2 id="momo-h">Mã chuyển tiền</h2>
           <p className="meta">
-            Mở MoMo hoặc ứng dụng ngân hàng bất kỳ, chọn <b>Quét mã</b> rồi quét
-            mã dưới đây.
+            Mở MoMo hoặc ứng dụng ngân hàng rồi quét mã này.
           </p>
           {/* biome-ignore lint/performance/noImgElement: static downloadable QR image */}
           <img
@@ -36,7 +30,7 @@ export default function Support() {
             src="/momo-qr.jpg"
             width={936}
             height={1024}
-            alt="Mã QR MoMo / VietQR cá nhân của tác giả: TRINH THAI ANH (*******310), VietQR PSP2612713400000310"
+            alt="Mã QR chuyển tiền cho tác giả TRINH THAI ANH, số tài khoản PSP2612713400000310"
           />
           <MomoActions />
           <a
@@ -49,7 +43,7 @@ export default function Support() {
           </a>
         </section>
       </div>
-      <p className="meta fine">Cảm ơn bạn!</p>
+      <p className="meta fine">Cảm ơn bạn.</p>
     </div>
   );
 }

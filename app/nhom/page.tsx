@@ -70,6 +70,7 @@ function GroupTicketContent() {
   const [reloadNonce, setReloadNonce] = useState(0);
   const [shareMsg, setShareMsg] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [fw, setFw] = useState(0);
 
   const loadDraw = useCallback(async () => {
     if (!pGame || !pDate) {
@@ -115,12 +116,12 @@ function GroupTicketContent() {
     return (
       <div className="group-view">
         <BackLink />
-        <h1>Phiếu mua chung</h1>
+        <h1>Vé mua chung</h1>
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
           <span>
-            Liên kết phiếu mua chung không hợp lệ hoặc đã bị thiếu dữ liệu. Hãy
-            nhờ người tạo nhóm gửi lại link mới từ Sổ vé hoặc Lịch chơi.
+            Hãy nhờ người trong nhóm gửi lại liên kết. Liên kết này bị thiếu
+            hoặc sai.
           </span>
         </p>
         <p className="group-view__back">
@@ -175,86 +176,112 @@ function GroupTicketContent() {
     : Date.parse(`${payload.drawDate}T${payload.drawTime ?? '18:00'}:00+07:00`);
   const effectiveDrawId = draw?.draw_id ?? payload.drawId ?? null;
 
+  // only "Chờ quay" and "Trúng" are coloured tags; every other state is plain words
   const statusTag = loading
-    ? { cls: 'wait', text: 'Đang kiểm tra kết quả…' }
+    ? { cls: 'status', text: 'Đang dò kết quả' }
     : isConflict
-      ? { cls: 'wait', text: 'Đang đối chiếu kết quả' }
+      ? { cls: 'status', text: 'Đang đối chiếu kết quả' }
       : !hasOfficialResult
-        ? { cls: 'wait', text: 'Đang chờ quay thưởng' }
+        ? { cls: 'tag wait', text: 'Chờ quay' }
         : anyWon
-          ? { cls: 'win', text: 'Nhóm trúng thưởng!' }
-          : { cls: '', text: 'Chưa trúng kỳ này' };
+          ? { cls: 'tag win', text: 'Trúng' }
+          : { cls: 'status', text: 'Không trúng' };
+  const shareImage = async () => {
+    setShareMsg('');
+    const msg = await shareGroupTicketCard({
+      id: `${payload.game}-${payload.drawDate}`,
+      game: payload.game,
+      drawId: effectiveDrawId,
+      at: Number.isFinite(drawAtMs) ? drawAtMs : Date.now(),
+      picks: payload.picks,
+      totalCost,
+      statusText: statusTag.text,
+      got: totalNet,
+      won: anyWon,
+      group: { members: payload.members, name: payload.name ?? null },
+    });
+    if (msg) setShareMsg(msg);
+  };
+  const copyLink = async () => {
+    const url = buildGroupShareUrl(window.location.origin, {
+      game: payload.game,
+      drawDate: payload.drawDate,
+      drawTime: payload.drawTime,
+      drawId: effectiveDrawId,
+      picks: payload.picks,
+      stake: payload.stake,
+      fee: payload.fee,
+      members: payload.members,
+      name: payload.name,
+    });
+    if (!(await copyText(url))) return;
+    setCopiedLink(true);
+    setShareMsg('Đã chép liên kết.');
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
 
   return (
     <div className="group-view" data-game={payload.game}>
       <BackLink />
-      <h1>Phiếu mua chung</h1>
-      <p className="lede">
-        Bản xem chỉ-đọc từ dữ liệu mã hóa trong liên kết. Không chứa tài khoản
-        hay email cá nhân; kết quả được dò tự động từ kỳ mở thưởng công khai.
-      </p>
-
+      <h1>Vé mua chung</h1>
       <section
         className="section group-view__summary"
         aria-labelledby="gv-summary-h"
       >
-        {anyWon && hasOfficialResult && <Fireworks />}
+        {fw > 0 && <Fireworks replayKey={fw} />}
         <div className="group-view__head">
           <h2 id="gv-summary-h">
             <span className="game" data-game={payload.game}>
               {GAMES[payload.game].name}
             </span>
           </h2>
-          <span className="tag group-tag">
-            <Icon name="users" />
-            Nhóm {payload.members} người
-            {payload.name ? ` · ${payload.name}` : ''}
-          </span>
-          <span className={`tag ${statusTag.cls}`}>
-            {anyWon && hasOfficialResult && <span aria-hidden="true">🎉 </span>}
-            {statusTag.text}
-          </span>
+          <span className={statusTag.cls}>{statusTag.text}</span>
         </div>
 
         <p className="meta num">
-          Ngày quay: {payload.drawDate.split('-').reverse().join('/')}
-          {payload.drawTime ? ` · ${payload.drawTime}` : ''}
           {effectiveDrawId != null
-            ? ` · Kỳ ${fmtId(payload.game, effectiveDrawId)}`
-            : ''}
+            ? `Kỳ ${fmtId(payload.game, effectiveDrawId)}, quay `
+            : 'Quay '}
+          {payload.drawTime ? `${payload.drawTime} ` : ''}
+          ngày {payload.drawDate.split('-').reverse().join('/')}
+        </p>
+        <p className="status group-view__who">
+          <Icon name="users" />
+          Nhóm {payload.members} người
+          {payload.name ? `, ${payload.name}` : ''}
         </p>
 
         {err && (
           <p className="notice is-error" role="alert">
             <Icon name="alert" />
-            <span>Không tải được kết quả kỳ quay: {err}</span>
+            <span>Chưa tải được kết quả. Hãy bấm Dò lại.</span>
           </p>
         )}
 
         <div className="group-view__stats">
           <div className="group-view__stat">
-            <span className="meta">Tổng tiền ({payload.picks.length} dãy)</span>
+            <span className="meta">Tổng tiền vé</span>
             <strong className="num">{fmtMoney(totalCost)}</strong>
           </div>
           <div className="group-view__stat">
-            <span className="meta">Mỗi người góp (÷{payload.members})</span>
+            <span className="meta">Mỗi người góp</span>
             <strong className="num">{fmtMoney(split.costEach)}</strong>
           </div>
           {hasOfficialResult && (
             <>
               <div className="group-view__stat">
-                <span className="meta">Tổng nhận sau thuế</span>
-                <strong className={`num${anyWon ? ' is-win-num' : ''}`}>
+                <span className="meta">Cả nhóm nhận</span>
+                <strong className="num">
                   {anyUnknownJackpot && totalNet === 0
-                    ? 'Đang chờ mức chia'
+                    ? 'Chờ mức chia'
                     : fmtMoney(totalNet)}
                 </strong>
               </div>
               <div className="group-view__stat">
                 <span className="meta">Mỗi người nhận</span>
-                <strong className={`num${anyWon ? ' is-win-num' : ''}`}>
+                <strong className="num">
                   {anyUnknownJackpot && split.gotEach === 0
-                    ? '—'
+                    ? 'Chờ mức chia'
                     : fmtMoney(split.gotEach)}
                 </strong>
               </div>
@@ -262,7 +289,7 @@ function GroupTicketContent() {
           )}
         </div>
 
-        <div className="group-view__actions">
+        <div className="done">
           <button
             className="btn ghost sm"
             type="button"
@@ -270,62 +297,29 @@ function GroupTicketContent() {
             onClick={() => setReloadNonce((n) => n + 1)}
           >
             <Icon name="refresh" />
-            {loading ? 'Đang dò…' : 'Cập nhật kết quả'}
-          </button>
-          <button
-            className="btn ghost sm"
-            type="button"
-            onClick={async () => {
-              setShareMsg('');
-              const msg = await shareGroupTicketCard({
-                id: `${payload.game}-${payload.drawDate}`,
-                game: payload.game,
-                drawId: effectiveDrawId,
-                at: Number.isFinite(drawAtMs) ? drawAtMs : Date.now(),
-                picks: payload.picks,
-                totalCost,
-                statusText: statusTag.text,
-                got: totalNet,
-                won: anyWon,
-                group: { members: payload.members, name: payload.name ?? null },
-              });
-              if (msg) setShareMsg(msg);
-            }}
-          >
-            <Icon name="upload" />
-            Tải ảnh phiếu nhóm
-          </button>
-          <button
-            className="btn ghost sm"
-            type="button"
-            onClick={async () => {
-              const url =
-                typeof window !== 'undefined'
-                  ? buildGroupShareUrl(window.location.origin, {
-                      game: payload.game,
-                      drawDate: payload.drawDate,
-                      drawTime: payload.drawTime,
-                      drawId: effectiveDrawId,
-                      picks: payload.picks,
-                      stake: payload.stake,
-                      fee: payload.fee,
-                      members: payload.members,
-                      name: payload.name,
-                    })
-                  : '';
-              if (!url) return;
-              const ok = await copyText(url);
-              if (ok) {
-                setCopiedLink(true);
-                setShareMsg('Đã sao chép liên kết xem phiếu nhóm.');
-                setTimeout(() => setCopiedLink(false), 2000);
-              }
-            }}
-          >
-            <Icon name={copiedLink ? 'check' : 'copy'} />
-            {copiedLink ? 'Đã chép link nhóm' : 'Chép link nhóm'}
+            {loading ? 'Đang dò' : 'Dò lại'}
           </button>
         </div>
+        <details className="more">
+          <summary>Thêm</summary>
+          <div className="done">
+            <button className="linkish" type="button" onClick={shareImage}>
+              Tải ảnh vé
+            </button>
+            <button className="linkish" type="button" onClick={copyLink}>
+              {copiedLink ? 'Đã chép' : 'Chép liên kết'}
+            </button>
+            {anyWon && hasOfficialResult && (
+              <button
+                className="linkish"
+                type="button"
+                onClick={() => setFw((n) => n + 1)}
+              >
+                Bắn pháo hoa
+              </button>
+            )}
+          </div>
+        </details>
 
         {shareMsg && (
           <p className="meta" role="status">
@@ -335,8 +329,8 @@ function GroupTicketContent() {
       </section>
 
       <section className="section" aria-labelledby="gv-picks-h">
-        <h2 id="gv-picks-h">Bộ số của nhóm ({payload.picks.length} dãy)</h2>
-        <ol className="group-view__lines">
+        <h2 id="gv-picks-h">Bộ số</h2>
+        <ol className="rows">
           {payload.picks.map((pk, idx) => {
             const lineRes = settledLines[idx];
             const labelLetter =
@@ -344,14 +338,14 @@ function GroupTicketContent() {
             return (
               <li
                 key={`${pickToInputText(pk)}-${labelLetter}`}
-                className={`group-view__line${lineRes?.won ? ' is-win' : ''}`}
+                className="group-view__line"
               >
                 <span className="split__l">{labelLetter}</span>
                 <Balls pick={pk} mini hit={hit} />
                 {hasOfficialResult && lineRes && (
-                  <span className={`tag${lineRes.won ? ' win' : ''}`}>
+                  <span className={lineRes.won ? 'tag win' : 'status'}>
                     {lineRes.won
-                      ? `${lineRes.prize.label}${lineRes.net > 0 ? ` · ${fmtMoney(lineRes.net)}` : ''}`
+                      ? `${lineRes.prize.label}${lineRes.net > 0 ? `, ${fmtMoney(lineRes.net)}` : ''}`
                       : 'Không trúng'}
                   </span>
                 )}
@@ -363,17 +357,17 @@ function GroupTicketContent() {
 
       {hasOfficialResult && draw && (
         <section className="section" aria-labelledby="gv-draw-h">
-          <h2 id="gv-draw-h">Kết quả mở thưởng chính thức</h2>
+          <h2 id="gv-draw-h">Kết quả kỳ quay</h2>
           <p className="meta num">
-            Kỳ {fmtId(payload.game, draw.draw_id)} ·{' '}
+            Kỳ {fmtId(payload.game, draw.draw_id)}, quay{' '}
             {fmtVN(Date.parse(draw.draw_at))}
           </p>
           <ResultBalls game={g} r={draw.numbers} />
           <DrawPrizes game={g} prizes={draw.prizes} />
           <p className="meta">
-            Thuế TNCN 10% áp dụng trên phần vượt{' '}
-            <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> mỗi vé trúng
-            từ 01/07/2026 (Luật 109/2025/QH15).
+            Tiền nhận đã trừ thuế 10% trên phần vượt{' '}
+            <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> của mỗi vé
+            trúng.
           </p>
         </section>
       )}
@@ -387,8 +381,8 @@ export default function GroupSharePage() {
       fallback={
         <div className="group-view">
           <BackLink />
-          <h1>Phiếu mua chung</h1>
-          <p className="meta">Đang tải thông tin phiếu nhóm…</p>
+          <h1>Vé mua chung</h1>
+          <p className="meta">Đang tải</p>
         </div>
       }
     >

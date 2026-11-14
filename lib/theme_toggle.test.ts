@@ -35,8 +35,8 @@ test('ThemeToggle: contracts and accessibility compliance (WCAG 4.1.2)', () => {
 
   // Must provide dynamic Vietnamese title announcing active theme and next toggle action
   assert.ok(
-    themeCode.includes('Giao diện tối: chuyển sang giao diện sáng') &&
-      themeCode.includes('Giao diện sáng: chuyển sang giao diện tối'),
+    themeCode.split('Giao diện tối, chuyển sang giao diện sáng').length > 2 &&
+      themeCode.split('Giao diện sáng, chuyển sang giao diện tối').length > 2,
     'ThemeToggle must provide dynamic title announcing active mode and next action',
   );
 

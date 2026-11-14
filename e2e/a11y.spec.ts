@@ -652,7 +652,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     );
     await expect(toggleBtn).toHaveAttribute(
       'title',
-      'Giao diện sáng: chuyển sang giao diện tối',
+      'Giao diện sáng, chuyển sang giao diện tối',
     );
 
     // 2. Click to toggle to dark mode
@@ -664,7 +664,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     );
     await expect(toggleBtn).toHaveAttribute(
       'title',
-      'Giao diện tối: chuyển sang giao diện sáng',
+      'Giao diện tối, chuyển sang giao diện sáng',
     );
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
@@ -677,7 +677,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     );
     await expect(toggleBtn).toHaveAttribute(
       'title',
-      'Giao diện sáng: chuyển sang giao diện tối',
+      'Giao diện sáng, chuyển sang giao diện tối',
     );
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
@@ -718,26 +718,26 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     expect(visibleText).toBe('AA');
 
     // Accessible name contains the visible label string "AA" (Technique G208, Failure F96)
-    await expect(textSizeBtn).toHaveAttribute('aria-label', 'AA: Chữ to');
+    await expect(textSizeBtn).toHaveAttribute('aria-label', 'AA, chữ to');
     await expect(textSizeBtn).toHaveAccessibleName(/AA/);
-    await expect(textSizeBtn).toHaveAccessibleName('AA: Chữ to');
+    await expect(textSizeBtn).toHaveAccessibleName('AA, chữ to');
 
     const accessibleName = await textSizeBtn.getAttribute('aria-label');
     expect(accessibleName).toContain(visibleText);
 
     // Initial title and state
     await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
-    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA, chữ to');
 
     // Toggling updates state and title
     await textSizeBtn.click();
     await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to: đang bật');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA, chữ to đang bật');
 
     // Reverting toggle
     await textSizeBtn.click();
     await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
-    await expect(textSizeBtn).toHaveAttribute('title', 'AA: Chữ to');
+    await expect(textSizeBtn).toHaveAttribute('title', 'AA, chữ to');
 
     // Capture screenshot for PR artifact
     await page.screenshot({ path: '/tmp/text_size_button.png' });

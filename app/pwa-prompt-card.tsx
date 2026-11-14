@@ -86,7 +86,7 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
       } catch {}
     } else {
       alert(
-        'Để cài đặt ứng dụng:\n- Trên iPhone/Safari: Bấm nút Chia sẻ (biểu tượng hộp có mũi tên) → Thêm vào MH chính.\n- Trên Android/Chrome: Bấm menu 3 chấm (⋮) → Cài đặt ứng dụng.',
+        'iPhone: bấm nút Chia sẻ rồi chọn Thêm vào Màn hình chính.\nAndroid: bấm nút ba chấm rồi chọn Cài đặt ứng dụng.',
       );
     }
   };
@@ -112,22 +112,17 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
 
   return (
     <section
-      className="pwa-prompt-card pwa-prompt"
+      className="section pwa-prompt-card pwa-prompt"
       aria-labelledby="pwa-prompt-title"
     >
-      <h3 id="pwa-prompt-title">Cài đặt ứng dụng & Nhận thông báo</h3>
-      <p>
-        Thêm Vietlott Fortune vào màn hình chính và bật thông báo để không bỏ lỡ
-        giờ quay và nhận kết quả trúng thưởng nhanh nhất.
+      <h3 id="pwa-prompt-title">Cài ứng dụng</h3>
+      <p className="meta">
+        Cài vào màn hình chính và bật thông báo để không lỡ giờ quay.
       </p>
       <div className="pwa-prompt-card__actions pwa-prompt__actions">
-        <button
-          type="button"
-          className="btn ghost sm pwa-prompt__main"
-          onClick={handleInstall}
-        >
+        <button type="button" className="btn ghost sm" onClick={handleInstall}>
           <Icon name="download" />
-          <span>Cài đặt ứng dụng</span>
+          <span>Cài ứng dụng</span>
         </button>
         <button
           type="button"

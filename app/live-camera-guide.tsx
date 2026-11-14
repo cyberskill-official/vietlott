@@ -6,11 +6,10 @@ import { Icon } from './icons';
 /** getUserMedia failures (DOMException.name) in the user's words; anything unlisted gets `other`. */
 const CAMERA_ERROR_VI: Record<string, string> = {
   NotAllowedError:
-    'Máy ảnh chưa được cho phép. Hãy cho phép ứng dụng dùng máy ảnh trong cài đặt trình duyệt, hoặc chọn ảnh từ thư viện.',
-  NotFoundError:
-    'Không tìm thấy máy ảnh trên thiết bị này. Hãy chọn ảnh từ thư viện.',
+    'Hãy cho phép dùng máy ảnh trong cài đặt trình duyệt. Hoặc chọn ảnh từ thư viện.',
+  NotFoundError: 'Máy này không có máy ảnh. Hãy chọn ảnh từ thư viện.',
   NotReadableError:
-    'Máy ảnh đang được ứng dụng khác dùng. Hãy đóng ứng dụng đó rồi thử lại, hoặc chọn ảnh từ thư viện.',
+    'Hãy đóng ứng dụng đang dùng máy ảnh rồi thử lại. Hoặc chọn ảnh từ thư viện.',
   other: 'Không mở được máy ảnh. Hãy thử lại, hoặc chọn ảnh từ thư viện.',
 };
 
@@ -69,7 +68,7 @@ export function LiveCameraGuide({
         !navigator.mediaDevices?.getUserMedia
       ) {
         setCameraError(
-          'Thiết bị hoặc trình duyệt không hỗ trợ truy cập máy ảnh trực tiếp.',
+          'Máy này không mở được máy ảnh. Hãy chọn ảnh từ thư viện.',
         );
         return;
       }
@@ -169,7 +168,7 @@ export function LiveCameraGuide({
     <dialog
       ref={dialogRef}
       className="modal live-camera-guide"
-      aria-label="Khung ngắm máy ảnh trực tiếp"
+      aria-label="Máy ảnh"
       onCancel={handleClose}
       onClose={handleClose}
     >
@@ -184,10 +183,10 @@ export function LiveCameraGuide({
       </button>
 
       <div className="live-camera__content">
-        <h2 className="live-camera__title">Quét vé trực tiếp</h2>
+        <h2 className="live-camera__title">Máy ảnh</h2>
         {!cameraError && (
           <p className="meta live-camera__hint">
-            Căn chỉnh hàng chữ và số trên vé vào khung chữ nhật bên dưới.
+            Đưa dãy số trên vé vào trong khung.
           </p>
         )}
 
@@ -233,15 +232,7 @@ export function LiveCameraGuide({
             disabled={Boolean(cameraError)}
             onClick={handleCapture}
           >
-            Chụp & Quét vé
-          </button>
-
-          <button
-            type="button"
-            className="btn ghost sm live-camera__cancel"
-            onClick={handleClose}
-          >
-            Đóng
+            Chụp vé
           </button>
         </div>
       </div>

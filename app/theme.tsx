@@ -69,8 +69,8 @@ export default function ThemeToggle() {
       }
       title={
         dark
-          ? 'Giao diện tối: chuyển sang giao diện sáng'
-          : 'Giao diện sáng: chuyển sang giao diện tối'
+          ? 'Giao diện tối, chuyển sang giao diện sáng'
+          : 'Giao diện sáng, chuyển sang giao diện tối'
       }
     >
       <span className="if-light">
@@ -105,8 +105,8 @@ export function TextSize() {
       type="button"
       onClick={toggle}
       aria-pressed={big}
-      aria-label="AA: Chữ to"
-      title={big ? 'AA: Chữ to: đang bật' : 'AA: Chữ to'}
+      aria-label="AA, chữ to"
+      title={big ? 'AA, chữ to đang bật' : 'AA, chữ to'}
     >
       A<small>A</small>
     </button>

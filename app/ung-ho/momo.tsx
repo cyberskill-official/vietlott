@@ -37,7 +37,7 @@ export function MomoActions() {
             : ''}
       </div>
       <a
-        className="btn ghost"
+        className="btn"
         href={APP_HANDOFFS.momo.deepLink}
         onClick={(e) =>
           handleAppLaunch(
@@ -48,17 +48,17 @@ export function MomoActions() {
         }
       >
         <Icon name="coffee" />
-        Mở ứng dụng MoMo
+        Mở MoMo
       </a>
-      <div className="support__creds">
+      <div className="support__creds rows">
         <div className="support__cred">
           <div className="support__cred-info">
-            <span className="meta">Số tài khoản VietQR (MoMo)</span>
+            <span className="meta">Số tài khoản</span>
             <strong>{MOMO_CREDENTIALS.account}</strong>
           </div>
           <button
             type="button"
-            className="btn ghost sm"
+            className="linkish"
             onClick={() => handleCopy(MOMO_CREDENTIALS.account, 'account')}
             aria-label={
               copied === 'account'
@@ -67,7 +67,7 @@ export function MomoActions() {
             }
           >
             <Icon name={copied === 'account' ? 'check' : 'copy'} />
-            {copied === 'account' ? 'Đã chép' : 'Sao chép'}
+            {copied === 'account' ? 'Đã chép' : 'Chép'}
           </button>
         </div>
         <div className="support__cred">
@@ -77,7 +77,7 @@ export function MomoActions() {
           </div>
           <button
             type="button"
-            className="btn ghost sm"
+            className="linkish"
             onClick={() => handleCopy(MOMO_CREDENTIALS.name, 'name')}
             aria-label={
               copied === 'name'
@@ -86,7 +86,7 @@ export function MomoActions() {
             }
           >
             <Icon name={copied === 'name' ? 'check' : 'copy'} />
-            {copied === 'name' ? 'Đã chép' : 'Sao chép'}
+            {copied === 'name' ? 'Đã chép' : 'Chép'}
           </button>
         </div>
       </div>

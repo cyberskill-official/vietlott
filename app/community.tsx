@@ -8,7 +8,6 @@ import {
   slotsBetween,
   vnDate,
 } from '@/lib/schedule';
-import { Clock } from './clock';
 
 /** Next draw of each jackpot game, soonest first. */
 export function upcoming(ctx: Ctx, now: number) {
@@ -54,12 +53,11 @@ export function Upcoming({
               Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}
               {jt ? `, ${jt.replaceAll('Jackpot', 'jackpot')}` : ''}
             </span>
-            <Clock target={slot.drawAt} />
           </li>
         ))}
         <li data-game="bingo18">
           <span className="game">{GAMES.bingo18.name}</span>
-          <span>quay mỗi 6 phút từ 06:06 đến 21:54</span>
+          <span>Quay mỗi 6 phút, từ 06:06 đến 21:54</span>
         </li>
       </ul>
     </section>

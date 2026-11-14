@@ -16,24 +16,24 @@ const text = Wix_Madefor_Text({
 export const metadata: Metadata = {
   metadataBase: new URL('https://vietlott.cyberskill.world'),
   title: {
-    default: 'Vietlott Fortune — Chơi Vietlott có kế hoạch',
+    default: 'Vietlott Fortune, chơi Vietlott có kế hoạch',
     template: '%s · Vietlott Fortune',
   },
   description:
-    'Đặt ngân sách tháng, chọn kỳ vé có giá trị kỳ vọng cao nhất, tự động dò kết quả và theo dõi lời lỗ minh bạch.',
+    'Đặt ngân sách tháng, xem nên mua vé nào, tự dò kết quả và theo dõi tiền chi, tiền nhận.',
   openGraph: {
     type: 'website',
     locale: 'vi_VN',
     siteName: 'Vietlott Fortune',
-    title: 'Vietlott Fortune — Chơi Vietlott có kế hoạch',
+    title: 'Vietlott Fortune, chơi Vietlott có kế hoạch',
     description:
-      'Đặt ngân sách tháng, chọn kỳ vé đáng mua nhất, tự động dò kết quả và tính thuế TNCN chuẩn xác.',
+      'Đặt ngân sách tháng, xem nên mua vé nào, tự dò kết quả và theo dõi tiền chi, tiền nhận.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Vietlott Fortune — Chơi Vietlott có kế hoạch',
+    title: 'Vietlott Fortune, chơi Vietlott có kế hoạch',
     description:
-      'Đặt ngân sách tháng, chọn kỳ vé đáng mua nhất, tự động dò kết quả và theo dõi lời lỗ.',
+      'Đặt ngân sách tháng, xem nên mua vé nào, tự dò kết quả và theo dõi tiền chi, tiền nhận.',
   },
   appleWebApp: {
     capable: true,
