@@ -584,7 +584,11 @@ details.method > summary .game { flex: none; }
 .chips.plain button::before { content: none; }
 .chips.plain { align-items: center; }
 .steps { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-lg); }
-.step { display: grid; gap: var(--space-xs); }
+.step { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); } /* minmax(0): one long unbreakable child must not widen every step past the screen */
+.step .tag, .plan-row .tag { white-space: normal; }
+.step .seg button, .plan-row .seg button { padding-block: 6px; }
+.step > .seg { justify-self: start; }
+.budget-hint { margin-top: 0; }
 .step h3 { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); }
 .step__n { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--color-accent-soft); color: var(--color-accent); font-size: var(--text-sm); font-weight: 700; flex: none; }
 .choices { display: grid; gap: var(--space-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
@@ -1084,6 +1088,9 @@ html[data-text="lg"] { font-size: 112.5%; }
 .settings-tabs { max-width: 36rem; }
 .apply__sum { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
 @media (max-width: 48rem) { .apply.is-dirty { flex-wrap: wrap; } .apply__sum { order: -1; flex: 1 1 100%; font-size: var(--text-xs); } }
+/* Guest: one compact row on phones (ticket count over the amount, then the sign-in button) */
+.apply.is-guest .apply__sum { display: inline-flex; gap: 0 var(--space-xs); white-space: nowrap; }
+@media (max-width: 48rem) { .apply.is-guest { flex-wrap: nowrap; padding: var(--space-xs); } .apply.is-guest .apply__sum { flex: none; flex-direction: column; } .apply.is-guest .btn { min-width: 0; padding: 4px var(--space-sm); white-space: normal; line-height: 1.25; } }
 .method-tldr { padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-card); }
 .method-tldr h2 { margin-top: 0; }
 .method-guide { margin: var(--space-xs) 0 var(--space-sm); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-inner); background: var(--color-paper-2); border-left: 3px solid var(--color-accent); }
@@ -1135,7 +1142,7 @@ html[data-text="lg"] { font-size: 112.5%; }
 .overview-card__stubs { font-family: var(--font-display); font-weight: 700; font-size: var(--text-md); color: var(--color-ink); }
 .overview-card__more { justify-self: start; font-size: var(--text-xs); margin-top: 2px; }
 .plan-rows { display: grid; gap: 0; margin: var(--space-xs) 0 0; border-top: 1px solid var(--color-rule); }
-.plan-row { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); display: grid; gap: var(--space-sm); }
+.plan-row { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
 .plan-row__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
 .plan-row__val { margin: 2px 0 0; font-size: var(--text-md); }
 .plan-row__games { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

@@ -61,6 +61,7 @@ const PLAN_ORDER: GameCode[] = [
   'mega645',
 ];
 const BUDGETS = [300_000, 500_000, 1_000_000, 2_000_000];
+const MAX_BUDGET = 50_000_000;
 const TIMES: [string, string][] = [
   ['12:00', 'Trưa'],
   ['17:30', 'Chiều'],
@@ -132,36 +133,46 @@ export default function SettingsPage() {
     };
   }, [hasSharedPreview]);
 
+  // Runs once the page content exists (the sections are not in the DOM while loading), then on every hash change.
+  const ready = Boolean(ctx && d);
   useEffect(() => {
-    const syncHash = () => {
-      if (location.hash === '#account-h') {
+    if (!ready) return;
+    const scrollTo = (id: string, block: ScrollLogicalPosition) =>
+      requestAnimationFrame(() =>
+        document.getElementById(id)?.scrollIntoView({
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto'
+            : 'smooth',
+          block,
+        }),
+      );
+    const go = (hash: string) => {
+      if (hash === '#account-h') {
         setAcctOpen(true);
-        requestAnimationFrame(() =>
-          document
-            .getElementById('account-h')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-        );
-      } else if (location.hash === '#pause-h') {
+        scrollTo('account-h', 'start');
+      } else if (hash === '#pause-h') {
         setEditingRow('pause');
-        requestAnimationFrame(() =>
-          document
-            .getElementById('pause-h')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
-        );
-      } else if (location.hash === '#notify-h') {
+        scrollTo('pause-h', 'center');
+      } else if (hash === '#notify-h') {
         setEditingRow('time');
-      } else if (location.hash === '#favs-h') {
-        requestAnimationFrame(() =>
-          document
-            .getElementById('favs-h')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-        );
+      } else if (hash === '#favs-h') {
+        scrollTo('favs-h', 'start');
       }
     };
-    syncHash();
-    window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
-  }, []);
+    const onHash = () => go(location.hash);
+    // A <Link> to a hash on this same page changes the URL without a hashchange event, so follow the click itself.
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element).closest?.('a');
+      if (a?.hash && a.pathname === location.pathname) go(a.hash);
+    };
+    onHash();
+    window.addEventListener('hashchange', onHash);
+    document.addEventListener('click', onClick);
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      document.removeEventListener('click', onClick);
+    };
+  }, [ready]);
 
   useEffect(() => {
     if (!ctx) return;
@@ -175,7 +186,7 @@ export default function SettingsPage() {
       }
       if (link) {
         const linkDesc = isFreeMode(link)
-          ? `chế độ Tự do theo trò, nhắc lúc ${link.buyTime}`
+          ? `Tự do theo trò, nhắc lúc ${link.buyTime}`
           : `${fmtMoney(link.budget)} mỗi tháng, mua lúc ${link.buyTime}`;
         setHasSharedPreview(true);
         setMsg({
@@ -587,7 +598,7 @@ export default function SettingsPage() {
     const url = `${location.origin}/thiet-lap?ke-hoach=${planLink({ budget: d.budget, buyTime: d.buyTime, plan: d.plan, feePct: d.feePct }, st)}`;
     const stName = st ? STRATEGIES.find((x) => x.st === st)?.name : undefined;
     const text = freeMode
-      ? 'Kế hoạch chơi Vietlott của mình (chế độ Tự do theo trò). Mở link để dùng thử trên Vietlott Fortune:'
+      ? 'Kế hoạch chơi Vietlott của mình (Tự do theo trò). Mở link để dùng thử trên Vietlott Fortune:'
       : `Kế hoạch chơi Vietlott của mình: tối đa ${fmtMoney(d.budget)} mỗi tháng${stName ? `, kiểu “${stName}”` : ''}. Mở link để dùng thử trên Vietlott Fortune:`;
     if (navigator.share) {
       try {
@@ -701,7 +712,7 @@ export default function SettingsPage() {
   const modeSwitchBlock = (
     <fieldset
       className="seg"
-      aria-label="Chế độ lập kế hoạch"
+      aria-label="Cách lập kế hoạch"
       style={{ marginBottom: 'var(--space-sm)' }}
     >
       <button
@@ -756,7 +767,7 @@ export default function SettingsPage() {
               )}
             </span>
             <span className="choice__n">
-              Bỏ 10.000 đ, kỳ vọng nhận lại{' '}
+              Bỏ 10.000 đ, nhận lại trung bình{' '}
               <b className="num">{fmtMoney(m.per10k)}</b>
             </span>
             <span className="meta">{m.n} vé từ nay đến cuối tháng</span>
@@ -770,9 +781,7 @@ export default function SettingsPage() {
     <>
       <div className="done" style={{ margin: 'var(--space-xs) 0' }}>
         {freeMode ? (
-          <span className="tag ok">
-            Chế độ Tự do theo trò — bật trò nào chơi đủ kỳ của trò đó
-          </span>
+          <span className="tag ok">Bật trò nào, chơi đủ kỳ của trò đó</span>
         ) : st ? (
           <span className="tag ok">
             Đang theo gợi ý “{STRATEGIES.find((x) => x.st === st)?.name ?? ''}”
@@ -782,7 +791,7 @@ export default function SettingsPage() {
             <span className="tag wait">
               {hasManualPins
                 ? 'Bạn đã tự đặt giới hạn vé'
-                : 'Tự chọn trò — đã tự chia số vé theo vốn'}
+                : 'Tự chọn trò: đã tự chia số vé theo số tiền'}
             </span>
             {hasManualPins && (
               <button
@@ -790,7 +799,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={autoRebalance}
               >
-                Tự chia lại số vé theo vốn
+                Tự chia lại số vé
               </button>
             )}
             <button
@@ -826,8 +835,8 @@ export default function SettingsPage() {
           <span>
             <b>Chỉ mở mua khi Jackpot cao / Chia giải</b>{' '}
             <span className="meta">
-              (tạm đánh dấu “Chưa đáng mua” ở các kỳ thường, bạn vẫn có thể bấm
-              Vẫn mua bất cứ lúc nào)
+              (các kỳ thường sẽ ghi “Chưa đáng mua”, bạn vẫn bấm “Vẫn mua” được
+              bất cứ lúc nào)
             </span>
           </span>
         </label>
@@ -875,12 +884,12 @@ export default function SettingsPage() {
               <span className="gamerow__n num">{countLabel}</span>
               <span
                 className="gamerow__r"
-                title="Bỏ 10.000 đ, kỳ vọng nhận lại"
+                title="Bỏ 10.000 đ, nhận lại trung bình"
               >
                 <span className="gamerow__bar" aria-hidden="true">
                   <i style={{ '--w': Math.min(1, r) } as React.CSSProperties} />
                 </span>
-                <span className="num">kỳ vọng {per10k(r)}</span>
+                <span className="num">nhận lại {per10k(r)}</span>
               </span>
             </li>
           );
@@ -888,8 +897,8 @@ export default function SettingsPage() {
       </ul>
       <p className="meta games__note">
         {freeMode
-          ? 'Bật trò nào sẽ lên lịch tất cả kỳ quay của trò đó trong tháng (Bingo18 gợi ý 1 vé/ngày). Không giới hạn trần ngân sách.'
-          : 'Bật hoặc tắt từng trò: hệ thống tự chia lại số vé theo ngân sách tháng (mỗi kỳ tối đa 1 vé).'}
+          ? 'Bật trò nào thì ứng dụng lên lịch mọi kỳ quay của trò đó trong tháng (Bingo18: 1 vé mỗi ngày). Không đặt mức chi tối đa.'
+          : 'Bật hoặc tắt từng trò: ứng dụng tự chia lại số vé theo ngân sách tháng (mỗi kỳ tối đa 1 vé).'}
       </p>
       <YearSim mp={mp} cur={cur} />
       {(!freeMode || d.plan.lotto535?.on) && (
@@ -897,7 +906,7 @@ export default function SettingsPage() {
           <summary>
             {freeMode
               ? 'Chỉnh số vé ngày Lotto chia giải (không bắt buộc)'
-              : 'Chỉnh giới hạn từng trò (không bắt buộc)'}
+              : 'Chỉnh số vé tối đa từng trò (không bắt buộc)'}
           </summary>
           <div className="form">
             {d.plan.lotto535?.on && (
@@ -945,8 +954,8 @@ export default function SettingsPage() {
       {modeSwitchBlock}
       {freeMode ? (
         <p className="meta">
-          Không giới hạn trần ngân sách tháng — bạn muốn chơi trò nào thì chỉ
-          cần bật trò đó ở mục trò chơi, hệ thống sẽ gợi ý số cho mọi kỳ quay.
+          Không đặt mức chi tối đa mỗi tháng: muốn chơi trò nào thì bật trò đó ở
+          danh sách trò chơi, ứng dụng sẽ gợi ý số cho mọi kỳ quay.
         </p>
       ) : (
         <fieldset className="chips plain" aria-label="Ngân sách mỗi tháng">
@@ -967,7 +976,12 @@ export default function SettingsPage() {
               inputMode="numeric"
               value={d.budget.toLocaleString('vi-VN')}
               onChange={(e) =>
-                setBudget(Number(e.target.value.replace(/\D/g, '')) || 0)
+                setBudget(
+                  Math.min(
+                    MAX_BUDGET,
+                    Number(e.target.value.replace(/\D/g, '')) || 0,
+                  ),
+                )
               }
               aria-label="Ngân sách khác (đ)"
             />
@@ -975,9 +989,19 @@ export default function SettingsPage() {
           </label>
         </fieldset>
       )}
+      {!freeMode && (d.budget < ticketCost || d.budget >= MAX_BUDGET) && (
+        <p className="notice budget-hint" role="status">
+          <Icon name="alert" />
+          <span>
+            {d.budget < ticketCost
+              ? `Chưa đủ mua 1 vé: mỗi vé giá ${fmtMoney(ticketCost)}.`
+              : `Ứng dụng chỉ nhận tối đa ${fmtMoney(MAX_BUDGET)} mỗi tháng.`}
+          </span>
+        </p>
+      )}
       <div className="pay" style={{ marginTop: 'var(--space-xs)' }}>
         <span className="meta">Cách trả tiền thường dùng:</span>
-        <fieldset className="seg" aria-label="Phí thanh toán trong kế hoạch">
+        <fieldset className="seg" aria-label="Cách trả tiền thường dùng">
           <button
             type="button"
             aria-pressed={(d.feePct ?? 0) === 3}
@@ -1048,11 +1072,11 @@ export default function SettingsPage() {
         <p className="notice" role="status">
           <Icon name="clock" />
           <span>
-            Giờ mua <b>{d.buyTime}</b> muộn hơn hạn đóng sổ <b>17:45</b> của
-            Power 6/55, Mega 6/45 và dòng Max 3D (quay 18:00), nên kế hoạch
-            tháng chỉ lên lịch Bingo18 và Lotto 5/35 (21:00). Chọn{' '}
-            <b>Chiều (17:30)</b>, <b>Trưa (12:00)</b> hoặc chế độ{' '}
-            <b>Tự do theo trò</b> nếu muốn chơi các trò quay 18:00.
+            Giờ mua <b>{d.buyTime}</b> muộn hơn hạn mua <b>17:45</b> của Power
+            6/55, Mega 6/45 và dòng Max 3D (quay 18:00), nên kế hoạch tháng chỉ
+            lên lịch Bingo18 và Lotto 5/35 (21:00). Chọn <b>Chiều (17:30)</b>,{' '}
+            <b>Trưa (12:00)</b> hoặc cách <b>Tự do theo trò</b> nếu muốn chơi
+            các trò quay 18:00.
           </span>
         </p>
       )}
@@ -1079,12 +1103,14 @@ export default function SettingsPage() {
               <div className="plan-row__head">
                 <div>
                   <span className="meta">
-                    {freeMode ? 'Chế độ chơi & Thanh toán' : 'Ngân sách tháng'}
+                    {freeMode
+                      ? 'Cách chơi và cách trả tiền'
+                      : 'Ngân sách tháng'}
                   </span>
                   <p className="plan-row__val">
                     {freeMode ? (
                       <>
-                        <b>Tự do theo trò</b> (không giới hạn trần tháng) ·{' '}
+                        <b>Tự do theo trò</b> (không đặt mức chi tối đa) ·{' '}
                         {(d.feePct ?? 0) === 3 ? 'MoMo (+3%)' : 'Không mất phí'}
                       </>
                     ) : (
@@ -1136,7 +1162,7 @@ export default function SettingsPage() {
             <li className="plan-row" id="notify-h">
               <div className="plan-row__head">
                 <div>
-                  <span className="meta">Giờ mua & Nhắc hẹn</span>
+                  <span className="meta">Giờ mua và nhắc mua</span>
                   <p className="plan-row__val">
                     Mua lúc <b className="num">{d.buyTime}</b> · nhắc trước{' '}
                     <b className="num">{d.reminderMin} phút</b>
@@ -1219,11 +1245,11 @@ export default function SettingsPage() {
             <li className="plan-row">
               <div className="plan-row__head">
                 <div>
-                  <span className="meta">Kiểu chơi & Trò đang bật</span>
+                  <span className="meta">Kiểu chơi và trò đang bật</span>
                   <p className="plan-row__val">
                     <b>
                       {freeMode
-                        ? `Tự do theo trò${smartFilter ? ' (lọc Jackpot cao)' : ''}`
+                        ? `Tự do theo trò${smartFilter ? ' (chỉ mua khi jackpot cao)' : ''}`
                         : st
                           ? (STRATEGIES.find((x) => x.st === st)?.name ??
                             'Tự chọn trò')
@@ -1283,7 +1309,7 @@ export default function SettingsPage() {
             <li className="plan-row" id="pause-h">
               <div className="plan-row__head">
                 <div>
-                  <span className="meta">Trạng thái kế hoạch</span>
+                  <span className="meta">Đang chơi hay tạm nghỉ</span>
                   <p className="plan-row__val">
                     {paused ? (
                       <span className="tag wait">
@@ -1294,7 +1320,7 @@ export default function SettingsPage() {
                           .join('/')}
                       </span>
                     ) : (
-                      <span className="tag ok">Đang hoạt động</span>
+                      <span className="tag ok">Đang chơi</span>
                     )}
                   </p>
                 </div>
@@ -1327,7 +1353,7 @@ export default function SettingsPage() {
                       aria-pressed={pauseDraft === null}
                       onClick={() => setPauseDraft(null)}
                     >
-                      Hoạt động (không nghỉ)
+                      Không nghỉ
                     </button>
                     <button
                       type="button"
@@ -1381,7 +1407,7 @@ export default function SettingsPage() {
 
           <div className="plan-summary__foot meta">
             <span>
-              Kỳ vọng mỗi 10.000 đ nhận lại{' '}
+              Bỏ 10.000 đ, nhận lại trung bình{' '}
               <b className="num">
                 {fmtMoney(Math.round(schedBack * 1000) * 10)}
               </b>
@@ -1402,18 +1428,21 @@ export default function SettingsPage() {
           </h2>
           <p className="meta lede">
             {freeMode
-              ? 'Chế độ Tự do theo trò: thích trò nào bật trò đó, không giới hạn trần ngân sách tháng.'
-              : `Chọn mức chi tối đa mỗi tháng, giờ mua và kiểu chơi. Ứng dụng tự cân đối số vé đáng mua nhất trong tháng ${p.m}.`}
+              ? 'Tự do theo trò: thích trò nào bật trò đó, không đặt mức chi tối đa mỗi tháng.'
+              : `Chọn mức chi tối đa mỗi tháng, giờ mua và kiểu chơi. Ứng dụng tự chọn những vé đáng mua nhất trong tháng ${p.m}.`}
           </p>
           <ol className="steps">
             <li className="step">
               <h3>
-                <span className="step__n">1</span>Chế độ & Cách thanh toán
+                <span className="step__n">1</span>
+                {freeMode
+                  ? 'Cách chơi và cách trả tiền'
+                  : 'Ngân sách và cách trả tiền'}
               </h3>
               {budgetControlsBlock}
               {!freeMode && (
                 <p className="meta">
-                  Đây là mức trần tối đa mỗi tháng; ứng dụng không bắt bạn tiêu
+                  Đây là mức chi tối đa mỗi tháng; ứng dụng không bắt bạn tiêu
                   hết.
                 </p>
               )}
@@ -1421,7 +1450,7 @@ export default function SettingsPage() {
             <li className="step">
               <h3>
                 <span className="step__n">2</span>
-                {freeMode ? 'Giờ nhắc mua' : 'Giờ mua & Kiểu chơi'}
+                {freeMode ? 'Giờ nhắc mua' : 'Giờ mua và kiểu chơi'}
               </h3>
               {timeControlsBlock}
               {!freeMode && (
@@ -1468,16 +1497,17 @@ export default function SettingsPage() {
           </ol>
 
           {isGuest ? (
-            <div className="done apply is-dirty">
+            <div className="done apply is-dirty is-guest">
               <button className="btn" type="button" onClick={openAuth}>
                 Đăng nhập hoặc tạo tài khoản
               </button>
               <span className="apply__sum num">
-                {sched.length} vé · {fmtMoney(schedCost)}
+                <span>{sched.length} vé</span>
+                <span>{fmtMoney(schedCost)}</span>
               </span>
               <span className="meta">
                 {freeMode
-                  ? 'Đăng nhập miễn phí để lưu chế độ Tự do theo trò này và tự dò thưởng.'
+                  ? 'Đăng nhập miễn phí để lưu kế hoạch Tự do theo trò này và tự dò thưởng.'
                   : `Đăng nhập miễn phí để lưu kế hoạch ${fmtMoney(d.budget)}/tháng này và tự dò thưởng.`}
               </span>
             </div>
@@ -1627,15 +1657,6 @@ export default function SettingsPage() {
           </details>
         </>
       )}
-
-      <p className="meta fine links">
-        <Link href="/phuong-phap">Phương pháp chọn vé</Link>
-        <Link href="/ung-ho">
-          <Icon name="coffee" />
-          Ủng hộ tác giả
-        </Link>
-        <Link href="/chinh-sach-rieng-tu">Chính sách quyền riêng tư</Link>
-      </p>
     </>
   );
 }
@@ -1903,17 +1924,17 @@ function YearSim({
         <div className="sim__body">
           <p className="meta">
             Kế hoạch tháng này lặp lại 12 tháng: {r.tickets} vé, tiền vé{' '}
-            {fmtMoney(r.spent)} (kết quả mô phỏng Monte Carlo 400 lần thử).
+            {fmtMoney(r.spent)} (máy tính chơi thử 400 lần).
           </p>
           <p className="sim__big">
-            Trung vị mô phỏng (50% trường hợp): nhận lại khoảng{' '}
+            Thường gặp nhất: nhận lại khoảng{' '}
             <b className="num">{fmtMoney(q(0.5))}</b>, tức lỗ khoảng{' '}
             <b className="num">{fmtMoney(r.spent - q(0.5))}</b>.
           </p>
           <div
             className="sim__bar"
             role="img"
-            aria-label={`Mô phỏng 400 lần: 80% trường hợp (phân vị 10%–90%) nhận lại từ ${fmtMoney(q(0.1))} đến ${fmtMoney(q(0.9))}; tiền vé ${fmtMoney(r.spent)}`}
+            aria-label={`Chơi thử 400 lần: 8 trên 10 lần nhận lại từ ${fmtMoney(q(0.1))} đến ${fmtMoney(q(0.9))}; tiền vé ${fmtMoney(r.spent)}`}
           >
             <span
               className="sim__range"
@@ -1929,21 +1950,21 @@ function YearSim({
           </div>
           <ul className="plain meta">
             <li>
-              Khoảng phân vị 10%–90% trong mô phỏng (80% số năm): nhận lại từ{' '}
-              {fmtMoney(q(0.1))} đến {fmtMoney(q(0.9))}.
+              8 trên 10 lần chơi thử: nhận lại từ {fmtMoney(q(0.1))} đến{' '}
+              {fmtMoney(q(0.9))}.
             </li>
             <li>
-              Trung bình mô phỏng (tính cả các năm hiếm hoi trúng lớn): nhận lại{' '}
+              Tính trung bình (kể cả vài lần hiếm hoi trúng lớn): nhận lại{' '}
               {fmtMoney(r.mean)}.
             </li>
-            <li>Tỷ lệ có lời sau 1 năm mô phỏng: {times(r.pProfit)}.</li>
+            <li>Có lời sau 1 năm: {times(r.pProfit)}.</li>
             <li>
               Trúng ít nhất một giải từ 1 triệu trở lên trong năm:{' '}
               {times(r.pBig)}.
             </li>
             {r.pJackpot > 0 && (
               <li>
-                Kỳ vọng xác suất trúng jackpot: khoảng 1 trên{' '}
+                Cơ hội trúng jackpot trong năm: khoảng 1 trên{' '}
                 {Math.round(1 / r.pJackpot).toLocaleString('vi-VN')}.
               </li>
             )}
@@ -2125,7 +2146,7 @@ async function importBackup(j: BackupPayload): Promise<string> {
   }
   if (j.tickets?.length)
     out.push(
-      `${ok} vé đã nhập${closed ? `, ${closed} vé đã qua giờ khóa không nhập được` : ''}`,
+      `${ok} vé đã nhập${closed ? `, ${closed} vé đã qua hạn mua không nhập được` : ''}`,
     );
   let m = 0;
   for (const r of j.manual ?? []) {

@@ -543,3 +543,25 @@ test('capture search controls screenshots', async ({ page }) => {
   await expect(page.locator('.notice.is-error')).toBeVisible();
   await page.screenshot({ path: '/tmp/draw_search_empty_state.png' });
 });
+
+test('planner "Tự do theo trò" fits a narrow phone and caps the custom budget', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/thiet-lap');
+  const custom = page.getByLabel('Ngân sách khác (đ)');
+  await custom.fill('5000');
+  await expect(page.getByText('Chưa đủ mua 1 vé')).toBeVisible();
+  await custom.fill('999999999999');
+  await expect(custom).toHaveValue('50.000.000');
+  await page.getByRole('button', { name: 'Tự do theo trò' }).click();
+  await expect(page.locator('.step .tag')).toBeVisible();
+  const widest = await page.evaluate(() =>
+    Math.max(
+      ...[...document.querySelectorAll('main *')].map(
+        (e) => e.getBoundingClientRect().right,
+      ),
+    ),
+  );
+  expect(widest).toBeLessThanOrEqual(320.5);
+});
