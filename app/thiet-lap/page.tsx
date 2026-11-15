@@ -4,28 +4,38 @@ import { useEffect, useRef, useState } from 'react';
 import {
   copyText,
   deleteFavorite,
-  download,
   type FavoritePick,
+  fmtId,
   fmtMoney,
   fmtTy,
   freeSlots,
   isFreeMode,
+  isMatrixGame,
   isPaused,
   isSmartFilter,
+  isSystemBetGame,
   jackpotsAt,
-  MANUAL_SOURCES,
   MAX_FAVORITES_PER_GAME,
+  PICK_HINT,
   type PlanMode,
+  parsePick,
+  parseSystemPick,
   pickText,
+  pickToInputText,
   planLink,
+  type QuickPickHistorySummary,
+  quickCheckPickHistory,
   readPlanLink,
   renameFavorite,
   type Settings,
+  saveFavorite,
   saveHistory,
   supabase,
+  systemPickToPick,
+  toSystemPick,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
-import type { GameCode } from '@/lib/picks';
+import type { GameCode, Pick } from '@/lib/picks';
 import {
   breakEven,
   eligibleSlots,
@@ -41,8 +51,16 @@ import {
   suggestCustomPlan,
   suggestPlan,
 } from '@/lib/planner';
-import { GAMES, minutesOf, pad, vnDate, vnParts } from '@/lib/schedule';
+import {
+  GAMES,
+  minutesOf,
+  pad,
+  UI_GAMES,
+  vnDate,
+  vnParts,
+} from '@/lib/schedule';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
+import { Balls, NumberGrid, SystemBalls } from '../balls';
 import { openAuth, useCtx } from '../hooks';
 import { GoogleG, Icon } from '../icons';
 import { CalendarLink } from './calendar';
@@ -52,6 +70,14 @@ const PLAN_ORDER: GameCode[] = [
   'bingo18',
   'max3d',
   'max3dplus',
+  'max3dpro',
+  'lotto535',
+  'power655',
+  'mega645',
+];
+const UI_PLAN_ORDER: Exclude<GameCode, 'max3dplus'>[] = [
+  'bingo18',
+  'max3d',
   'max3dpro',
   'lotto535',
   'power655',
@@ -458,15 +484,32 @@ export default function SettingsPage() {
     pinnedSplit.current = false;
     setSt(s);
     setBase(s);
+    const basePlan = suggestPlan(s, d.budget);
+    for (const g of PLAN_ORDER) {
+      const dp = d.plan[g]?.defaultPick;
+      if (dp && basePlan[g]) {
+        basePlan[g] = { ...basePlan[g], defaultPick: dp };
+      }
+    }
     setD({
       ...d,
       mode: undefined,
       smartFilter: undefined,
-      plan: suggestPlan(s, d.budget),
+      plan: basePlan,
     });
   };
 
   const toggleGame = (g: GameCode, on: boolean) => {
+    const extraOff =
+      g === 'max3d' && !on
+        ? {
+            max3dplus: {
+              ...d.plan.max3dplus,
+              on: false,
+              target: null,
+            },
+          }
+        : {};
     if (freeMode) {
       setD({
         ...d,
@@ -475,7 +518,9 @@ export default function SettingsPage() {
           ...d.plan,
           _mode: 'free',
           _smartFilter: smartFilter,
+          ...extraOff,
           [g]: {
+            ...d.plan[g],
             on,
             target: null,
             ...(g === 'lotto535'
@@ -489,10 +534,16 @@ export default function SettingsPage() {
       });
       return;
     }
-    pinnedTargets.current = { ...pinnedTargets.current, [g]: false };
+    pinnedTargets.current = {
+      ...pinnedTargets.current,
+      [g]: false,
+      ...(g === 'max3d' && !on ? { max3dplus: false } : {}),
+    };
     rebalance({
       ...d.plan,
+      ...extraOff,
       [g]: {
+        ...d.plan[g],
         on,
         target: null,
         ...(g === 'lotto535'
@@ -502,6 +553,28 @@ export default function SettingsPage() {
           : {}),
       },
     });
+  };
+
+  const setMax3dVariant = (sub: 'max3d' | 'max3dplus') => {
+    const nextPlan: Settings['plan'] = {
+      ...d.plan,
+      max3d: { ...d.plan.max3d, on: sub === 'max3d', target: null },
+      max3dplus: { ...d.plan.max3dplus, on: sub === 'max3dplus', target: null },
+    };
+    if (freeMode) {
+      setD({
+        ...d,
+        mode: 'free',
+        plan: { ...nextPlan, _mode: 'free', _smartFilter: smartFilter },
+      });
+      return;
+    }
+    pinnedTargets.current = {
+      ...pinnedTargets.current,
+      max3d: false,
+      max3dplus: false,
+    };
+    rebalance(nextPlan);
   };
 
   const setTarget = (g: GameCode, raw: string) => {
@@ -657,36 +730,43 @@ export default function SettingsPage() {
     }
   }
 
-  async function exportJson() {
-    if (!ctx) return;
-    const { data: manual } = await supabase
-      .from('vietlott_draw_sources')
-      .select('*')
-      .in('source', [...MANUAL_SOURCES]);
-    download(
-      `vietlott-fortune-sao-luu-${new Date().toISOString().slice(0, 10)}.json`,
-      JSON.stringify(
-        {
-          exportedAt: new Date().toISOString(),
-          tickets: ctx.tickets,
-          manual,
-          settings: d,
-          favorites: ctx.favorites,
-        },
-        null,
-        1,
-      ),
-      'application/json',
-    );
-  }
-
-  async function importJson(file: File) {
-    try {
-      say('account', await importBackup(JSON.parse(await file.text())));
-      reload();
-    } catch (e) {
-      say('account', `Không nhập được: ${(e as Error).message}`, true);
+  async function toggleDefaultPick(game: GameCode, pick: Pick | null) {
+    if (!d) return;
+    const prevEntry = d.plan[game] ?? { on: true, target: null };
+    const nextEntry = {
+      ...prevEntry,
+      on: pick ? true : prevEntry.on,
+      defaultPick: pick,
+    };
+    const extraOff =
+      pick && game === 'max3dplus'
+        ? {
+            max3d: {
+              ...(d.plan.max3d ?? { on: false, target: null }),
+              on: false,
+            },
+          }
+        : pick && game === 'max3d'
+          ? {
+              max3dplus: {
+                ...(d.plan.max3dplus ?? { on: false, target: null }),
+                on: false,
+              },
+            }
+          : {};
+    const nextPlan: Settings['plan'] = {
+      ...d.plan,
+      ...extraOff,
+      [game]: nextEntry,
+    };
+    const nextSettings: Settings = { ...d, plan: nextPlan };
+    setD(nextSettings);
+    const { error } = await saveSettings({ plan: nextPlan });
+    if (error) {
+      throw new Error(error.message);
     }
+    await saveHistory(nextSettings, nextSettings.startDate ?? today);
+    reload();
   }
 
   const isGuest = !ctx.user;
@@ -806,14 +886,23 @@ export default function SettingsPage() {
         </label>
       )}
       <ul className="games" aria-label="Trò chơi trong kế hoạch">
-        {PLAN_ORDER.map((g) => {
-          const ps = d.plan[g] ?? { on: false, target: null };
-          const n = sched.filter((x) => x.g === g).length;
+        {UI_PLAN_ORDER.map((g) => {
+          const isM3d = g === 'max3d';
+          const m3dSub: GameCode =
+            isM3d && d.plan.max3dplus?.on && !d.plan.max3d?.on
+              ? 'max3dplus'
+              : g;
+          const isOn = isM3d
+            ? Boolean(d.plan.max3d?.on || d.plan.max3dplus?.on)
+            : Boolean(d.plan[g]?.on);
+          const n = isM3d
+            ? sched.filter((x) => x.g === 'max3d' || x.g === 'max3dplus').length
+            : sched.filter((x) => x.g === g).length;
           const eligCount = freeMode
-            ? freeSlots(g, p.y, p.m, d.buyTime).length
-            : eligibleSlots(g, p.y, p.m, d.buyTime).length;
+            ? freeSlots(m3dSub, p.y, p.m, d.buyTime).length
+            : eligibleSlots(m3dSub, p.y, p.m, d.buyTime).length;
           const filteredJackpot = freeMode ? smartFilter : floorNow > 0;
-          const countLabel = !ps.on
+          const countLabel = !isOn
             ? 'không chơi'
             : !freeMode && eligCount === 0
               ? g === 'lotto535'
@@ -829,15 +918,15 @@ export default function SettingsPage() {
           return (
             <li
               key={g}
-              data-game={g}
-              className={`gamerow${ps.on ? '' : ' is-off'}`}
+              data-game={m3dSub}
+              className={`gamerow${isOn ? '' : ' is-off'}`}
             >
               <label className="switch">
                 <input
                   type="checkbox"
                   role="switch"
-                  aria-checked={ps.on}
-                  checked={ps.on}
+                  aria-checked={isOn}
+                  checked={isOn}
                   onChange={(e) => toggleGame(g, e.target.checked)}
                   aria-label={`Chơi ${GAMES[g].name}`}
                 />
@@ -845,6 +934,28 @@ export default function SettingsPage() {
               </label>
               <span className="game">{GAMES[g].name}</span>
               <span className="gamerow__n num">{countLabel}</span>
+              {isM3d && isOn && (
+                <div className="gamerow__sub">
+                  <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
+                    <button
+                      type="button"
+                      data-subgame="max3d"
+                      aria-pressed={m3dSub === 'max3d'}
+                      onClick={() => setMax3dVariant('max3d')}
+                    >
+                      3D Cơ bản (1 bộ)
+                    </button>
+                    <button
+                      type="button"
+                      data-subgame="max3dplus"
+                      aria-pressed={m3dSub === 'max3dplus'}
+                      onClick={() => setMax3dVariant('max3dplus')}
+                    >
+                      3D+ (2 bộ)
+                    </button>
+                  </fieldset>
+                </div>
+              )}
             </li>
           );
         })}
@@ -1325,7 +1436,10 @@ export default function SettingsPage() {
           <section className="section" aria-labelledby="favs-h">
             <h2 id="favs-h">Bộ số yêu thích</h2>
             <FavoritePicksManager
+              userId={ctx.user?.id ?? ''}
               favorites={ctx.favorites ?? []}
+              plan={d.plan}
+              onToggleDefaultPick={toggleDefaultPick}
               onReload={reload}
             />
           </section>
@@ -1362,22 +1476,12 @@ export default function SettingsPage() {
               </div>
 
               <div className="account-block">
-                <h3>Sao lưu dữ liệu</h3>
+                <h3>Đồng bộ dữ liệu</h3>
                 <p className="meta">
-                  Tải tệp về để cất giữ, hoặc khôi phục từ tệp đã tải.
+                  Kế hoạch, sổ vé và bộ số yêu thích được lưu và đồng bộ tự động
+                  theo tài khoản trên mọi thiết bị. Bạn vẫn có thể xuất bảng
+                  tính CSV ở mục <Link href="/so-ve">Sổ vé</Link>.
                 </p>
-                <div className="done">
-                  <button
-                    className="btn ghost"
-                    type="button"
-                    onClick={exportJson}
-                  >
-                    <Icon name="download" />
-                    Tải bản sao lưu
-                  </button>
-                  {/* biome-ignore format: preserve contract line structure */}
-                  <label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importJson(f); e.target.value = ''; }} /></label>
-                </div>
                 {note('account')}
               </div>
 
@@ -1581,8 +1685,8 @@ function DeleteAccount({ email }: { email: string }) {
   return (
     <div className="form">
       <p className="meta">
-        Tải bản sao lưu trước nếu muốn giữ dữ liệu. Tài khoản {email} cùng mọi
-        vé và kế hoạch sẽ bị xóa ngay, không khôi phục được.
+        Tài khoản {email} cùng mọi vé, bộ số yêu thích và kế hoạch trên đám mây
+        sẽ bị xóa ngay, không khôi phục được.
       </p>
       <label className="field">
         <span>Gõ chữ XÓA để xác nhận</span>
@@ -1807,18 +1911,6 @@ type LegacySettingsFields = Partial<Settings> & {
   fee_pct?: number;
 };
 
-interface BackupPayload {
-  settings?: LegacySettingsFields;
-  tickets?: Array<Record<string, unknown>>;
-  manual?: Array<Record<string, unknown>>;
-  favorites?: Array<{
-    id?: string;
-    game?: GameCode;
-    pick?: FavoritePick['pick'];
-    label?: string | null;
-  }>;
-}
-
 async function saveSettings(s: LegacySettingsFields) {
   const {
     data: { user },
@@ -1842,110 +1934,26 @@ async function saveSettings(s: LegacySettingsFields) {
   return supabase.from('vietlott_settings').update(row).eq('owner', user.id);
 }
 
-async function importBackup(j: BackupPayload): Promise<string> {
-  const out: string[] = [];
-  if (j.settings) {
-    const { error } = await saveSettings(j.settings);
-    if (error) {
-      out.push(`thiết lập lỗi (${error.message})`);
-    } else {
-      try {
-        const from =
-          j.settings.startDate ?? j.settings.start_date ?? vnDate(Date.now());
-        await saveHistory(j.settings as Settings, from);
-        out.push('đã nhập thiết lập');
-      } catch (e) {
-        out.push(`thiết lập lỗi (${(e as Error).message})`);
-      }
-    }
-  }
-  let ok = 0,
-    closed = 0;
-  for (const t of j.tickets ?? []) {
-    const iso = (v: unknown) =>
-      typeof v === 'number' ? new Date(v).toISOString() : v;
-    const row: Record<string, unknown> = t.draw_key
-      ? { ...t, owner: undefined }
-      : {
-          id: t.id,
-          game: t.game,
-          draw_key: t.key,
-          draw_date: t.drawDate,
-          draw_ti: t.ti ?? 0,
-          draw_id: t.drawId ?? null,
-          draw_at: iso(t.drawAt),
-          pick: t.pick,
-          method: t.method,
-          stake: t.stake ?? 10000,
-          fee: t.fee ?? 0,
-          confirmed_at: iso(t.confirmedAt),
-          actual_won: t.actual ?? null,
-        };
-    const { error } = await supabase
-      .from('vietlott_tickets')
-      .upsert(row, { onConflict: 'id', ignoreDuplicates: true });
-    if (error) closed++;
-    else ok++;
-  }
-  if (j.tickets?.length)
-    out.push(
-      `${ok} vé đã nhập${closed ? `, ${closed} vé đã qua hạn mua không nhập được` : ''}`,
-    );
-  let m = 0;
-  for (const r of j.manual ?? []) {
-    const row =
-      r.draw_id != null
-        ? {
-            game: r.game,
-            draw_id: r.draw_id,
-            source: r.source,
-            numbers: r.numbers,
-            draw_date: r.draw_date,
-          }
-        : {
-            game: r.game,
-            draw_id: r.draw,
-            source: r.src,
-            draw_date: r.date,
-            numbers: typeof r.res === 'string' ? r.res.match(/\d{3}/g) : r.res,
-          };
-    const { error } = await supabase.from('vietlott_draw_sources').upsert(row, {
-      onConflict: 'game,draw_id,source',
-      ignoreDuplicates: true,
-    });
-    if (!error) m++;
-  }
-  if (j.manual?.length) out.push(`${m}/${j.manual.length} kết quả nhập tay`);
-  let favCount = 0;
-  for (const f of j.favorites ?? []) {
-    if (f.game && f.pick) {
-      const { error } = await supabase.from('vietlott_favorite_picks').upsert(
-        {
-          ...(f.id ? { id: f.id } : {}),
-          game: f.game,
-          pick: f.pick,
-          label: f.label ?? null,
-        },
-        { onConflict: 'id', ignoreDuplicates: true },
-      );
-      if (!error) favCount++;
-    }
-  }
-  if (j.favorites?.length) out.push(`${favCount} bộ số yêu thích`);
-  return out.length
-    ? `${out.join('; ')}.`
-    : 'Tệp không có vé, kết quả hay thiết lập.';
-}
-
 function FavoritePicksManager({
+  userId,
   favorites,
+  plan,
+  onToggleDefaultPick,
   onReload,
 }: {
+  userId: string;
   favorites: FavoritePick[];
+  plan: Settings['plan'];
+  onToggleDefaultPick: (game: GameCode, pick: Pick | null) => Promise<void>;
   onReload: () => void;
 }) {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [newGame, setNewGame] = useState<GameCode>('power655');
+  const [newText, setNewText] = useState('');
+  const [newLabel, setNewLabel] = useState('');
+  const [savingNew, setSavingNew] = useState(false);
 
   const byGame = favorites.reduce<Partial<Record<GameCode, FavoritePick[]>>>(
     (acc, fav) => {
@@ -1959,8 +1967,183 @@ function FavoritePicksManager({
 
   const gamesWithFavs = PLAN_ORDER.filter((g) => (byGame[g]?.length ?? 0) > 0);
 
+  async function handleAddNew(e: React.FormEvent) {
+    e.preventDefault();
+    if (!userId) return;
+    setErr('');
+    const raw = newText.trim();
+    if (!raw) {
+      setErr('Vui lòng chọn hoặc nhập bộ số trước khi lưu.');
+      return;
+    }
+    let parsed: Pick | null = parsePick(newGame, raw);
+    if (!parsed && isSystemBetGame(newGame)) {
+      const sys = parseSystemPick(newGame, raw);
+      if (sys && !sys.ok) {
+        setErr(sys.reason);
+        return;
+      }
+      if (sys?.ok) parsed = systemPickToPick(sys.pick);
+    }
+    if (!parsed) {
+      setErr(`Số chưa đúng: cần ${PICK_HINT[newGame]}.`);
+      return;
+    }
+    setSavingNew(true);
+    try {
+      await saveFavorite(userId, newGame, parsed, newLabel.trim() || null);
+      setNewText('');
+      setNewLabel('');
+      setAdding(false);
+      setMsg(`Đã lưu bộ số ${pickText(parsed)} vào ${GAMES[newGame].name}.`);
+      setTimeout(() => setMsg(''), 4000);
+      onReload();
+    } catch (ex: unknown) {
+      setErr(ex instanceof Error ? ex.message : 'Không thể lưu bộ số.');
+    } finally {
+      setSavingNew(false);
+    }
+  }
+
   return (
     <div className="fav-manager">
+      <div className="fav-manager__top">
+        <p className="meta">
+          Lưu sẵn bộ số ruột để chọn nhanh khi mua vé hoặc bật{' '}
+          <b>Nuôi mỗi kỳ</b> làm số mặc định trên lịch chơi.
+        </p>
+        {!adding && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => {
+              setErr('');
+              setAdding(true);
+            }}
+          >
+            <Icon name="plus" />
+            Thêm bộ số mới
+          </button>
+        )}
+      </div>
+
+      {adding && (
+        <form
+          className="fav-add-form"
+          data-game={newGame}
+          onSubmit={handleAddNew}
+        >
+          <fieldset
+            className="chips"
+            aria-label="Chọn chế độ chơi cho số yêu thích"
+          >
+            {UI_GAMES.map((g) => {
+              const isSel =
+                g === 'max3d'
+                  ? newGame === 'max3d' || newGame === 'max3dplus'
+                  : newGame === g;
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  data-game={g}
+                  aria-pressed={isSel}
+                  onClick={() => {
+                    setNewGame(g);
+                    setNewText('');
+                    setErr('');
+                  }}
+                >
+                  {GAMES[g].name}
+                </button>
+              );
+            })}
+          </fieldset>
+
+          {(newGame === 'max3d' || newGame === 'max3dplus') && (
+            <fieldset className="seg" aria-label="Kiểu chơi Max 3D yêu thích">
+              <button
+                type="button"
+                aria-pressed={newGame === 'max3d'}
+                onClick={() => {
+                  setNewGame('max3d');
+                  setNewText('');
+                  setErr('');
+                }}
+              >
+                3D Cơ bản (1 bộ)
+              </button>
+              <button
+                type="button"
+                aria-pressed={newGame === 'max3dplus'}
+                onClick={() => {
+                  setNewGame('max3dplus');
+                  setNewText('');
+                  setErr('');
+                }}
+              >
+                3D+ (2 bộ)
+              </button>
+            </fieldset>
+          )}
+
+          {isMatrixGame(newGame) ? (
+            <NumberGrid
+              game={newGame}
+              value={newText}
+              onChange={(v) => {
+                setNewText(v);
+                setErr('');
+              }}
+              hintId="fav-new-hint"
+            />
+          ) : (
+            <label className="field">
+              <span>Bộ số {GAMES[newGame].name}</span>
+              <input
+                className="input num"
+                inputMode="numeric"
+                value={newText}
+                placeholder={PICK_HINT[newGame]}
+                onChange={(e) => {
+                  setNewText(e.target.value);
+                  setErr('');
+                }}
+                aria-describedby="fav-new-hint"
+              />
+              <span className="meta" id="fav-new-hint">
+                {PICK_HINT[newGame]}
+              </span>
+            </label>
+          )}
+
+          <div className="fav-save">
+            <input
+              className="input sm"
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+              placeholder="Tên gợi nhớ (tùy chọn)"
+              maxLength={30}
+              aria-label="Tên gợi nhớ bộ số mới"
+            />
+            <button type="submit" className="btn sm" disabled={savingNew}>
+              {savingNew ? 'Đang lưu…' : 'Lưu bộ số'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={savingNew}
+              onClick={() => {
+                setAdding(false);
+                setErr('');
+              }}
+            >
+              Hủy
+            </button>
+          </div>
+        </form>
+      )}
+
       {err && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
@@ -1975,12 +2158,16 @@ function FavoritePicksManager({
       )}
       {gamesWithFavs.length === 0 ? (
         <p className="meta empty-favs">
-          Chưa có bộ số nào. Bấm Đổi số khi mua vé ở Hôm nay để lưu bộ số của
-          bạn.
+          Chưa có bộ số nào. Bấm <b>Thêm bộ số mới</b> ở trên hoặc bấm ngôi sao
+          ☆ trên vé để lưu bộ số của bạn.
         </p>
       ) : (
         gamesWithFavs.map((g) => {
           const list = byGame[g] ?? [];
+          const pinnedDefault = plan?.[g]?.defaultPick ?? null;
+          const pinnedText = pinnedDefault
+            ? pickToInputText(pinnedDefault).trim()
+            : '';
           return (
             <div key={g} className="fav-group" data-game={g}>
               <div className="fav-group__head">
@@ -1996,6 +2183,11 @@ function FavoritePicksManager({
                   <FavoriteItem
                     key={fav.id}
                     fav={fav}
+                    isDefault={
+                      Boolean(pinnedText) &&
+                      pickToInputText(fav.pick).trim() === pinnedText
+                    }
+                    onToggleDefaultPick={onToggleDefaultPick}
                     onReload={onReload}
                     setErr={setErr}
                     setMsg={setMsg}
@@ -2012,11 +2204,15 @@ function FavoritePicksManager({
 
 function FavoriteItem({
   fav,
+  isDefault,
+  onToggleDefaultPick,
   onReload,
   setErr,
   setMsg,
 }: {
   fav: FavoritePick;
+  isDefault: boolean;
+  onToggleDefaultPick: (game: GameCode, pick: Pick | null) => Promise<void>;
   onReload: () => void;
   setErr: (e: string) => void;
   setMsg: (m: string) => void;
@@ -2024,6 +2220,8 @@ function FavoriteItem({
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(fav.label ?? '');
   const [busy, setBusy] = useState(false);
+  const [histBusy, setHistBusy] = useState(false);
+  const [hist, setHist] = useState<QuickPickHistorySummary | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -2051,6 +2249,9 @@ function FavoriteItem({
     setBusy(true);
     setErr('');
     try {
+      if (isDefault) {
+        await onToggleDefaultPick(fav.game, null);
+      }
       await deleteFavorite(fav.id);
       setMsg(`Đã xóa bộ số ${pickText(fav.pick)} khỏi danh sách yêu thích.`);
       setTimeout(() => setMsg(''), 3000);
@@ -2062,8 +2263,50 @@ function FavoriteItem({
     }
   }
 
+  async function handlePinDefault() {
+    setBusy(true);
+    setErr('');
+    try {
+      await onToggleDefaultPick(fav.game, isDefault ? null : fav.pick);
+      setMsg(
+        isDefault
+          ? `Đã bỏ nuôi mặc định bộ số ${pickText(fav.pick)}.`
+          : `Đã đặt ${pickText(fav.pick)} làm bộ số nuôi mỗi kỳ cho ${GAMES[fav.game].name}.`,
+      );
+      setTimeout(() => setMsg(''), 4000);
+    } catch (err: unknown) {
+      setErr(
+        err instanceof Error
+          ? err.message
+          : 'Không thể cập nhật chế độ nuôi bộ số.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCheckHistory() {
+    if (hist) {
+      setHist(null);
+      return;
+    }
+    setHistBusy(true);
+    setErr('');
+    try {
+      setHist(await quickCheckPickHistory(fav.game, fav.pick));
+    } catch (err: unknown) {
+      setErr(
+        err instanceof Error ? err.message : 'Không tra được lịch sử kỳ quay.',
+      );
+    } finally {
+      setHistBusy(false);
+    }
+  }
+
+  const sysPick = toSystemPick(fav.game, fav.pick);
+
   return (
-    <li className="fav-item">
+    <li className="fav-item" data-game={fav.game}>
       {editing ? (
         <form className="fav-item__edit" onSubmit={handleRename}>
           <input
@@ -2096,9 +2339,33 @@ function FavoriteItem({
             <span className="fav-item__label">
               {fav.label || <em className="meta">Chưa đặt tên</em>}
             </span>
-            <span className="fav-item__pick num">{pickText(fav.pick)}</span>
+            {isDefault && <span className="badge ok">Đang nuôi</span>}
+            <div className="fav-item__balls">
+              {sysPick ? (
+                <SystemBalls pick={sysPick} game={fav.game} mini />
+              ) : (
+                <Balls pick={fav.pick} game={fav.game} mini />
+              )}
+            </div>
           </div>
           <div className="fav-item__actions">
+            <button
+              type="button"
+              className="linkish"
+              aria-pressed={isDefault}
+              disabled={busy}
+              onClick={handlePinDefault}
+            >
+              {isDefault ? 'Bỏ nuôi' : 'Nuôi mỗi kỳ'}
+            </button>
+            <button
+              type="button"
+              className="linkish"
+              disabled={histBusy}
+              onClick={handleCheckHistory}
+            >
+              {histBusy ? 'Đang tra…' : hist ? 'Ẩn lịch sử' : 'Từng về chưa?'}
+            </button>
             <button
               type="button"
               className="linkish"
@@ -2119,6 +2386,38 @@ function FavoriteItem({
               Xóa
             </button>
           </div>
+          {hist && (
+            <p className="meta fav-item__hist" role="status">
+              {hist.totalDraws === 0 ? (
+                'Chưa có dữ liệu kỳ quay để đối chiếu.'
+              ) : hist.winCount === 0 ? (
+                <>
+                  Trong{' '}
+                  <b className="num">
+                    {hist.totalDraws.toLocaleString('vi-VN')}
+                  </b>{' '}
+                  kỳ đã qua: chưa trúng giải lần nào.
+                </>
+              ) : (
+                <>
+                  Trong{' '}
+                  <b className="num">
+                    {hist.totalDraws.toLocaleString('vi-VN')}
+                  </b>{' '}
+                  kỳ đã qua: trúng <b className="num">{hist.winCount}</b> lần
+                  {hist.best ? (
+                    <>
+                      , cao nhất <b>{hist.best.label}</b>
+                      {hist.best.amount != null
+                        ? ` (${fmtMoney(hist.best.amount)}, kỳ ${fmtId(fav.game, hist.best.drawId)})`
+                        : ` (kỳ ${fmtId(fav.game, hist.best.drawId)})`}
+                    </>
+                  ) : null}
+                  .
+                </>
+              )}
+            </p>
+          )}
         </>
       )}
     </li>

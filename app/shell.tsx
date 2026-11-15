@@ -28,10 +28,12 @@ import {
   supabase,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
+import { addDays, vnDate } from '@/lib/schedule';
 
 import { Logo } from './brand-icon';
-import { openAuth, useNow } from './hooks';
+import { isPostDrawWatchWindow, openAuth, useNow } from './hooks';
 import { GoogleG, Icon } from './icons';
+import PullToRefresh from './pull-to-refresh';
 import ThemeToggle, { TextSize } from './theme';
 
 const TABS = [
@@ -77,8 +79,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     undefined,
   );
   const [recovering, setRecovering] = useState(false);
+  const [snoozeMsg, setSnoozeMsg] = useState('');
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
+  const acctMenuRef = useRef<HTMLDetailsElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const isRestoringRef = useRef(false);
   const downOnBackdrop = useRef(false);
@@ -87,6 +91,83 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   const soVeBadge = !!ctx && claims(ctx, now).length > 0;
   const todayBadge = registered && !!ctx && hasOpenTodayTicket(ctx, now);
+  const liveWatch = !!ctx && isPostDrawWatchWindow(ctx, now);
+
+  useEffect(() => {
+    void path;
+    acctMenuRef.current?.removeAttribute('open');
+  }, [path]);
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const el = acctMenuRef.current;
+      if (!el?.hasAttribute('open')) return;
+      if (e.target instanceof Node && !el.contains(e.target)) {
+        el.removeAttribute('open');
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && acctMenuRef.current?.hasAttribute('open')) {
+        acctMenuRef.current.removeAttribute('open');
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const snoozedParam = params.get('snoozed');
+    if (snoozedParam === '1d' || snoozedParam === '7d') {
+      params.delete('snoozed');
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`,
+      );
+      setSnoozeMsg(
+        snoozedParam === '7d'
+          ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+          : 'Đã bỏ qua lời nhắc hôm nay.',
+      );
+      window.dispatchEvent(new Event('vf-pull-refresh'));
+      return;
+    }
+    const qp = params.get('quick_pause');
+    if ((qp !== '1d' && qp !== '7d') || !session?.user?.id) return;
+    const days = qp === '7d' ? 7 : 1;
+    const pauseUntil = addDays(vnDate(Date.now()), days);
+    params.delete('quick_pause');
+    const qs = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`,
+    );
+    void supabase
+      .from('vietlott_settings')
+      .update({ pause_until: pauseUntil })
+      .eq('owner', session.user.id)
+      .then(({ error }) => {
+        if (!error) {
+          setSnoozeMsg(
+            days === 7
+              ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+              : 'Đã bỏ qua lời nhắc hôm nay.',
+          );
+          loadCtx()
+            .then(setCtx)
+            .catch(() => {});
+          window.dispatchEvent(new Event('vf-pull-refresh'));
+        }
+      });
+  }, [session?.user?.id]);
 
   const handleTabClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -264,6 +345,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="container">
+      <PullToRefresh />
       <a href="#main-content" className="skip-link">
         Chuyển đến nội dung chính
       </a>
@@ -271,35 +353,60 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <Link className="wordmark" href="/">
           <Logo size={26} />
           <span className="wordmark__t">Vietlott Fortune</span>
+          {liveWatch && (
+            <span
+              className="live-dot"
+              title="Đang trong khung giờ mở thưởng trực tiếp"
+              aria-hidden="true"
+            />
+          )}
         </Link>
         <div className="topbar__user">
-          {session && (
-            <>
-              <Link
-                className="topbar__email"
-                href="/thiet-lap#account-h"
-                title={displayLabel}
-              >
-                {displayLabel}
-              </Link>
-              <Link
-                className="iconbtn sm topbar__acct"
-                href="/thiet-lap#account-h"
-                aria-label="Tài khoản"
+          {session ? (
+            <details className="acct-menu" ref={acctMenuRef}>
+              <summary
+                className="iconbtn sm acct-menu__btn"
+                aria-label={
+                  displayLabel ? `Tài khoản ${displayLabel}` : 'Tài khoản'
+                }
                 title={displayLabel}
               >
                 <Icon name="user" />
-              </Link>
-            </>
-          )}
-          {session ? (
-            <button
-              className="linkish"
-              type="button"
-              onClick={() => supabase.auth.signOut({ scope: 'local' })}
-            >
-              Đăng xuất
-            </button>
+                <span className="acct-menu__name">{displayLabel}</span>
+              </summary>
+              <div className="acct-menu__pop">
+                <div className="acct-menu__label meta" title={displayLabel}>
+                  {displayLabel}
+                </div>
+                <Link
+                  className="acct-menu__item topbar__acct"
+                  href="/thiet-lap#account-h"
+                  onClick={() => acctMenuRef.current?.removeAttribute('open')}
+                >
+                  <Icon name="user" size={16} />
+                  <span>Tài khoản</span>
+                </Link>
+                <Link
+                  className="acct-menu__item"
+                  href="/thiet-lap#favs-h"
+                  onClick={() => acctMenuRef.current?.removeAttribute('open')}
+                >
+                  <Icon name="star" size={16} />
+                  <span>Bộ số yêu thích</span>
+                </Link>
+                <button
+                  className="acct-menu__item acct-menu__signout"
+                  type="button"
+                  onClick={() => {
+                    acctMenuRef.current?.removeAttribute('open');
+                    void supabase.auth.signOut({ scope: 'local' });
+                  }}
+                >
+                  <Icon name="close" size={16} />
+                  <span>Đăng xuất</span>
+                </button>
+              </div>
+            </details>
           ) : (
             session === null && (
               <button className="btn ghost sm" type="button" onClick={openAuth}>
@@ -311,6 +418,21 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <ThemeToggle />
         </div>
       </header>
+      {snoozeMsg && (
+        <p className="notice is-ok" role="status">
+          <Icon name="check" />
+          <span>
+            {snoozeMsg}{' '}
+            <button
+              className="linkish"
+              type="button"
+              onClick={() => setSnoozeMsg('')}
+            >
+              Đóng
+            </button>
+          </span>
+        </p>
+      )}
       <nav className="tabs" aria-label="Khu vực">
         {TABS.map(([href, label, icon]) => {
           const hasBadge =

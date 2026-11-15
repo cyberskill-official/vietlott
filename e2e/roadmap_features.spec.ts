@@ -635,7 +635,15 @@ async function assertNoOverflowAndCleanAxe(page: Page, label: string) {
     `${label}: Next.js runtime error page detected`,
   ).toBe(0);
   await page.evaluate(() => {
-    for (const a of document.getAnimations()) a.finish();
+    for (const a of document.getAnimations()) {
+      if (
+        a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY
+      ) {
+        a.pause();
+      } else {
+        a.finish();
+      }
+    }
   });
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

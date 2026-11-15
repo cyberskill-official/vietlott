@@ -1583,7 +1583,7 @@ is_valid_endpoint = is_valid_push_endpoint
 valid_endpoint = is_valid_push_endpoint
 
 
-def push(db, new):
+def push(db, new, extra_by_owner=None):
     """Web push of each owner's new alerts ({owner: [text]}) to every phone they turned notifications on for
     (vietlott_push). Needs VAPID_PRIVATE_KEY (the public half is NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app); a subscription
     the browser dropped (404/410) or with an invalid endpoint is deleted."""
@@ -1604,15 +1604,15 @@ def push(db, new):
             continue
         won = any(t.startswith(("🎉 Trúng", "Trúng")) for t in texts)
         title = "🎉 Chúc mừng bạn vừa trúng thưởng!" if won else "Vietlott Fortune"
-        data = json.dumps(
-            {
-                "title": title,
-                "body": "\n".join(texts)[:400],
-                "url": "/so-ve" if any(t.startswith(("🎉 Trúng", "Trúng", "Tổng kết", "Còn ")) for t in texts) else "/",
-                "win": won,
-            },
-            ensure_ascii=False,
-        )
+        extra = (extra_by_owner or {}).get(s["owner"]) or {}
+        payload = {
+            "title": title,
+            "body": "\n".join(texts)[:400],
+            "url": "/so-ve" if any(t.startswith(("🎉 Trúng", "Trúng", "Tổng kết", "Còn ")) for t in texts) else "/",
+            "win": won,
+            **extra,
+        }
+        data = json.dumps(payload, ensure_ascii=False)
         try:
             webpush(
                 {"endpoint": endpoint, "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}},

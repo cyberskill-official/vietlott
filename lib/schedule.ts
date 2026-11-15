@@ -101,6 +101,15 @@ export const GAME_ORDER: GameCode[] = [
   'power655',
   'mega645',
 ];
+/** Official 6 Vietlott SMS modes shown in UI selectors (`Max 3D+` is a sub-mode inside `Max 3D`). */
+export const UI_GAMES: Exclude<GameCode, 'max3dplus'>[] = [
+  'power655',
+  'mega645',
+  'bingo18',
+  'max3d',
+  'max3dpro',
+  'lotto535',
+];
 export const GAME_START_DATES: Record<
   Exclude<GameCode, 'max3dplus'>,
   string

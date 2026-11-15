@@ -51,7 +51,7 @@ import {
   type SystemPick,
   type SystemSettlement,
 } from '@/lib/prizes';
-import { addDays, dataGameOf, GAME_ORDER, GAMES, vnDate } from '@/lib/schedule';
+import { addDays, dataGameOf, GAMES, UI_GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, NumberGrid, ResultBalls, SystemBalls } from '../balls';
 import { Fireworks } from '../fireworks-ui';
 import { openAuth, useCtx } from '../hooks';
@@ -1047,20 +1047,49 @@ function CheckInner({
             <span>Trò chơi</span>
             <select
               className="input"
-              value={game}
+              value={game === 'max3dplus' ? 'max3d' : game}
               onChange={(e) => {
                 setGame(e.target.value as GameCode);
                 setText('');
                 setSaveSuccessMsg('');
               }}
             >
-              {[...GAME_ORDER].reverse().map((x) => (
+              {UI_GAMES.map((x) => (
                 <option key={x} value={x}>
                   {GAMES[x].name}
                 </option>
               ))}
             </select>
           </label>
+          {(game === 'max3d' || game === 'max3dplus') && (
+            <div className="field">
+              <span>Kiểu Max 3D</span>
+              <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
+                <button
+                  type="button"
+                  data-subgame="max3d"
+                  aria-pressed={game === 'max3d'}
+                  onClick={() => {
+                    setGame('max3d');
+                    setRes(null);
+                  }}
+                >
+                  3D Cơ bản
+                </button>
+                <button
+                  type="button"
+                  data-subgame="max3dplus"
+                  aria-pressed={game === 'max3dplus'}
+                  onClick={() => {
+                    setGame('max3dplus');
+                    setRes(null);
+                  }}
+                >
+                  3D+ (2 bộ)
+                </button>
+              </fieldset>
+            </div>
+          )}
           <label className="field">
             <span>Kỳ quay</span>
             <select

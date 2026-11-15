@@ -2,6 +2,7 @@
 // Sổ vé của tôi: every ticket bought, its result and what it paid; compact budget summary, 1-row filter bar, and shared TicketSheet.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  baseSlotKey,
   type Ctx,
   canDeleteTicket,
   canEditTicketCore,
@@ -10,6 +11,7 @@ import {
   exportTicketsCsv,
   FAMILY_TAGS,
   filterTickets,
+  findFavorite,
   fmtId,
   fmtMoney,
   fmtVN,
@@ -20,6 +22,7 @@ import {
   resultOf,
   supabase,
   type TicketStatusFilter,
+  toggleFavoritePick,
   undo,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
@@ -49,7 +52,6 @@ const TICKET_GAMES: GameCode[] = [
   'mega645',
   'lotto535',
   'max3d',
-  'max3dplus',
   'max3dpro',
   'bingo18',
 ];
@@ -124,6 +126,8 @@ export const MyTickets = memo(function MyTickets({
   const [groupEditMembers, setGroupEditMembers] = useState(4);
   const [groupEditName, setGroupEditName] = useState('');
   const [copiedLinkId, setCopiedLinkId] = useState('');
+  const [groupByDraw, setGroupByDraw] = useState(true);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const today = vnDate(now);
   const todayWaitingTickets = useMemo(() => {
@@ -292,10 +296,13 @@ export const MyTickets = memo(function MyTickets({
     const isOutboxPending = outboxIds.has(r.t.id);
     const claimWarn = computeClaimWarning(r.t, ctx.settlements[r.t.id], now);
     const needsAmount = effUnknown && r.t.actual_won == null;
+    const favHit = ctx.user
+      ? findFavorite(ctx.favorites, r.t.game, r.t.pick)
+      : undefined;
     return (
       <li
         key={`${keyPrefix}${r.t.id}`}
-        className={`tk${won ? ' is-win' : ''}`}
+        className={`tk${won ? ' is-win' : ''}${b.stage === 'checking' ? ' is-checking-shimmer' : ''}`}
         data-game={r.t.game}
       >
         {won && <Fireworks replayKey={fwKey[r.t.id] ?? 0} />}
@@ -311,8 +318,45 @@ export const MyTickets = memo(function MyTickets({
             <span className="tag win">Trúng</span>
           ) : b.stage === 'waiting' ? (
             !hideStatus && <span className="tag open">Chờ quay</span>
+          ) : b.stage === 'checking' ? (
+            <span className="live-pill tk__status" role="status">
+              <span className="live-dot" aria-hidden="true" />
+              {sentence(b.text)}
+            </span>
           ) : (
             <span className="meta tk__status">{sentence(b.text)}</span>
+          )}
+          {ctx.user && (
+            <button
+              type="button"
+              className={`iconbtn sm tk__fav${favHit ? ' is-saved' : ''}`}
+              aria-label={
+                favHit ? 'Bỏ lưu bộ số yêu thích' : 'Lưu vào bộ số yêu thích'
+              }
+              aria-pressed={Boolean(favHit)}
+              disabled={busyId === `fav_${r.t.id}`}
+              onClick={async (e) => {
+                e.stopPropagation();
+                if (!ctx.user) return;
+                setBusyId(`fav_${r.t.id}`);
+                setActionErr('');
+                try {
+                  await toggleFavoritePick(
+                    ctx.user.id,
+                    ctx.favorites,
+                    r.t.game,
+                    r.t.pick,
+                  );
+                  reload();
+                } catch (ex) {
+                  setActionErr((ex as Error).message);
+                } finally {
+                  setBusyId('');
+                }
+              }}
+            >
+              <Icon name="star" size={16} filled={Boolean(favHit)} />
+            </button>
           )}
         </div>
         <div className="tk__body">
@@ -690,23 +734,216 @@ export const MyTickets = memo(function MyTickets({
     );
   };
 
+  type TicketItem = Extract<LedgerRow, { kind: 'ticket' }>;
+  type DisplayEntry =
+    | { kind: 'single'; item: TicketItem }
+    | { kind: 'group'; key: string; items: TicketItem[] };
+
+  const multiLineClusters = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of shown) {
+      if (parseGroupNote(r.t.note).group) continue;
+      const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return [...counts.values()].some((c) => c >= 2);
+  }, [shown]);
+
+  const displayEntries = useMemo<DisplayEntry[]>(() => {
+    if (!groupByDraw || searchQuery.trim() !== '') {
+      return shown.map((item) => ({ kind: 'single', item }));
+    }
+    const buckets = new Map<string, TicketItem[]>();
+    for (const r of shown) {
+      if (parseGroupNote(r.t.note).group) continue;
+      const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
+      const arr = buckets.get(k) ?? [];
+      arr.push(r);
+      buckets.set(k, arr);
+    }
+    const emitted = new Set<string>();
+    const out: DisplayEntry[] = [];
+    for (const r of shown) {
+      if (parseGroupNote(r.t.note).group) {
+        out.push({ kind: 'single', item: r });
+        continue;
+      }
+      const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
+      const grp = buckets.get(k);
+      if (!grp || grp.length < 2) {
+        out.push({ kind: 'single', item: r });
+        continue;
+      }
+      if (emitted.has(k)) continue;
+      emitted.add(k);
+      out.push({ kind: 'group', key: k, items: grp });
+    }
+    return out;
+  }, [shown, groupByDraw, searchQuery]);
+
+  const renderGroupEntry = (gKey: string, items: TicketItem[]) => {
+    const first = items[0];
+    const isOpen = Boolean(openGroups[gKey]);
+    const totalSpent = items.reduce(
+      (sum, x) => sum + x.t.stake + (x.t.fee ?? 0),
+      0,
+    );
+    let totalGot = 0;
+    let wonCount = 0;
+    let checkingCount = 0;
+    let waitingCount = 0;
+    let settledAny = false;
+    for (const x of items) {
+      const g = dataGameOf(x.t.game);
+      const out = drawn[`${g}_${x.t.draw_id}`];
+      const livePrize =
+        x.status === 'unverified' && Array.isArray(out)
+          ? settle(x.t.game, x.t.pick, out, x.t.stake)
+          : null;
+      const effSt = livePrize ? 'settled' : x.status;
+      const effLb = livePrize ? livePrize.label : x.label;
+      const effG = livePrize
+        ? (x.t.actual_won ??
+          (livePrize.amount == null ? 0 : afterTax(livePrize.amount, true)))
+        : x.got;
+      const stg = badge(effSt, effLb).stage;
+      if (hasResult(effSt)) {
+        settledAny = true;
+        totalGot += effG;
+      }
+      if (stg === 'won') wonCount++;
+      else if (stg === 'checking') checkingCount++;
+      else if (stg === 'waiting') waitingCount++;
+    }
+
+    if (isOpen) {
+      return [
+        <li
+          key={`grp-open-${gKey}`}
+          className="tk tk-group is-open"
+          data-game={first.t.game}
+        >
+          <div className="tk__head">
+            <span className="game">{GAMES[first.t.game].name}</span>
+            <span className="meta num">
+              {fmtVN(first.at).slice(0, 5)} {fmtVN(first.at).slice(11, 16)}, kỳ{' '}
+              {fmtId(first.t.game, first.t.draw_id)} · {items.length} vé cùng kỳ
+            </span>
+            <button
+              type="button"
+              className="linkish tk-group__toggle"
+              aria-expanded={true}
+              onClick={() =>
+                setOpenGroups((prev) => ({ ...prev, [gKey]: false }))
+              }
+            >
+              Thu gọn cụm {items.length} vé
+            </button>
+          </div>
+        </li>,
+        ...items.map((it) => renderTicket(it)),
+      ];
+    }
+
+    return (
+      <li
+        key={`grp-${gKey}`}
+        className={`tk tk-group${wonCount > 0 ? ' is-win' : ''}${checkingCount > 0 ? ' is-checking-shimmer' : ''}`}
+        data-game={first.t.game}
+      >
+        <div className="tk__head">
+          <span className="game">{GAMES[first.t.game].name}</span>
+          <span className="meta num">
+            {fmtVN(first.at).slice(0, 5)} {fmtVN(first.at).slice(11, 16)}, kỳ{' '}
+            {fmtId(first.t.game, first.t.draw_id)}
+          </span>
+          <span className="tag open">{items.length} vé cùng kỳ</span>
+          {wonCount > 0 ? (
+            <span className="tag win">
+              Trúng {wonCount}/{items.length} vé
+            </span>
+          ) : checkingCount > 0 ? (
+            <span className="live-pill tk__status" role="status">
+              <span className="live-dot" aria-hidden="true" />
+              Đang dò {checkingCount} vé…
+            </span>
+          ) : waitingCount > 0 ? (
+            <span className="tag open">Chờ quay</span>
+          ) : (
+            <span className="meta tk__status">Không trúng</span>
+          )}
+        </div>
+        <div className="tk__body">
+          <span className="tk__pick tk-group__picks">
+            {items.slice(0, 2).map((it) => (
+              <Balls key={it.t.id} pick={it.t.pick} game={it.t.game} mini />
+            ))}
+            {items.length > 2 && (
+              <span className="meta">+{items.length - 2} dòng số khác</span>
+            )}
+          </span>
+          <span className="tk__money">
+            <span className="meta">Tổng chi</span>{' '}
+            <span className="num">{fmtMoney(totalSpent)}</span>
+            {settledAny && (
+              <>
+                {' '}
+                <span className="meta">nhận</span>{' '}
+                <span
+                  className={`num nowrap${totalGot > 0 ? ' pos tk__won' : ''}`}
+                >
+                  {totalGot > 0 ? `+${fmtMoney(totalGot)}` : fmtMoney(totalGot)}
+                </span>
+              </>
+            )}
+          </span>
+        </div>
+        <div className="tk-group__foot">
+          <button
+            type="button"
+            className="linkish"
+            aria-expanded={false}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenGroups((prev) => ({ ...prev, [gKey]: true }));
+            }}
+          >
+            Xem từng vé ({items.length} dòng)
+          </button>
+        </div>
+      </li>
+    );
+  };
+
   return (
     <section className="section" aria-labelledby="mine-h">
       <div className="mine-head">
         <h2 id="mine-h">Vé đã mua</h2>
-        <button
-          className="btn ghost sm"
-          type="button"
-          onClick={() =>
-            setSheetTarget({
-              kind: 'free',
-              defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
-            })
-          }
-        >
-          <Icon name="plus" />
-          Ghi vé
-        </button>
+        <div className="mine-head__act">
+          {multiLineClusters && !searchQuery.trim() && (
+            <button
+              className="btn ghost sm"
+              type="button"
+              aria-pressed={groupByDraw}
+              onClick={() => setGroupByDraw((v) => !v)}
+            >
+              {groupByDraw ? 'Bung từng vé' : 'Gộp cùng kỳ'}
+            </button>
+          )}
+          <button
+            className="btn ghost sm"
+            type="button"
+            onClick={() =>
+              setSheetTarget({
+                kind: 'free',
+                defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
+              })
+            }
+          >
+            <Icon name="plus" />
+            Ghi vé
+          </button>
+        </div>
       </div>
 
       {actionErr && (
@@ -862,7 +1099,11 @@ export const MyTickets = memo(function MyTickets({
         {tickets.length > 0 && filtered.length === 0 && (
           <li className="meta">Không có vé nào phù hợp với bộ lọc.</li>
         )}
-        {shown.map((r) => renderTicket(r))}
+        {displayEntries.map((entry) =>
+          entry.kind === 'group'
+            ? renderGroupEntry(entry.key, entry.items)
+            : renderTicket(entry.item),
+        )}
       </ul>
       {shown.length < listed.length && (
         <button

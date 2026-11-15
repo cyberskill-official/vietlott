@@ -72,7 +72,7 @@ export default function Privacy() {
         <h2>Quyền của bạn</h2>
         <ul className="plain">
           <li>Xem và sửa ngay trong ứng dụng, ở Sổ vé và Kế hoạch.</li>
-          <li>Tải về ở Kế hoạch, mục Sao lưu dữ liệu.</li>
+          <li>Xuất danh sách vé ra tệp bảng tính CSV ở mục Sổ vé.</li>
           <li>
             Gỡ Google trong tài khoản Google, mục Bảo mật, phần kết nối với ứng
             dụng bên thứ ba.

@@ -9,7 +9,6 @@ import { GAMES } from '@/lib/schedule';
 export const per10k = (r: number) => fmtMoney(Math.round(r * 1000) * 10);
 const BARS: GameCode[] = [
   'max3dpro',
-  'max3dplus',
   'max3d',
   'bingo18',
   'lotto535',

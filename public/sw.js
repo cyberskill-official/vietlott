@@ -21,11 +21,46 @@ self.addEventListener('push', (e) => {
   e.waitUntil(self.registration.showNotification(d.title || 'Vietlott Fortune', {
     body: d.body || '', icon: '/icons/192', badge: '/icon',
     vibrate: d.win ? [180, 80, 180, 80, 320] : undefined,
-    data: { url: d.url || '/' },
+    actions: Array.isArray(d.actions) ? d.actions : undefined,
+    data: { url: d.url || '/', snoozeUrls: d.snoozeUrls || null },
   }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const action = e.action;
+  if (action === 'skip_today' || action === 'snooze_7d') {
+    const snoozeHref = e.notification.data?.snoozeUrls?.[action];
+    const fallbackUrl = new URL(
+      action === 'snooze_7d' ? '/?quick_pause=7d' : '/?quick_pause=1d',
+      self.location.origin,
+    ).href;
+    e.waitUntil((async () => {
+      if (snoozeHref) {
+        try {
+          const target = new URL(snoozeHref, self.location.origin).href;
+          const res = await fetch(target, { method: 'POST' });
+          if (res.ok) {
+            await self.registration.showNotification('Đã tạm ngưng nhắc mua vé', {
+              body:
+                action === 'snooze_7d'
+                  ? 'Nghỉ nhắc 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+                  : 'Đã bỏ qua lời nhắc hôm nay.',
+              icon: '/icons/192',
+              badge: '/icon',
+              tag: 'vf-snooze-ack',
+              silent: true,
+              data: { url: '/' },
+            });
+            return;
+          }
+        } catch {}
+      }
+      const ws = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const w = ws.find((x) => x.url.startsWith(self.location.origin));
+      return w ? w.navigate(fallbackUrl).then((x) => (x || w).focus()) : self.clients.openWindow(fallbackUrl);
+    })());
+    return;
+  }
   const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
     const w = ws.find((x) => x.url.startsWith(self.location.origin));

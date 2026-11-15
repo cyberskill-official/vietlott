@@ -14,6 +14,7 @@ import {
 import { mainJackpot } from '@/lib/planner';
 import { GAME_START_DATES, GAMES, vnDate } from '@/lib/schedule';
 import { ResultBalls } from '../balls';
+import { GameLogo } from '../game-logo';
 import { triggerSyncLatest, useCtx, useNow } from '../hooks';
 import { Icon } from '../icons';
 import { SpeakButton } from '../speak';
@@ -37,8 +38,9 @@ const PAGE = 30;
 const FIRST = 10;
 
 export default function Results() {
-  const { ctx, err, reload } = useCtx();
+  const { ctx, err, reload, isSyncing, isWatchingDraw } = useCtx();
   const now = useNow();
+  const [viewMode, setViewMode] = useState<'draws' | 'check'>('draws');
   const [game, setGame] = useState<DataGame>('power655');
   const [draws, setDraws] = useState<Draw[] | null>(null);
   const [end, setEnd] = useState(false);
@@ -256,13 +258,29 @@ export default function Results() {
   const hasDraws = Boolean(draws);
   // biome-ignore lint/correctness/useExhaustiveDependencies: hasDraws re-runs the scroll after the list above the form loads
   useEffect(() => {
-    if (!hasCtx) return;
-    if (location.hash === '#check-h' || location.hash === '#draws-h') {
+    const syncFromLocation = () => {
+      const shared = new URLSearchParams(location.search).has('shared');
+      if (location.hash === '#check-h' || shared) setViewMode('check');
+      else if (location.hash === '#draws-h') setViewMode('draws');
+    };
+    if (typeof window !== 'undefined') {
+      syncFromLocation();
+      window.addEventListener('hashchange', syncFromLocation);
+    }
+    if (
+      hasCtx &&
+      (location.hash === '#check-h' || location.hash === '#draws-h')
+    ) {
       const targetId = location.hash.slice(1);
       requestAnimationFrame(() =>
         document.getElementById(targetId)?.scrollIntoView({ block: 'start' }),
       );
     }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('hashchange', syncFromLocation);
+      }
+    };
   }, [hasCtx, hasDraws]);
 
   if (err) {
@@ -294,186 +312,245 @@ export default function Results() {
         </a>
       </div>
 
-      <section className="section" aria-labelledby="draws-h">
-        <div className="start-head">
-          <h2 id="draws-h">Các kỳ quay</h2>
-          {ctx?.lastSync && (
-            <span className="meta">
-              Cập nhật {fmtVN(Date.parse(ctx.lastSync))}
-            </span>
-          )}
-        </div>
-        <fieldset className="chips" aria-label="Lọc kết quả theo trò chơi">
-          {DATA_GAMES.map((g) => (
-            <button
-              key={g}
-              type="button"
-              data-game={g}
-              aria-pressed={game === g}
-              onClick={() => handleSelectGame(g)}
-            >
-              {GAMES[g].name}
-              {g === 'max3d' ? ', 3D+' : ''}
-            </button>
-          ))}
-        </fieldset>
-
-        <details className="more draws__find">
-          <summary>Tìm kỳ khác</summary>
-          <search className="draws__search" aria-label="Tìm kỳ quay">
-            <label className="field">
-              <span>Mã kỳ</span>
-              <input
-                className="input num"
-                type="number"
-                inputMode="numeric"
-                min="1"
-                placeholder="VD: 1150"
-                value={drawIdInput}
-                onChange={(e) => handleDrawIdChange(e.target.value)}
-                aria-label="Mã kỳ quay"
-              />
-            </label>
-            <label className="field">
-              <span>Ngày quay</span>
-              <input
-                className="input"
-                type="date"
-                min={minDate}
-                max={today}
-                value={dateFilter}
-                onChange={(e) => handleDateChange(e.target.value)}
-                aria-label="Ngày quay"
-              />
-            </label>
-            <button
-              className="btn ghost sm"
-              type="button"
-              onClick={clearFilters}
-              disabled={!drawIdInput && !dateFilter && !isFiltered}
-            >
-              Xóa bộ lọc
-            </button>
-            <button
-              className="linkish sync-btn"
-              type="button"
-              disabled={syncing}
-              onClick={handleSyncNow}
-            >
-              {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
-            </button>
-          </search>
-        </details>
-
-        {searchErr && (
-          <p className="notice is-error" role="alert">
-            <Icon name="alert" />
-            <span>{searchErr}</span>
-          </p>
-        )}
-
-        {!isFiltered && draws?.[0] && (
-          <section
-            className="latest"
-            key={`${game}_${draws[0].draw_id}`}
-            aria-label="Kỳ mới nhất"
-          >
-            <span className="latest__head">
-              <b>Kỳ mới nhất {fmtId(game, draws[0].draw_id)}</b>
-              <SpeakButton
-                text={() =>
-                  spokenResult(game, draws[0].draw_id, draws[0].numbers)
-                }
-                label="Đọc to kết quả"
-              />
-              <span className="meta num">
-                {fmtVN(Date.parse(draws[0].draw_at))}
-              </span>
-            </span>
-            {draws[0].status === 'conflict' ? (
-              <span className="meta">{PENDING}</span>
-            ) : (
-              <>
-                <ResultBalls game={game} r={draws[0].numbers} />
-                <DrawPrizes game={game} prizes={draws[0].prizes} />
-              </>
-            )}
-            {jp != null && (
-              <span className="meta">
-                Jackpot kỳ tới khoảng <b className="num">{fmtTy(jp)}</b>
-              </span>
-            )}
-          </section>
-        )}
-        <ol
-          className="draws"
-          aria-label={
-            isFiltered
-              ? `Kết quả tìm kiếm ${GAMES[game].name}`
-              : `Các kỳ ${GAMES[game].name} trước`
-          }
+      <fieldset
+        className="seg kq-mode-switch"
+        aria-label="Chuyển nhanh chế độ xem Kết quả"
+      >
+        <button
+          type="button"
+          aria-pressed={viewMode === 'draws'}
+          onClick={() => setViewMode('draws')}
         >
-          {!isFiltered &&
-            missing.map((m) => (
-              <li key={m.key} className="dim">
-                <span className="draws__id">
-                  <strong className="num">{fmtId(game, m.expectedId)}</strong>
-                  <span className="meta num">{fmtVN(m.drawAt)}</span>
+          Kết quả mở thưởng
+        </button>
+        <button
+          type="button"
+          aria-pressed={viewMode === 'check'}
+          onClick={() => setViewMode('check')}
+        >
+          Dò vé nhanh
+        </button>
+      </fieldset>
+
+      <div
+        className={`kq-sections${viewMode === 'check' ? ' is-check-first' : ''}`}
+      >
+        <section className="section" aria-labelledby="draws-h">
+          <div className="start-head">
+            <h2 id="draws-h">Các kỳ quay</h2>
+            {syncing || isSyncing || (isWatchingDraw && missing.length > 0) ? (
+              <span className="live-pill" role="status">
+                <span className="live-dot" aria-hidden="true" />
+                {syncing || isSyncing
+                  ? 'Đang kiểm tra kết quả mới…'
+                  : 'Đang trong giờ mở thưởng'}
+              </span>
+            ) : (
+              ctx?.lastSync && (
+                <span className="meta">
+                  Cập nhật {fmtVN(Date.parse(ctx.lastSync))}
                 </span>
-                <span className="meta">Chưa có kết quả</span>
-              </li>
+              )
+            )}
+          </div>
+          <fieldset className="chips" aria-label="Lọc kết quả theo trò chơi">
+            {DATA_GAMES.map((g) => (
+              <button
+                key={g}
+                type="button"
+                data-game={g}
+                aria-pressed={game === g}
+                onClick={() => handleSelectGame(g)}
+              >
+                {GAMES[g].name}
+                {g === 'max3d' ? ', 3D+' : ''}
+              </button>
             ))}
-          {draws === null ? (
-            <li className="meta">Đang tải…</li>
-          ) : draws.length === 0 ? (
-            // A search miss is already announced once by the alert above.
-            !searchErr && (
-              <li className="meta">Chưa có kết quả {GAMES[game].name}.</li>
-            )
-          ) : (
-            (isFiltered ? draws : draws.slice(1)).map((d) => (
-              <li key={d.draw_id}>
-                <span className="draws__id">
-                  <strong className="num">{fmtId(game, d.draw_id)}</strong>
-                  <span className="meta num">
-                    {fmtVN(Date.parse(d.draw_at))}
+          </fieldset>
+
+          <details className="more draws__find">
+            <summary>Tìm kỳ khác</summary>
+            <search className="draws__search" aria-label="Tìm kỳ quay">
+              <label className="field">
+                <span>Mã kỳ</span>
+                <input
+                  className="input num"
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  placeholder="VD: 1150"
+                  value={drawIdInput}
+                  onChange={(e) => handleDrawIdChange(e.target.value)}
+                  aria-label="Mã kỳ quay"
+                />
+              </label>
+              <label className="field">
+                <span>Ngày quay</span>
+                <input
+                  className="input"
+                  type="date"
+                  min={minDate}
+                  max={today}
+                  value={dateFilter}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                  aria-label="Ngày quay"
+                />
+              </label>
+              <button
+                className="btn ghost sm"
+                type="button"
+                onClick={clearFilters}
+                disabled={!drawIdInput && !dateFilter && !isFiltered}
+              >
+                Xóa bộ lọc
+              </button>
+              <button
+                className="linkish sync-btn"
+                type="button"
+                disabled={syncing}
+                onClick={handleSyncNow}
+              >
+                {syncing ? 'Đang kiểm tra…' : 'Kiểm tra kết quả mới'}
+              </button>
+            </search>
+          </details>
+
+          {searchErr && (
+            <p className="notice is-error" role="alert">
+              <Icon name="alert" />
+              <span>{searchErr}</span>
+            </p>
+          )}
+
+          {!isFiltered && draws?.[0] && (
+            <section
+              className="latest"
+              key={`${game}_${draws[0].draw_id}`}
+              aria-label="Kỳ mới nhất"
+            >
+              <span className="latest__head">
+                <GameLogo game={game} variant="full" height={34} />
+                <b>Kỳ mới nhất {fmtId(game, draws[0].draw_id)}</b>
+                <SpeakButton
+                  text={() =>
+                    spokenResult(game, draws[0].draw_id, draws[0].numbers)
+                  }
+                  label="Đọc to kết quả"
+                />
+                <span className="meta num">
+                  {fmtVN(Date.parse(draws[0].draw_at))}
+                </span>
+              </span>
+              {draws[0].status === 'conflict' ? (
+                <span className="live-pill" role="status">
+                  <span className="live-dot" aria-hidden="true" />
+                  {PENDING}
+                </span>
+              ) : (
+                <>
+                  <ResultBalls game={game} r={draws[0].numbers} />
+                  <DrawPrizes game={game} prizes={draws[0].prizes} />
+                </>
+              )}
+              {jp != null && (
+                <span className="meta">
+                  Jackpot kỳ tới khoảng <b className="num">{fmtTy(jp)}</b>
+                </span>
+              )}
+            </section>
+          )}
+          <ol
+            className="draws"
+            aria-label={
+              isFiltered
+                ? `Kết quả tìm kiếm ${GAMES[game].name}`
+                : `Các kỳ ${GAMES[game].name} trước`
+            }
+          >
+            {!isFiltered &&
+              missing.map((m) => {
+                const isLiveNow =
+                  now >= m.drawAt && now - m.drawAt <= 60 * 60_000;
+                return (
+                  <li
+                    key={m.key}
+                    className="draws__pending is-checking-shimmer"
+                  >
+                    <span className="draws__id">
+                      <strong className="num">
+                        {fmtId(game, m.expectedId)}
+                      </strong>
+                      <span className="meta num">{fmtVN(m.drawAt)}</span>
+                    </span>
+                    <span className="live-pill" role="status">
+                      <span className="live-dot" aria-hidden="true" />
+                      {isLiveNow
+                        ? 'Đang mở thưởng · tự động cập nhật'
+                        : 'Đang chờ cập nhật kết quả'}
+                    </span>
+                  </li>
+                );
+              })}
+            {draws === null ? (
+              <li className="draws__skeleton is-checking-shimmer" role="status">
+                <span className="live-dot" aria-hidden="true" />
+                <span>Đang tải kết quả mở thưởng…</span>
+              </li>
+            ) : draws.length === 0 ? (
+              // A search miss is already announced once by the alert above.
+              !searchErr && (
+                <li className="meta">Chưa có kết quả {GAMES[game].name}.</li>
+              )
+            ) : (
+              (isFiltered ? draws : draws.slice(1)).map((d) => (
+                <li key={d.draw_id}>
+                  <span className="draws__id">
+                    <strong className="num">{fmtId(game, d.draw_id)}</strong>
+                    <span className="meta num">
+                      {fmtVN(Date.parse(d.draw_at))}
+                    </span>
+                    {isFiltered && draws.length === 1 && (
+                      <SpeakButton
+                        text={() => spokenResult(game, d.draw_id, d.numbers)}
+                        label="Đọc to kết quả"
+                      />
+                    )}
                   </span>
-                  {isFiltered && draws.length === 1 && (
-                    <SpeakButton
-                      text={() => spokenResult(game, d.draw_id, d.numbers)}
-                      label="Đọc to kết quả"
+                  {d.status === 'conflict' ? (
+                    <span className="live-pill" role="status">
+                      <span className="live-dot" aria-hidden="true" />
+                      {PENDING}
+                    </span>
+                  ) : (
+                    <ResultBalls
+                      game={game}
+                      r={d.numbers}
+                      mini={!isFiltered || draws.length > 1}
                     />
                   )}
-                </span>
-                {d.status === 'conflict' ? (
-                  <span className="meta">{PENDING}</span>
-                ) : (
-                  <ResultBalls
-                    game={game}
-                    r={d.numbers}
-                    mini={!isFiltered || draws.length > 1}
-                  />
-                )}
-                {d.status !== 'conflict' && (
-                  <DrawPrizes game={game} prizes={d.prizes} />
-                )}
-              </li>
-            ))
+                  {d.status !== 'conflict' && (
+                    <DrawPrizes game={game} prizes={d.prizes} />
+                  )}
+                </li>
+              ))
+            )}
+          </ol>
+          {!isFiltered && draws && draws.length > 0 && !end && (
+            <button
+              className="btn ghost more-btn"
+              type="button"
+              disabled={busy}
+              onClick={handleLoadMore}
+            >
+              {busy ? 'Đang tải…' : `Xem thêm ${PAGE} kỳ trước`}
+            </button>
           )}
-        </ol>
-        {!isFiltered && draws && draws.length > 0 && !end && (
-          <button
-            className="btn ghost more-btn"
-            type="button"
-            disabled={busy}
-            onClick={handleLoadMore}
-          >
-            {busy ? 'Đang tải…' : `Xem thêm ${PAGE} kỳ trước`}
-          </button>
-        )}
-      </section>
+        </section>
 
-      <Check ctx={ctx} reload={reload} favorites={ctx?.favorites} />
+        <div className="kq-check-wrap">
+          <Check ctx={ctx} reload={reload} favorites={ctx?.favorites} />
+        </div>
+      </div>
 
       <PrizeGuide game={game} />
     </div>

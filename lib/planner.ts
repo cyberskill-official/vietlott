@@ -1,5 +1,5 @@
 // Monthly budget plan. Started as a port of the first prototype's ui.js eligibleSlots / pickEven / monthPlan / plannedSlots.
-import type { GameCode } from './picks.ts';
+import type { GameCode, Pick as TicketPick } from './picks.ts';
 import { afterTax } from './prizes.ts';
 import {
   addDays,
@@ -14,11 +14,12 @@ import {
   vnParts,
 } from './schedule.ts';
 
-/** splitTickets: tickets on a Lotto 5/35 split draw (default 10). */
+/** splitTickets: tickets on a Lotto 5/35 split draw (default 10). defaultPick: pinned favorite pick ("Số ruột đang nuôi"). */
 export type GamePlan = {
   on: boolean;
   target?: number | null;
   splitTickets?: number | null;
+  defaultPick?: TicketPick | null;
 };
 export type PlanMode = 'budget' | 'free';
 export type PlanConfig = Partial<Record<GameCode, GamePlan>> & {
@@ -251,7 +252,15 @@ export function suggestCustomPlan(
                   : splitFor(budget),
             }
           : {};
-      return [g, { on, target, ...splitPart }];
+      return [
+        g,
+        {
+          on,
+          target,
+          ...splitPart,
+          ...(prev?.defaultPick ? { defaultPick: prev.defaultPick } : {}),
+        },
+      ];
     }),
   );
 }

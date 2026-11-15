@@ -31,10 +31,12 @@ const hitLabel = (hit: Hit | undefined, v: number | string, sp = false) =>
  *  hit: once drawn, the numbers that did not come out are faded, so the ones that did stand out. */
 export function Balls({
   pick,
+  game,
   mini = false,
   hit,
 }: {
   pick: Pick;
+  game?: GameCode;
   mini?: boolean;
   hit?: Hit;
 }) {
@@ -58,7 +60,7 @@ export function Balls({
             ? `Bao ${pick.nums.length}`
             : null;
     return (
-      <div className={`balls${mini ? ' mini' : ''}`}>
+      <div className={`balls${mini ? ' mini' : ''}`} data-game={game}>
         {baoCap && <span className="cap">{baoCap}</span>}
         {pick.nums.map((n, i) => (
           <Fragment key={n}>
@@ -90,7 +92,7 @@ export function Balls({
   }
   if ('num' in pick)
     return (
-      <div className="balls">
+      <div className="balls" data-game={game}>
         <span className="visually-hidden">{`Số ${pick.num}${hitLabel(hit, pick.num)}`}</span>
         <span className={`stub${miss(hit, pick.num)}`} aria-hidden="true">
           {pick.num}
@@ -99,7 +101,7 @@ export function Balls({
     );
   if ('a' in pick)
     return (
-      <div className="balls">
+      <div className="balls" data-game={game}>
         <span className="visually-hidden">{`Số ${pick.a}${hitLabel(hit, pick.a)}`}</span>
         <span className={`stub${miss(hit, pick.a)}`} aria-hidden="true">
           {pick.a}
@@ -113,7 +115,10 @@ export function Balls({
   const b = pick.bet;
   if (b.type === 'one') {
     return (
-      <div className={`balls${mini ? ' mini' : ''}`}>
+      <div
+        className={`balls${mini ? ' mini' : ''}`}
+        data-game={game ?? 'bingo18'}
+      >
         <span className="visually-hidden">{`Số ${b.num}${hitLabel(hit, b.num)}`}</span>
         <span className={`ball${miss(hit, b.num)}`} aria-hidden="true">
           {b.num}
@@ -125,7 +130,10 @@ export function Balls({
   if (b.type === 'two') {
     const key = `two:${b.num}`;
     return (
-      <div className={`balls${mini ? ' mini' : ''}`}>
+      <div
+        className={`balls${mini ? ' mini' : ''}`}
+        data-game={game ?? 'bingo18'}
+      >
         <span className="visually-hidden">{`2 số trùng ${b.num}${b.num}${hitLabel(hit, key)}`}</span>
         <span className={`ball${miss(hit, key)}`} aria-hidden="true">
           {b.num}
@@ -140,7 +148,10 @@ export function Balls({
   if (b.type === 'three') {
     const key = `three:${b.num}`;
     return (
-      <div className={`balls${mini ? ' mini' : ''}`}>
+      <div
+        className={`balls${mini ? ' mini' : ''}`}
+        data-game={game ?? 'bingo18'}
+      >
         <span className="visually-hidden">{`3 số trùng ${b.num}${b.num}${b.num}${hitLabel(hit, key)}`}</span>
         {[0, 1, 2].map((i) => (
           <span key={i} className={`ball${miss(hit, key)}`} aria-hidden="true">
@@ -159,7 +170,10 @@ export function Balls({
         : `size:${b.size}`;
   const label = bingoBetText(b);
   return (
-    <div className={`balls${mini ? ' mini' : ''}`}>
+    <div
+      className={`balls${mini ? ' mini' : ''}`}
+      data-game={game ?? 'bingo18'}
+    >
       <span className="visually-hidden">{`${label}${hitLabel(hit, key)}`}</span>
       <span className={`stub${miss(hit, key)}`} aria-hidden="true">
         {b.type === 'triple_any'
@@ -182,15 +196,20 @@ export function Balls({
 /** Renders a Vé Bao system ticket's balls with optional draw hit highlighting. */
 export function SystemBalls({
   pick,
+  game,
   mini = false,
   hit,
 }: {
   pick: SystemPick;
+  game?: GameCode;
   mini?: boolean;
   hit?: Hit;
 }) {
   return (
-    <div className={`balls${mini ? ' mini' : ''}`}>
+    <div
+      className={`balls${mini ? ' mini' : ''}`}
+      data-game={game ?? pick.game}
+    >
       {pick.nums.map((n, i) => (
         <Fragment key={n}>
           <span className="visually-hidden">{`Số ${pad(n)}${hitLabel(hit, n)}`}</span>
@@ -285,23 +304,27 @@ export function ResultBalls({
   };
   if (game === 'power655')
     return (
-      <div className={cls}>
+      <div className={cls} data-game={game}>
         {r.slice(0, 6).map((n, i) => b(n, i))}
         {b(r[6], 6, true)}
       </div>
     );
   if (game === 'mega645')
-    return <div className={cls}>{r.map((n, i) => b(n, i))}</div>;
+    return (
+      <div className={cls} data-game={game}>
+        {r.map((n, i) => b(n, i))}
+      </div>
+    );
   if (game === 'lotto535')
     return (
-      <div className={cls}>
+      <div className={cls} data-game={game}>
         {r.slice(0, 5).map((n, i) => b(n, i))}
         {b(r[5], 5, true)}
       </div>
     );
   if (game === 'bingo18')
     return (
-      <div className={cls}>
+      <div className={cls} data-game={game}>
         {r.map((n, i) => b(String(n), i))}
         <span className="cap">
           tổng {Number(r[0]) + Number(r[1]) + Number(r[2])}
@@ -340,7 +363,7 @@ export function ResultBalls({
     );
   };
   return (
-    <div className={`tiers${mini ? ' mini' : ''}`}>
+    <div className={`tiers${mini ? ' mini' : ''}`} data-game={game}>
       {tier(mini ? 'ĐB' : 'Đặc biệt', 0, 2)}
       {tier('Nhất', 2, 6)}
       {tier('Nhì', 6, 12)}

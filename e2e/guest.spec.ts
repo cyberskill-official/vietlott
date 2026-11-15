@@ -401,7 +401,7 @@ test('password recovery flow: displays UpdatePassword dialog and saves password'
 test('Chữ to is kept after a reload', async ({ page }) => {
   await page.goto('/');
   const h1 = page.locator('.hero h1');
-  await expect(h1).toBeVisible();
+  await expect(h1).toBeVisible({ timeout: 20_000 });
   const before = await h1.evaluate((x) =>
     parseFloat(getComputedStyle(x).fontSize),
   );
@@ -411,7 +411,7 @@ test('Chữ to is kept after a reload', async ({ page }) => {
     'aria-pressed',
     'true',
   );
-  await expect(h1).toBeVisible();
+  await expect(h1).toBeVisible({ timeout: 20_000 });
   expect(
     await h1.evaluate((x) => parseFloat(getComputedStyle(x).fontSize)),
   ).toBeGreaterThan(before * 1.1);

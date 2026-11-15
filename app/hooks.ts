@@ -24,7 +24,7 @@ export async function triggerSyncLatest(force = false): Promise<boolean> {
 
 /** True right after scheduled draws (13:00, 18:00, 21:00 ICT) or when the user holds an unsettled ticket drawn within 45 min. */
 export function isPostDrawWatchWindow(ctx: Ctx | null, now: number): boolean {
-  if (ctx) {
+  if (Array.isArray(ctx?.tickets)) {
     for (const t of ctx.tickets) {
       const drawAt = Date.parse(t.draw_at);
       const st = ctx.settlements[t.id]?.status;
@@ -51,6 +51,7 @@ export function isPostDrawWatchWindow(ctx: Ctx | null, now: number): boolean {
 export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [err, setErr] = useState('');
+  const [isSyncing, setIsSyncing] = useState(false);
   const inflightRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(true);
   const lastTriggerRef = useRef(0);
@@ -116,13 +117,26 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
         const now = Date.now();
         lastTriggerRef.current = now;
         if (isLiveBrowser && isPostDrawWatchWindow(ctxRef.current, now)) {
+          if (mountedRef.current) setIsSyncing(true);
           void triggerSyncLatest().finally(() => {
-            if (mountedRef.current) void reload();
+            if (mountedRef.current) {
+              void reload().finally(() => {
+                if (mountedRef.current) setIsSyncing(false);
+              });
+            }
           });
         } else {
           void reload();
         }
       }, pollMs);
+    };
+
+    const onPullRefresh = () => {
+      if (mountedRef.current) setIsSyncing(true);
+      scheduleInterval();
+      void reload().finally(() => {
+        if (mountedRef.current) setIsSyncing(false);
+      });
     };
 
     const onEvent = () => {
@@ -155,8 +169,10 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
       : null;
 
     scheduleInterval();
-    if (typeof window !== 'undefined')
+    if (typeof window !== 'undefined') {
       window.addEventListener('focus', onEvent);
+      window.addEventListener('vf-pull-refresh', onPullRefresh);
+    }
     if (typeof document !== 'undefined')
       document.addEventListener('visibilitychange', onEvent);
 
@@ -167,14 +183,17 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
         void supabase.removeChannel(realtimeChannel);
       }
       if (id) clearInterval(id);
-      if (typeof window !== 'undefined')
+      if (typeof window !== 'undefined') {
         window.removeEventListener('focus', onEvent);
+        window.removeEventListener('vf-pull-refresh', onPullRefresh);
+      }
       if (typeof document !== 'undefined')
         document.removeEventListener('visibilitychange', onEvent);
     };
   }, [reload, fetchCtx]);
 
-  return { ctx, err, reload };
+  const isWatchingDraw = isPostDrawWatchWindow(ctx, Date.now());
+  return { ctx, err, reload, isSyncing, isWatchingDraw };
 }
 
 /** Opens the sign-in modal (app/shell.tsx) from anywhere. */

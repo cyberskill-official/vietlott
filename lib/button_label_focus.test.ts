@@ -49,25 +49,28 @@ test('Button label focus: globals.css outline rules and selectors', () => {
   );
 });
 
-test('Button label focus: settings page markup structure contracts', () => {
+test('Button label focus: file input label & cloud-only settings contracts', () => {
   const settingsCode = readFileSync(
     new URL('../app/thiet-lap/page.tsx', import.meta.url),
     'utf8',
   );
-
-  // Backup section must enclose the visually hidden file input inside label.btn
-  assert.ok(
-    settingsCode.includes(
-      '<label className="btn ghost"><Icon name="upload" />Khôi phục từ tệp<input type="file" accept=".json,application/json" className="visually-hidden"',
-    ),
-    'Settings page must render restore file input enclosed within label.btn.ghost',
+  const ticketSheetCode = readFileSync(
+    new URL('../app/ticket-sheet.tsx', import.meta.url),
+    'utf8',
   );
 
-  // Container must be .done which does not clip overflow
+  // Legacy JSON file backup/restore is removed because all data is synced to cloud
   assert.ok(
-    /<div className="done">\s*<button[^>]*onClick=\{exportJson\}/.test(
-      settingsCode.replace(/\n\s*/g, ' '),
+    !settingsCode.includes('exportJson') &&
+      !settingsCode.includes('Khôi phục từ tệp'),
+    'Settings page must not render legacy JSON file backup/restore controls',
+  );
+
+  // File inputs across the app (such as OCR image upload) must be enclosed in <label> with visually-hidden input
+  assert.ok(
+    /<label[^>]*>[\s\S]*?<input[^>]*type="file"[^>]*className="visually-hidden"/.test(
+      ticketSheetCode,
     ),
-    'Parent container must be .done without overflow clipping',
+    'Ticket sheet must enclose visually-hidden file input inside a <label>',
   );
 });

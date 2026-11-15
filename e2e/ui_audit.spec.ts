@@ -10,7 +10,15 @@ test.beforeEach(async ({ page }) => {
 
 async function auditDomAndIcons(page: Page, label: string) {
   const report = await page.evaluate(() => {
-    for (const a of document.getAnimations()) a.finish();
+    for (const a of document.getAnimations()) {
+      if (
+        a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY
+      ) {
+        a.pause();
+      } else {
+        a.finish();
+      }
+    }
     const docOverflow =
       document.documentElement.scrollWidth - window.innerWidth;
     const bodyOverflow = document.body.scrollWidth - window.innerWidth;
@@ -686,7 +694,15 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     // 3. Full DOM & SVG audit in Light Mode
     await auditDomAndIcons(page, `Hôm nay Light (${testInfo.project.name})`);
     await page.evaluate(() => {
-      for (const a of document.getAnimations()) a.finish();
+      for (const a of document.getAnimations()) {
+        if (
+          a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY
+        ) {
+          a.pause();
+        } else {
+          a.finish();
+        }
+      }
     });
     await page.screenshot({
       path: `/tmp/ui_audit_split_${testInfo.project.name}.png`,
@@ -712,9 +728,15 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
 
     await smsBox.fill('MOMO 3D K1 S 890 T 10000 M0c5Rs');
     await expect(sheetDlg.locator('select').first()).toHaveValue('max3d');
+    await expect(
+      sheetDlg.locator('button[data-subgame="max3d"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
 
     await smsBox.fill('MOMO 3DC K1 S 024 872 T 10000 MUPmb4');
-    await expect(sheetDlg.locator('select').first()).toHaveValue('max3dplus');
+    await expect(sheetDlg.locator('select').first()).toHaveValue('max3d');
+    await expect(
+      sheetDlg.locator('button[data-subgame="max3dplus"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
 
     await smsBox.fill('MOMO 3DP K1 S 480 229 T 10000 MqGy6e');
     await expect(sheetDlg.locator('select').first()).toHaveValue('max3dpro');
@@ -744,15 +766,20 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(sheetDlg).toHaveCount(0);
 
-    // Also audit "Đổi số" slot-mode TicketSheet (candidate list + checkboxes)
-    const heroMore = page
-      .locator('section.next')
-      .first()
-      .locator('.ticket-more');
+    // Also audit surfaced quick actions (.ticket-quick), secondary "Thêm" (.ticket-more), and "Đổi số" slot-mode TicketSheet
+    const heroCard = page.locator('section.next').first();
+    const heroQuick = heroCard.locator('.ticket-quick');
+    await expect(
+      heroQuick.getByRole('button', { name: 'Sao chép bộ số' }),
+    ).toBeVisible();
+    await expect(
+      heroQuick.getByRole('button', { name: /Lưu số yêu thích|Bỏ lưu/i }),
+    ).toBeVisible();
+    const heroMore = heroCard.locator('.ticket-more');
     await heroMore.locator('summary').click();
-    for (const name of ['Sao chép bộ số', 'Cách mua', 'Vì sao'])
+    for (const name of ['Cách mua', 'Vì sao'])
       await expect(heroMore.getByRole('button', { name })).toBeVisible();
-    await heroMore.getByRole('button', { name: /Đổi số/i }).click();
+    await heroQuick.getByRole('button', { name: /Đổi số/i }).click();
     await expect(sheetDlg).toBeVisible();
     await auditDomAndIcons(
       page,
@@ -1061,6 +1088,105 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(sheetDlg).toContainText('kỳ #01003');
     await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(sheetDlg).toHaveCount(0);
+
+    expect(errs).toEqual([]);
+  });
+
+  test('UX v6 end-to-end: 6-mode GameLogo without HOT, LiveJackpotStrip, mobile TTS, Favorites manager, Kết quả mode switch, and Sổ vé same-draw grouping', async ({
+    page,
+  }, testInfo) => {
+    const errs: string[] = [];
+    page.on('pageerror', (x) => errs.push(x.message));
+
+    let ttsCalls = 0;
+    await page.route('**/api/tts**', async (route) => {
+      ttsCalls += 1;
+      await route.fulfill({ status: 503, body: 'offline fallback test' });
+    });
+
+    await installSignedInMocks(page, true);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Hôm nay',
+      { timeout: 15_000 },
+    );
+
+    // 1. GameLogo SVG data URIs render with 0 "HOT" badge text
+    const logoSrcs = await page
+      .locator('img.game-logo')
+      .evaluateAll((els) =>
+        els.map((el) => (el as HTMLImageElement).getAttribute('src') ?? ''),
+      );
+    expect(logoSrcs.length).toBeGreaterThan(0);
+    for (const src of logoSrcs) {
+      expect(decodeURIComponent(src)).not.toContain('>HOT<');
+    }
+
+    // 2. Mobile TTS button invokes /api/tts and falls back cleanly without uncaught errors
+    const heroQuick = page.locator('section.next .ticket-quick').first();
+    await heroQuick.getByRole('button', { name: /Đọc to/i }).click();
+    await expect.poll(() => ttsCalls).toBeGreaterThan(0);
+
+    // 3. LiveJackpotStrip opens TicketSheet for Power 6/55 with surfaced Favorite & History check buttons
+    await page.locator('.jp-strip__item[data-game="power655"]').click();
+    const sheetDlg = page.locator('dialog[open]');
+    await expect(sheetDlg).toBeVisible();
+    await expect(sheetDlg.locator('select').first()).toHaveValue('power655');
+    // Select 6 balls quickly via random button so singlePick is valid even in free mode
+    await sheetDlg.getByRole('button', { name: /Chọn ngẫu nhiên/i }).click();
+    await expect(
+      sheetDlg.getByRole('button', { name: /Lưu số yêu thích|Đã lưu/i }),
+    ).toBeVisible();
+    await sheetDlg.getByRole('button', { name: 'Từng về chưa?' }).click();
+    await expect(sheetDlg).toContainText(/kỳ đã qua/i);
+    await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
+    await expect(sheetDlg).toHaveCount(0);
+
+    // 4. /ket-qua top mode switch visually elevates Dò vé above Các kỳ quay & exposes 6 modes (All + 6 = 7 chips)
+    await page.goto('/ket-qua');
+    await expect(page.locator('#draws-h')).toBeVisible();
+    await expect(
+      page
+        .locator('fieldset[aria-label="Lọc kết quả theo trò chơi"]')
+        .locator('button'),
+    ).toHaveCount(6);
+    await page.getByRole('button', { name: 'Dò vé nhanh' }).click();
+    const checkBox = await page.locator('#check-h').boundingBox();
+    const drawsBox = await page.locator('#draws-h').boundingBox();
+    expect(checkBox && drawsBox && checkBox.y < drawsBox.y).toBe(true);
+    await auditDomAndIcons(
+      page,
+      `/ket-qua check-first (${testInfo.project.name})`,
+    );
+
+    // 5. /thiet-lap consolidates to 6 plan modes, removes JSON file backup/restore, and supports direct Favorite input
+    await page.goto('/thiet-lap');
+    await page.getByRole('button', { name: 'Sửa trò chơi' }).click();
+    await expect(page.locator('ul.games > li')).toHaveCount(6);
+    await expect(page.getByText(/Tải tệp JSON|Khôi phục từ tệp/i)).toHaveCount(
+      0,
+    );
+    await page.locator('#account-fold > summary').click();
+    await expect(page.getByText('Đồng bộ dữ liệu')).toBeVisible();
+    await page.getByRole('button', { name: /Thêm bộ số mới/i }).click();
+    await expect(page.locator('.fav-add-form .number-grid')).toBeVisible();
+    await auditDomAndIcons(
+      page,
+      `/thiet-lap + Favorite form (${testInfo.project.name})`,
+    );
+
+    // 6. /so-ve post-draw groups multi-line same-draw tickets cleanly and expands via "Bung từng vé"
+    await page.clock.setFixedTime(new Date('2026-11-13T08:00:00+07:00'));
+    await page.goto('/so-ve');
+    await expect(page.locator('.tk-group').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Bung từng vé' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Gộp cùng kỳ' }),
+    ).toBeVisible();
+    await auditDomAndIcons(
+      page,
+      `/so-ve expanded multi-line (${testInfo.project.name})`,
+    );
 
     expect(errs).toEqual([]);
   });

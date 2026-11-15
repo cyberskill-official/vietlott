@@ -10,6 +10,7 @@ import {
   consecutiveSlots,
   detectSmsSlotMismatch,
   FAMILY_TAGS,
+  findFavorite,
   fmtId,
   fmtMoney,
   fmtTime,
@@ -34,9 +35,10 @@ import {
   pickFor,
   pickText,
   pickToInputText,
+  type QuickPickHistorySummary,
+  quickCheckPickHistory,
   type Row,
   remainingBudget,
-  saveFavorite,
   slotFromDrawId,
   slotTimingNotice,
   supabase,
@@ -44,6 +46,7 @@ import {
   type Ticket,
   ticketsForSlot,
   toggleFamilyTag,
+  toggleFavoritePick,
   toSystemPick,
   updateTicket,
 } from '@/lib/app';
@@ -131,7 +134,6 @@ const TICKET_GAMES: GameCode[] = [
   'mega645',
   'lotto535',
   'max3d',
-  'max3dplus',
   'max3dpro',
   'bingo18',
 ];
@@ -478,6 +480,37 @@ export function TicketSheet({
 
   const gameFavorites =
     ctx.favorites?.filter((f) => f.game === activeGame) ?? [];
+
+  const effectiveSinglePick = useMemo<Pick | null>(() => {
+    if (checkedCands.length >= 2 || (multiPicks && multiPicks.length > 1)) {
+      return null;
+    }
+    const trimmed = own.trim();
+    if (trimmed) {
+      const parsed = parseAnyPick(activeGame, trimmed);
+      return parsed && 'pick' in parsed ? parsed.pick : null;
+    }
+    return suggested?.pick ?? null;
+  }, [checkedCands.length, multiPicks, own, activeGame, suggested]);
+
+  const matchedFav = useMemo(
+    () =>
+      effectiveSinglePick
+        ? findFavorite(ctx.favorites, activeGame, effectiveSinglePick)
+        : null,
+    [ctx.favorites, activeGame, effectiveSinglePick],
+  );
+
+  const [pickHist, setPickHist] = useState<{
+    key: string;
+    summary: QuickPickHistorySummary;
+  } | null>(null);
+  const [pickHistBusy, setPickHistBusy] = useState(false);
+  const activePickHistKey = effectiveSinglePick
+    ? `${activeGame}:${pickToInputText(effectiveSinglePick)}`
+    : '';
+  const visiblePickHist =
+    pickHist && pickHist.key === activePickHistKey ? pickHist.summary : null;
 
   async function syncDrawFromSmsId(g: GameCode, smsId: number) {
     if (g === 'bingo18') {
@@ -861,13 +894,13 @@ export function TicketSheet({
       openAuth();
       return;
     }
-    const trimmed = own.trim();
-    if (!trimmed) {
-      setBad('Vui lòng nhập bộ số trước khi lưu.');
-      return;
-    }
-    const anyFav = parseAnyPick(activeGame, trimmed);
-    if (!anyFav || 'err' in anyFav) {
+    if (!effectiveSinglePick) {
+      const trimmed = own.trim();
+      if (!trimmed) {
+        setBad('Vui lòng nhập hoặc chọn bộ số trước khi lưu.');
+        return;
+      }
+      const anyFav = parseAnyPick(activeGame, trimmed);
       setBad(
         anyFav && 'err' in anyFav
           ? anyFav.err
@@ -875,8 +908,7 @@ export function TicketSheet({
       );
       return;
     }
-    const parsed = anyFav.pick;
-    if (gameFavorites.length >= MAX_FAVORITES_PER_GAME) {
+    if (!matchedFav && gameFavorites.length >= MAX_FAVORITES_PER_GAME) {
       setBad(
         `Mỗi trò chỉ được lưu tối đa ${MAX_FAVORITES_PER_GAME} bộ số yêu thích.`,
       );
@@ -885,19 +917,46 @@ export function TicketSheet({
     setFavSaving(true);
     setBad('');
     try {
-      await saveFavorite(
+      const res = await toggleFavoritePick(
         ctx.user.id,
+        ctx.favorites,
         activeGame,
-        parsed,
+        effectiveSinglePick,
         favLabel.trim() || null,
       );
-      setFavSavedMsg('Đã lưu vào bộ số ruột');
+      setFavSavedMsg(
+        res.saved ? 'Đã lưu vào bộ số yêu thích' : 'Đã bỏ lưu bộ số yêu thích',
+      );
       setFavLabel('');
       onSaved();
     } catch (e: unknown) {
       setBad(e instanceof Error ? e.message : 'Không thể lưu bộ số yêu thích.');
     } finally {
       setFavSaving(false);
+    }
+  }
+
+  async function handleCheckPickHistory() {
+    if (!effectiveSinglePick) return;
+    if (visiblePickHist) {
+      setPickHist(null);
+      return;
+    }
+    const key = activePickHistKey;
+    setPickHistBusy(true);
+    setBad('');
+    try {
+      const summary = await quickCheckPickHistory(
+        activeGame,
+        effectiveSinglePick,
+      );
+      setPickHist({ key, summary });
+    } catch (e: unknown) {
+      setBad(
+        e instanceof Error ? e.message : 'Không tra được lịch sử kỳ quay.',
+      );
+    } finally {
+      setPickHistBusy(false);
     }
   }
 
@@ -1371,7 +1430,7 @@ export function TicketSheet({
                   <span>Trò chơi</span>
                   <select
                     className="input"
-                    value={game}
+                    value={game === 'max3dplus' ? 'max3d' : game}
                     onChange={(e) => {
                       setGame(e.target.value as GameCode);
                       setOwn('');
@@ -1387,6 +1446,39 @@ export function TicketSheet({
                     ))}
                   </select>
                 </label>
+                {(activeGame === 'max3d' || activeGame === 'max3dplus') && (
+                  <div className="field">
+                    <span>Kiểu chơi Max 3D</span>
+                    <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
+                      <button
+                        type="button"
+                        data-subgame="max3d"
+                        aria-pressed={activeGame === 'max3d'}
+                        onClick={() => {
+                          setGame('max3d');
+                          setOwn('');
+                          setMultiPicks(null);
+                          setBad('');
+                        }}
+                      >
+                        3D Cơ bản (1 bộ)
+                      </button>
+                      <button
+                        type="button"
+                        data-subgame="max3dplus"
+                        aria-pressed={activeGame === 'max3dplus'}
+                        onClick={() => {
+                          setGame('max3dplus');
+                          setOwn('');
+                          setMultiPicks(null);
+                          setBad('');
+                        }}
+                      >
+                        3D+ (2 bộ)
+                      </button>
+                    </fieldset>
+                  </div>
+                )}
                 {activeGame === 'bingo18' ? (
                   <label className="field">
                     <span>Mã kỳ trên vé</span>
@@ -1802,14 +1894,88 @@ export function TicketSheet({
                   </label>
                 )}
 
-                {target.kind !== 'edit' && (
-                  <button
-                    type="button"
-                    className="linkish"
-                    onClick={rollAnotherRandom}
-                  >
-                    Đổi bộ số khác
-                  </button>
+                <div className="ticket-sheet__pick-tools">
+                  {target.kind !== 'edit' && (
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={rollAnotherRandom}
+                    >
+                      Đổi bộ số khác
+                    </button>
+                  )}
+                  {effectiveSinglePick && (
+                    <>
+                      <button
+                        type="button"
+                        className="linkish"
+                        aria-pressed={Boolean(matchedFav)}
+                        disabled={favSaving}
+                        onClick={handleSaveFavorite}
+                      >
+                        <Icon
+                          name="star"
+                          size={15}
+                          filled={Boolean(matchedFav)}
+                        />{' '}
+                        {favSaving
+                          ? 'Đang lưu…'
+                          : matchedFav
+                            ? 'Đã lưu yêu thích'
+                            : 'Lưu số yêu thích'}
+                      </button>
+                      <button
+                        type="button"
+                        className="linkish"
+                        disabled={pickHistBusy}
+                        onClick={handleCheckPickHistory}
+                      >
+                        {pickHistBusy
+                          ? 'Đang tra…'
+                          : visiblePickHist
+                            ? 'Ẩn lịch sử'
+                            : 'Từng về chưa?'}
+                      </button>
+                    </>
+                  )}
+                </div>
+                {favSavedMsg && (
+                  <p className="meta ok" role="status">
+                    <Icon name="check" /> {favSavedMsg}
+                  </p>
+                )}
+                {visiblePickHist && (
+                  <p className="meta fav-item__hist" role="status">
+                    {visiblePickHist.totalDraws === 0 ? (
+                      'Chưa có dữ liệu kỳ quay để đối chiếu.'
+                    ) : visiblePickHist.winCount === 0 ? (
+                      <>
+                        Trong{' '}
+                        <b className="num">
+                          {visiblePickHist.totalDraws.toLocaleString('vi-VN')}
+                        </b>{' '}
+                        kỳ đã qua: chưa trúng giải lần nào.
+                      </>
+                    ) : (
+                      <>
+                        Trong{' '}
+                        <b className="num">
+                          {visiblePickHist.totalDraws.toLocaleString('vi-VN')}
+                        </b>{' '}
+                        kỳ đã qua: trúng{' '}
+                        <b className="num">{visiblePickHist.winCount}</b> lần
+                        {visiblePickHist.best ? (
+                          <>
+                            , cao nhất <b>{visiblePickHist.best.label}</b>
+                            {visiblePickHist.best.amount != null
+                              ? ` (${fmtMoney(visiblePickHist.best.amount)}, kỳ ${fmtId(activeGame, visiblePickHist.best.drawId)})`
+                              : ` (kỳ ${fmtId(activeGame, visiblePickHist.best.drawId)})`}
+                          </>
+                        ) : null}
+                        .
+                      </>
+                    )}
+                  </p>
                 )}
               </>
             )}
@@ -2040,7 +2206,7 @@ export function TicketSheet({
                     })}
                   </fieldset>
                 </div>
-                {own.trim() && !(multiPicks && multiPicks.length > 1) ? (
+                {effectiveSinglePick && !matchedFav ? (
                   <div className="fav-save">
                     <input
                       className="input sm"
@@ -2057,14 +2223,8 @@ export function TicketSheet({
                       onClick={handleSaveFavorite}
                     >
                       <Icon name="star" />
-                      {favSaving ? 'Đang lưu…' : 'Lưu số yêu thích'}
+                      {favSaving ? 'Đang lưu…' : 'Lưu kèm tên'}
                     </button>
-                    {favSavedMsg && (
-                      <span className="meta ok" role="status">
-                        <Icon name="check" />
-                        {favSavedMsg}
-                      </span>
-                    )}
                   </div>
                 ) : null}
               </div>

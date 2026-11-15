@@ -13,6 +13,7 @@ import {
   canEditTicketCore,
   claims,
   copyText,
+  findFavorite,
   fmtId,
   fmtMoney,
   fmtTime,
@@ -46,6 +47,7 @@ import {
   type Ticket,
   ticketsForSlot,
   todayRows,
+  toggleFavoritePick,
   undo,
   undoMany,
   validatePurchase,
@@ -72,9 +74,11 @@ import {
 import type { GameCode, Pick } from '@/lib/picks';
 import {
   breakEven,
+  expectedReturn,
   gameJackpotEntry,
   isFreeMode,
   isTelemetryStale,
+  mainJackpot,
   returnFloor,
   settingsFor,
   suggestPlan,
@@ -93,6 +97,7 @@ import { Balls } from './balls';
 import { Clock } from './clock';
 import { upcoming } from './community';
 import { Fireworks } from './fireworks-ui';
+import { GameLogo } from './game-logo';
 import { openAuth, useCtx, useNow } from './hooks';
 import { Icon } from './icons';
 import { PwaPromptCard } from './pwa-prompt-card';
@@ -110,6 +115,7 @@ type PendingHandoff = {
   drawAt?: number;
   pick?: Pick;
   method?: string;
+  copiedOnly?: boolean;
 };
 const HANDOFF_STORAGE_KEY = 'vf-pending-handoff';
 
@@ -274,8 +280,120 @@ function CandidatePanel({
   );
 }
 
-/** Everything about one suggested ticket besides buying it, folded under "Thêm": copy, read aloud, change the numbers,
- *  the other suggestions, how to buy, and why these numbers. `row` carries the chosen pick, `baseRow` the draw's own. */
+/** Primary quick actions surfaced directly on open ticket cards: Đổi số, Sao chép (with auto return-paste banner), Đọc to, and ☆ Lưu số. */
+function TicketQuickActions({
+  ctx,
+  reload,
+  row,
+  baseRow,
+  onOpenSheet,
+  onStartHandoff,
+  primary,
+  disabled,
+  busy,
+}: {
+  ctx: Ctx;
+  reload: () => void;
+  row: Row;
+  baseRow: Row;
+  onOpenSheet: (target: TicketSheetTarget) => void;
+  onStartHandoff?: (h: PendingHandoff) => void;
+  primary?: boolean;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [favBusy, setFavBusy] = useState(false);
+  const favHit = ctx.user
+    ? findFavorite(ctx.favorites, row.game, row.pick)
+    : undefined;
+
+  async function copy() {
+    if (await copyText(pickToInputText(row.pick))) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+      onStartHandoff?.({
+        game: row.game,
+        slotKey: row.slot.key,
+        pickLabel: pickText(row.pick),
+        appName: 'ứng dụng mua vé',
+        at: Date.now(),
+        expectedId: row.slot.expectedId ?? null,
+        drawAt: row.slot.drawAt,
+        pick: row.pick,
+        method: row.method,
+        copiedOnly: true,
+      });
+    }
+  }
+
+  return (
+    <div className="ticket-quick">
+      <button
+        className="linkish"
+        type="button"
+        disabled={busy || disabled}
+        aria-label="Đổi số, dán SMS, chọn mệnh giá hoặc cách trả tiền"
+        onClick={() =>
+          onOpenSheet({
+            kind: 'slot',
+            row: baseRow,
+            initialPick: row.pick,
+            primary,
+            disabled,
+          })
+        }
+      >
+        Đổi số
+      </button>
+      <button
+        className="linkish"
+        type="button"
+        onClick={copy}
+        aria-label={copied ? 'Đã chép bộ số' : 'Sao chép bộ số'}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={15} />
+        <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+      </button>
+      <SpeakButton text={() => spoken(row.game, row.pick)} label="Đọc to bộ số">
+        Đọc to
+      </SpeakButton>
+      {ctx.user && (
+        <button
+          className={`linkish ticket-quick__fav${favHit ? ' is-saved' : ''}`}
+          type="button"
+          aria-label={
+            favHit ? 'Đã lưu số yêu thích — chạm để bỏ lưu' : 'Lưu số yêu thích'
+          }
+          aria-pressed={Boolean(favHit)}
+          disabled={favBusy}
+          onClick={async () => {
+            if (!ctx.user) return;
+            setFavBusy(true);
+            try {
+              await toggleFavoritePick(
+                ctx.user.id,
+                ctx.favorites,
+                row.game,
+                row.pick,
+              );
+              reload();
+            } catch {
+              // Silent fallback; user can retry
+            } finally {
+              setFavBusy(false);
+            }
+          }}
+        >
+          <Icon name="star" size={15} filled={Boolean(favHit)} />
+          <span>{favHit ? 'Đã lưu' : 'Lưu số'}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Secondary guidance folded under "Thêm": other candidate sets, how to buy, and expected-return rationale. */
 function TicketMore({
   row,
   baseRow,
@@ -284,7 +402,6 @@ function TicketMore({
   onOpenSheet,
   primary,
   disabled,
-  busy,
 }: {
   row: Row;
   baseRow: Row;
@@ -295,14 +412,7 @@ function TicketMore({
   disabled?: boolean;
   busy?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
   const [panel, setPanel] = useState<'cand' | 'how' | 'why' | null>(null);
-  async function copy() {
-    if (await copyText(pickToInputText(row.pick))) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  }
   const tab = (k: 'cand' | 'how' | 'why', label: string) => (
     <button
       type="button"
@@ -318,37 +428,6 @@ function TicketMore({
     <details className="more ticket-more">
       <summary>Thêm</summary>
       <div className="ticket-more__links">
-        <button
-          className="linkish"
-          type="button"
-          onClick={copy}
-          aria-label={copied ? 'Đã chép bộ số' : 'Sao chép bộ số'}
-        >
-          {copied ? 'Đã chép' : 'Sao chép'}
-        </button>
-        <SpeakButton
-          text={() => spoken(row.game, row.pick)}
-          label="Đọc to bộ số"
-        >
-          Đọc to
-        </SpeakButton>
-        <button
-          className="linkish"
-          type="button"
-          disabled={busy || disabled}
-          aria-label="Đổi số, dán SMS, chọn mệnh giá hoặc cách trả tiền"
-          onClick={() =>
-            onOpenSheet({
-              kind: 'slot',
-              row: baseRow,
-              initialPick: row.pick,
-              primary,
-              disabled,
-            })
-          }
-        >
-          Đổi số
-        </button>
         {(baseRow.candidates?.length ?? 0) > 1 && tab('cand', 'Bộ số khác')}
         {tab('how', 'Cách mua')}
         {tab('why', 'Vì sao')}
@@ -377,6 +456,67 @@ function TicketMore({
         </p>
       )}
     </details>
+  );
+}
+
+/** Compact live Jackpot strip on signed-in Today view: shows Power 6/55, Mega 6/45, and Lotto 5/35 jackpots with 1-tap TicketSheet launch. */
+function LiveJackpotStrip({
+  ctx,
+  now,
+  today,
+  onSelectGame,
+}: {
+  ctx: Ctx;
+  now: number;
+  today: string;
+  onSelectGame: (g: GameCode) => void;
+}) {
+  const curJk = jackpotsAt(ctx)(now);
+  const effFloor = isFreeMode(ctx.settings)
+    ? Math.max(GAMES.bingo18.rtp, returnFloor(ctx.settings, curJk))
+    : returnFloor(ctx.settings, curJk);
+  const items = (['power655', 'mega645', 'lotto535'] as const).map((g) => {
+    const jp = mainJackpot(g, curJk);
+    const r = expectedReturn(g, curJk);
+    const splitToday =
+      g === 'lotto535' && curJk?.lotto535?.split_date === today;
+    const hot = splitToday || r >= effFloor;
+    const tag = splitToday
+      ? 'Chia giải!'
+      : r >= effFloor
+        ? 'Cộng dồn'
+        : 'Tích lũy';
+    return { g, jp, hot, splitToday, tag };
+  });
+
+  return (
+    <section className="jp-strip" aria-label="Jackpot hôm nay">
+      {items.map(({ g, jp, hot, splitToday, tag }) => (
+        <button
+          key={g}
+          type="button"
+          className={`jp-strip__item${hot ? ' is-hot' : ''}`}
+          data-game={g}
+          onClick={() => onSelectGame(g)}
+        >
+          <span className="jp-strip__top">
+            <GameLogo game={g} variant="badge" size={18} />
+            <span className="jp-strip__name">{GAMES[g].name}</span>
+          </span>
+          <span className="jp-strip__bot">
+            <strong className="jp-strip__val num">
+              {jp != null ? fmtTy(jp) : '—'}
+            </strong>
+            <span
+              className={`jp-strip__tag${splitToday ? ' is-split' : hot ? ' is-good' : ''}`}
+            >
+              {tag}
+            </span>
+          </span>
+          <span className="visually-hidden"> — Ghi vé</span>
+        </button>
+      ))}
+    </section>
   );
 }
 
@@ -977,7 +1117,9 @@ export default function Plan() {
       ? `${next.game}_${next.slot.key}`
       : undefined;
   const handoffRow =
-    pendingHandoff && handoffReturned
+    pendingHandoff &&
+    handoffReturned &&
+    (!pendingHandoff.copiedOnly || now - pendingHandoff.at < 15 * 60_000)
       ? [...rows, ...all].find(
           (r) =>
             r.game === pendingHandoff.game &&
@@ -1108,6 +1250,13 @@ export default function Plan() {
         ym={`${p.y}-${pad(p.m)}`}
       />
 
+      <LiveJackpotStrip
+        ctx={effectiveCtx}
+        now={now}
+        today={today}
+        onSelectGame={(g) => setSheetTarget({ kind: 'free', defaultGame: g })}
+      />
+
       {bingoHandoffActive &&
       pendingHandoff &&
       bingoOrigSlot &&
@@ -1117,8 +1266,9 @@ export default function Plan() {
           aria-label="Xác nhận mua vé sau khi mở ứng dụng"
         >
           <span>
-            Bạn vừa mở {pendingHandoff.appName} mua Bingo18. Chọn đúng mã kỳ in
-            trên vé.
+            {pendingHandoff.copiedOnly
+              ? 'Vừa mua vé Bingo18 xong? Chọn đúng mã kỳ in trên vé hoặc dán SMS xác nhận.'
+              : `Bạn vừa mở ${pendingHandoff.appName} mua Bingo18. Chọn đúng mã kỳ in trên vé.`}
           </span>
           <span className="handoff-banner__act">
             <button
@@ -1183,12 +1333,19 @@ export default function Plan() {
             aria-label="Xác nhận mua vé sau khi mở ứng dụng"
           >
             <span>
-              Bạn vừa mở {pendingHandoff.appName} để mua{' '}
-              {GAMES[handoffRow.game].name}
-              {slotDrawId(handoffRow) != null
-                ? ` kỳ ${fmtId(handoffRow.game, slotDrawId(handoffRow))}`
-                : ''}
-              , bộ số {pendingHandoff.pickLabel}. Mua xong thì xác nhận ở đây.
+              {pendingHandoff.copiedOnly
+                ? `Vừa mua vé ${GAMES[handoffRow.game].name}${
+                    slotDrawId(handoffRow) != null
+                      ? ` kỳ ${fmtId(handoffRow.game, slotDrawId(handoffRow))}`
+                      : ''
+                  } (bộ số ${pendingHandoff.pickLabel}) xong? Dán SMS xác nhận hoặc ghi vé ngay.`
+                : `Bạn vừa mở ${pendingHandoff.appName} để mua ${
+                    GAMES[handoffRow.game].name
+                  }${
+                    slotDrawId(handoffRow) != null
+                      ? ` kỳ ${fmtId(handoffRow.game, slotDrawId(handoffRow))}`
+                      : ''
+                  }, bộ số ${pendingHandoff.pickLabel}. Mua xong thì xác nhận ở đây.`}
             </span>
             <span className="handoff-banner__act">
               <button
@@ -1233,7 +1390,7 @@ export default function Plan() {
                   });
                 }}
               >
-                Dán SMS
+                Dán SMS xác nhận
               </button>
               <button className="linkish" type="button" onClick={clearHandoff}>
                 Đóng
@@ -1430,7 +1587,12 @@ export default function Plan() {
                 >
                   <div className="next__info">
                     <div className="ticket__head">
-                      <span className="game lg">{GAMES[next.game].name}</span>
+                      <span className="game lg is-with-logo">
+                        <GameLogo game={next.game} variant="full" height={32} />
+                        <span className="visually-hidden">
+                          {GAMES[next.game].name}
+                        </span>
+                      </span>
                       <span className="next__t">
                         quay {fmtTime(next.slot.drawAt)}{' '}
                         {dayLabel(vnDate(next.slot.drawAt), now).toLowerCase()}
@@ -1486,6 +1648,17 @@ export default function Plan() {
                       primary
                       setActiveSlot={setActiveSlot}
                       onStartHandoff={startHandoff}
+                    />
+                    <TicketQuickActions
+                      ctx={effectiveCtx}
+                      reload={reload}
+                      row={activeNext}
+                      baseRow={next}
+                      onOpenSheet={setSheetTarget}
+                      onStartHandoff={startHandoff}
+                      primary
+                      disabled={nextBlocked}
+                      busy={!!busy}
                     />
                   </div>
                   <div className="next__clock">
@@ -1555,6 +1728,7 @@ export default function Plan() {
 
         <Day
           ctx={effectiveCtx}
+          reload={reload}
           rows={all.filter((r) => r.slot.date === sel)}
           date={sel}
           now={now}
@@ -2224,6 +2398,7 @@ function DayBulkBar({
 /** Single unified ticket list for the selected date: excludes heroSlotId when already displayed at top of Today. */
 function Day({
   ctx,
+  reload,
   rows,
   date,
   now,
@@ -2239,6 +2414,7 @@ function Day({
   onStartHandoff,
 }: {
   ctx: Ctx;
+  reload: () => void;
   rows: Row[];
   date: string;
   now: number;
@@ -2505,13 +2681,60 @@ function Day({
                         {t.method === 'Tự chọn' ? ', số tự chọn' : ''}
                       </span>
                     )}
-                    {!won && res && res.stage !== 'waiting' && (
-                      <span
-                        className={res.stage === 'lost' ? 'meta' : 'tag wait'}
-                      >
-                        {res.text}
-                      </span>
-                    )}
+                    {!won &&
+                      res &&
+                      res.stage !== 'waiting' &&
+                      (res.stage === 'checking' ? (
+                        <span className="live-pill" role="status">
+                          <span className="live-dot" aria-hidden="true" />
+                          {res.text}
+                        </span>
+                      ) : (
+                        <span
+                          className={res.stage === 'lost' ? 'meta' : 'tag wait'}
+                        >
+                          {res.text}
+                        </span>
+                      ))}
+                    {ctx.user &&
+                      (() => {
+                        const favHit = findFavorite(
+                          ctx.favorites,
+                          r.game,
+                          t.pick,
+                        );
+                        return (
+                          <button
+                            className={`linkish ticket-quick__fav${favHit ? ' is-saved' : ''}`}
+                            type="button"
+                            aria-label={
+                              favHit
+                                ? 'Bỏ lưu bộ số yêu thích'
+                                : 'Lưu số yêu thích'
+                            }
+                            aria-pressed={Boolean(favHit)}
+                            disabled={busy}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (!ctx.user) return;
+                              await toggleFavoritePick(
+                                ctx.user.id,
+                                ctx.favorites,
+                                r.game,
+                                t.pick,
+                              );
+                              reload();
+                            }}
+                          >
+                            <Icon
+                              name="star"
+                              size={15}
+                              filled={Boolean(favHit)}
+                            />
+                            <span>{favHit ? 'Đã lưu' : 'Lưu số'}</span>
+                          </button>
+                        );
+                      })()}
                     {t.note && <span className="meta">{t.note}</span>}
                     {!closed && (
                       <>
@@ -2622,6 +2845,16 @@ function Day({
                       setActiveSlot={setActiveSlot}
                       onStartHandoff={onStartHandoff}
                     />
+                    <TicketQuickActions
+                      ctx={ctx}
+                      reload={reload}
+                      row={activeRow}
+                      baseRow={r}
+                      onOpenSheet={onOpenSheet}
+                      onStartHandoff={onStartHandoff}
+                      disabled={rowDisabled}
+                      busy={busy}
+                    />
                     <TicketMore
                       row={activeRow}
                       baseRow={r}
@@ -2656,6 +2889,16 @@ function Day({
                         onStartHandoff={onStartHandoff}
                       />
                     </Later>
+                    <TicketQuickActions
+                      ctx={ctx}
+                      reload={reload}
+                      row={activeRow}
+                      baseRow={r}
+                      onOpenSheet={onOpenSheet}
+                      onStartHandoff={onStartHandoff}
+                      disabled={rowDisabled}
+                      busy={busy}
+                    />
                     <TicketMore
                       row={activeRow}
                       baseRow={r}
@@ -2745,13 +2988,22 @@ function Day({
                             : ''}
                         </span>
                       )}
-                      {!splitWon && sum.stage !== 'waiting' && (
-                        <span
-                          className={sum.stage === 'lost' ? 'meta' : 'tag wait'}
-                        >
-                          {sum.text}
-                        </span>
-                      )}
+                      {!splitWon &&
+                        sum.stage !== 'waiting' &&
+                        (sum.stage === 'checking' ? (
+                          <span className="live-pill" role="status">
+                            <span className="live-dot" aria-hidden="true" />
+                            {sum.text}
+                          </span>
+                        ) : (
+                          <span
+                            className={
+                              sum.stage === 'lost' ? 'meta' : 'tag wait'
+                            }
+                          >
+                            {sum.text}
+                          </span>
+                        ))}
                       <Link
                         className="linkish"
                         href="/so-ve"
@@ -3379,7 +3631,10 @@ function SplitCard({
     >
       <div className="next__info">
         <div className="ticket__head">
-          <span className="game lg">{GAMES.lotto535.name}</span>
+          <span className="game lg is-with-logo">
+            <GameLogo game="lotto535" variant="full" height={32} />
+            <span className="visually-hidden">{GAMES.lotto535.name}</span>
+          </span>
           <span className="next__t">
             Chia giải, quay {fmtTime(s.drawAt)}{' '}
             {dayLabel(vnDate(s.drawAt), now).toLowerCase()}
@@ -3447,7 +3702,10 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         {first && (
           <div className="next hero__draw" data-game={first.g}>
             <div className="next__clock">
-              <span className="game lg">{GAMES[first.g].name}</span>
+              <span className="game lg is-with-logo">
+                <GameLogo game={first.g} variant="full" height={34} />
+                <span className="visually-hidden">{GAMES[first.g].name}</span>
+              </span>
               <span className="next__l">
                 Kỳ {fmtId(first.g, first.id)} quay {fmtTime(first.slot.drawAt)},
                 còn

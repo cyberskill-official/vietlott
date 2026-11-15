@@ -83,21 +83,26 @@ export function GoogleG() {
 export function Icon({
   name,
   size = 18,
+  filled = false,
+  className,
 }: {
   name: keyof typeof PATHS;
   size?: number;
+  filled?: boolean;
+  className?: string;
 }) {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={filled ? 'currentColor' : 'none'}
       stroke="currentColor"
       strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
+      className={className}
     >
       <path d={PATHS[name]} />
     </svg>

@@ -841,6 +841,21 @@ export async function saveHistory(s: PlanSettings, from: string) {
   if (error) throw new Error(error.message);
 }
 
+/** Validated pinned defaultPick ("Số ruột đang nuôi") for non-split slots, or null. */
+function pinnedDefaultPick(
+  g: GameCode,
+  slot: Slot,
+  plan?: PlanSettings['plan'],
+): Pick | null {
+  if (slot.split) return null;
+  const dp = plan?.[g]?.defaultPick;
+  if (!dp) return null;
+  const txt = pickToInputText(dp);
+  if (parsePick(g, txt)) return dp;
+  if (isSystemBetGame(g) && parseSystemPick(g, txt)?.ok) return dp;
+  return null;
+}
+
 /** The fixed pick of a planned slot (Lịch chơi and the calendar feed both use it, so their numbers match). */
 export function pickFor(
   g: GameCode,
@@ -849,6 +864,10 @@ export function pickFor(
   signal: Signal | null,
 ) {
   const sp = slot.split ? (signal?.lotto535 ?? null) : null; // split draw: prizes are shared, so the least-picked special number(s)
+  const pinned = pinnedDefaultPick(g, slot, s.plan);
+  if (pinned) {
+    return { sg: null, sp, pick: pinned };
+  }
   const splitCount = slot.split ? (s.plan?.lotto535?.splitTickets ?? 10) : 0;
   return {
     sg: null,
@@ -877,7 +896,7 @@ export function candidatesFor(
     signal?.lotto535Specials ??
     sp?.specials ??
     (signal?.lotto535 ? [signal.lotto535] : null);
-  return derivePickCandidates(g, slot.key, {
+  const base = derivePickCandidates(g, slot.key, {
     salt: s.salt,
     avoidPopular: s.avoidPopular,
     special: sp?.special ?? null,
@@ -886,6 +905,14 @@ export function candidatesFor(
     splitCount,
     crowdWeights: signal?.crowdWeights ?? null,
   });
+  const pinned = pinnedDefaultPick(g, slot, s.plan);
+  if (!pinned) return base;
+  const pinnedKey = pickToInputText(pinned);
+  const rest = base.filter((c) => pickToInputText(c.pick) !== pinnedKey);
+  return [{ pick: pinned, note: 'Số ruột đang nuôi' }, ...rest].slice(
+    0,
+    Math.max(base.length, 1),
+  );
 }
 
 /** Map tickets keyed by `${game}|${draw_key}` for O(1) constant-time lookup. */
@@ -923,12 +950,14 @@ function rowOf(
     avoidPopular: ctx.settings.avoidPopular,
     plan: (ps ?? ctx.settings).plan,
   };
+  const pinned = pinnedDefaultPick(g, slot, pickOpts.plan);
   const { pick, sp } = pickFor(g, slot, pickOpts, ctx.signal);
   const candidates = candidatesFor(g, slot, pickOpts, ctx.signal);
   const pickedSp =
     'nums' in pick && pick.special != null ? pick.special : sp?.special;
-  const method =
-    g === 'bingo18'
+  const method = pinned
+    ? 'Số ruột đang nuôi'
+    : g === 'bingo18'
       ? 'Cược “1 số”: cách cược Bingo18 ít lỗ nhất'
       : sp && pickedSp != null
         ? pickedSp === sp.special
@@ -1641,6 +1670,25 @@ export async function buy(
 ) {
   return buyMany(owner, [item], fee);
 }
+/** Automatically clears `pause_until` when a paused/auto-snoozed player records a new ticket ("Auto-Resume"). */
+export async function autoResumeIfPaused(
+  owner: string,
+  nowMs = Date.now(),
+  client: { from: typeof supabase.from } = supabase,
+): Promise<boolean> {
+  try {
+    const today = vnDate(nowMs);
+    const res = await client
+      .from('vietlott_settings')
+      .update({ pause_until: null })
+      .eq('owner', owner)
+      .gt('pause_until', today);
+    return !res.error;
+  } catch {
+    return false;
+  }
+}
+
 /** Several tickets in one insert (a split draw's lines): all are recorded or none. */
 export async function buyMany(
   owner: string,
@@ -1685,6 +1733,7 @@ export async function buyMany(
       );
     throw new Error(error.message);
   }
+  await autoResumeIfPaused(owner);
 }
 export async function updateTicket(
   id: string,
@@ -1742,6 +1791,23 @@ export async function undo(id: string) {
 
 export const MAX_FAVORITES_PER_GAME = 20;
 
+export function findFavorite(
+  favorites: readonly FavoritePick[] | null | undefined,
+  game: GameCode,
+  pick: Pick,
+): FavoritePick | null {
+  if (!favorites?.length) return null;
+  const target = pickToInputText(pick).trim();
+  const targetUi = dataGameOf(game);
+  return (
+    favorites.find(
+      (f) =>
+        dataGameOf(f.game) === targetUi &&
+        pickToInputText(f.pick).trim() === target,
+    ) ?? null
+  );
+}
+
 export async function saveFavorite(
   owner: string,
   game: GameCode,
@@ -1749,7 +1815,10 @@ export async function saveFavorite(
   label: string | null = null,
 ) {
   const text = pickToInputText(pick);
-  if (!parsePick(game, text)) {
+  const valid =
+    Boolean(parsePick(game, text)) ||
+    (isSystemBetGame(game) && Boolean(parseSystemPick(game, text)?.ok));
+  if (!valid) {
     throw new Error(`Số chưa đúng: cần ${PICK_HINT[game]}.`);
   }
   const { data: existing, error: countErr } = await supabase
@@ -1774,6 +1843,82 @@ export async function saveFavorite(
     .single();
   if (error) throw new Error(error.message);
   return data as FavoritePick;
+}
+
+export async function toggleFavoritePick(
+  owner: string,
+  favorites: readonly FavoritePick[] | null | undefined,
+  game: GameCode,
+  pick: Pick,
+  label: string | null = null,
+): Promise<{ saved: boolean; item?: FavoritePick }> {
+  const existing = findFavorite(favorites, game, pick);
+  if (existing) {
+    await deleteFavorite(existing.id);
+    return { saved: false };
+  }
+  const item = await saveFavorite(owner, game, pick, label);
+  return { saved: true, item };
+}
+
+export type QuickPickHistorySummary = {
+  totalDraws: number;
+  winCount: number;
+  totalWon: number;
+  best: {
+    label: string;
+    amount: number | null;
+    drawId: number;
+    drawDate: string;
+  } | null;
+};
+
+const histDrawsMemo = new Map<DataGame, Promise<BtDraw[]>>();
+
+/** Summarizes how a pick would have fared across all stored historical draws of its game ("Bộ số này từng về chưa?"). */
+export async function quickCheckPickHistory(
+  game: GameCode,
+  pick: Pick,
+  client?: { from: typeof supabase.from },
+): Promise<QuickPickHistorySummary> {
+  const dg = dataGameOf(game) as DataGame;
+  let draws: BtDraw[];
+  if (client) {
+    draws = await fetchHistoricalDraws(dg, client);
+  } else {
+    let p = histDrawsMemo.get(dg);
+    if (!p) {
+      p = fetchHistoricalDraws(dg).catch((e) => {
+        histDrawsMemo.delete(dg);
+        throw e;
+      });
+      histDrawsMemo.set(dg, p);
+    }
+    draws = await p;
+  }
+  let winCount = 0;
+  let totalWon = 0;
+  let best: QuickPickHistorySummary['best'] = null;
+  for (const d of draws) {
+    const pz = paidPrize(game, pick, d);
+    if (pz.label === 'Không trúng' || pz.amount === 0) continue;
+    winCount++;
+    const net = pz.amount != null ? afterTax(pz.amount, true, d.draw_date) : 0;
+    totalWon += net;
+    if (
+      !best ||
+      (pz.amount == null && best.amount != null) ||
+      (net > (best.amount ?? 0) && best.amount !== null)
+    ) {
+      best = {
+        label: pz.label,
+        amount: pz.amount != null ? net : null,
+        drawId: d.draw_id,
+        drawDate: d.draw_date,
+      };
+    }
+  }
+  return { totalDraws: draws.length, winCount, totalWon, best };
 }
 
 export async function renameFavorite(id: string, label: string | null) {
@@ -2009,7 +2154,12 @@ export function filterTickets(
 
   return rows.filter((r): r is Extract<LedgerRow, { kind: 'ticket' }> => {
     if (r.kind !== 'ticket') return false;
-    if (game !== 'all' && r.t.game !== game) return false;
+    if (
+      game !== 'all' &&
+      r.t.game !== game &&
+      !(game === 'max3d' && r.t.game === 'max3dplus')
+    )
+      return false;
     if (status === 'won' && resultOf(r.status, r.label).stage !== 'won')
       return false;
     if (status === 'open' && hasResult(r.status)) return false;

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Wix_Madefor_Display, Wix_Madefor_Text } from 'next/font/google';
 import Script from 'next/script';
+import { GAME_BADGE_CSS } from '@/lib/game_logos';
 import Shell from './shell';
 import './globals.css';
 
@@ -66,6 +67,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body>
+        <style id="game-badges">{GAME_BADGE_CSS}</style>
         <Script id="theme" strategy="beforeInteractive">
           {bootTheme}
         </Script>
