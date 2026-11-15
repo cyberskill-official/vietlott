@@ -489,6 +489,22 @@ export const MyTickets = memo(function MyTickets({
                 Sửa vé
               </button>
             )}
+            {hasResult(effStatus) && (
+              <button
+                type="button"
+                className="linkish tk__rebuy"
+                onClick={() =>
+                  setSheetTarget({
+                    kind: 'free',
+                    defaultGame: r.t.game,
+                    initialPick: r.t.pick,
+                  })
+                }
+              >
+                <Icon name="refresh" />
+                Mua lại kỳ tới
+              </button>
+            )}
             {canDel && (
               <button
                 className="linkish is-danger"
@@ -980,11 +996,47 @@ export const MyTickets = memo(function MyTickets({
         }}
       />
 
+      <div className="mine-filters">
+        <fieldset className="chips" aria-label="Trạng thái">
+          {STATUS_FILTERS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              data-status={s.id}
+              aria-label={`${s.ariaLabel} (${statusCounts[s.id]})`}
+              aria-pressed={statusFilter === s.id}
+              onClick={() => {
+                setStatusFilter(s.id);
+                setLimit(PAGE_SIZE);
+              }}
+            >
+              {s.label} ({statusCounts[s.id]})
+            </button>
+          ))}
+        </fieldset>
+        <select
+          className="input sm mine__game-select"
+          aria-label="Lọc theo trò chơi"
+          value={gameFilter}
+          onChange={(e) => {
+            setGameFilter(e.target.value as 'all' | GameCode);
+            setLimit(PAGE_SIZE);
+          }}
+        >
+          <option value="all">Tất cả trò ({tickets.length})</option>
+          {TICKET_GAMES.map((g) => (
+            <option key={g} value={g}>
+              {GAMES[g].name}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <details className="more mine__filter">
         <summary>
-          {searchQuery.trim() || statusFilter !== 'all' || gameFilter !== 'all'
+          {searchQuery.trim()
             ? `Đang lọc, còn ${filtered.length} vé`
-            : 'Lọc'}
+            : 'Tìm kiếm & người thân'}
         </summary>
         <div className="mine__search-bar">
           <div className="mine__search">
@@ -1051,42 +1103,6 @@ export const MyTickets = memo(function MyTickets({
               </fieldset>
             </div>
           )}
-        </div>
-
-        <div className="mine-filters">
-          <fieldset className="chips" aria-label="Trạng thái">
-            {STATUS_FILTERS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                data-status={s.id}
-                aria-label={`${s.ariaLabel} (${statusCounts[s.id]})`}
-                aria-pressed={statusFilter === s.id}
-                onClick={() => {
-                  setStatusFilter(s.id);
-                  setLimit(PAGE_SIZE);
-                }}
-              >
-                {s.label} ({statusCounts[s.id]})
-              </button>
-            ))}
-          </fieldset>
-          <select
-            className="input sm mine__game-select"
-            aria-label="Lọc theo trò chơi"
-            value={gameFilter}
-            onChange={(e) => {
-              setGameFilter(e.target.value as 'all' | GameCode);
-              setLimit(PAGE_SIZE);
-            }}
-          >
-            <option value="all">Tất cả trò ({tickets.length})</option>
-            {TICKET_GAMES.map((g) => (
-              <option key={g} value={g}>
-                {GAMES[g].name}
-              </option>
-            ))}
-          </select>
         </div>
       </details>
 

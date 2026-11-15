@@ -29,6 +29,7 @@ import {
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 import { addDays, vnDate } from '@/lib/schedule';
+import { APP_NAME, APP_VERSION } from '@/lib/version';
 
 import { Logo } from './brand-icon';
 import { isPostDrawWatchWindow, openAuth, useNow } from './hooks';
@@ -471,6 +472,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/phuong-phap">Phương pháp</Link>
           <Link href="/ung-ho">Ủng hộ</Link>
           <Link href="/chinh-sach-rieng-tu">Quyền riêng tư</Link>
+          <a
+            href="/version"
+            className="app-version"
+            title={`Phiên bản ${APP_NAME} v${APP_VERSION}`}
+          >
+            v{APP_VERSION}
+          </a>
         </footer>
       )}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click only dismisses on the backdrop; the keyboard has Esc (onCancel) */}

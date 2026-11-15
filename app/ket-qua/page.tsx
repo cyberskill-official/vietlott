@@ -11,6 +11,7 @@ import {
   spokenResult,
   supabase,
 } from '@/lib/app';
+import type { GameCode } from '@/lib/picks';
 import { mainJackpot } from '@/lib/planner';
 import { GAME_START_DATES, GAMES, vnDate } from '@/lib/schedule';
 import { ResultBalls } from '../balls';
@@ -48,6 +49,31 @@ export default function Results() {
   const [syncing, setSyncing] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [prefilledDraw, setPrefilledDraw] = useState<{
+    game: GameCode;
+    drawId: number;
+    nonce: number;
+  } | null>(null);
+
+  function handleDoKyNay(g: GameCode, drawId: number) {
+    setViewMode('check');
+    setPrefilledDraw({ game: g, drawId, nonce: Date.now() });
+    requestAnimationFrame(() => {
+      const heading = document.getElementById('check-h');
+      heading?.scrollIntoView({
+        block: 'start',
+        behavior:
+          typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto'
+            : 'smooth',
+      });
+      const input = document.getElementById(
+        'check-nums-input',
+      ) as HTMLInputElement | null;
+      input?.focus({ preventScroll: true });
+    });
+  }
 
   const [drawIdInput, setDrawIdInput] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -437,6 +463,14 @@ export default function Results() {
                   }
                   label="Đọc to kết quả"
                 />
+                <button
+                  type="button"
+                  className="btn ghost sm do-ky-nay"
+                  onClick={() => handleDoKyNay(game, draws[0].draw_id)}
+                >
+                  <Icon name="check" />
+                  Dò kỳ này
+                </button>
                 <span className="meta num">
                   {fmtVN(Date.parse(draws[0].draw_at))}
                 </span>
@@ -515,6 +549,14 @@ export default function Results() {
                         label="Đọc to kết quả"
                       />
                     )}
+                    <button
+                      type="button"
+                      className="linkish do-ky-nay"
+                      onClick={() => handleDoKyNay(game, d.draw_id)}
+                    >
+                      <Icon name="check" />
+                      Dò kỳ này
+                    </button>
                   </span>
                   {d.status === 'conflict' ? (
                     <span className="live-pill" role="status">
@@ -548,7 +590,12 @@ export default function Results() {
         </section>
 
         <div className="kq-check-wrap">
-          <Check ctx={ctx} reload={reload} favorites={ctx?.favorites} />
+          <Check
+            ctx={ctx}
+            reload={reload}
+            favorites={ctx?.favorites}
+            prefilledDraw={prefilledDraw}
+          />
         </div>
       </div>
 

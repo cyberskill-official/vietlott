@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { GET } from '../app/version/route.ts';
+import { describeCrowdRisk } from './picks.ts';
+import { APP_NAME, APP_VERSION, WAVE_NAME } from './version.ts';
+
+test('Wave UX v7: version constants and package.json parity', () => {
+  assert.equal(APP_VERSION, '7.0.0');
+  assert.equal(APP_NAME, 'Vietlott Fortune');
+  assert.equal(WAVE_NAME, 'Wave UX v7');
+
+  const pkg = JSON.parse(
+    readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
+  );
+  assert.equal(pkg.version, '7.0.0');
+});
+
+test('Wave UX v7: /version route GET handler returns version, commit, name, and wave', async () => {
+  const res = await GET();
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.deepEqual(data, {
+    version: '7.0.0',
+    commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+    name: 'Vietlott Fortune',
+    wave: 'Wave UX v7',
+  });
+});
+
+test('describeCrowdRisk: fixed prize games (max3d, max3dplus, max3dpro, bingo18) have zero dilution risk', () => {
+  const fixedGames = ['max3d', 'max3dplus', 'max3dpro', 'bingo18'] as const;
+  for (const g of fixedGames) {
+    const analysis = describeCrowdRisk(g, [1, 2, 3]);
+    assert.equal(analysis.game, g);
+    assert.equal(analysis.level, 'low');
+    assert.equal(analysis.score, 0);
+    assert.equal(analysis.isPopular, false);
+    assert.equal(analysis.warnings.length, 0);
+    assert.match(analysis.summary, /giải thưởng cố định/);
+  }
+});
+
+test('describeCrowdRisk: edge cases (empty, single element, boundaries)', () => {
+  const emptyAnalysis = describeCrowdRisk('power655', []);
+  assert.equal(emptyAnalysis.level, 'low');
+  assert.equal(emptyAnalysis.score, 0);
+  assert.equal(emptyAnalysis.warnings.length, 0);
+
+  const singleAnalysis = describeCrowdRisk('mega645', [15]);
+  assert.equal(singleAnalysis.level, 'low');
+  assert.equal(singleAnalysis.score, 0);
+  assert.equal(singleAnalysis.warnings.length, 0);
+
+  // Boundary numbers across games
+  const boundaries55 = describeCrowdRisk('power655', [1, 15, 25, 35, 45, 55]);
+  assert.ok(boundaries55.score >= 0);
+  assert.equal(boundaries55.game, 'power655');
+
+  const boundaries45 = describeCrowdRisk('mega645', [1, 10, 20, 30, 40, 45]);
+  assert.ok(boundaries45.score >= 0);
+  assert.equal(boundaries45.game, 'mega645');
+
+  const boundaries35 = describeCrowdRisk('lotto535', [1, 8, 16, 24, 35]);
+  assert.ok(boundaries35.score >= 0);
+  assert.equal(boundaries35.game, 'lotto535');
+});
+
+test('describeCrowdRisk: calendar all <= 31 triggers high/extreme risk and calendar_all danger warning', () => {
+  const res = describeCrowdRisk('power655', [3, 7, 14, 21, 28, 31]);
+  assert.ok(
+    res.level === 'high' || res.level === 'extreme',
+    `Expected high or extreme, got ${res.level}`,
+  );
+  assert.equal(res.isPopular, true);
+  const calWarn = res.warnings.find((w) => w.code === 'calendar_all');
+  assert.ok(calWarn, 'Must contain calendar_all warning');
+  assert.equal(calWarn.severity, 'danger');
+  assert.match(calWarn.label, /ngày sinh/);
+  assert.ok(res.recommendation?.includes('31'));
+
+  // Lotto 5/35 calendar all <= 24
+  const res535 = describeCrowdRisk('lotto535', [2, 5, 11, 19, 24]);
+  assert.ok(res535.level === 'high' || res535.level === 'extreme');
+  const cal535Warn = res535.warnings.find((w) => w.code === 'calendar_all');
+  assert.ok(cal535Warn, 'Must contain calendar_all warning for 5/35');
+});
+
+test('describeCrowdRisk: arithmetic progressions [5, 10, 15, 20, 25, 30] triggers extreme risk and arithmetic warning', () => {
+  const res = describeCrowdRisk('power655', [5, 10, 15, 20, 25, 30]);
+  assert.equal(res.level, 'extreme');
+  assert.equal(res.isPopular, true);
+  const apWarn = res.warnings.find((w) => w.code === 'arithmetic_progression');
+  assert.ok(apWarn, 'Must contain arithmetic_progression warning');
+  assert.equal(apWarn.severity, 'danger');
+  assert.match(apWarn.label, /Cấp số cộng/);
+  assert.ok(res.warnings.length >= 2, 'Should detect multiple crowd patterns');
+});
+
+test('describeCrowdRisk: consecutive runs [10, 11, 12, 13, 20, 35] triggers high risk and consecutive warning', () => {
+  const res = describeCrowdRisk('power655', [10, 11, 12, 13, 20, 35]);
+  assert.equal(res.level, 'high');
+  assert.equal(res.isPopular, true);
+  const runWarn = res.warnings.find((w) => w.code === 'consecutive_run');
+  assert.ok(runWarn, 'Must contain consecutive_run warning');
+  assert.equal(runWarn.severity, 'danger'); // run length 4 is danger
+  assert.match(runWarn.label, /Dãy số liên tiếp/);
+
+  // Run of 3 is warning severity
+  const resRun3 = describeCrowdRisk('power655', [10, 11, 12, 22, 35, 48]);
+  const run3Warn = resRun3.warnings.find((w) => w.code === 'consecutive_run');
+  assert.ok(run3Warn);
+  assert.equal(run3Warn.severity, 'warning');
+});
+
+test('describeCrowdRisk: slip grid lines with steps of 5, 4, 6 trigger grid_line warning', () => {
+  // Step 5 (vertical column)
+  const resStep5 = describeCrowdRisk('power655', [5, 10, 15, 23, 37, 48]);
+  const grid5 = resStep5.warnings.find((w) => w.code === 'grid_line');
+  assert.ok(grid5, 'Step 5 must trigger grid_line');
+  assert.equal(grid5.severity, 'warning');
+  assert.match(grid5.label, /Hàng thẳng/);
+
+  // Step 4 (anti-diagonal)
+  const resStep4 = describeCrowdRisk('power655', [4, 8, 12, 23, 37, 48]);
+  const grid4 = resStep4.warnings.find((w) => w.code === 'grid_line');
+  assert.ok(grid4, 'Step 4 must trigger grid_line');
+
+  // Step 6 (diagonal)
+  const resStep6 = describeCrowdRisk('power655', [1, 7, 13, 23, 37, 48]);
+  const grid6 = resStep6.warnings.find((w) => w.code === 'grid_line');
+  assert.ok(grid6, 'Step 6 must trigger grid_line');
+});
+
+test('describeCrowdRisk: superstitious lucky tails (6, 8, 9) and repdigits trigger appropriate warnings', () => {
+  // Lucky tails: >= 4 numbers sharing 6, 8, 9
+  const resLucky = describeCrowdRisk('power655', [6, 16, 28, 39, 42, 53]);
+  const luckyWarn = resLucky.warnings.find((w) => w.code === 'lucky_tails');
+  assert.ok(luckyWarn, 'Must trigger lucky_tails');
+  assert.equal(luckyWarn.severity, 'warning');
+  assert.match(luckyWarn.label, /Đuôi số may mắn/);
+
+  // Repdigits: >= 3 numbers with repeated digits (11, 22, 33, 44, 55)
+  const resRep = describeCrowdRisk('power655', [11, 22, 33, 38, 45, 52]);
+  const repWarn = resRep.warnings.find((w) => w.code === 'repdigits');
+  assert.ok(repWarn, 'Must trigger repdigits');
+  assert.equal(repWarn.severity, 'warning');
+  assert.match(repWarn.label, /Số kép/);
+
+  // Multiples of 5: >= 4 divisible by 5
+  const resMult5 = describeCrowdRisk('power655', [5, 15, 25, 35, 42, 53]);
+  const mult5Warn = resMult5.warnings.find((w) => w.code === 'multiples_of_5');
+  assert.ok(mult5Warn, 'Must trigger multiples_of_5');
+});
+
+test('describeCrowdRisk: tight cluster span and shared tail trigger tight_cluster warning', () => {
+  // Tight cluster span (span <= 12)
+  const resTight = describeCrowdRisk('mega645', [20, 22, 24, 26, 29, 31]);
+  const tightWarn = resTight.warnings.find((w) => w.code === 'tight_cluster');
+  assert.ok(tightWarn, 'Must trigger tight_cluster for span <= 12');
+
+  // Shared tail: >= 4 numbers with same last digit
+  const resTails = describeCrowdRisk('power655', [3, 13, 23, 33, 42, 51]);
+  const sharedWarn = resTails.warnings.find((w) => w.code === 'tight_cluster');
+  assert.ok(sharedWarn, 'Must trigger tight_cluster for shared last digit');
+});
+
+test('describeCrowdRisk: diverse/random picks produce low risk, 0 warnings, and isPopular === false', () => {
+  const diverse = [3, 17, 28, 39, 44, 52];
+  const res = describeCrowdRisk('power655', diverse);
+  assert.equal(res.level, 'low');
+  assert.equal(res.warnings.length, 0);
+  assert.equal(res.isPopular, false);
+  assert.ok(res.score < 25);
+  assert.match(res.summary, /phân bổ tốt|độc lạ/);
+});

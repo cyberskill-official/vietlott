@@ -68,7 +68,13 @@ import {
   scanTicketImage,
 } from '@/lib/ocr';
 import { enqueueOutbox } from '@/lib/outbox';
-import { derivePick, type GameCode, type Pick } from '@/lib/picks';
+import {
+  type CrowdRiskAnalysis,
+  derivePick,
+  describeCrowdRisk,
+  type GameCode,
+  type Pick,
+} from '@/lib/picks';
 import {
   addDays,
   bingoSlotAt,
@@ -78,6 +84,7 @@ import {
   GAMES,
   type Slot,
   slotOf,
+  slotsBetween,
   vnDate,
   weekday,
 } from '@/lib/schedule';
@@ -123,6 +130,8 @@ export type TicketSheetTarget =
   | {
       kind: 'free';
       defaultGame?: GameCode;
+      initialPick?: Pick;
+      initialPicks?: Pick[];
     }
   | {
       kind: 'edit';
@@ -338,7 +347,6 @@ export function TicketSheet({
       setGroupName('');
       const defG = target.defaultGame ?? 'bingo18';
       setGame(defG);
-      setDrawDate(latestToday);
       setTi(1);
       const liveB =
         bingoSlotAt(latestNow, BINGO_SAFE_LEAD_MS)?.expectedId ??
@@ -347,6 +355,57 @@ export function TicketSheet({
       setBingoId(
         liveB != null ? String(liveB) : lastB != null ? String(lastB) : '',
       );
+      if (target.initialPicks && target.initialPicks.length > 1) {
+        setMultiPicks(target.initialPicks);
+        setOwn(pickToInputText(target.initialPicks[0]));
+        setBaoMode('single');
+        if (defG !== 'bingo18') {
+          const nextSlot =
+            slotsBetween(defG, latestToday, addDays(latestToday, 14)).find(
+              (s) => s.drawAt >= latestNow,
+            ) ?? slotsBetween(defG, latestToday, addDays(latestToday, 7))[0];
+          if (nextSlot) {
+            setDrawDate(nextSlot.date);
+            setTi(nextSlot.ti);
+          } else {
+            setDrawDate(latestToday);
+          }
+        } else {
+          setDrawDate(latestToday);
+        }
+      } else if (target.initialPick) {
+        setOwn(pickToInputText(target.initialPick));
+        const sp = toSystemPick(defG, target.initialPick);
+        if (sp) {
+          setBaoMode(
+            sp.game === 'lotto535'
+              ? sp.nums.length === 5 && sp.specials.length > 1
+                ? 'db'
+                : sp.nums.length
+              : sp.bao,
+          );
+        } else {
+          setBaoMode('single');
+        }
+        if (defG !== 'bingo18') {
+          const nextSlot =
+            slotsBetween(defG, latestToday, addDays(latestToday, 14)).find(
+              (s) => s.drawAt >= latestNow,
+            ) ?? slotsBetween(defG, latestToday, addDays(latestToday, 7))[0];
+          if (nextSlot) {
+            setDrawDate(nextSlot.date);
+            setTi(nextSlot.ti);
+          } else {
+            setDrawDate(latestToday);
+          }
+        } else {
+          setDrawDate(latestToday);
+        }
+      } else {
+        setOwn('');
+        setBaoMode('single');
+        setDrawDate(latestToday);
+      }
     }
 
     if (!dlg.open) {
@@ -500,6 +559,41 @@ export function TicketSheet({
         : null,
     [ctx.favorites, activeGame, effectiveSinglePick],
   );
+
+  const crowdRisk = useMemo<CrowdRiskAnalysis | null>(() => {
+    // Only parimutuel jackpot games have crowd prize dilution risk
+    if (
+      activeGame !== 'power655' &&
+      activeGame !== 'mega645' &&
+      activeGame !== 'lotto535'
+    ) {
+      return null;
+    }
+    // Suppress under-grid evaluation in multi-line / candidate multi-select mode
+    if (checkedCands.length >= 2 || (multiPicks && multiPicks.length > 1)) {
+      return null;
+    }
+
+    const trimmed = own.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const gridSel = parseGridSelection(activeGame, trimmed, {
+      primary: typeof baoMode === 'number' ? baoMode : undefined,
+    });
+    const nums = gridSel.nums;
+
+    // Minimum required count to evaluate (prevent incomplete picks from alerting prematurely)
+    const requiredCount =
+      typeof baoMode === 'number' ? baoMode : activeGame === 'lotto535' ? 5 : 6;
+
+    if (nums.length < requiredCount) {
+      return null;
+    }
+
+    return describeCrowdRisk(activeGame, nums);
+  }, [activeGame, checkedCands.length, multiPicks, own, baoMode]);
 
   const [pickHist, setPickHist] = useState<{
     key: string;
@@ -1752,6 +1846,16 @@ export function TicketSheet({
                         >
                           <Balls pick={c.pick} mini />
                           <span className="meta cand-item__note">{c.note}</span>
+                          {(activeGame === 'power655' ||
+                            activeGame === 'mega645' ||
+                            activeGame === 'lotto535') && (
+                            <span
+                              className="cand-item__dilution-chip tag ok"
+                              title="Thuật toán chống đụng hàng đám đông, bảo toàn trọn vẹn giải thưởng nếu trúng"
+                            >
+                              🛡️ 0% chia giải
+                            </span>
+                          )}
                         </button>
                       </li>
                     );
@@ -1893,6 +1997,51 @@ export function TicketSheet({
                     </span>
                   </label>
                 )}
+
+                {/* --- Crowd Risk Warning Alert & Reassurance UI --- */}
+                {crowdRisk &&
+                  (crowdRisk.level === 'low' ? (
+                    <div className="crowd-reassurance-chip" role="status">
+                      <Icon name="check" size={14} />
+                      <span>🛡️ Bộ số độc lạ: Rủi ro chia giải thấp</span>
+                    </div>
+                  ) : (
+                    <div
+                      className={`crowd-risk-alert is-${crowdRisk.level === 'extreme' ? 'danger' : 'warning'}`}
+                      role="alert"
+                      aria-live="polite"
+                    >
+                      <div className="crowd-risk-alert__badge">
+                        <span>
+                          {crowdRisk.level === 'extreme'
+                            ? '⚠️ Nguy cơ đụng hàng cực cao'
+                            : '⚠️ Nguy cơ đụng hàng cao'}
+                        </span>
+                      </div>
+                      <p className="crowd-risk-alert__summary">
+                        {crowdRisk.summary}
+                      </p>
+                      {crowdRisk.warnings.length > 0 && (
+                        <ul className="crowd-risk-alert__warnings plain">
+                          {crowdRisk.warnings.map((w) => (
+                            <li
+                              key={w.code}
+                              className={`crowd-risk-alert__item is-${w.severity}`}
+                            >
+                              <strong>{w.label}: </strong>
+                              <span>{w.detail}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {crowdRisk.recommendation && (
+                        <p className="crowd-risk-alert__rec">
+                          <Icon name="sparkles" size={14} />
+                          <span>{crowdRisk.recommendation}</span>
+                        </p>
+                      )}
+                    </div>
+                  ))}
 
                 <div className="ticket-sheet__pick-tools">
                   {target.kind !== 'edit' && (

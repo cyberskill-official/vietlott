@@ -846,3 +846,388 @@ export function derivePickCandidates(
 
   return out;
 }
+
+export type CrowdRiskLevel = 'low' | 'medium' | 'high' | 'extreme';
+
+export interface CrowdRiskWarning {
+  code: string;
+  label: string;
+  detail: string;
+  severity: 'warning' | 'danger';
+}
+
+export interface CrowdRiskAnalysis {
+  game: GameCode;
+  level: CrowdRiskLevel;
+  score: number;
+  isPopular: boolean;
+  summary: string;
+  warnings: CrowdRiskWarning[];
+  recommendation?: string;
+}
+
+/** Analyzes crowd risk and potential prize dilution for a given lottery ticket.
+ *  Parimutuel games (Power 6/55, Mega 6/45, Lotto 5/35) are analyzed for birthday concentration,
+ *  consecutive runs, arithmetic progressions, slip grid lines, lucky tails, repdigits, and clusters.
+ *  Fixed prize games (Max 3D, Max 3D+, Max 3D Pro, Bingo 18) always have zero prize dilution risk. */
+export function describeCrowdRisk(
+  game: GameCode,
+  numbers: number[],
+): CrowdRiskAnalysis {
+  if (
+    game === 'max3d' ||
+    game === 'max3dplus' ||
+    game === 'max3dpro' ||
+    game === 'bingo18'
+  ) {
+    return {
+      game,
+      level: 'low',
+      score: 0,
+      isPopular: false,
+      summary:
+        'Game có giải thưởng cố định, không bị chia giải khi nhiều người cùng trúng.',
+      warnings: [],
+    };
+  }
+
+  if (!numbers || numbers.length === 0) {
+    return {
+      game,
+      level: 'low',
+      score: 0,
+      isPopular: false,
+      summary: 'Chưa có số nào được chọn.',
+      warnings: [],
+    };
+  }
+
+  if (numbers.length < 2) {
+    return {
+      game,
+      level: 'low',
+      score: 0,
+      isPopular: false,
+      summary: 'Chưa đủ số để phân tích rủi ro trùng lặp.',
+      warnings: [],
+    };
+  }
+
+  const nums = [...numbers].sort((a, b) => a - b);
+  const k = nums.length;
+  const calCap = game === 'lotto535' ? 24 : 31;
+  const warnings: CrowdRiskWarning[] = [];
+
+  // 1. All calendar / birthday numbers
+  const isCalendarAll = k >= 3 && nums.every((x) => x <= calCap);
+  if (isCalendarAll) {
+    warnings.push({
+      code: 'calendar_all',
+      label: `100% số ngày sinh (≤${calCap})`,
+      detail: `Toàn bộ ${k} số đều nằm trong khoảng ngày sinh (≤${calCap}), có nguy cơ chia giải Jackpot rất cao nếu trúng.`,
+      severity: 'danger',
+    });
+  }
+
+  // 2. Birthday concentration: >= 5 numbers <= 31 and >= 3 numbers <= 12
+  let cCal = 0;
+  let c12 = 0;
+  for (const x of nums) {
+    if (x <= calCap) cCal++;
+    if (x <= 12) c12++;
+  }
+  if (!isCalendarAll && cCal >= 5 && c12 >= 3) {
+    warnings.push({
+      code: 'calendar_dense',
+      label: 'Tập trung ngày/tháng sinh',
+      detail: `Có ${cCal} số trong khoảng ngày sinh (≤${calCap}) và ${c12} số trong khoảng tháng sinh (≤12), nguy cơ trùng số cao.`,
+      severity: 'warning',
+    });
+  }
+
+  // 3. Consecutive runs: >= 3 numbers in a row
+  let curRun = 1;
+  let maxRun = 1;
+  let runStart = nums[0];
+  let bestRunStart = nums[0];
+  for (let i = 1; i < k; i++) {
+    if (nums[i] === nums[i - 1] + 1) {
+      curRun++;
+      if (curRun > maxRun) {
+        maxRun = curRun;
+        bestRunStart = runStart;
+      }
+    } else if (nums[i] > nums[i - 1] + 1) {
+      curRun = 1;
+      runStart = nums[i];
+    }
+  }
+  if (maxRun >= 3) {
+    const runSeq = Array.from(
+      { length: maxRun },
+      (_, idx) => bestRunStart + idx,
+    ).join(', ');
+    warnings.push({
+      code: 'consecutive_run',
+      label: 'Dãy số liên tiếp',
+      detail: `Chứa dãy ${maxRun} số liên tiếp (${runSeq}), là mẫu số tâm lý rất nhiều người cùng chọn.`,
+      severity: maxRun >= 4 ? 'danger' : 'warning',
+    });
+  }
+
+  // 4. Arithmetic progressions / steps: numbers with constant step
+  let isAp = false;
+  let apStep = 0;
+  let apCount = 0;
+  if (k >= 3) {
+    const step = nums[1] - nums[0];
+    if (step > 0 && nums.every((x, i) => i === 0 || x - nums[i - 1] === step)) {
+      isAp = true;
+      apStep = step;
+      apCount = k;
+    } else {
+      let curStepRun = 2;
+      for (let i = 2; i < k; i++) {
+        if (nums[i] - nums[i - 1] === nums[i - 1] - nums[i - 2]) {
+          curStepRun++;
+          if (curStepRun >= 4) {
+            isAp = true;
+            apStep = nums[i] - nums[i - 1];
+            apCount = curStepRun;
+            break;
+          }
+        } else {
+          curStepRun = 2;
+        }
+      }
+    }
+  }
+  if (isAp && apStep > 1) {
+    warnings.push({
+      code: 'arithmetic_progression',
+      label: 'Cấp số cộng cách đều',
+      detail: `Chứa ${apCount} số tạo thành cấp số cộng cách đều ${apStep} đơn vị, rất nhiều người cùng chọn mẫu hình này.`,
+      severity: 'danger',
+    });
+  }
+
+  // 5. Slip grid lines: 5 columns on Vietlott play slips
+  // Steps: 1 (row), 5 (column), 4 (anti-diagonal), 6 (diagonal) with >= 3 numbers in line
+  let hasGridLine = false;
+  let gridLineDesc = '';
+  const numSet = new Set(nums);
+
+  for (const d of [5, 4, 6] as const) {
+    for (const x of nums) {
+      if (numSet.has(x + d) && numSet.has(x + 2 * d)) {
+        const col0 = (x - 1) % 5;
+        const col1 = (x + d - 1) % 5;
+        const col2 = (x + 2 * d - 1) % 5;
+        if (d === 5 && col0 === col1 && col1 === col2) {
+          hasGridLine = true;
+          gridLineDesc = `Hàng dọc (bước nhảy 5: ${x}, ${x + 5}, ${x + 10})`;
+          break;
+        }
+        if (d === 6 && col1 === col0 + 1 && col2 === col1 + 1) {
+          hasGridLine = true;
+          gridLineDesc = `Đường chéo chính (bước nhảy 6: ${x}, ${x + 6}, ${x + 12})`;
+          break;
+        }
+        if (d === 4 && col1 === col0 - 1 && col2 === col1 - 1) {
+          hasGridLine = true;
+          gridLineDesc = `Đường chéo phụ (bước nhảy 4: ${x}, ${x + 4}, ${x + 8})`;
+          break;
+        }
+      }
+    }
+    if (hasGridLine) break;
+  }
+
+  if (!hasGridLine) {
+    for (const x of nums) {
+      if (numSet.has(x + 1) && numSet.has(x + 2)) {
+        const row0 = Math.floor((x - 1) / 5);
+        const row1 = Math.floor(x / 5);
+        const row2 = Math.floor((x + 1) / 5);
+        if (row0 === row1 && row1 === row2) {
+          hasGridLine = true;
+          gridLineDesc = `Hàng ngang (bước nhảy 1: ${x}, ${x + 1}, ${x + 2})`;
+          break;
+        }
+      }
+    }
+  }
+
+  if (hasGridLine) {
+    warnings.push({
+      code: 'grid_line',
+      label: 'Hàng thẳng trên phiếu tích',
+      detail: `Chứa các số tạo thành hàng thẳng trên phiếu tích Vietlott (${gridLineDesc}), người chơi trực tiếp tại điểm bán hay tích theo thói quen này.`,
+      severity: 'warning',
+    });
+  }
+
+  // 6. Superstitious lucky tails: Mod-10 tails 6, 8, 9 (lộc, phát, cửu), >= 4 numbers
+  const luckyCount = nums.filter((x) => {
+    const t = x % 10;
+    return t === 6 || t === 8 || t === 9;
+  }).length;
+  if (luckyCount >= 4) {
+    warnings.push({
+      code: 'lucky_tails',
+      label: 'Đuôi số may mắn (6, 8, 9)',
+      detail: `Có ${luckyCount} số có chữ số tận cùng là 6, 8, 9 (lộc, phát, cửu), nhiều người cùng chọn theo phong thủy.`,
+      severity: 'warning',
+    });
+  }
+
+  // 7. Repdigits: Numbers with repeated digits (11, 22, 33, 44, 55), >= 3 repdigits
+  const repdigits = nums.filter((x) => x % 11 === 0 && x <= 55);
+  if (repdigits.length >= 3) {
+    warnings.push({
+      code: 'repdigits',
+      label: 'Số kép lặp lại',
+      detail: `Có ${repdigits.length} số kép lặp lại (${repdigits.join(', ')}), xu hướng chọn số đối xứng phổ biến.`,
+      severity: 'warning',
+    });
+  }
+
+  // 8. Multiples of 5: >= 4 numbers divisible by 5
+  const mult5Count = nums.filter((x) => x % 5 === 0).length;
+  if (mult5Count >= 4) {
+    warnings.push({
+      code: 'multiples_of_5',
+      label: 'Bội số của 5',
+      detail: `Có ${mult5Count} số là bội số của 5 (chia hết cho 5), dễ bị trùng với nhiều người chơi khác.`,
+      severity: 'warning',
+    });
+  }
+
+  // 9. Shared tail / tight cluster: >= 4 numbers with identical last digit or span <= 12 (or 9 on 535)
+  const tails = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (const x of nums) {
+    tails[x % 10]++;
+  }
+  let maxTailDigit = -1;
+  let maxTailCount = 0;
+  for (let t = 0; t < 10; t++) {
+    if (tails[t] > maxTailCount) {
+      maxTailCount = tails[t];
+      maxTailDigit = t;
+    }
+  }
+  const hasSharedTail = maxTailCount >= 4;
+  const span = nums[k - 1] - nums[0];
+  const targetCap = game === 'lotto535' ? 9 : 12;
+  const isTightSpan = k >= (game === 'lotto535' ? 5 : 6) && span <= targetCap;
+
+  if (hasSharedTail || isTightSpan) {
+    const detail = isTightSpan
+      ? `Các số dồn cục trong khoảng hẹp (khoảng cách giữa số lớn nhất và nhỏ nhất là ${span} ≤ ${targetCap}).`
+      : `Có ${maxTailCount} số cùng có chữ số tận cùng là ${maxTailDigit}.`;
+    warnings.push({
+      code: 'tight_cluster',
+      label: 'Cụm số dồn cục',
+      detail,
+      severity: 'warning',
+    });
+  }
+
+  // Compute risk level and overall metrics
+  const dangerWarnings = warnings.filter((w) => w.severity === 'danger');
+  const dangerCount = dangerWarnings.length;
+
+  let warningScore = 0;
+  if (dangerCount >= 2) {
+    warningScore = 80 + (dangerCount - 2) * 10;
+  } else if (dangerCount === 1) {
+    warningScore =
+      55 + warnings.filter((w) => w.severity === 'warning').length * 5;
+    warningScore = Math.min(75, warningScore);
+  } else if (warnings.length >= 2) {
+    warningScore = 50 + (warnings.length - 2) * 5;
+    warningScore = Math.min(75, warningScore);
+  } else if (warnings.length === 1) {
+    warningScore = 25;
+  } else {
+    warningScore = 0;
+  }
+
+  const score = warningScore;
+
+  let level: CrowdRiskLevel;
+  if (dangerCount >= 2 || score >= 80) {
+    level = 'extreme';
+  } else if (dangerCount >= 1 || warnings.length >= 2 || score >= 50) {
+    level = 'high';
+  } else if (warnings.length >= 1 || score >= 25) {
+    level = 'medium';
+  } else {
+    level = 'low';
+  }
+
+  const isPop = level !== 'low';
+
+  let summary: string;
+  if (level === 'extreme') {
+    summary =
+      'Nguy cơ đụng hàng cực cao: Bộ số chứa nhiều mẫu hình rất phổ biến, nếu trúng Jackpot khả năng cao sẽ bị chia giải cho nhiều người.';
+  } else if (level === 'high') {
+    summary =
+      'Nguy cơ đụng hàng cao: Bộ số có đặc điểm tâm lý quen thuộc, dễ bị chia giải thưởng lớn khi trúng.';
+  } else if (level === 'medium') {
+    summary =
+      'Nguy cơ đụng hàng trung bình: Bộ số có một số điểm trùng lặp nhẹ với thói quen chọn số số đông.';
+  } else {
+    summary =
+      'Bộ số phân bổ tốt, độc lạ và ít trùng lặp: Giữ trọn giá trị giải thưởng nếu trúng.';
+  }
+
+  let recommendation: string;
+  if (
+    warnings.some(
+      (w) => w.code === 'calendar_all' || w.code === 'calendar_dense',
+    )
+  ) {
+    recommendation =
+      'Gợi ý: Thêm 1–2 số lớn hơn 31 để giảm nguy cơ chia giải Jackpot.';
+  } else if (
+    warnings.some(
+      (w) =>
+        w.code === 'arithmetic_progression' ||
+        w.code === 'consecutive_run' ||
+        w.code === 'grid_line',
+    )
+  ) {
+    recommendation =
+      'Gợi ý: Phân tán các số rải rác trên bảng, tránh các hàng thẳng hoặc dãy số liên tiếp.';
+  } else if (
+    warnings.some(
+      (w) =>
+        w.code === 'lucky_tails' ||
+        w.code === 'repdigits' ||
+        w.code === 'multiples_of_5',
+    )
+  ) {
+    recommendation =
+      'Gợi ý: Đổi một vài số sang các đuôi số khác để bộ số cân bằng và ít bị trùng lặp.';
+  } else if (warnings.some((w) => w.code === 'tight_cluster')) {
+    recommendation =
+      'Gợi ý: Mở rộng khoảng cách giữa các số (trải dài từ đầu đến cuối dãy số của game).';
+  } else if (level === 'low') {
+    recommendation = 'Bộ số có độ phân tán tốt, sẵn sàng để tham gia kỳ quay.';
+  } else {
+    recommendation =
+      'Gợi ý: Chọn các số ngẫu nhiên rải đều để tối đa hóa số tiền nhận được khi trúng giải.';
+  }
+
+  return {
+    game,
+    level,
+    score,
+    isPopular: isPop,
+    summary,
+    warnings,
+    recommendation,
+  };
+}

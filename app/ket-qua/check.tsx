@@ -85,10 +85,105 @@ type MultiDrawSysOutcome = {
   settlement: SystemSettlement;
 };
 
-type CheckProps = {
+export const RECENT_CHECKS_STORAGE_KEY = 'vf_recent_checks_v1';
+export const RECENT_CHECKS_MAX_ITEMS = 5;
+
+export interface RecentCheckItem {
+  id: string; // `${game}_${drawId}_${text}`
+  game: GameCode;
+  drawId: number;
+  text: string;
+  drawDate?: string;
+  checkedAt: number;
+  won: boolean;
+  summary: string;
+}
+
+export function validateRecentCheckSchema(
+  raw: unknown,
+): raw is RecentCheckItem {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const item = raw as Record<string, unknown>;
+  return (
+    typeof item.id === 'string' &&
+    typeof item.game === 'string' &&
+    typeof item.drawId === 'number' &&
+    typeof item.text === 'string' &&
+    typeof item.checkedAt === 'number' &&
+    typeof item.won === 'boolean' &&
+    typeof item.summary === 'string' &&
+    (item.drawDate === undefined || typeof item.drawDate === 'string')
+  );
+}
+
+export function readRecentChecks(storage?: Storage): RecentCheckItem[] {
+  try {
+    const s =
+      storage ??
+      (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!s) return [];
+    const raw = s.getItem(RECENT_CHECKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(validateRecentCheckSchema);
+  } catch {
+    return [];
+  }
+}
+
+export function writeRecentCheck(
+  item: RecentCheckItem,
+  storage?: Storage,
+): RecentCheckItem[] {
+  try {
+    const s =
+      storage ??
+      (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!s) return [];
+    const current = readRecentChecks(s);
+    const deduplicated = current.filter((x) => x.id !== item.id);
+    const updated = [item, ...deduplicated].slice(0, RECENT_CHECKS_MAX_ITEMS);
+    s.setItem(RECENT_CHECKS_STORAGE_KEY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+export function deleteRecentCheck(
+  id: string,
+  storage?: Storage,
+): RecentCheckItem[] {
+  try {
+    const s =
+      storage ??
+      (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!s) return [];
+    const current = readRecentChecks(s);
+    const updated = current.filter((x) => x.id !== id);
+    s.setItem(RECENT_CHECKS_STORAGE_KEY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+export function clearRecentChecks(storage?: Storage): void {
+  try {
+    const s =
+      storage ??
+      (typeof window !== 'undefined' ? window.localStorage : undefined);
+    if (!s) return;
+    s.removeItem(RECENT_CHECKS_STORAGE_KEY);
+  } catch {}
+}
+
+export type CheckProps = {
   ctx?: Ctx | null;
   reload?: () => Promise<void> | void;
   favorites?: FavoritePick[];
+  prefilledDraw?: { game: GameCode; drawId: number; nonce: number } | null;
 };
 
 const noopReload = () => {};
@@ -102,25 +197,46 @@ export function Check(props: CheckProps) {
         ctx={props.ctx}
         reload={props.reload ?? noopReload}
         favorites={props.favorites}
+        prefilledDraw={props.prefilledDraw}
       />
     );
-  return <CheckWithOwnCtx favorites={props.favorites} />;
+  return (
+    <CheckWithOwnCtx
+      favorites={props.favorites}
+      prefilledDraw={props.prefilledDraw}
+    />
+  );
 }
 
-function CheckWithOwnCtx({ favorites }: { favorites?: FavoritePick[] }) {
+function CheckWithOwnCtx({
+  favorites,
+  prefilledDraw,
+}: {
+  favorites?: FavoritePick[];
+  prefilledDraw?: { game: GameCode; drawId: number; nonce: number } | null;
+}) {
   const fetchCheckCtx = useCallback(() => loadCtx(), []);
   const { ctx, reload } = useCtx(fetchCheckCtx);
-  return <CheckInner ctx={ctx} reload={reload} favorites={favorites} />;
+  return (
+    <CheckInner
+      ctx={ctx}
+      reload={reload}
+      favorites={favorites}
+      prefilledDraw={prefilledDraw}
+    />
+  );
 }
 
 function CheckInner({
   ctx,
   reload,
   favorites = [],
+  prefilledDraw,
 }: {
   ctx: Ctx | null;
   reload: () => Promise<void> | void;
   favorites?: FavoritePick[];
+  prefilledDraw?: { game: GameCode; drawId: number; nonce: number } | null;
 }) {
   const [game, setGame] = useState<GameCode>('power655');
   const [draws, setDraws] = useState<Draw[]>([]);
@@ -167,6 +283,28 @@ function CheckInner({
   const [lookupBusy, setLookupBusy] = useState(false);
   const [customDrawId, setCustomDrawId] = useState<number | null>(null);
   const [fetchingDraw, setFetchingDraw] = useState(false);
+  const [recentChecks, setRecentChecks] = useState<RecentCheckItem[]>([]);
+
+  useEffect(() => {
+    setRecentChecks(readRecentChecks());
+  }, []);
+
+  const handleDeleteRecent = (targetId: string) => {
+    const updated = deleteRecentCheck(targetId);
+    setRecentChecks(updated);
+  };
+
+  const handleClearRecent = () => {
+    clearRecentChecks();
+    setRecentChecks([]);
+  };
+
+  const handleRestoreRecent = async (item: RecentCheckItem) => {
+    if (item.game !== game) setGame(item.game);
+    setId(item.drawId);
+    updateText(item.text);
+    await runCheck(item.text, item.game, undefined, item.drawId);
+  };
 
   const today = vnDate(Date.now());
   const minDate = addDays(today, -60);
@@ -274,7 +412,11 @@ function CheckInner({
 
   const textRef = useRef(text);
   textRef.current = text;
+  const pendingPrefillRef = useRef<{ game: GameCode; drawId: number } | null>(
+    null,
+  );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fetchDraw is a module-level function and game change is the primary trigger
   useEffect(() => {
     let live = true;
     setDateFilter('');
@@ -302,17 +444,90 @@ function CheckInner({
         }
         const rows = data ?? [];
         setDraws(rows);
-        const smsDid = parseSmsDrawId(textRef.current);
-        setId(
-          (smsDid != null && rows.some((x) => x.draw_id === smsDid)
-            ? smsDid
-            : rows[0]?.draw_id) ?? null,
-        );
+        const pending = pendingPrefillRef.current;
+        pendingPrefillRef.current = null;
+        if (pending && pending.game === game) {
+          if (rows.some((x) => x.draw_id === pending.drawId)) {
+            setCustomDrawId(null);
+            setId(pending.drawId);
+          } else {
+            fetchDraw(game, pending.drawId).then((queryRes) => {
+              if (!live) return;
+              if (queryRes.ok) {
+                const d = queryRes.draw;
+                setCustomDrawId(d.draw_id);
+                setDraws((prev) =>
+                  prev.some((x) => x.draw_id === d.draw_id)
+                    ? prev
+                    : [d, ...prev],
+                );
+                setId(d.draw_id);
+              } else {
+                setErr(queryRes.err);
+              }
+            });
+          }
+        } else {
+          const smsDid = parseSmsDrawId(textRef.current);
+          setId(
+            (smsDid != null && rows.some((x) => x.draw_id === smsDid)
+              ? smsDid
+              : rows[0]?.draw_id) ?? null,
+          );
+        }
       });
     return () => {
       live = false;
     };
   }, [game]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: prefilledDraw.nonce intentionally triggers check prefill synchronization
+  useEffect(() => {
+    if (!prefilledDraw) return;
+    const { game: targetGame, drawId: targetId } = prefilledDraw;
+
+    setRes(null);
+    setSysRes(null);
+    setErr('');
+    setShareMsg('');
+    setSaveSuccessMsg('');
+
+    requestAnimationFrame(() => {
+      const input = document.getElementById(
+        'check-nums-input',
+      ) as HTMLInputElement | null;
+      input?.focus({ preventScroll: true });
+    });
+
+    if (targetGame !== game) {
+      pendingPrefillRef.current = { game: targetGame, drawId: targetId };
+      setGame(targetGame);
+      return;
+    }
+
+    if (draws.some((x) => x.draw_id === targetId)) {
+      setCustomDrawId(null);
+      setId(targetId);
+    } else {
+      let active = true;
+      fetchDraw(targetGame, targetId).then((queryRes) => {
+        if (!active) return;
+        if (queryRes.ok) {
+          const d = queryRes.draw;
+          setCustomDrawId(d.draw_id);
+          setDraws((prev) =>
+            prev.some((x) => x.draw_id === d.draw_id) ? prev : [d, ...prev],
+          );
+          setId(d.draw_id);
+        } else {
+          setErr(queryRes.err);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [prefilledDraw?.nonce]);
 
   async function handleDateChange(val: string) {
     setDateFilter(val);
@@ -431,6 +646,7 @@ function CheckInner({
     overrideText?: string,
     overrideGame?: GameCode,
     overrideSpan?: number,
+    overrideDrawId?: number | null,
   ) {
     const checkText = overrideText ?? text;
     const gTarget = overrideGame ?? parseSmsGame(checkText) ?? game;
@@ -462,8 +678,12 @@ function CheckInner({
     if (smsRange && smsRange.count > 1 && drawCount !== span) {
       setDrawCount(span);
     }
+    const targetDrawId = overrideDrawId !== undefined ? overrideDrawId : id;
     const cachedForGame = gTarget === game ? draws : [];
-    const resolution = resolveTargetDraw(smsDid, id, cachedForGame);
+    let resolution = resolveTargetDraw(smsDid, targetDrawId, cachedForGame);
+    if (resolution.source === 'none' && targetDrawId != null) {
+      resolution = { source: 'fetch', drawId: targetDrawId };
+    }
 
     let d: Draw;
     const extraFetched: Draw[] = [];
@@ -575,6 +795,40 @@ function CheckInner({
         perDraw,
         pendingIds,
       });
+
+      const wonPicks = perDraw.flatMap((entry) =>
+        entry.picks.filter((p) => p.prize.amount !== 0),
+      );
+      const isWon = wonPicks.length > 0;
+      let summaryText = 'Không trúng';
+      if (isWon) {
+        const hasJackpot = wonPicks.some((p) => p.prize.amount == null);
+        const knownAmount = wonPicks.reduce(
+          (acc, p) => acc + (p.prize.amount ?? 0),
+          0,
+        );
+        if (hasJackpot) {
+          summaryText = 'Trúng Jackpot!';
+        } else if (knownAmount > 0) {
+          summaryText = `Trúng ${fmtMoney(knownAmount)}`;
+        } else {
+          summaryText = 'Trúng thưởng';
+        }
+      }
+
+      const item: RecentCheckItem = {
+        id: `${gTarget}_${d.draw_id}_${checkText.trim()}`,
+        game: gTarget,
+        drawId: d.draw_id,
+        text: checkText.trim(),
+        drawDate:
+          d.draw_date ??
+          (d.draw_at ? vnDate(Date.parse(d.draw_at)) : undefined),
+        checkedAt: Date.now(),
+        won: isWon,
+        summary: summaryText,
+      };
+      setRecentChecks(writeRecentCheck(item));
     } else if (sys?.ok) {
       const perDraw: MultiDrawSysOutcome[] = perDrawDraws.map((drawRow) => ({
         d: drawRow,
@@ -589,6 +843,43 @@ function CheckInner({
         perDraw,
         pendingIds,
       });
+
+      const sysWon = perDraw.some(
+        (entry) =>
+          entry.settlement.wonCombinations > 0 ||
+          entry.settlement.hasUnresolvedJackpot,
+      );
+      let summaryText = 'Không trúng';
+      if (sysWon) {
+        const hasJackpot = perDraw.some(
+          (entry) => entry.settlement.hasUnresolvedJackpot,
+        );
+        const knownGross = perDraw.reduce(
+          (acc, entry) => acc + entry.settlement.knownGross,
+          0,
+        );
+        if (hasJackpot) {
+          summaryText = 'Trúng Jackpot!';
+        } else if (knownGross > 0) {
+          summaryText = `Trúng ${fmtMoney(knownGross)}`;
+        } else {
+          summaryText = 'Trúng thưởng';
+        }
+      }
+
+      const item: RecentCheckItem = {
+        id: `${gTarget}_${d.draw_id}_${checkText.trim()}`,
+        game: gTarget,
+        drawId: d.draw_id,
+        text: checkText.trim(),
+        drawDate:
+          d.draw_date ??
+          (d.draw_at ? vnDate(Date.parse(d.draw_at)) : undefined),
+        checkedAt: Date.now(),
+        won: sysWon,
+        summary: summaryText,
+      };
+      setRecentChecks(writeRecentCheck(item));
     }
   }
   const g = dataGameOf(game),
@@ -1542,52 +1833,173 @@ function CheckInner({
           </div>
         )}
       </div>
+
+      <div className="check__assist">
+        <div className="check__tools check__fast-tools">
+          <label className="linkish">
+            <Icon name="image" />
+            <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="visually-hidden"
+              disabled={ocrBusy}
+              onChange={handleScanFile}
+              aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
+            />
+          </label>
+          <button
+            type="button"
+            className="linkish"
+            disabled={ocrBusy}
+            onClick={() => setLiveCamOpen(true)}
+          >
+            <Icon name="camera" />
+            <span>Mở máy ảnh</span>
+          </button>
+          <button type="button" className="linkish" onClick={pasteClipboard}>
+            <Icon name="copy" />
+            <span>Dán tin nhắn</span>
+          </button>
+          {isMatrixGame(game) && (
+            <button
+              type="button"
+              className="linkish"
+              aria-expanded={showGrid}
+              onClick={() => setShowGrid((v) => !v)}
+            >
+              <Icon name="grid" />
+              <span>{showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}</span>
+            </button>
+          )}
+        </div>
+
+        {showGrid && isMatrixGame(game) && (
+          <div className="check__grid-wrap">
+            {isSystemBetGame(game) && (
+              <fieldset
+                className="chips plain check__bao-modes"
+                aria-label="Chọn loại vé đơn hoặc vé Bao"
+              >
+                <button
+                  type="button"
+                  aria-pressed={baoMode === 'single'}
+                  onClick={() => setBaoMode('single')}
+                >
+                  {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
+                </button>
+                {game === 'lotto535' ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={baoMode === 'db'}
+                      onClick={() => setBaoMode('db')}
+                    >
+                      Bao ĐB
+                    </button>
+                    {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={baoMode === n}
+                        onClick={() => setBaoMode(n)}
+                      >
+                        {`Bao ${n}`}
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={baoMode === n}
+                      onClick={() => setBaoMode(n)}
+                    >
+                      {`Bao ${n}`}
+                    </button>
+                  ))
+                )}
+              </fieldset>
+            )}
+            <NumberGrid
+              game={game}
+              value={text}
+              onChange={updateText}
+              showInput={false}
+              primaryLimit={
+                baoMode === 'single'
+                  ? undefined
+                  : baoMode === 'db'
+                    ? 5
+                    : baoMode
+              }
+              specialLimit={
+                game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
+              }
+            />
+          </div>
+        )}
+      </div>
+
+      {recentChecks.length > 0 && (
+        <section className="check__recent" aria-labelledby="check-recent-h">
+          <div className="check__recent-head">
+            <span id="check-recent-h" className="meta">
+              Lịch sử dò gần đây ({recentChecks.length}/5)
+            </span>
+            <button
+              type="button"
+              className="linkish check__recent-clear"
+              onClick={handleClearRecent}
+            >
+              Xóa lịch sử
+            </button>
+          </div>
+          <ul className="check__recent-list">
+            {recentChecks.map((item) => (
+              <li
+                key={item.id}
+                className={`check__recent-item${item.won ? ' is-win' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="check__recent-restore"
+                  onClick={() => handleRestoreRecent(item)}
+                >
+                  <span className="check__recent-badge" data-game={item.game}>
+                    {GAMES[item.game].name}
+                  </span>
+                  <span className="check__recent-draw">#{item.drawId}</span>
+                  <span className="num check__recent-text">{item.text}</span>
+                  <span
+                    className={`check__recent-summary${item.won ? ' ok' : ''}`}
+                  >
+                    {item.summary}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="linkish check__recent-del"
+                  onClick={() => handleDeleteRecent(item.id)}
+                  aria-label={`Xóa lần dò kỳ #${item.drawId} số ${item.text}`}
+                  title="Xóa lần dò này"
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <details
         className="more check__more"
         open={moreOpen}
         onToggle={(e) => setMoreOpen(e.currentTarget.open)}
       >
         <summary>Thêm</summary>
-        <div className="check__assist">
+        <div className="check__more-body">
           <div className="check__tools">
-            {isMatrixGame(game) && (
-              <button
-                type="button"
-                className="linkish"
-                aria-expanded={showGrid}
-                onClick={() => setShowGrid((v) => !v)}
-              >
-                <Icon name="grid" />
-                <span>
-                  {showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="linkish"
-              disabled={ocrBusy}
-              onClick={() => setLiveCamOpen(true)}
-            >
-              <Icon name="camera" />
-              <span>Mở máy ảnh</span>
-            </button>
-            <label className="linkish">
-              <Icon name="image" />
-              <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="visually-hidden"
-                disabled={ocrBusy}
-                onChange={handleScanFile}
-                aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
-              />
-            </label>
-            <button type="button" className="linkish" onClick={pasteClipboard}>
-              <Icon name="copy" />
-              <span>Dán tin nhắn</span>
-            </button>
             {/* biome-ignore format: preserve backtest button signature for a11y test */}
             <button className="linkish" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}><Icon name="clock" /><span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span></button>
             {lastOcrFile && (
@@ -1661,72 +2073,6 @@ function CheckInner({
                 })}
               </div>
             </fieldset>
-          )}
-          {showGrid && isMatrixGame(game) && (
-            <>
-              {isSystemBetGame(game) && (
-                <fieldset
-                  className="chips plain check__bao-modes"
-                  aria-label="Chọn loại vé đơn hoặc vé Bao"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={baoMode === 'single'}
-                    onClick={() => setBaoMode('single')}
-                  >
-                    {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
-                  </button>
-                  {game === 'lotto535' ? (
-                    <>
-                      <button
-                        type="button"
-                        aria-pressed={baoMode === 'db'}
-                        onClick={() => setBaoMode('db')}
-                      >
-                        Bao ĐB
-                      </button>
-                      {[6, 7, 8, 9, 10, 12, 15].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          aria-pressed={baoMode === n}
-                          onClick={() => setBaoMode(n)}
-                        >
-                          {`Bao ${n}`}
-                        </button>
-                      ))}
-                    </>
-                  ) : (
-                    [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={baoMode === n}
-                        onClick={() => setBaoMode(n)}
-                      >
-                        {`Bao ${n}`}
-                      </button>
-                    ))
-                  )}
-                </fieldset>
-              )}
-              <NumberGrid
-                game={game}
-                value={text}
-                onChange={updateText}
-                showInput={false}
-                primaryLimit={
-                  baoMode === 'single'
-                    ? undefined
-                    : baoMode === 'db'
-                      ? 5
-                      : baoMode
-                }
-                specialLimit={
-                  game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
-                }
-              />
-            </>
           )}
           <div className="check__lookup">
             <label className="field">

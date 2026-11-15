@@ -750,6 +750,253 @@ function QuickBuyBar({
   );
 }
 
+function SmartClearHero({
+  ctx,
+  all,
+  now,
+  reload,
+}: {
+  ctx: Ctx;
+  all: Row[];
+  now: number;
+  reload: () => Promise<void> | void;
+}) {
+  const today = vnDate(now);
+  const todayRowsAll = useMemo(
+    () => all.filter((r) => r.slot.date === today),
+    [all, today],
+  );
+  const todayBoughtRows = useMemo(
+    () => todayRowsAll.filter((r) => Boolean(r.ticket)),
+    [todayRowsAll],
+  );
+
+  const waitingDrawRows = useMemo(() => {
+    return todayBoughtRows.filter((r) => {
+      const t = r.ticket;
+      if (!t) return false;
+      if (t.actual_won != null) return false;
+      const s = ctx.settlements[t.id];
+      if (s && hasResult(s.status)) return false;
+      return r.slot.drawAt > now;
+    });
+  }, [todayBoughtRows, ctx.settlements, now]);
+
+  const highlightWaitingRow = useMemo(() => {
+    if (waitingDrawRows.length === 0) return null;
+    return [...waitingDrawRows].sort(
+      (a, b) => a.slot.drawAt - b.slot.drawAt,
+    )[0];
+  }, [waitingDrawRows]);
+
+  const todayOutcome = useMemo(() => {
+    if (todayBoughtRows.length === 0) return null;
+    let totalWon = 0;
+    let wonCount = 0;
+    let settledCount = 0;
+    let checkingCount = 0;
+
+    for (const r of todayBoughtRows) {
+      const t = r.ticket;
+      if (!t) continue;
+      const s = ctx.settlements[t.id];
+      const got =
+        t.actual_won != null
+          ? t.actual_won
+          : s && hasResult(s.status)
+            ? s.prize_rule == null
+              ? (t.actual_won ?? 0)
+              : (t.actual_won ?? s.prize_after_tax ?? 0)
+            : 0;
+
+      if (got > 0) {
+        totalWon += got;
+        wonCount++;
+        settledCount++;
+      } else if (
+        s?.status === 'settled' ||
+        s?.status === 'provisional' ||
+        t.actual_won === 0
+      ) {
+        settledCount++;
+      } else {
+        checkingCount++;
+      }
+    }
+
+    return { totalWon, wonCount, settledCount, checkingCount };
+  }, [todayBoughtRows, ctx.settlements]);
+
+  const nextUpcoming = useMemo(() => {
+    const planned = all.find((r) => r.slot.drawAt > now && !r.slot.released);
+    if (planned) {
+      return {
+        game: planned.game,
+        drawAt: planned.slot.drawAt,
+        date: planned.slot.date,
+        drawId: slotDrawId(planned),
+        isPlan: true,
+      };
+    }
+    const upcomingList = upcoming(ctx, now);
+    const first = upcomingList[0];
+    if (first) {
+      return {
+        game: first.g,
+        drawAt: first.slot.drawAt,
+        date: first.slot.date,
+        drawId: first.id,
+        isPlan: false,
+      };
+    }
+    return null;
+  }, [all, ctx, now]);
+
+  // State A: Tickets bought today with draw pending
+  if (waitingDrawRows.length > 0 && highlightWaitingRow) {
+    const drawId = slotDrawId(highlightWaitingRow);
+    const pick = highlightWaitingRow.ticket?.pick ?? highlightWaitingRow.pick;
+    return (
+      <section
+        className="next is-clear is-waiting-draw latest"
+        data-game={highlightWaitingRow.game}
+        aria-label="Vé đã mua đang chờ quay thưởng"
+      >
+        <div className="next__info">
+          <div className="ticket__head">
+            <span className="game lg is-with-logo">
+              <GameLogo
+                game={highlightWaitingRow.game}
+                variant="full"
+                height={32}
+              />
+              <span className="visually-hidden">
+                {GAMES[highlightWaitingRow.game].name}
+              </span>
+            </span>
+            <span className="next__t">
+              quay {fmtTime(highlightWaitingRow.slot.drawAt)} hôm nay
+              {drawId != null
+                ? `, kỳ ${fmtId(highlightWaitingRow.game, drawId)}`
+                : ''}
+            </span>
+          </div>
+          <Balls pick={pick} />
+          <p className="next__bought-status is-ok">
+            <Icon name="check" />
+            <span>
+              Đã mua vé · Đang chờ quay thưởng
+              {waitingDrawRows.length > 1
+                ? ` (${waitingDrawRows.length} vé hôm nay)`
+                : ''}
+            </span>
+          </p>
+        </div>
+        <div className="next__clock">
+          <span className="next__l">Quay thưởng sau</span>
+          <Clock
+            target={highlightWaitingRow.slot.drawAt}
+            big
+            onExpire={reload}
+          />
+        </div>
+      </section>
+    );
+  }
+
+  // State B: Tickets bought today with draw finished
+  if (todayBoughtRows.length > 0) {
+    const hasWon = todayOutcome && todayOutcome.totalWon > 0;
+    const isChecking = todayOutcome && todayOutcome.checkingCount > 0;
+    return (
+      <section
+        className={`next is-clear is-summary${nextUpcoming ? ' has-upcoming' : ''}`}
+        aria-label="Tóm tắt kết quả vé hôm nay"
+      >
+        <div className="next__summary">
+          <span className="next__ok">
+            <Icon name={hasWon ? 'star' : 'check'} />
+          </span>
+          <div>
+            <span className="next__t">
+              {hasWon
+                ? `Hôm nay trúng ${fmtMoney(todayOutcome.totalWon)}!`
+                : isChecking
+                  ? 'Đã quay xong · Đang cập nhật kết quả…'
+                  : 'Kết quả hôm nay: Chưa trúng giải'}
+            </span>
+            <p className="meta">
+              {hasWon
+                ? `${todayOutcome.wonCount} vé trúng trong ${todayBoughtRows.length} vé đã mua.`
+                : isChecking
+                  ? 'Hệ thống đang đối soát kết quả mở thưởng.'
+                  : 'Chúc bạn may mắn hơn ở kỳ quay tiếp theo!'}{' '}
+              <Link href="/so-ve">Xem chi tiết trong Sổ vé →</Link>
+            </p>
+          </div>
+        </div>
+        {nextUpcoming && (
+          <div className="next__upcoming">
+            <span className="next__l">
+              {nextUpcoming.isPlan
+                ? 'Vé kế tiếp theo kế hoạch'
+                : 'Kỳ quay kế tiếp'}
+            </span>
+            <div className="next__upcoming-body">
+              <GameLogo game={nextUpcoming.game} variant="full" height={24} />
+              <span>
+                {fmtTime(nextUpcoming.drawAt)}{' '}
+                {dayLabel(nextUpcoming.date, now).toLowerCase()}
+                {nextUpcoming.drawId != null
+                  ? `, kỳ #${nextUpcoming.drawId}`
+                  : ''}
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  // State C: No tickets bought today
+  return (
+    <section
+      className={`next is-clear is-empty-plan${nextUpcoming ? ' has-upcoming' : ''}`}
+      aria-label="Kế hoạch hôm nay"
+    >
+      <div className="next__summary">
+        <span className="next__ok">
+          <Icon name="check" />
+        </span>
+        <div>
+          <span className="next__t">Không còn vé nào cần mua lúc này</span>
+          <p className="meta">
+            Không có vé nào cần mua hôm nay · Kế hoạch đã hoàn tất hoặc không có
+            lịch quay.
+          </p>
+        </div>
+      </div>
+      {nextUpcoming && (
+        <div className="next__upcoming">
+          <span className="next__l">
+            {nextUpcoming.isPlan ? 'Kỳ vé kế tiếp của bạn' : 'Kỳ quay kế tiếp'}
+          </span>
+          <div className="next__upcoming-body">
+            <GameLogo game={nextUpcoming.game} variant="full" height={24} />
+            <span>
+              {fmtTime(nextUpcoming.drawAt)}{' '}
+              {dayLabel(nextUpcoming.date, now).toLowerCase()}
+              {nextUpcoming.drawId != null
+                ? `, kỳ #${nextUpcoming.drawId}`
+                : ''}
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function Plan() {
   const { ctx, err, reload } = useCtx();
   const now = useNow();
@@ -1250,13 +1497,6 @@ export default function Plan() {
         ym={`${p.y}-${pad(p.m)}`}
       />
 
-      <LiveJackpotStrip
-        ctx={effectiveCtx}
-        now={now}
-        today={today}
-        onSelectGame={(g) => setSheetTarget({ kind: 'free', defaultGame: g })}
-      />
-
       {bingoHandoffActive &&
       pendingHandoff &&
       bingoOrigSlot &&
@@ -1684,20 +1924,22 @@ export default function Plan() {
             })()
           ) : (
             // open split rows (SplitCard below) still need buying: don't claim "nothing to buy" above them
-            rows.length > 0 &&
             open.length === 0 && (
-              <section className="next is-clear">
-                <span className="next__ok">
-                  <Icon name="check" />
-                </span>
-                <div>
-                  <span className="next__t">
-                    Không còn vé nào cần mua lúc này
-                  </span>
-                </div>
-              </section>
+              <SmartClearHero
+                ctx={effectiveCtx}
+                all={all}
+                now={now}
+                reload={reload}
+              />
             )
           ))}
+
+        <LiveJackpotStrip
+          ctx={effectiveCtx}
+          now={now}
+          today={today}
+          onSelectGame={(g) => setSheetTarget({ kind: 'free', defaultGame: g })}
+        />
 
         <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
 
@@ -2246,7 +2488,7 @@ function BudgetStatusBar({
       : null;
 
   return (
-    <div className="budget-pill-wrap">
+    <div className="budget-pill-wrap budget-status budget-bar">
       <Link className={`budget-pill${over ? ' is-over' : ''}`} href="/so-ve">
         {free ? (
           <span>
@@ -2264,11 +2506,11 @@ function BudgetStatusBar({
         )}
       </Link>
       {midMonthStart && (
-        <p className="meta">
+        <span className="meta budget-pill__meta">
           Lịch tính từ ngày{' '}
           {(midMonthStart ?? '').split('-').reverse().join('/')}.{' '}
           <Link href="/thiet-lap">Đổi ngày</Link>
-        </p>
+        </span>
       )}
       {over && (
         <p className="notice is-error summary__over" role="status">

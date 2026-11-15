@@ -60,6 +60,7 @@ import {
   vnParts,
 } from '@/lib/schedule';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
+import { APP_NAME, APP_VERSION, WAVE_NAME } from '@/lib/version';
 import { Balls, NumberGrid, SystemBalls } from '../balls';
 import { openAuth, useCtx } from '../hooks';
 import { GoogleG, Icon } from '../icons';
@@ -1507,6 +1508,30 @@ export default function SettingsPage() {
           </details>
         </>
       )}
+
+      <section className="section app-info" aria-labelledby="app-info-h">
+        <h2 id="app-info-h">Thông tin ứng dụng</h2>
+        <div className="card app-info__card">
+          <div className="app-info__row">
+            <span className="meta">Ứng dụng</span>
+            <strong>{APP_NAME}</strong>
+          </div>
+          <div className="app-info__row">
+            <span className="meta">Đợt phát hành</span>
+            <span>{WAVE_NAME}</span>
+          </div>
+          <div className="app-info__row">
+            <span className="meta">Phiên bản</span>
+            <a
+              href="/version"
+              className="app-version-badge"
+              title={`Xem thông tin phiên bản ${APP_NAME} v${APP_VERSION}`}
+            >
+              v{APP_VERSION}
+            </a>
+          </div>
+        </div>
+      </section>
     </>
   );
 }
