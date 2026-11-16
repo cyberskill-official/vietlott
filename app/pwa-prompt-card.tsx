@@ -163,7 +163,7 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
       }
     } catch {
       setHint(
-        'Chưa đăng ký được thông báo đẩy trên trình duyệt này. Bạn có thể mở mục Thiết lập để kiểm tra.',
+        'Chưa đăng ký được thông báo đẩy trên trình duyệt này. Bạn có thể mở mục Kế hoạch để kiểm tra.',
       );
     }
   };

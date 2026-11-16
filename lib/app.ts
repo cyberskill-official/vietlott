@@ -38,6 +38,7 @@ import {
 import {
   afterTax,
   LOTTO535_MAIN_MAX,
+  nCr,
   type Prize,
   SYSTEM_SIZES_6,
   type SystemGame,
@@ -3478,11 +3479,37 @@ export function resolveTargetDraw<T extends { draw_id: number }>(
   if (selected) return { source: 'cache', draw: selected };
   return { source: 'none', err: 'Không tìm thấy kỳ quay để dò số.' };
 }
+const SMS_NOISE_LINE_RE =
+  /^\s*\[?qc\]?(?![\p{L}\p{N}])|quảng\s*cáo|quang\s*cao|khuyến\s*m[ãa]i|khuyen\s*mai|tổng\s*đài|tong\s*dai|\bcskh\b|hotline|liên\s*hệ|lien\s*he|chúc\s*quý\s*khách|chuc\s*quy\s*khach|cảm\s*ơn\s*quý\s*khách|cam\s*on\s*quy\s*khach|trân\s*trọng|tran\s*trong|\b(?:1800|1900)\s*\d{4,6}\b/iu;
+
+/** Strip carrier ad headers ([QC]...) and hotline/courtesy footers from multi-line pasted Vietlott SMS text. */
+export function stripSmsCarrierNoise(text: string): string {
+  if (!/[\r\n]/.test(text)) return text;
+  const lines = text.split(/[\r\n]+/);
+  const kept = lines.filter((ln) => {
+    const trimmed = ln.trim();
+    if (!trimmed) return false;
+    if (/^\s*(?:[A-F]\s*[:.-]\s*|S\s+(?=\d|d0?[1-6]\b))/iu.test(trimmed)) {
+      return true;
+    }
+    if (parseSmsGame(trimmed) !== null || parseSmsDrawId(trimmed) !== null) {
+      return true;
+    }
+    return !SMS_NOISE_LINE_RE.test(trimmed);
+  });
+  return kept.length > 0 && kept.length < lines.length ? kept.join('\n') : text;
+}
+
 /** One or more ticket lines (A–F or S segments from a pasted Vietlott/MoMo/9969 SMS, or separated by ; / | / newline), or null when malformed. */
 export function parsePicks(g: GameCode, text: string): Pick[] | null {
   const single = parsePick(g, text);
   if (single) return [single];
-  const cleaned = text
+  const effectiveText =
+    /[\r\n]/.test(text) &&
+    (parseSmsGame(text) !== null || parseSmsDrawId(text) !== null)
+      ? stripSmsCarrierNoise(text)
+      : text;
+  const cleaned = effectiveText
     .replace(
       /\b(?:power\s*6\s*[/\\-]?\s*55|mega\s*6\s*[/\\-]?\s*45|lotto\s*5\s*[/\\-]?\s*35|max\s*3d\s*(?:pro|\+|plus|c[ộo]ng)?|bingo\s*18?)\b/giu,
       ' ',
@@ -3596,8 +3623,68 @@ export function isSystemBetGame(g: GameCode): g is SystemGame {
   return g === 'power655' || g === 'mega645' || g === 'lotto535';
 }
 
+/** Consistent selector label across UI dropdowns and chips so Max 3D+ is always discoverable under Max 3D. */
+export function uiGameOptionLabel(g: GameCode): string {
+  return g === 'max3d' ? 'Max 3D, 3D+' : GAMES[g].name;
+}
+
+/** Expected VND ticket price for an active Vé Bao mode, even before the user finishes tapping all balls. */
+export function expectedBaoStake(
+  g: GameCode,
+  baoMode: 'single' | 'db' | number,
+  specialCount = 1,
+): number | null {
+  if (baoMode === 'single' || !isSystemBetGame(g)) return null;
+  if (g === 'lotto535') {
+    const sp = Math.max(baoMode === 'db' ? 2 : 1, specialCount);
+    const mainCount = baoMode === 'db' ? 5 : baoMode;
+    if (mainCount < 5 || mainCount > LOTTO535_MAIN_MAX) return null;
+    return nCr(mainCount, 5) * sp * 10_000;
+  }
+  if (typeof baoMode !== 'number') return null;
+  if (baoMode === 5) {
+    const rem = (g === 'power655' ? 55 : 45) - 5;
+    return rem * 10_000;
+  }
+  if (!(SYSTEM_SIZES_6 as readonly number[]).includes(baoMode)) return null;
+  return nCr(baoMode, 6) * 10_000;
+}
+
+/** Plain-Vietnamese explanation of how the chosen Vé đơn / Vé Bao mode works and why it costs that amount. */
+export function describeBaoMode(
+  g: GameCode,
+  baoMode: 'single' | 'db' | number,
+  specialCount = 1,
+): string {
+  if (!isSystemBetGame(g)) return '';
+  if (baoMode === 'single') {
+    return g === 'lotto535'
+      ? 'Vé đơn chọn 5 số chính và 1 số đặc biệt, giá 10.000 đ. Chọn Bao ĐB hoặc Bao 6 đến Bao 15 nếu muốn ghép nhiều bộ số.'
+      : 'Vé đơn chọn đủ 6 số, giá 10.000 đ. Chọn Bao 5 hoặc Bao 7 đến Bao 18 nếu muốn ghép nhiều bộ số.';
+  }
+  if (g === 'lotto535') {
+    if (baoMode === 'db') {
+      const sp = Math.max(2, specialCount);
+      return `Bao ĐB giữ 5 số chính, ghép với từng số đặc biệt bạn chọn thành 1 bộ vé 10.000 đ, chọn ${sp} số ĐB là ${fmtMoney(sp * 10_000)}.`;
+    }
+    const baseCombs = nCr(baoMode, 5);
+    const sp = Math.max(1, specialCount);
+    const totalCombs = baseCombs * sp;
+    return sp > 1
+      ? `Bao ${baoMode} chọn ${baoMode} số chính ghép thành ${baseCombs.toLocaleString('vi-VN')} bộ 5 số, nhân ${sp} số ĐB thành ${totalCombs.toLocaleString('vi-VN')} bộ vé đơn, tổng giá vé ${fmtMoney(totalCombs * 10_000)}.`
+      : `Bao ${baoMode} chọn ${baoMode} số chính ghép thành ${baseCombs.toLocaleString('vi-VN')} bộ vé đơn 10.000 đ, tổng giá vé ${fmtMoney(totalCombs * 10_000)}, nhân thêm nếu chọn nhiều số ĐB.`;
+  }
+  if (typeof baoMode !== 'number') return '';
+  if (baoMode === 5) {
+    const rem = (g === 'power655' ? 55 : 45) - 5;
+    return `Bao 5 giữ cố định 5 số bạn chọn, ghép lần lượt với ${rem} số còn lại trong lồng cầu thành ${rem} bộ vé đơn, tổng giá vé ${fmtMoney(rem * 10_000)}.`;
+  }
+  const combs = nCr(baoMode, 6);
+  return `Bao ${baoMode} chọn ${baoMode} số ghép đủ mọi tổ hợp 6 số thành ${combs.toLocaleString('vi-VN')} bộ vé đơn, tổng giá vé ${fmtMoney(combs * 10_000)}.`;
+}
+
 function stripSmsMetadataForSystem(raw: string): string {
-  return raw
+  return stripSmsCarrierNoise(raw)
     .replace(
       /\b(?:power\s*6\s*[/\\-]?\s*55|mega\s*6\s*[/\\-]?\s*45|lotto\s*5\s*[/\\-]?\s*35)\b/giu,
       ' ',
@@ -3637,7 +3724,14 @@ export function parseSystemPick(
   text: string,
 ): { ok: true; pick: SystemPick } | { ok: false; reason: string } | null {
   if (!isSystemBetGame(g) || !text.trim()) return null;
-  if (/[\r\n;|]/.test(text.trim())) return null;
+  if (/[;|]/.test(text.trim())) return null;
+  if (/[\r\n]/.test(text.trim())) {
+    const hasBaoOrSms =
+      /\bbao\b|\bb(?:5|6|7|8|9|10|11|12|13|14|15|18)\b/iu.test(text) ||
+      parseSmsGame(text) !== null ||
+      parseSmsDrawId(text) !== null;
+    if (!hasBaoOrSms || parsePicks(g, text) !== null) return null;
+  }
   const sMatches = [
     ...text.matchAll(/(?<![\p{L}\p{N}])S\s+(?=\d|d0?[1-6]\b)/giu),
   ];

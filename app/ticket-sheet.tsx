@@ -8,7 +8,9 @@ import {
   buyMany,
   type Ctx,
   consecutiveSlots,
+  describeBaoMode,
   detectSmsSlotMismatch,
+  expectedBaoStake,
   FAMILY_TAGS,
   findFavorite,
   fmtId,
@@ -48,6 +50,7 @@ import {
   toggleFamilyTag,
   toggleFavoritePick,
   toSystemPick,
+  uiGameOptionLabel,
   updateTicket,
 } from '@/lib/app';
 import {
@@ -62,6 +65,7 @@ import {
   splitGroupMoney,
 } from '@/lib/group';
 import {
+  canvasToOcrFile,
   type OcrRotation,
   type OcrScanResult,
   scanTicketCanvas,
@@ -445,15 +449,50 @@ export function TicketSheet({
       : target?.kind === 'edit'
         ? target.ticket.game
         : game;
-  const activeSysParsed =
+  const explicitBaoText =
+    /\bbao\b|\bb(?:5|6|7|8|9|10|11|12|13|14|15|18)\b/iu.test(own);
+  const rawSysParsed =
     checkedCands.length < 2 &&
     !(multiPicks && multiPicks.length > 1) &&
     own.trim() &&
     isSystemBetGame(activeGame)
       ? parseSystemPick(activeGame, own)
       : null;
-  const activeSysPick = activeSysParsed?.ok ? activeSysParsed.pick : null;
-  const multi = isMultiStakeGame(activeGame) && !activeSysPick;
+  // Guard against accidental Bao 5 (500k/400k) while tapping 5 of 6 balls in standard Vé đơn mode:
+  // 5 plain numbers only count as Bao 5 when the user chose baoMode === 5 or typed/pasted "Bao 5".
+  const isAccidentalBao5InSingle =
+    baoMode === 'single' &&
+    !explicitBaoText &&
+    rawSysParsed?.ok &&
+    rawSysParsed.pick.game !== 'lotto535' &&
+    rawSysParsed.pick.bao === 5;
+  const activeSysParsed = isAccidentalBao5InSingle ? null : rawSysParsed;
+  const activeSysPick =
+    activeSysParsed?.ok &&
+    (typeof baoMode !== 'number' ||
+      (activeSysParsed.pick.game === 'lotto535'
+        ? activeSysParsed.pick.nums.length === baoMode
+        : activeSysParsed.pick.bao === baoMode)) &&
+    (baoMode !== 'db' ||
+      (activeSysParsed.pick.game === 'lotto535' &&
+        activeSysParsed.pick.nums.length === 5 &&
+        activeSysParsed.pick.specials.length >= 2))
+      ? activeSysParsed.pick
+      : null;
+  const gridSpecialCount = useMemo(() => {
+    if (activeGame !== 'lotto535' || !own.trim()) return 1;
+    const sel = parseGridSelection('lotto535', own, {
+      primary: 15,
+      special: 12,
+    });
+    return sel.specials?.length || (sel.special != null ? 1 : 0) || 1;
+  }, [activeGame, own]);
+  const plannedBaoStake =
+    checkedCands.length < 2 && !(multiPicks && multiPicks.length > 1)
+      ? expectedBaoStake(activeGame, baoMode, gridSpecialCount)
+      : null;
+  const multi =
+    isMultiStakeGame(activeGame) && !activeSysPick && baoMode === 'single';
   const lineCount =
     target?.kind !== 'edit' && multiPicks && multiPicks.length > 1
       ? multiPicks.length
@@ -461,7 +500,7 @@ export function TicketSheet({
   const effectiveDrawCount = target?.kind === 'edit' ? 1 : drawCount;
   const stakePerLine = activeSysPick
     ? systemBetMeta(activeSysPick).stake
-    : GAMES[activeGame].stake * (multi ? k : 1);
+    : (plannedBaoStake ?? GAMES[activeGame].stake * (multi ? k : 1));
   const feePerLine = momo ? momoFee(stakePerLine) : Number(fee) || 0;
   const totalCost =
     (stakePerLine + feePerLine) * lineCount * effectiveDrawCount;
@@ -582,11 +621,20 @@ export function TicketSheet({
     }
     const trimmed = own.trim();
     if (trimmed) {
+      if (isAccidentalBao5InSingle) return null;
       const parsed = parseAnyPick(activeGame, trimmed);
       return parsed && 'pick' in parsed ? parsed.pick : null;
     }
-    return fallbackSingle?.pick ?? null;
-  }, [checkedCands.length, multiPicks, own, activeGame, fallbackSingle]);
+    return baoMode === 'single' ? (fallbackSingle?.pick ?? null) : null;
+  }, [
+    checkedCands.length,
+    multiPicks,
+    own,
+    activeGame,
+    fallbackSingle,
+    isAccidentalBao5InSingle,
+    baoMode,
+  ]);
 
   const matchedFav = useMemo(
     () =>
@@ -1118,6 +1166,70 @@ export function TicketSheet({
     }
   }
 
+  function validateBaoAndInput(rawText: string) {
+    if (isAccidentalBao5InSingle) {
+      return {
+        err: `Vé đơn ${GAMES[activeGame].name} cần chọn đủ 6 số, đang có 5 số. Nếu bạn mua vé Bao 5, hãy bấm Chuyển sang Bao 5 bên dưới.`,
+      };
+    }
+    const anyInput = parseAnyPick(activeGame, rawText);
+    if (!anyInput || 'err' in anyInput) {
+      if (baoMode !== 'single' && isSystemBetGame(activeGame)) {
+        const sel = parseGridSelection(activeGame, rawText, {
+          primary:
+            baoMode === 'db'
+              ? 5
+              : typeof baoMode === 'number'
+                ? baoMode
+                : undefined,
+          special: activeGame === 'lotto535' ? 12 : undefined,
+        });
+        if (baoMode === 'db') {
+          const spCnt = sel.specials?.length || (sel.special != null ? 1 : 0);
+          return {
+            err: `Bao ĐB Lotto 5/35 cần đủ 5 số chính và ít nhất 2 số ĐB, đang chọn ${sel.nums.length}/5 số chính và ${spCnt} số ĐB.`,
+          };
+        }
+        if (typeof baoMode === 'number') {
+          return {
+            err: `Bao ${baoMode} cần chọn đủ ${baoMode} số${activeGame === 'lotto535' ? ' chính và ít nhất 1 số ĐB' : ''}, đang chọn ${sel.nums.length}/${baoMode} số.`,
+          };
+        }
+      }
+      return {
+        err:
+          anyInput && 'err' in anyInput
+            ? anyInput.err
+            : `Số chưa đúng: cần ${PICK_HINT[activeGame]}.`,
+      };
+    }
+    if (baoMode === 'db') {
+      if (
+        anyInput.system?.game !== 'lotto535' ||
+        anyInput.system.nums.length !== 5 ||
+        anyInput.system.specials.length < 2
+      ) {
+        return {
+          err: 'Bao ĐB Lotto 5/35 cần đủ 5 số chính và ít nhất 2 số đặc biệt.',
+        };
+      }
+    } else if (typeof baoMode === 'number') {
+      const gotLen = anyInput.system
+        ? anyInput.system.game === 'lotto535'
+          ? anyInput.system.nums.length
+          : anyInput.system.bao
+        : 'nums' in anyInput.pick
+          ? anyInput.pick.nums.length
+          : 0;
+      if (!anyInput.system || gotLen !== baoMode) {
+        return {
+          err: `Bao ${baoMode} cần chọn đủ ${baoMode} số, đang có ${gotLen} số.`,
+        };
+      }
+    }
+    return anyInput;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!target || !ctx.user || busy) return;
@@ -1151,13 +1263,9 @@ export function TicketSheet({
     }
 
     if (target.kind === 'edit') {
-      const anyEdited = parseAnyPick(activeGame, own);
-      if (!anyEdited || 'err' in anyEdited) {
-        setBad(
-          anyEdited && 'err' in anyEdited
-            ? anyEdited.err
-            : `Số chưa đúng: cần ${PICK_HINT[activeGame]}.`,
-        );
+      const anyEdited = validateBaoAndInput(own);
+      if ('err' in anyEdited) {
+        setBad(anyEdited.err);
         return;
       }
       const parsed = anyEdited.pick;
@@ -1214,14 +1322,10 @@ export function TicketSheet({
           stake: stakePerLine,
         });
       }
-    } else if (own.trim()) {
-      const anyInput = parseAnyPick(activeGame, own);
-      if (!anyInput || 'err' in anyInput) {
-        setBad(
-          anyInput && 'err' in anyInput
-            ? anyInput.err
-            : `Số chưa đúng: cần ${PICK_HINT[activeGame]}.`,
-        );
+    } else if (own.trim() || baoMode !== 'single') {
+      const anyInput = validateBaoAndInput(own);
+      if ('err' in anyInput) {
+        setBad(anyInput.err);
         return;
       }
       basePicks.push({
@@ -1453,6 +1557,13 @@ export function TicketSheet({
     }
   }
 
+  const hasOcrError = Boolean(
+    bad &&
+      bad !== budgetMsg &&
+      lastOcrFile &&
+      bad.startsWith('Chưa đọc được số'),
+  );
+
   const title =
     target?.kind === 'edit'
       ? 'Sửa vé'
@@ -1528,7 +1639,7 @@ export function TicketSheet({
               >
                 Dán tin nhắn
               </button>
-              {lastOcrFile && (
+              {!hasOcrError && lastOcrFile && (
                 <>
                   <button
                     type="button"
@@ -1563,7 +1674,21 @@ export function TicketSheet({
 
             {smsShown && (
               <div className="field">
-                <label htmlFor="sheet-sms">Tin nhắn Vietlott</label>
+                <div className="field__row">
+                  <label htmlFor="sheet-sms">Tin nhắn Vietlott</label>
+                  {smsText && (
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={() => {
+                        setSmsText('');
+                        setSmsBadText('');
+                      }}
+                    >
+                      Xóa tin nhắn
+                    </button>
+                  )}
+                </div>
                 <textarea
                   id="sheet-sms"
                   className="input num ticket-sheet__sms"
@@ -1576,8 +1701,9 @@ export function TicketSheet({
                   <p className="notice is-error" role="alert">
                     <Icon name="alert" />
                     <span>
-                      Không đọc được tin nhắn này. Hãy dán nguyên tin nhắn
-                      Vietlott, hoặc tự chọn số bên dưới.
+                      Không đọc được tin nhắn này. Hãy dán đúng phần tin nhắn từ
+                      tổng đài Vietlott 9969 hoặc MoMo, hoặc tự chọn số bên
+                      dưới.
                     </span>
                   </p>
                 )}
@@ -1601,7 +1727,7 @@ export function TicketSheet({
                   >
                     {TICKET_GAMES.map((g) => (
                       <option key={g} value={g}>
-                        {GAMES[g].name}
+                        {uiGameOptionLabel(g)}
                       </option>
                     ))}
                   </select>
@@ -1637,6 +1763,11 @@ export function TicketSheet({
                         3D+ (2 bộ)
                       </button>
                     </fieldset>
+                    <span className="meta">
+                      {activeGame === 'max3dplus'
+                        ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ mỗi vé 10.000 đ.'
+                        : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ mỗi vé 10.000 đ.'}
+                    </span>
                   </div>
                 )}
                 {activeGame === 'bingo18' ? (
@@ -2009,12 +2140,20 @@ export function TicketSheet({
 
                 {isMatrixGame(activeGame) ? (
                   <>
-                    {activeSysPick && (
-                      <p className="meta" role="status">
-                        {(() => {
-                          const meta = systemBetMeta(activeSysPick);
-                          return `Đang chọn ${meta.label}, gồm ${meta.combinations.toLocaleString('vi-VN')} bộ số, ${fmtMoney(meta.stake)} mỗi kỳ`;
-                        })()}
+                    {(activeSysPick ||
+                      (baoMode !== 'single' &&
+                        isSystemBetGame(activeGame))) && (
+                      <p className="meta bao-explain" role="status">
+                        {activeSysPick
+                          ? (() => {
+                              const meta = systemBetMeta(activeSysPick);
+                              return `${describeBaoMode(activeGame, baoMode === 'single' ? (activeSysPick.game === 'lotto535' ? (activeSysPick.nums.length === 5 ? 'db' : activeSysPick.nums.length) : activeSysPick.bao) : baoMode, activeSysPick.game === 'lotto535' ? activeSysPick.specials.length : 1)} Đang chọn đủ ${meta.label} (${meta.combinations.toLocaleString('vi-VN')} bộ số, ${fmtMoney(meta.stake)} mỗi kỳ).`;
+                            })()
+                          : describeBaoMode(
+                              activeGame,
+                              baoMode,
+                              gridSpecialCount,
+                            )}
                       </p>
                     )}
                     <NumberGrid
@@ -2022,7 +2161,7 @@ export function TicketSheet({
                       value={own}
                       onChange={applyOwnInput}
                       placeholder={
-                        fallbackSingle
+                        baoMode === 'single' && fallbackSingle
                           ? pickToInputText(fallbackSingle.pick)
                           : ''
                       }
@@ -2271,9 +2410,8 @@ export function TicketSheet({
                           ))
                         )}
                       </fieldset>
-                      <span className="meta">
-                        Vé Bao chọn nhiều số hơn một vé thường, tiền tính theo
-                        số bộ ghép được.
+                      <span className="meta bao-mode-hint">
+                        {describeBaoMode(activeGame, baoMode, gridSpecialCount)}
                       </span>
                     </div>
                   )}
@@ -2399,6 +2537,12 @@ export function TicketSheet({
                       />
                     </div>
                   )}
+                  {groupOn && (
+                    <p className="meta group-box__hint">
+                      Bạn giữ vé gốc để đi lĩnh thưởng nếu trúng. Lưu xong mở Sổ
+                      vé để gửi ảnh phiếu hoặc liên kết dò chung cho nhóm.
+                    </p>
+                  )}
                 </div>
                 <label className="field">
                   <span>Ghi chú</span>
@@ -2456,25 +2600,85 @@ export function TicketSheet({
               </div>
             </details>
 
-            {(bad || (budgetMsg && !allowOverBudget)) && (
-              <p className="notice is-error" role="alert">
-                <Icon name="alert" />
-                <span>{bad || budgetMsg}</span>
-              </p>
+            {bad && bad !== budgetMsg && (
+              <div className="sheet-alert-stack">
+                <p className="notice is-error" role="alert">
+                  <Icon name="alert" />
+                  <span>{bad}</span>
+                </p>
+                {isAccidentalBao5InSingle && (
+                  <div className="ocr-recovery-actions">
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={() => {
+                        setBaoMode(5);
+                        setBad('');
+                      }}
+                    >
+                      Chuyển sang Bao 5 (
+                      {fmtMoney(expectedBaoStake(activeGame, 5) ?? 500_000)})
+                    </button>
+                  </div>
+                )}
+                {hasOcrError && lastOcrFile && (
+                  <div className="ocr-recovery-actions">
+                    <button
+                      type="button"
+                      className="linkish"
+                      disabled={ocrBusy}
+                      onClick={() => setCropOpen(true)}
+                    >
+                      Cắt vùng số
+                    </button>
+                    <button
+                      type="button"
+                      className="linkish"
+                      disabled={ocrBusy}
+                      onClick={() =>
+                        void runOcrFile(
+                          lastOcrFile,
+                          ((ocrRotation + 90) % 360) as OcrRotation,
+                        )
+                      }
+                    >
+                      Xoay ảnh 90°
+                    </button>
+                    <button
+                      type="button"
+                      className="linkish"
+                      disabled={ocrBusy}
+                      onClick={() => setLiveCamOpen(true)}
+                    >
+                      Chụp lại
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             {budgetExceeded && (
-              <label className="check meta">
-                <input
-                  type="checkbox"
-                  checked={allowOverBudget}
-                  onChange={(e) => {
-                    setAllowOverBudget(e.target.checked);
-                    if (e.target.checked && bad === budgetMsg) setBad('');
-                  }}
-                />
-                <span>Vẫn ghi vé này dù vượt mức chi tháng</span>
-              </label>
+              <div
+                className={`budget-override${allowOverBudget ? ' is-allowed' : ''}`}
+              >
+                {!allowOverBudget && (
+                  <p className="notice is-error" role="alert">
+                    <Icon name="alert" />
+                    <span>{budgetMsg}</span>
+                  </p>
+                )}
+                <label className="check-line budget-override__check">
+                  <input
+                    type="checkbox"
+                    checked={allowOverBudget}
+                    onChange={(e) => {
+                      setAllowOverBudget(e.target.checked);
+                      if (e.target.checked && bad === budgetMsg) setBad('');
+                    }}
+                  />
+                  <span>Vẫn ghi vé này dù vượt mức chi tháng</span>
+                </label>
+              </div>
             )}
 
             <div className="done ticket-sheet__actions">
@@ -2528,6 +2732,8 @@ export function TicketSheet({
           onClose={() => setLiveCamOpen(false)}
           onCapture={async (c) => {
             setLiveCamOpen(false);
+            const capturedFile = await canvasToOcrFile(c);
+            if (capturedFile) setLastOcrFile(capturedFile);
             await handleCropConfirm(c, 0);
           }}
         />

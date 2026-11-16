@@ -2201,15 +2201,15 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .claim-deadline.is-urgent,
 .claim-warning-badge.is-danger,
 .tag.danger.is-urgent {
-  background: #fee2e2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
+  background: var(--color-error-soft);
+  color: var(--color-error);
+  border: 1px solid color-mix(in oklab, var(--color-error) 35%, transparent);
   font-weight: 700;
 }
 
 /* Phone and touch-tablet tap targets, last so they win: every control gets its own 44px area (visual size + gap, or a taller box). */
 @media (max-width: 48rem), (pointer: coarse) {
-  details.more > summary, label.check-line { min-height: 44px; }
+  details.more > summary, label.check, label.check-line { min-height: 44px; }
   .budget-pill {
     min-height: 32px;
     position: relative;
@@ -2225,7 +2225,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
     min-height: 44px;
     transform: translate(-50%, -50%);
   }
-  label.check-line { display: inline-flex; align-items: center; }
+  label.check, label.check-line { display: inline-flex; align-items: center; }
   .picktools, .split__tools { gap: var(--space-xs); }
   .switch input { inset: -10px -1px; width: auto; height: auto; }
 }
@@ -2727,6 +2727,62 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 @media (max-width: 48rem), (pointer: coarse) {
   .acct-menu__item, .tk__fav { min-height: 44px; }
   .tk__fav { width: 44px; height: 44px; }
+  .tk__edit-act, .check__tools { gap: var(--space-xs) var(--space-md); }
+}
+
+/* Usability upgrades: co-located over-budget override, inline OCR recovery bar, Bingo18 & Bao hints */
+.budget-override {
+  display: grid;
+  gap: var(--space-2xs);
+  margin-top: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-inner);
+  border: 1px solid color-mix(in oklab, var(--color-error) 40%, transparent);
+  background: var(--color-error-soft);
+}
+.budget-override.is-allowed {
+  border-color: var(--color-rule);
+  background: var(--color-paper-2);
+}
+.budget-override > .notice.is-error {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.budget-override__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 40px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.budget-override__check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+.sheet-alert-stack {
+  display: grid;
+  gap: var(--space-2xs);
+}
+.ocr-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-md);
+}
+.bingo-bets__hint,
+.bao-explain,
+.bao-mode-hint,
+.group-view__role,
+.group-box__hint,
+.split__why {
+  margin-top: var(--space-2xs);
+  line-height: 1.5;
 }
 @media (prefers-reduced-motion: reduce) {
   .live-dot, .is-checking-shimmer, .is-spin svg, .crowd-risk-alert { animation: none !important; }

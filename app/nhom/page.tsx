@@ -250,6 +250,10 @@ function GroupTicketContent() {
           Nhóm {payload.members} người
           {payload.name ? `, ${payload.name}` : ''}
         </p>
+        <p className="meta group-view__role" role="status">
+          Phiếu dò chung, chế độ chỉ xem. Người giữ vé gốc đi lĩnh thưởng nếu
+          trúng rồi chia đều theo bảng dưới đây.
+        </p>
 
         {err && (
           <p className="notice is-error" role="alert">

@@ -9,17 +9,20 @@ import {
   buildQuickCheckBuyItems,
   buyMany,
   type Ctx,
+  describeBaoMode,
   type FavoritePick,
   fetchHistoricalDraws,
   fmtId,
   fmtMoney,
   fmtVN,
+  formatGridSelection,
   isMatrixGame,
   isSystemBetGame,
   loadCtx,
   PICK_HINT,
   paidPrize,
   paidSystemPrize,
+  parseGridSelection,
   parsePick,
   parsePicks,
   parseSmsDrawId,
@@ -35,9 +38,11 @@ import {
   systemBetMeta,
   systemPickToPick,
   type User,
+  uiGameOptionLabel,
 } from '@/lib/app';
 import { historyCheck } from '@/lib/backtest';
 import {
+  canvasToOcrFile,
   type OcrRotation,
   type OcrScanResult,
   scanTicketCanvas,
@@ -946,12 +951,54 @@ function CheckInner({
         );
       }, 0)
     : 0;
-  const sysPreview =
+  const rawSysPreview =
     isSystemBetGame(game) && text.trim() && !parsePicks(game, text)
       ? parseSystemPick(game, text)
       : null;
+  const sysPreview =
+    showGrid &&
+    baoMode === 'single' &&
+    !/\bbao\b/iu.test(text) &&
+    rawSysPreview?.ok &&
+    rawSysPreview.pick.game !== 'lotto535' &&
+    rawSysPreview.pick.bao === 5
+      ? null
+      : rawSysPreview;
+  const checkSpecialCount =
+    game === 'lotto535' && text.trim()
+      ? (() => {
+          const sel = parseGridSelection('lotto535', text, {
+            primary: 15,
+            special: 12,
+          });
+          return sel.specials?.length || (sel.special != null ? 1 : 0) || 1;
+        })()
+      : 1;
   const isFiltered = Boolean(dateFilter) || customDrawId != null;
-  const gameFavorites = favorites.filter((f) => f.game === game);
+  const gameFavorites = favorites.filter(
+    (f) => f.game === game || (game === 'max3d' && f.game === 'max3dplus'),
+  );
+
+  function handleSelectCheckBaoMode(nextMode: 'single' | 'db' | number) {
+    setBaoMode(nextMode);
+    if (nextMode === 'single' && isMatrixGame(game)) {
+      const sel = parseGridSelection(game, text);
+      const maxMain = game === 'lotto535' ? 5 : 6;
+      const trimmedNums = sel.nums.slice(0, maxMain);
+      const spList =
+        sel.specials && sel.specials.length > 0
+          ? sel.specials
+          : sel.special != null
+            ? [sel.special]
+            : [];
+      const trimmedSp = game === 'lotto535' ? spList.slice(0, 1) : [];
+      const formatted = formatGridSelection(game, {
+        nums: trimmedNums,
+        specials: trimmedSp,
+      });
+      if (formatted !== text.trim()) updateText(formatted);
+    }
+  }
 
   async function applyOcrScan(
     scan: OcrScanResult,
@@ -1033,7 +1080,7 @@ function CheckInner({
       const scan = scanTicketCanvas(canvas, {
         fallbackGame: game,
         rotation: rot,
-        autoRotate: false,
+        autoRotate: true,
       });
       await applyOcrScan(scan, game, rot);
     } catch (ex) {
@@ -1242,6 +1289,10 @@ function CheckInner({
     };
   }, []);
 
+  const hasOcrError = Boolean(
+    err && lastOcrFile && err.startsWith('Chưa nhận diện rõ'),
+  );
+
   return (
     <section className="section check-sec" aria-labelledby="check-h">
       <h2 id="check-h">Dò vé</h2>
@@ -1349,7 +1400,7 @@ function CheckInner({
             >
               {UI_GAMES.map((x) => (
                 <option key={x} value={x}>
-                  {GAMES[x].name}
+                  {uiGameOptionLabel(x)}
                 </option>
               ))}
             </select>
@@ -1389,6 +1440,11 @@ function CheckInner({
                   3D+ (2 bộ)
                 </button>
               </fieldset>
+              <span className="meta">
+                {game === 'max3dplus'
+                  ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ.'
+                  : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ.'}
+              </span>
             </div>
           )}
           <label className="field">
@@ -1498,7 +1554,11 @@ function CheckInner({
           <p className="meta check__bao-preview" role="status">
             {(() => {
               const meta = systemBetMeta(sysPreview.pick);
-              return `Đang nhập ${meta.label} · ${meta.combinations.toLocaleString('vi-VN')} bộ vé đơn · Giá vé ${fmtMoney(meta.stake)}`;
+              const bao5Note =
+                sysPreview.pick.game !== 'lotto535' && sysPreview.pick.bao === 5
+                  ? `, giữ 5 số ghép với ${meta.combinations} số còn lại`
+                  : '';
+              return `Đang nhập ${meta.label}${bao5Note} · ${meta.combinations.toLocaleString('vi-VN')} bộ vé đơn · Giá vé ${fmtMoney(meta.stake)}`;
             })()}
           </p>
         )}
@@ -1507,6 +1567,42 @@ function CheckInner({
             <Icon name="alert" />
             <span>{err}</span>
           </p>
+        )}
+        {hasOcrError && lastOcrFile && (
+          <div className="ocr-recovery-actions">
+            <button
+              type="button"
+              className="linkish"
+              disabled={ocrBusy}
+              onClick={() => setCropOpen(true)}
+            >
+              <Icon name="crop" />
+              <span>Cắt vùng số</span>
+            </button>
+            <button
+              type="button"
+              className="linkish"
+              disabled={ocrBusy}
+              onClick={() =>
+                void runOcrFile(
+                  lastOcrFile,
+                  ((ocrRotation + 90) % 360) as OcrRotation,
+                )
+              }
+            >
+              <Icon name="refresh" />
+              <span>Xoay ảnh 90°</span>
+            </button>
+            <button
+              type="button"
+              className="linkish"
+              disabled={ocrBusy}
+              onClick={() => setLiveCamOpen(true)}
+            >
+              <Icon name="camera" />
+              <span>Chụp lại</span>
+            </button>
+          </div>
         )}
         {hist && <History h={hist} game={game} />}
         {res && (
@@ -1919,50 +2015,55 @@ function CheckInner({
         {showGrid && isMatrixGame(game) && (
           <div className="check__grid-wrap">
             {isSystemBetGame(game) && (
-              <fieldset
-                className="chips plain check__bao-modes"
-                aria-label="Chọn loại vé đơn hoặc vé Bao"
-              >
-                <button
-                  type="button"
-                  aria-pressed={baoMode === 'single'}
-                  onClick={() => setBaoMode('single')}
+              <>
+                <fieldset
+                  className="chips plain check__bao-modes"
+                  aria-label="Chọn loại vé đơn hoặc vé Bao"
                 >
-                  {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
-                </button>
-                {game === 'lotto535' ? (
-                  <>
-                    <button
-                      type="button"
-                      aria-pressed={baoMode === 'db'}
-                      onClick={() => setBaoMode('db')}
-                    >
-                      Bao ĐB
-                    </button>
-                    {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                  <button
+                    type="button"
+                    aria-pressed={baoMode === 'single'}
+                    onClick={() => handleSelectCheckBaoMode('single')}
+                  >
+                    {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
+                  </button>
+                  {game === 'lotto535' ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={baoMode === 'db'}
+                        onClick={() => handleSelectCheckBaoMode('db')}
+                      >
+                        Bao ĐB
+                      </button>
+                      {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={baoMode === n}
+                          onClick={() => handleSelectCheckBaoMode(n)}
+                        >
+                          {`Bao ${n}`}
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
                       <button
                         key={n}
                         type="button"
                         aria-pressed={baoMode === n}
-                        onClick={() => setBaoMode(n)}
+                        onClick={() => handleSelectCheckBaoMode(n)}
                       >
                         {`Bao ${n}`}
                       </button>
-                    ))}
-                  </>
-                ) : (
-                  [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      aria-pressed={baoMode === n}
-                      onClick={() => setBaoMode(n)}
-                    >
-                      {`Bao ${n}`}
-                    </button>
-                  ))
-                )}
-              </fieldset>
+                    ))
+                  )}
+                </fieldset>
+                <p className="meta bao-mode-hint">
+                  {describeBaoMode(game, baoMode, checkSpecialCount)}
+                </p>
+              </>
             )}
             <NumberGrid
               game={game}
@@ -2044,7 +2145,7 @@ function CheckInner({
           <div className="check__tools">
             {/* biome-ignore format: preserve backtest button signature for a11y test */}
             <button className="linkish" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}><Icon name="clock" /><span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span></button>
-            {lastOcrFile && (
+            {!hasOcrError && lastOcrFile && (
               <>
                 <button
                   type="button"
@@ -2103,7 +2204,13 @@ function CheckInner({
                       type="button"
                       aria-pressed={isSel}
                       onClick={() => {
-                        if (parsePick(game, inputVal)) {
+                        const targetFavGame = f.game;
+                        if (
+                          parsePick(targetFavGame, inputVal) ||
+                          (isSystemBetGame(targetFavGame) &&
+                            parseSystemPick(targetFavGame, inputVal)?.ok)
+                        ) {
+                          if (targetFavGame !== game) setGame(targetFavGame);
                           updateText(inputVal);
                         }
                       }}
@@ -2184,6 +2291,11 @@ function CheckInner({
               ).__onCaptureCalled = true;
             }
             setLiveCamOpen(false);
+            const capturedFile = await canvasToOcrFile(c);
+            if (capturedFile) {
+              setLastOcrFile(capturedFile);
+              setMoreOpen(true);
+            }
             await handleCropConfirm(c, 0);
           }}
         />

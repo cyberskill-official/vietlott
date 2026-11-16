@@ -149,17 +149,21 @@ self.addEventListener('fetch', (e) => {
     }
     return res;
   }).catch(async () => {
+    const savedSove = await caches.match('/__vf-sove').catch(() => null);
+    const sove = savedSove ? await savedSove.json().catch(() => null) : null;
+    const hasSove = Boolean(sove && Array.isArray(sove.tickets) && sove.tickets.length > 0);
     if (reqUrl.pathname === '/so-ve') {
       const shell = await caches.open(SHELL_CACHE).then((c) => c.match('/so-ve')).catch(() => null);
       if (shell) return shell;
-      const savedSove = await caches.match('/__vf-sove').catch(() => null);
-      const sove = savedSove ? await savedSove.json().catch(() => null) : null;
-      if (sove && Array.isArray(sove.tickets) && sove.tickets.length > 0) {
+      if (hasSove) {
         return new Response(offlineSovePage(sove), { headers: { 'content-type': 'text/html; charset=utf-8' } });
       }
+    } else if (reqUrl.pathname !== '/') {
+      const cachedPage = await caches.open(SHELL_CACHE).then((c) => c.match(reqUrl.pathname)).catch(() => null);
+      if (cachedPage) return cachedPage;
     }
     const saved = await caches.match('/__vf-today'), s = saved ? await saved.json() : null;
-    return new Response(offlinePage(s), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return new Response(offlinePage(s, hasSove), { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }));
 });
 
@@ -237,16 +241,16 @@ function renderSplitBlock(d) {
   }
   return d.split ? `<li><div class="top"><b>Lotto 5/35</b><span>21:00, ngày chia giải</span></div><div>${d.split} vé: xem bộ số khi có mạng.</div></li>` : '';
 }
-function offlinePage(s) {
+function offlinePage(s, hasSove) {
   const at = s ? new Date(s.savedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
   const days = (s?.days ?? []).map((d) => `<h2>${esc(d.label)}</h2>` + (d.items.length || d.split ? '<ul>' + d.items.map((i) =>
     `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ', kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="row"><div class="num">${esc(i.numbers)}</div><button type="button" class="cp" data-copy="${esc(i.raw || i.numbers)}">Chép số</button></div></li>`).join('')
     + renderSplitBlock(d) + '</ul>' : '<p>Không có vé nào.</p>')).join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Không có mạng</title>
 <script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.style.colorScheme=t}catch(e){}</script>
-<style>${OFFLINE_CSS}</style></head>
+<style>${OFFLINE_CSS}.acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}.acts .retry{margin-top:0}.sove-link{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:600;text-underline-offset:.16em}</style></head>
 <body><h1>Không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
-    : '<p>Hãy kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại.</p>'}<button class="retry" onclick="location.reload()">Thử lại</button>
+    : '<p>Hãy kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại.</p>'}<div class="acts"><button class="retry" onclick="location.reload()">Thử lại</button>${hasSove ? '<a class="sove-link" href="/so-ve">Mở Sổ vé đã lưu</a>' : ''}</div>
 ${COPY_SCRIPT}</body></html>`;
 }
 

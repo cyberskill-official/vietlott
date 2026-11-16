@@ -1816,7 +1816,7 @@ export default function Plan() {
           <p className="notice is-ok">
             <Icon name="check" />
             <span>
-              {bought.text}.{' '}
+              {bought.text}. Bấm nhầm?{' '}
               <button
                 className="linkish"
                 type="button"
@@ -2409,7 +2409,7 @@ function SplitSoon({ ctx, now }: { ctx: Ctx; now: number }) {
       <span>
         Để dành khoảng {fmtMoney(n * 10000)} cho ngày chia giải Lotto 5/35.
         Jackpot đang {fmtTy(L.jackpot)}, vượt 12 tỷ mà không ai trúng thì kỳ
-        21:00 hôm sau chia giải.
+        21:00 hôm sau chia phần vượt 12 tỷ cho các giải nhỏ.
       </span>
     </p>
   );
@@ -3587,6 +3587,7 @@ function SplitCard({
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [bad, setBad] = useState('');
+  const [allowOverBudget, setAllowOverBudget] = useState(false);
   const [copiedGroup, setCopiedGroup] = useState<number | null>(null);
   // one group of six on screen at a time: start at the first group that still has a ticket to buy
   const [groupIdx, setGroupIdx] = useState(() =>
@@ -3617,7 +3618,7 @@ function SplitCard({
       })
     : null;
   function buySplit() {
-    if (budgetExceeded) return setBad(budgetMsg);
+    if (budgetExceeded && !allowOverBudget) return setBad(budgetMsg);
     const userId = ctx.user?.id;
     if (!userId) return setBad('Vui lòng đăng nhập.');
     setBad('');
@@ -3781,7 +3782,7 @@ function SplitCard({
           <button
             className="btn ghost"
             type="button"
-            disabled={busy || budgetExceeded || waiting}
+            disabled={busy || (budgetExceeded && !allowOverBudget) || waiting}
             onClick={buySplit}
           >
             {k === todo.length
@@ -3794,11 +3795,34 @@ function SplitCard({
           </span>
         </div>
       )}
-      {(bad || budgetMsg) && todo.length > 0 && !closed && (
+      {bad && bad !== budgetMsg && todo.length > 0 && !closed && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
-          <span>{bad || budgetMsg}</span>
+          <span>{bad}</span>
         </p>
+      )}
+      {budgetExceeded && todo.length > 0 && !closed && (
+        <div
+          className={`budget-override${allowOverBudget ? ' is-allowed' : ''}`}
+        >
+          {!allowOverBudget && (
+            <p className="notice is-error" role="alert">
+              <Icon name="alert" />
+              <span>{budgetMsg}</span>
+            </p>
+          )}
+          <label className="check-line budget-override__check">
+            <input
+              type="checkbox"
+              checked={allowOverBudget}
+              onChange={(e) => {
+                setAllowOverBudget(e.target.checked);
+                if (e.target.checked && bad === budgetMsg) setBad('');
+              }}
+            />
+            <span>Vẫn ghi các vé này dù vượt mức chi tháng</span>
+          </label>
+        </div>
       )}
       <div className="split__status">
         {done > 0 && (
@@ -3991,10 +4015,6 @@ function SplitCard({
               </div>
             </>
           )}
-          <p className="meta">
-            Ngày này mỗi 10.000 đ nhận lại khoảng {per10k(rows[0].rtp)}, cao
-            nhất trong các trò.
-          </p>
         </div>
       </details>
     </>
@@ -4040,6 +4060,11 @@ function SplitCard({
         <p className="meta">
           {rows.length} vé, hạn mua {fmtTime(s.closeAt)}. Mỗi lần đặt nhập 6 bộ
           số, chọn kỳ quay 21:00.
+        </p>
+        <p className="meta split__why">
+          Theo thể lệ Vietlott, khi Độc đắc vượt 12 tỷ mà không ai trúng ở kỳ
+          21:00 thì phần tiền vượt 12 tỷ được chia cộng vào Giải Nhất đến Giải
+          Năm, mỗi 10.000 đ nhận lại khoảng {per10k(rows[0].rtp)}.
         </p>
         {deferPreview ? (
           <details className="more split__defer">

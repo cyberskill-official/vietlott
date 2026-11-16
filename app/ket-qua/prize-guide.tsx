@@ -1,6 +1,12 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { type DataGame, fmtMoney, fmtTy, isSystemBetGame } from '@/lib/app';
+import {
+  type DataGame,
+  describeBaoMode,
+  fmtMoney,
+  fmtTy,
+  isSystemBetGame,
+} from '@/lib/app';
 import {
   afterTax,
   BINGO_SUM_MULT,
@@ -396,7 +402,7 @@ export function PrizeTaxCalculator({
 
       <div className="prize-tax-calc__controls">
         <label className="field">
-          <span>Tiền trúng thưởng (Gross)</span>
+          <span>Tiền trúng trước thuế</span>
           <div className="prize-tax-calc__input-wrap">
             <input
               type="text"
@@ -455,9 +461,7 @@ export function PrizeTaxCalculator({
 
       <div className="prize-tax-calc__card">
         <div className="prize-tax-calc__row">
-          <span className="prize-tax-calc__label">
-            Tổng giải thưởng (Gross):
-          </span>
+          <span className="prize-tax-calc__label">Tổng giải trước thuế:</span>
           <b className="num prize-tax-calc__val">{fmtMoney(gross)}</b>
         </div>
         {splitCount > 1 && (
@@ -492,12 +496,12 @@ export function PrizeTaxCalculator({
         <div className="prize-tax-calc__row prize-tax-calc__net-row">
           <div>
             <span className="prize-tax-calc__net-title">
-              Thực nhận về tay (Net):
+              Thực nhận sau thuế:
             </span>
             <p className="meta prize-tax-calc__net-hint">
               {tax > 0
                 ? 'Đã khấu trừ 10% phần vượt mức miễn thuế'
-                : 'Trọn vẹn 100% tiền thưởng (không phải nộp thuế)'}
+                : 'Nhận trọn tiền thưởng, không phải nộp thuế'}
             </p>
           </div>
           <b className="num prize-tax-calc__net-val">{fmtMoney(net)}</b>
@@ -680,7 +684,6 @@ export function SystemPrizeCalculator({
   const net = afterTax(gross, true);
   const tax = gross - net;
   const profit = net - cost;
-  const roi = cost > 0 ? (profit / cost) * 100 : 0;
   const maxMainAvailable =
     activeGame === 'lotto535' ? 5 : baoSize === 5 ? 5 : 6;
 
@@ -752,6 +755,9 @@ export function SystemPrizeCalculator({
                 </button>
               ))}
             </fieldset>
+            <p className="meta bao-mode-hint">
+              {describeBaoMode(activeGame, baoSize)}
+            </p>
           </div>
         ) : (
           <div className="system-prize-calc__group">
@@ -785,6 +791,13 @@ export function SystemPrizeCalculator({
                 </button>
               ))}
             </fieldset>
+            <p className="meta bao-mode-hint">
+              {describeBaoMode(
+                'lotto535',
+                lottoMainCount === 5 ? 'db' : lottoMainCount,
+                lottoSpecialCount,
+              )}
+            </p>
           </div>
         )}
 
@@ -821,10 +834,10 @@ export function SystemPrizeCalculator({
                 onChange={(e) => setMatchedBonus(e.target.checked)}
               />
               <span>
-                Trúng số đặc biệt Jackpot 2 (Bonus ball)
+                Trúng thêm bóng đặc biệt săn Jackpot 2
                 {baoSize === 5 &&
                   matchedMain === 5 &&
-                  ' (Tự động trúng ở Bao 5)'}
+                  ' (tự động có trong 50 bộ của Bao 5)'}
               </span>
             </label>
           </div>
@@ -838,7 +851,7 @@ export function SystemPrizeCalculator({
                 checked={matchedSpecial}
                 onChange={(e) => setMatchedSpecial(e.target.checked)}
               />
-              <span>Trúng số đặc biệt (Special ball)</span>
+              <span>Trúng số đặc biệt ĐB</span>
             </label>
           </div>
         )}
@@ -847,7 +860,7 @@ export function SystemPrizeCalculator({
       {/* KPI Summary Cards */}
       <div className="system-prize-calc__kpis">
         <div className="system-prize-calc__kpi">
-          <span className="system-prize-calc__kpi-label">Vốn mua vé</span>
+          <span className="system-prize-calc__kpi-label">Tiền mua vé</span>
           <b className="num system-prize-calc__kpi-val">{fmtMoney(cost)}</b>
           <span className="system-prize-calc__kpi-sub">
             {settlement.combinations.toLocaleString('vi-VN')} bộ số
@@ -860,12 +873,7 @@ export function SystemPrizeCalculator({
             {settlement.combinations.toLocaleString('vi-VN')}
           </b>
           <span className="system-prize-calc__kpi-sub">
-            Tỷ lệ:{' '}
-            {(
-              (settlement.wonCombinations / settlement.combinations) *
-              100
-            ).toFixed(1)}
-            %
+            Trong tổng số bộ ghép
           </span>
         </div>
         <div className="system-prize-calc__kpi">
@@ -879,7 +887,7 @@ export function SystemPrizeCalculator({
           </span>
         </div>
         <div className="system-prize-calc__kpi">
-          <span className="system-prize-calc__kpi-label">Lãi ròng / ROI</span>
+          <span className="system-prize-calc__kpi-label">Lời hoặc lỗ</span>
           <b
             className={`num system-prize-calc__kpi-val ${
               profit > 0 ? 'positive' : profit < 0 ? 'negative' : ''
@@ -888,7 +896,11 @@ export function SystemPrizeCalculator({
             {profit > 0 ? `+${fmtMoney(profit)}` : fmtMoney(profit)}
           </b>
           <span className="system-prize-calc__kpi-sub">
-            ROI: {roi > 0 ? `+${roi.toFixed(0)}%` : `${roi.toFixed(0)}%`}
+            {profit > 0
+              ? 'Sau khi trừ tiền vé và thuế'
+              : profit < 0
+                ? 'Chưa bù đủ tiền mua vé'
+                : 'Hòa vốn tiền vé'}
           </span>
         </div>
       </div>
@@ -953,7 +965,7 @@ export function SystemPrizeCalculator({
                   <td
                     colSpan={2}
                     className="num"
-                    style={{ color: 'var(--color-danger, #dc2626)' }}
+                    style={{ color: 'var(--color-error)' }}
                   >
                     − {fmtMoney(tax)}
                   </td>
@@ -961,13 +973,13 @@ export function SystemPrizeCalculator({
               )}
               <tr>
                 <td colSpan={2}>
-                  <b>Thực nhận về tay (Net):</b>
+                  <b>Thực nhận sau thuế:</b>
                 </td>
                 <td
                   colSpan={2}
                   className="num"
                   style={{
-                    color: 'var(--color-success, #16a34a)',
+                    color: 'var(--color-success)',
                     fontSize: 'var(--text-sm)',
                   }}
                 >
@@ -991,9 +1003,10 @@ export function SystemPrizeCalculator({
       <p className="system-prize-calc__note">
         <Icon name="sparkles" size={14} />{' '}
         <span>
-          <b>Cơ chế ăn chồng giải vé Bao:</b> Khi bạn trúng các số chính, hệ
-          thống tự động nhân tổ hợp C(m, j) × C(k-m, r-j) để tạo ra hàng loạt
-          giải thưởng cùng lúc trên một vé duy nhất.
+          <b>Vì sao một vé Bao trúng nhiều giải cùng lúc:</b> Mỗi vé Bao tương
+          đương nhiều bộ vé đơn gộp lại trên cùng tờ vé, nên khi trùng các số
+          chính thì mọi bộ vé đơn đạt điều kiện giải Nhất, Nhì, Ba đều được cộng
+          dồn tiền thưởng.
         </span>
       </p>
     </section>

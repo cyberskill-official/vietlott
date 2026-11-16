@@ -25,6 +25,7 @@ import {
   supabase,
   type TicketStatusFilter,
   toggleFavoritePick,
+  uiGameOptionLabel,
   undo,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
@@ -258,6 +259,30 @@ export const MyTickets = memo(function MyTickets({
     };
   }, [neededKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncExportHash = () => {
+      if (window.location.hash !== '#sove-export') return;
+      const el = document.getElementById(
+        'sove-export',
+      ) as HTMLDetailsElement | null;
+      if (!el) return;
+      el.open = true;
+      requestAnimationFrame(() =>
+        el.scrollIntoView({
+          block: 'center',
+          behavior: window.matchMedia('(prefers-reduced-motion: reduce)')
+            .matches
+            ? 'auto'
+            : 'smooth',
+        }),
+      );
+    };
+    syncExportHash();
+    window.addEventListener('hashchange', syncExportHash);
+    return () => window.removeEventListener('hashchange', syncExportHash);
+  }, []);
+
   async function shareWin(
     r: Extract<LedgerRow, { kind: 'ticket' }>,
     label: string | null,
@@ -448,6 +473,18 @@ export const MyTickets = memo(function MyTickets({
             {cleanNote && <span>{cleanNote}</span>}
           </p>
         )}
+        {canEdit && (
+          <div className="tk__edit-act">
+            <button
+              className="linkish"
+              type="button"
+              disabled={busyId === r.t.id}
+              onClick={() => setSheetTarget({ kind: 'edit', ticket: r.t })}
+            >
+              Sửa vé
+            </button>
+          </div>
+        )}
         <details className="more tk__more">
           <summary>Thêm</summary>
           {out && !(won && g !== 'max3d' && g !== 'max3dpro') && (
@@ -501,16 +538,6 @@ export const MyTickets = memo(function MyTickets({
             >
               {group ? 'Sửa nhóm' : 'Chia nhóm'}
             </button>
-            {canEdit && (
-              <button
-                className="linkish"
-                type="button"
-                disabled={busyId === r.t.id}
-                onClick={() => setSheetTarget({ kind: 'edit', ticket: r.t })}
-              >
-                Sửa vé
-              </button>
-            )}
             {hasResult(effStatus) && (
               <button
                 type="button"
@@ -1080,7 +1107,7 @@ export const MyTickets = memo(function MyTickets({
           <option value="all">Tất cả trò ({tickets.length})</option>
           {TICKET_GAMES.map((g) => (
             <option key={g} value={g}>
-              {GAMES[g].name}
+              {uiGameOptionLabel(g)}
             </option>
           ))}
         </select>
@@ -1207,7 +1234,7 @@ export const MyTickets = memo(function MyTickets({
             </p>
           </details>
         )}
-        <details className="more">
+        <details className="more" id="sove-export">
           <summary>Thêm</summary>
           <div className="tk__edit-act">
             <button
@@ -1235,7 +1262,7 @@ export const MyTickets = memo(function MyTickets({
               onClick={() => exportTicketsCsv(filtered)}
             >
               <Icon name="download" />
-              Tải danh sách vé
+              Tải danh sách vé CSV
             </button>
           </div>
         </details>

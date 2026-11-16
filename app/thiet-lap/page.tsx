@@ -35,6 +35,7 @@ import {
   supabase,
   systemPickToPick,
   toSystemPick,
+  uiGameOptionLabel,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 import { describeCrowdRisk, type GameCode, type Pick } from '@/lib/picks';
@@ -1568,7 +1569,7 @@ export default function SettingsPage() {
                 <p className="meta">
                   Kế hoạch, sổ vé và bộ số yêu thích được lưu và đồng bộ tự động
                   theo tài khoản trên mọi thiết bị. Bạn vẫn có thể xuất bảng
-                  tính CSV ở mục <Link href="/so-ve">Sổ vé</Link>.
+                  tính CSV ở mục <Link href="/so-ve#sove-export">Sổ vé</Link>.
                 </p>
                 {note('account')}
               </div>
@@ -2173,37 +2174,44 @@ function FavoritePicksManager({
                     setErr('');
                   }}
                 >
-                  {GAMES[g].name}
+                  {uiGameOptionLabel(g)}
                 </button>
               );
             })}
           </fieldset>
 
           {(newGame === 'max3d' || newGame === 'max3dplus') && (
-            <fieldset className="seg" aria-label="Kiểu chơi Max 3D yêu thích">
-              <button
-                type="button"
-                aria-pressed={newGame === 'max3d'}
-                onClick={() => {
-                  setNewGame('max3d');
-                  setNewText('');
-                  setErr('');
-                }}
-              >
-                3D Cơ bản (1 bộ)
-              </button>
-              <button
-                type="button"
-                aria-pressed={newGame === 'max3dplus'}
-                onClick={() => {
-                  setNewGame('max3dplus');
-                  setNewText('');
-                  setErr('');
-                }}
-              >
-                3D+ (2 bộ)
-              </button>
-            </fieldset>
+            <div className="field">
+              <fieldset className="seg" aria-label="Kiểu chơi Max 3D yêu thích">
+                <button
+                  type="button"
+                  aria-pressed={newGame === 'max3d'}
+                  onClick={() => {
+                    setNewGame('max3d');
+                    setNewText('');
+                    setErr('');
+                  }}
+                >
+                  3D Cơ bản (1 bộ)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={newGame === 'max3dplus'}
+                  onClick={() => {
+                    setNewGame('max3dplus');
+                    setNewText('');
+                    setErr('');
+                  }}
+                >
+                  3D+ (2 bộ)
+                </button>
+              </fieldset>
+              <span className="meta">
+                {newGame === 'max3dplus'
+                  ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ.'
+                  : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ.'}
+              </span>
+            </div>
           )}
 
           {isMatrixGame(newGame) ? (
@@ -2263,7 +2271,7 @@ function FavoritePicksManager({
               className="input sm"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Tên gợi nhớ (tùy chọn)"
+              placeholder="Tên gợi nhớ, để trống cũng được"
               maxLength={30}
               aria-label="Tên gợi nhớ bộ số mới"
             />
@@ -2299,8 +2307,8 @@ function FavoritePicksManager({
       )}
       {gamesWithFavs.length === 0 ? (
         <p className="meta empty-favs">
-          Chưa có bộ số nào. Bấm <b>Thêm bộ số mới</b> ở trên hoặc bấm ngôi sao
-          ☆ trên vé để lưu bộ số của bạn.
+          Chưa có bộ số nào. Bấm <b>Thêm bộ số mới</b> ở trên hoặc bấm biểu
+          tượng ngôi sao trên vé để lưu bộ số của bạn.
         </p>
       ) : (
         gamesWithFavs.map((g) => {

@@ -441,7 +441,7 @@ export default function MethodsPage() {
               <p className="meta">
                 Trên Power 6/55, Mega 6/45 và Lotto 5/35, ứng dụng né bộ số đám
                 đông hay chọn (ngày sinh 01–31, đường kẻ trên phiếu tô, dãy liên
-                tiếp, cấp số cộng, cụm hẹp) và dùng mã sinh số riêng cho từng
+                tiếp, dãy cách đều, cụm hẹp) và dùng mã sinh số riêng cho từng
                 tài khoản để nếu trúng giải chia thưởng thì ít phải chia với
                 người khác.
               </p>
@@ -661,7 +661,7 @@ export default function MethodsPage() {
                                 Độ lệch (z)
                               </th>
                               <th scope="col" className="num">
-                                FDR q-value
+                                Mức sai sót (q)
                               </th>
                               <th scope="col" className="num">
                                 Trọng số hiệu chỉnh
@@ -677,7 +677,7 @@ export default function MethodsPage() {
                                 <td className="num" data-l="Độ lệch (z)">
                                   {f.z > 0 ? `+${dec(f.z)}` : dec(f.z)}
                                 </td>
-                                <td className="num" data-l="FDR q-value">
+                                <td className="num" data-l="Mức sai sót (q)">
                                   {dec(f.q, 3)}
                                 </td>
                                 <td

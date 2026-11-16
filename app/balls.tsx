@@ -410,6 +410,17 @@ const BINGO_TABS: { type: BingoBet['type']; label: string }[] = [
   { type: 'size', label: 'Lớn, Hòa, Nhỏ' },
 ];
 
+const BINGO_TAB_HINTS: Record<BingoBet['type'], string> = {
+  one: 'Chọn 1 mặt từ 1 đến 6. Ba xúc xắc ra 1, 2 hoặc 3 mặt trùng đều trúng.',
+  two: 'Chọn 1 cặp giống nhau từ 11 đến 66. Có ít nhất 2 mặt ra đúng số đó là trúng.',
+  three:
+    'Chọn đúng bộ ba giống nhau từ 111 đến 666. Cả 3 mặt ra đúng số đó mới trúng.',
+  triple_any:
+    'Cả 3 mặt ra giống nhau bất kỳ từ 111 đến 666 là trúng, gấp 20 lần tiền vé.',
+  sum: 'Cộng điểm 3 mặt từ 3 đến 18. Tổng điểm bằng đúng số bạn chọn là trúng.',
+  size: 'Nhỏ từ 3 đến 9, Hòa 10 hoặc 11, Lớn từ 12 đến 18. Riêng bộ ba giống nhau ở Nhỏ và Lớn không tính trúng.',
+};
+
 /** Interactive number grid selector with touch chips, count feedback, and quick clear action. */
 export function NumberGrid({
   game,
@@ -480,6 +491,8 @@ export function NumberGrid({
             </button>
           ))}
         </fieldset>
+
+        <p className="meta bingo-bets__hint">{BINGO_TAB_HINTS[effectiveTab]}</p>
 
         {effectiveTab === 'one' && (
           <fieldset

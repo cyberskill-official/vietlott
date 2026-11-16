@@ -96,15 +96,15 @@ export function PushToggle() {
       {st === 'unsupported' && (
         <p className="meta">
           {isAppleMobile()
-            ? 'Trên iPhone, iPad: bấm Chia sẻ, chọn Thêm vào MH chính rồi mở ứng dụng từ biểu tượng mới để bật thông báo.'
+            ? 'Trên iPhone, iPad: bấm Chia sẻ, chọn Thêm vào Màn hình chính rồi mở ứng dụng từ biểu tượng mới để bật thông báo.'
             : 'Trình duyệt này chưa hỗ trợ thông báo. Bạn vẫn nhận tin qua email.'}
         </p>
       )}
       {st === 'ios' && (
         <p className="meta">
-          Bấm nút Chia sẻ của Safari hoặc Chrome, chọn Thêm vào MH chính, mở ứng
-          dụng từ biểu tượng mới rồi vào lại đây. iPhone, iPad chỉ cho thông báo
-          khi ứng dụng nằm ở màn hình chính.
+          Bấm nút Chia sẻ của Safari hoặc Chrome, chọn Thêm vào Màn hình chính,
+          mở ứng dụng từ biểu tượng mới rồi vào lại đây. iPhone, iPad chỉ cho
+          thông báo khi ứng dụng nằm ở màn hình chính.
         </p>
       )}
       {st === 'denied' && (
@@ -190,8 +190,8 @@ export function InstallApp() {
         </button>
       ) : (
         <p className="meta">
-          Bấm nút Chia sẻ của Safari hoặc Chrome, chọn Thêm vào MH chính rồi mở
-          ứng dụng từ biểu tượng mới.
+          Bấm nút Chia sẻ của Safari hoặc Chrome, chọn Thêm vào Màn hình chính
+          rồi mở ứng dụng từ biểu tượng mới.
         </p>
       )}
     </div>

@@ -459,11 +459,17 @@ export async function groupPicture(g: GroupCard): Promise<Blob | null> {
   }
 
   x.fillStyle = muted;
-  x.font = canvasFont(26, 600);
+  x.font = canvasFont(25, 600);
+  x.fillText(
+    'Người gửi giữ vé gốc để lĩnh thưởng và chia theo tỷ lệ trên',
+    72,
+    1284,
+  );
+  x.font = canvasFont(24, 500);
   x.fillText(
     'vietlott.cyberskill.world · Chia tiền mua chung minh bạch',
     72,
-    1300,
+    1320,
   );
 
   return new Promise((res) => c.toBlob(res, 'image/png'));

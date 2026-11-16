@@ -919,3 +919,135 @@ test.describe('Round 2: signing out wipes cached tickets', () => {
     await page.context().setOffline(false);
   });
 });
+
+test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
+  test('Bao 5 anti-trap guard, Bao cost explanation, and co-located over-budget override', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      tickets: [
+        {
+          ...powerTicket('p_spent_1m2', '2026-11-10', [3, 14, 22, 35, 44, 53], {
+            draw_date: '2026-11-10',
+            draw_id: 1423,
+            draw_at: '2026-11-10T11:00:00.000Z',
+          }),
+          stake: 1_200_000,
+        } as Ticket,
+      ],
+    });
+    await page.goto('/so-ve');
+    await page.getByRole('button', { name: 'Ghi vé' }).click();
+
+    const dlg = page.locator('dialog.ticket-sheet[open]');
+    await expect(dlg).toBeVisible();
+
+    const gameSelect = dlg.locator('select').first();
+    await expect(gameSelect.locator('option[value="max3d"]')).toHaveText(
+      'Max 3D, 3D+',
+    );
+    await gameSelect.selectOption('power655');
+
+    // Tap 5 balls in standard Vé đơn mode: must NOT jump to 500.000 đ!
+    const grid = dlg.locator('.number-grid');
+    for (const b of ['04', '11', '19', '25', '33']) {
+      await grid.getByRole('button', { name: `Số ${b}`, exact: true }).click();
+    }
+    const submitBtn = dlg.locator(
+      '.ticket-sheet__actions button[type="submit"]',
+    );
+    await expect(submitBtn).toContainText('10.000 đ');
+    await expect(submitBtn).toBeEnabled();
+
+    // Submitting 5 balls in single mode prevents accidental 500k Bao 5 & offers 1-tap switch
+    await submitBtn.click();
+    await expect(
+      dlg.locator('.sheet-alert-stack .notice.is-error'),
+    ).toContainText('cần chọn đủ 6 số');
+    const switchBao5Btn = dlg.getByRole('button', {
+      name: /Chuyển sang Bao 5/i,
+    });
+    await expect(switchBao5Btn).toBeVisible();
+    await switchBao5Btn.click();
+
+    // Now Bao 5 is active: explains 50 combinations = 500.000 đ & co-locates over-budget override (300k left < 500k)
+    await expect(dlg.locator('.bao-explain')).toContainText('50 số còn lại');
+    await expect(dlg.locator('.bao-explain')).toContainText('500.000 đ');
+
+    const budgetBox = dlg.locator('.budget-override');
+    await expect(budgetBox).toBeVisible();
+    await expect(budgetBox.locator('p.notice.is-error')).toContainText(
+      'Vượt ngân sách tháng',
+    );
+    await expect(submitBtn).toBeDisabled();
+
+    const overrideCheck = budgetBox.locator('input[type="checkbox"]');
+    await overrideCheck.check();
+    await expect(submitBtn).toBeEnabled();
+
+    const axe = await new AxeBuilder({ page })
+      .include('dialog.ticket-sheet[open]')
+      .analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
+  test('Max 3D+ prize hint, Bingo 18 contextual bet rules, SplitCard why, and /nhom read-only clarity', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      lottoSplit: true,
+      nowIso: '2026-11-12T15:00:00+07:00',
+    });
+    await page.goto('/');
+    await expect(page.locator('.split__why')).toContainText(
+      'phần tiền vượt 12 tỷ được chia cộng',
+    );
+
+    // Open TicketSheet to verify Max 3D+ & Bingo 18 hints
+    await page.goto('/so-ve');
+    await page.getByRole('button', { name: 'Ghi vé' }).click();
+    const dlg = page.locator('dialog.ticket-sheet[open]');
+    const gameSelect = dlg.locator('select').first();
+
+    await gameSelect.selectOption('max3d');
+    await expect(dlg).toContainText('giải Đặc biệt 1 triệu đ');
+    await dlg.locator('button[data-subgame="max3dplus"]').click();
+    await expect(dlg).toContainText('giải Đặc biệt 1 tỷ đ');
+
+    await gameSelect.selectOption('bingo18');
+    const bingoHint = dlg.locator('.bingo-bets__hint');
+    await expect(bingoHint).toContainText('Chọn 1 mặt từ 1 đến 6');
+    await dlg
+      .locator('.bingo-bets')
+      .getByRole('button', { name: 'Lớn, Hòa, Nhỏ' })
+      .click();
+    await expect(bingoHint).toContainText('bộ ba giống nhau ở Nhỏ và Lớn');
+    await dlg.getByRole('button', { name: 'Đóng', exact: true }).click();
+
+    // Group share read-only notice on /nhom
+    const payload = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        g: 'power655',
+        d: '2026-11-10',
+        t: '18:00',
+        i: 1423,
+        p: ['03 14 22 35 44 53'],
+        s: 10000,
+        m: 8,
+        n: 'Phòng Kế Toán',
+      }),
+      'utf8',
+    ).toString('base64url');
+    await page.goto(`/nhom?v=${payload}`);
+    await expect(page.locator('.group-view__role')).toContainText(
+      'chế độ chỉ xem',
+    );
+    await expect(page.locator('.group-view__role')).toContainText(
+      'Người giữ vé gốc',
+    );
+
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  });
+});

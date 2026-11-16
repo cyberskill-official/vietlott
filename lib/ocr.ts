@@ -1648,3 +1648,31 @@ export function scanTicketCanvas(
     autoRotate: opts?.autoRotate,
   });
 }
+
+/** Converts a captured camera HTMLCanvasElement into an in-memory File so crop/rotate recovery tools work seamlessly. */
+export function canvasToOcrFile(
+  canvas: HTMLCanvasElement,
+  fileName = 'camera-ticket.png',
+): Promise<File | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof canvas.toBlob === 'function') {
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            resolve(null);
+            return;
+          }
+          resolve(
+            new File([blob], fileName, {
+              type: blob.type || 'image/png',
+            }),
+          );
+        }, 'image/png');
+        return;
+      }
+      resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}

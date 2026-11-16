@@ -101,7 +101,9 @@ test('describeCrowdRisk: arithmetic progressions [5, 10, 15, 20, 25, 30] trigger
   const apWarn = res.warnings.find((w) => w.code === 'arithmetic_progression');
   assert.ok(apWarn, 'Must contain arithmetic_progression warning');
   assert.equal(apWarn.severity, 'danger');
-  assert.match(apWarn.label, /Cấp số cộng/);
+  assert.match(apWarn.label, /Dãy số cách đều/);
+  assert.doesNotMatch(apWarn.label, /Cấp số cộng/i);
+  assert.doesNotMatch(apWarn.detail, /cấp số cộng/i);
   assert.ok(res.warnings.length >= 2, 'Should detect multiple crowd patterns');
 });
 
@@ -390,4 +392,104 @@ test('per-user salt helpers, zero crowd-risk contradiction on recommended picks,
     chosenSpecials.size >= 3,
     `Expected split-day specials across 48 users to disperse across >= 3 under-picked balls, got ${[...chosenSpecials].join(',')}`,
   );
+});
+
+test('Usability audit upgrades: describeBaoMode, expectedBaoStake, uiGameOptionLabel, and SMS carrier noise resilience', async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://localhost';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'x';
+  const {
+    describeBaoMode,
+    expectedBaoStake,
+    parsePicks,
+    parseSystemPick,
+    stripSmsCarrierNoise,
+    uiGameOptionLabel,
+  } = await import('./app.ts');
+
+  // 1. Bao 5 & system bet explanations and expected stakes
+  assert.equal(expectedBaoStake('power655', 'single'), null);
+  assert.equal(expectedBaoStake('power655', 5), 500_000);
+  assert.equal(expectedBaoStake('mega645', 5), 400_000);
+  assert.equal(expectedBaoStake('power655', 7), 70_000);
+  assert.equal(expectedBaoStake('lotto535', 'db', 3), 30_000);
+  assert.equal(expectedBaoStake('lotto535', 6, 2), 120_000);
+
+  const p655Bao5 = describeBaoMode('power655', 5);
+  assert.match(p655Bao5, /50 số còn lại/);
+  assert.match(p655Bao5, /500\.000\s*đ/);
+
+  const m645Bao5 = describeBaoMode('mega645', 5);
+  assert.match(m645Bao5, /40 số còn lại/);
+  assert.match(m645Bao5, /400\.000\s*đ/);
+
+  const l535Db = describeBaoMode('lotto535', 'db', 4);
+  assert.match(l535Db, /40\.000\s*đ/);
+
+  // 2. Max 3D+ selector discoverability
+  assert.equal(uiGameOptionLabel('max3d'), 'Max 3D, 3D+');
+  assert.equal(uiGameOptionLabel('max3dpro'), 'Max 3D Pro');
+  assert.equal(uiGameOptionLabel('power655'), 'Power 6/55');
+
+  // 3. SMS carrier promo/hotline noise resilience (Persona P05)
+  const noisySms = [
+    '[QC] Viettel tang 20% gia tri the nap hom nay',
+    'Vietlott SMS: Mega 6/45 Ky #01586 ngay 15/11/2026',
+    'A: 03 11 19 27 38 44',
+    'Gia ve: 10.000d. Chuc quy khach may man! Tong dai CSKH 1900558889',
+  ].join('\n');
+  assert.ok(!stripSmsCarrierNoise(noisySms).includes('1900558889'));
+  assert.deepEqual(parsePicks('mega645', noisySms), [
+    { nums: [3, 11, 19, 27, 38, 44] },
+  ]);
+
+  const noisyBaoSms = [
+    '[QC] Khuyen mai 50% goi data 4G',
+    'Power 6/55 Ky #01421 Bao 7',
+    '04 11 19 25 33 41 52',
+    'Lien he hotline 18001090',
+  ].join('\n');
+  const sysRes = parseSystemPick('power655', noisyBaoSms);
+  assert.ok(sysRes?.ok);
+  assert.equal(sysRes.pick.game, 'power655');
+  assert.deepEqual(sysRes.pick.nums, [4, 11, 19, 25, 33, 41, 52]);
+
+  // Genuine malformed ticket lines inside an SMS are NEVER silently dropped
+  const badLineSms = [
+    'Mega 6/45 Ky #01586',
+    'A: 03 11 19 27 38 44',
+    'B: 03 11 19 27 38 99',
+  ].join('\n');
+  assert.equal(parsePicks('mega645', badLineSms), null);
+});
+
+test('Usability audit static contracts: plain Vietnamese, co-located budget override, role clarity, and dark-mode tokens', () => {
+  const root = process.cwd();
+  const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
+
+  const sheet = read('app/ticket-sheet.tsx');
+  const check = read('app/ket-qua/check.tsx');
+  const guide = read('app/ket-qua/prize-guide.tsx');
+  const nhom = read('app/nhom/page.tsx');
+  const page = read('app/page.tsx');
+  const pwa = read('app/pwa-prompt-card.tsx');
+  const css = read('app/globals.css');
+
+  // Misleading "Vé Bao chọn nhiều số hơn một vé thường" removed
+  assert.doesNotMatch(sheet, /Vé Bao chọn nhiều số hơn một vé thường/);
+  assert.match(sheet, /budget-override/);
+  assert.match(sheet, /canvasToOcrFile/);
+  assert.match(check, /canvasToOcrFile/);
+
+  // English finance/math jargon removed from PrizeGuide
+  assert.doesNotMatch(guide, /\(Gross\)|\(Net\)|ROI:|C\(m,\s*j\)/);
+  assert.doesNotMatch(guide, /--color-danger/);
+
+  // Group share role & Split Day source-of-funds transparency
+  assert.match(nhom, /chế độ chỉ xem/);
+  assert.match(page, /phần tiền vượt 12 tỷ được chia cộng/);
+  assert.match(page, /Bấm nhầm\?/);
+
+  // Tab naming & dark-mode token purity
+  assert.doesNotMatch(pwa, /mục Thiết lập/);
+  assert.doesNotMatch(css, /#fee2e2|#991b1b|#fecaca/);
 });

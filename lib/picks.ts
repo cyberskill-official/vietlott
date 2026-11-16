@@ -1009,8 +1009,8 @@ export function describeCrowdRisk(
   if (isCalendarAll) {
     warnings.push({
       code: 'calendar_all',
-      label: `100% số ngày sinh (≤${calCap})`,
-      detail: `Toàn bộ ${k} số đều nằm trong khoảng ngày sinh (≤${calCap}), có nguy cơ chia giải Jackpot rất cao nếu trúng.`,
+      label: 'Toàn số ngày sinh',
+      detail: `Cả ${k} số đều từ ${calCap} trở xuống nên rất dễ trùng ngày sinh của nhiều người khác, nếu trúng giải lớn sẽ phải chia cho nhiều người.`,
       severity: 'danger',
     });
   }
@@ -1025,8 +1025,8 @@ export function describeCrowdRisk(
   if (!isCalendarAll && cCal >= 5 && c12 >= 3) {
     warnings.push({
       code: 'calendar_dense',
-      label: 'Tập trung ngày/tháng sinh',
-      detail: `Có ${cCal} số trong khoảng ngày sinh (≤${calCap}) và ${c12} số trong khoảng tháng sinh (≤12), nguy cơ trùng số cao.`,
+      label: 'Tập trung ngày và tháng sinh',
+      detail: `Có ${cCal} số từ ${calCap} trở xuống và ${c12} số từ 12 trở xuống, dễ trùng ngày tháng sinh của số đông.`,
       severity: 'warning',
     });
   }
@@ -1091,8 +1091,8 @@ export function describeCrowdRisk(
   if (isAp && apStep > 1) {
     warnings.push({
       code: 'arithmetic_progression',
-      label: 'Cấp số cộng cách đều',
-      detail: `Chứa ${apCount} số tạo thành cấp số cộng cách đều ${apStep} đơn vị, rất nhiều người cùng chọn mẫu hình này.`,
+      label: 'Dãy số cách đều',
+      detail: `Chứa ${apCount} số cách đều nhau ${apStep} đơn vị, rất nhiều người cùng chọn dãy số này nên nếu trúng sẽ phải chia cho đông người.`,
       severity: 'danger',
     });
   }
@@ -1111,17 +1111,17 @@ export function describeCrowdRisk(
         const col2 = (x + 2 * d - 1) % 5;
         if (d === 5 && col0 === col1 && col1 === col2) {
           hasGridLine = true;
-          gridLineDesc = `Hàng dọc (bước nhảy 5: ${x}, ${x + 5}, ${x + 10})`;
+          gridLineDesc = `cột dọc trên phiếu: ${x}, ${x + 5}, ${x + 10}`;
           break;
         }
         if (d === 6 && col1 === col0 + 1 && col2 === col1 + 1) {
           hasGridLine = true;
-          gridLineDesc = `Đường chéo chính (bước nhảy 6: ${x}, ${x + 6}, ${x + 12})`;
+          gridLineDesc = `hàng chéo trên phiếu: ${x}, ${x + 6}, ${x + 12}`;
           break;
         }
         if (d === 4 && col1 === col0 - 1 && col2 === col1 - 1) {
           hasGridLine = true;
-          gridLineDesc = `Đường chéo phụ (bước nhảy 4: ${x}, ${x + 4}, ${x + 8})`;
+          gridLineDesc = `hàng chéo trên phiếu: ${x}, ${x + 4}, ${x + 8}`;
           break;
         }
       }
@@ -1137,7 +1137,7 @@ export function describeCrowdRisk(
         const row2 = Math.floor((x + 1) / 5);
         if (row0 === row1 && row1 === row2) {
           hasGridLine = true;
-          gridLineDesc = `Hàng ngang (bước nhảy 1: ${x}, ${x + 1}, ${x + 2})`;
+          gridLineDesc = `hàng ngang trên phiếu: ${x}, ${x + 1}, ${x + 2}`;
           break;
         }
       }
@@ -1148,7 +1148,7 @@ export function describeCrowdRisk(
     warnings.push({
       code: 'grid_line',
       label: 'Hàng thẳng trên phiếu tích',
-      detail: `Chứa các số tạo thành hàng thẳng trên phiếu tích Vietlott (${gridLineDesc}), người chơi trực tiếp tại điểm bán hay tích theo thói quen này.`,
+      detail: `Có 3 số nằm thẳng hàng trên tờ phiếu chọn số ở quầy (${gridLineDesc}), nhiều người hay gạch thẳng một đường như vậy.`,
       severity: 'warning',
     });
   }
@@ -1162,7 +1162,7 @@ export function describeCrowdRisk(
     warnings.push({
       code: 'lucky_tails',
       label: 'Đuôi số may mắn (6, 8, 9)',
-      detail: `Có ${luckyCount} số có chữ số tận cùng là 6, 8, 9 (lộc, phát, cửu), nhiều người cùng chọn theo phong thủy.`,
+      detail: `Có ${luckyCount} số tận cùng bằng 6, 8 hoặc 9 (lộc, phát, cửu), rất nhiều người cùng chọn theo thói quen.`,
       severity: 'warning',
     });
   }
@@ -1172,8 +1172,8 @@ export function describeCrowdRisk(
   if (repdigits.length >= 3) {
     warnings.push({
       code: 'repdigits',
-      label: 'Số kép lặp lại',
-      detail: `Có ${repdigits.length} số kép lặp lại (${repdigits.join(', ')}), xu hướng chọn số đối xứng phổ biến.`,
+      label: 'Số kép giống nhau',
+      detail: `Có ${repdigits.length} số lặp hai chữ số giống nhau (${repdigits.join(', ')}), rất nhiều người hay chọn.`,
       severity: 'warning',
     });
   }
@@ -1183,8 +1183,8 @@ export function describeCrowdRisk(
   if (mult5Count >= 4) {
     warnings.push({
       code: 'multiples_of_5',
-      label: 'Bội số của 5',
-      detail: `Có ${mult5Count} số là bội số của 5 (chia hết cho 5), dễ bị trùng với nhiều người chơi khác.`,
+      label: 'Nhiều số tròn 5, tròn 10',
+      detail: `Có ${mult5Count} số tận cùng bằng 0 hoặc 5, dễ trùng với nhiều người chơi khác.`,
       severity: 'warning',
     });
   }
@@ -1209,11 +1209,11 @@ export function describeCrowdRisk(
 
   if (hasSharedTail || isTightSpan) {
     const detail = isTightSpan
-      ? `Các số dồn cục trong khoảng hẹp (khoảng cách giữa số lớn nhất và nhỏ nhất là ${span} ≤ ${targetCap}).`
-      : `Có ${maxTailCount} số cùng có chữ số tận cùng là ${maxTailDigit}.`;
+      ? `Các số chụm sát nhau trong khoảng nhỏ (từ ${nums[0]} đến ${nums[k - 1]} chỉ cách nhau ${span} số).`
+      : `Có ${maxTailCount} số cùng tận cùng bằng chữ số ${maxTailDigit}.`;
     warnings.push({
       code: 'tight_cluster',
-      label: 'Cụm số dồn cục',
+      label: 'Cụm số dồn gần nhau',
       detail,
       severity: 'warning',
     });
@@ -1276,7 +1276,9 @@ export function describeCrowdRisk(
     )
   ) {
     recommendation =
-      'Gợi ý: Thêm 1–2 số lớn hơn 31 để giảm nguy cơ chia giải Jackpot.';
+      game === 'lotto535'
+        ? 'Gợi ý: Thêm 1 đến 2 số lớn hơn 24 (hoặc trên 31) để giảm nguy cơ chia giải Độc đắc.'
+        : 'Gợi ý: Thêm 1 đến 2 số lớn hơn 31 để giảm nguy cơ chia giải Jackpot.';
   } else if (
     warnings.some(
       (w) =>
