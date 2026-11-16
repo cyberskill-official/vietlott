@@ -19,6 +19,7 @@ import {
   hasResult,
   type LedgerRow,
   ledger,
+  paidPrize,
   resultOf,
   supabase,
   type TicketStatusFilter,
@@ -35,7 +36,7 @@ import {
 } from '@/lib/group';
 import { computeClaimWarning, getOutbox, getOutboxTickets } from '@/lib/outbox';
 import type { GameCode } from '@/lib/picks';
-import { afterTax, settle } from '@/lib/prizes';
+import { afterTax } from '@/lib/prizes';
 import { dataGameOf, GAMES, vnDate } from '@/lib/schedule';
 import { Balls, hitsOf, ResultBalls } from '../balls';
 import { Fireworks } from '../fireworks-ui';
@@ -111,9 +112,12 @@ export const MyTickets = memo(function MyTickets({
   const [statusFilter, setStatusFilter] = useState<TicketStatusFilter>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState('');
-  const [drawn, setDrawn] = useState<
-    Record<string, (number | string)[] | null>
-  >({});
+  type DrawnEntry = {
+    numbers: (number | string)[];
+    prizes?: { tier: string; winners?: number; value?: number }[] | null;
+    status?: string;
+  };
+  const [drawn, setDrawn] = useState<Record<string, DrawnEntry | null>>({});
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
   const [sheetTarget, setSheetTarget] = useState<TicketSheetTarget | null>(
@@ -154,8 +158,12 @@ export const MyTickets = memo(function MyTickets({
       ) as Record<TicketStatusFilter, number>,
     [L.rows, gameFilter, searchQuery],
   );
-  // Today's waiting tickets are pinned on top (unless searching), so the list below skips them.
-  const showPinned = todayWaitingTickets.length > 0 && !searchQuery.trim();
+  // Today's waiting tickets are pinned on top in the default unfiltered view, so the list below skips them.
+  const showPinned =
+    todayWaitingTickets.length > 0 &&
+    statusFilter === 'all' &&
+    gameFilter === 'all' &&
+    !searchQuery.trim();
   const pinnedIds = new Set(
     showPinned ? todayWaitingTickets.map((r) => r.t.id) : [],
   );
@@ -206,6 +214,8 @@ export const MyTickets = memo(function MyTickets({
       game: DataGame;
       draw_id: number;
       numbers: (number | string)[];
+      prizes?: { tier: string; winners?: number; value?: number }[] | null;
+      status?: string;
     };
     const queries: Promise<{ data: DrawNumRow[] | null }>[] = [];
     for (const [g, ids] of byGame) {
@@ -215,7 +225,7 @@ export const MyTickets = memo(function MyTickets({
           Promise.resolve(
             supabase
               .from('vietlott_draws')
-              .select('game,draw_id,numbers')
+              .select('game,draw_id,numbers,prizes,status')
               .eq('game', g)
               .in('draw_id', chunk)
               .neq('status', 'conflict'),
@@ -226,13 +236,17 @@ export const MyTickets = memo(function MyTickets({
 
     Promise.all(queries).then((results) => {
       if (!live) return;
-      const fetched: Record<string, (number | string)[] | null> = {};
+      const fetched: Record<string, DrawnEntry | null> = {};
       for (const item of items) {
         fetched[`${item.g}_${item.id}`] = null;
       }
       for (const res of results) {
         for (const row of res.data ?? []) {
-          fetched[`${row.game}_${row.draw_id}`] = row.numbers;
+          fetched[`${row.game}_${row.draw_id}`] = {
+            numbers: row.numbers,
+            prizes: row.prizes,
+            status: row.status,
+          };
         }
       }
       setDrawn((prev) => ({ ...prev, ...fetched }));
@@ -270,16 +284,23 @@ export const MyTickets = memo(function MyTickets({
     hideStatus = false,
   ) => {
     const g = dataGameOf(r.t.game),
-      out = drawn[`${g}_${r.t.draw_id}`];
+      drawEntry = drawn[`${g}_${r.t.draw_id}`],
+      out = drawEntry?.numbers ?? null;
     const livePrize =
-      r.status === 'unverified' && Array.isArray(out)
-        ? settle(r.t.game, r.t.pick, out, r.t.stake)
+      r.status === 'unverified' && drawEntry && Array.isArray(out)
+        ? paidPrize(r.t.game, r.t.pick, drawEntry, r.t.stake)
         : null;
-    const effStatus = livePrize ? 'settled' : r.status;
+    const effStatus = livePrize
+      ? drawEntry?.status === 'single' || drawEntry?.status === 'mirror'
+        ? 'provisional'
+        : 'settled'
+      : r.status;
     const effLabel = livePrize ? livePrize.label : r.label;
     const effGot = livePrize
       ? (r.t.actual_won ??
-        (livePrize.amount == null ? 0 : afterTax(livePrize.amount, true)))
+        (livePrize.amount == null
+          ? 0
+          : afterTax(livePrize.amount, true, r.t.draw_date)))
       : r.got;
     const effUnknown = livePrize
       ? livePrize.amount == null
@@ -811,16 +832,23 @@ export const MyTickets = memo(function MyTickets({
     let settledAny = false;
     for (const x of items) {
       const g = dataGameOf(x.t.game);
-      const out = drawn[`${g}_${x.t.draw_id}`];
+      const drawEntry = drawn[`${g}_${x.t.draw_id}`];
+      const out = drawEntry?.numbers ?? null;
       const livePrize =
-        x.status === 'unverified' && Array.isArray(out)
-          ? settle(x.t.game, x.t.pick, out, x.t.stake)
+        x.status === 'unverified' && drawEntry && Array.isArray(out)
+          ? paidPrize(x.t.game, x.t.pick, drawEntry, x.t.stake)
           : null;
-      const effSt = livePrize ? 'settled' : x.status;
+      const effSt = livePrize
+        ? drawEntry?.status === 'single' || drawEntry?.status === 'mirror'
+          ? 'provisional'
+          : 'settled'
+        : x.status;
       const effLb = livePrize ? livePrize.label : x.label;
       const effG = livePrize
         ? (x.t.actual_won ??
-          (livePrize.amount == null ? 0 : afterTax(livePrize.amount, true)))
+          (livePrize.amount == null
+            ? 0
+            : afterTax(livePrize.amount, true, x.t.draw_date)))
         : x.got;
       const stg = badge(effSt, effLb).stage;
       if (hasResult(effSt)) {

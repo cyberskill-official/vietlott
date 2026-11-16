@@ -334,7 +334,20 @@ export function TicketSheet({
         if (matchIdx >= 0) setCheckedCands([matchIdx]);
       } else {
         setOwn('');
-        if (cands.length > 0) setCheckedCands([0]);
+        if (cands.length > 0) {
+          const boughtKeys = new Set(
+            ticketsForSlot(
+              latestCtx.tickets,
+              target.row.game,
+              baseSlotKey(target.row.slot.key),
+            ).map((t) => pickToInputText(t.pick)),
+          );
+          const nextIdx =
+            boughtKeys.size > 0
+              ? cands.findIndex((c) => !boughtKeys.has(pickToInputText(c.pick)))
+              : 0;
+          setCheckedCands([Math.max(nextIdx, 0)]);
+        }
       }
     } else {
       setK(1);
@@ -516,6 +529,23 @@ export function TicketSheet({
     ctx.signal,
   ]);
 
+  const slotCandidates =
+    target?.kind === 'slot' && !target.late && !slotOverride
+      ? (target.row.candidates ?? [])
+      : [];
+
+  const activeCheckedCandidate =
+    checkedCands.length === 1 && !own.trim()
+      ? slotCandidates[checkedCands[0]]
+      : undefined;
+
+  const fallbackSingle = activeCheckedCandidate
+    ? {
+        pick: activeCheckedCandidate.pick,
+        method: activeCheckedCandidate.note,
+      }
+    : suggested;
+
   const ym = (resolvedSlot?.date ?? today).slice(0, 7);
   const remaining = remainingBudget(ctx, ym);
   const existingCost =
@@ -528,14 +558,20 @@ export function TicketSheet({
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần thêm ${fmtMoney(netAddedCost)}.`
     : '';
 
-  const existingSlotCount = useMemo(() => {
-    if (!resolvedSlot || target?.kind === 'edit') return 0;
+  const slotExistingTickets = useMemo(() => {
+    if (!resolvedSlot || target?.kind === 'edit') return [];
     return ticketsForSlot(
       ctx.tickets,
       activeGame,
       baseSlotKey(resolvedSlot.key),
-    ).length;
+    );
   }, [ctx.tickets, activeGame, resolvedSlot, target]);
+
+  const existingSlotCount = slotExistingTickets.length;
+  const existingPickedKeys = useMemo(
+    () => new Set(slotExistingTickets.map((t) => pickToInputText(t.pick))),
+    [slotExistingTickets],
+  );
 
   const gameFavorites =
     ctx.favorites?.filter((f) => f.game === activeGame) ?? [];
@@ -549,8 +585,8 @@ export function TicketSheet({
       const parsed = parseAnyPick(activeGame, trimmed);
       return parsed && 'pick' in parsed ? parsed.pick : null;
     }
-    return suggested?.pick ?? null;
-  }, [checkedCands.length, multiPicks, own, activeGame, suggested]);
+    return fallbackSingle?.pick ?? null;
+  }, [checkedCands.length, multiPicks, own, activeGame, fallbackSingle]);
 
   const matchedFav = useMemo(
     () =>
@@ -704,11 +740,6 @@ export function TicketSheet({
     }
     setBad('');
   }
-
-  const slotCandidates =
-    target?.kind === 'slot' && !target.late && !slotOverride
-      ? (target.row.candidates ?? [])
-      : [];
 
   function selectSingleCandidate(idx: number) {
     const c = slotCandidates[idx];
@@ -1183,10 +1214,10 @@ export function TicketSheet({
           : methodOfPick(anyInput.pick, 'Tự chọn'),
         stake: anyInput.system ? anyInput.stake : stakePerLine,
       });
-    } else if (suggested) {
+    } else if (fallbackSingle) {
       basePicks.push({
-        pick: suggested.pick,
-        method: suggested.method,
+        pick: fallbackSingle.pick,
+        method: fallbackSingle.method,
         stake: stakePerLine,
       });
     } else {
@@ -1412,7 +1443,9 @@ export function TicketSheet({
         ? 'Ghi vé'
         : target?.late
           ? 'Ghi bù vé'
-          : 'Đổi số';
+          : existingSlotCount > 0
+            ? 'Mua thêm vé'
+            : 'Đổi số';
   const smsShown = smsOpen || Boolean(smsText);
 
   return (
@@ -1833,16 +1866,15 @@ export function TicketSheet({
                 <ul className="plain cand-list">
                   {slotCandidates.map((c, idx) => {
                     const candInput = pickToInputText(c.pick);
-                    const currentInput = own.trim()
-                      ? own.trim()
-                      : suggested
-                        ? pickToInputText(suggested.pick)
-                        : '';
+                    const currentInput = effectiveSinglePick
+                      ? pickToInputText(effectiveSinglePick)
+                      : '';
                     const isSingleActive =
                       checkedCands.length < 2 &&
                       !multiPicks &&
                       currentInput === candInput;
                     const isChecked = checkedCands.includes(idx);
+                    const alreadyBought = existingPickedKeys.has(candInput);
                     return (
                       <li
                         key={candInput}
@@ -1862,6 +1894,7 @@ export function TicketSheet({
                         >
                           <Balls pick={c.pick} mini />
                           <span className="meta cand-item__note">{c.note}</span>
+                          {alreadyBought && <span className="tag">Đã mua</span>}
                           {(activeGame === 'power655' ||
                             activeGame === 'mega645' ||
                             activeGame === 'lotto535') && (
@@ -1972,7 +2005,9 @@ export function TicketSheet({
                       value={own}
                       onChange={applyOwnInput}
                       placeholder={
-                        suggested ? pickToInputText(suggested.pick) : ''
+                        fallbackSingle
+                          ? pickToInputText(fallbackSingle.pick)
+                          : ''
                       }
                       hintId="sheet_pick_hint"
                       primaryLimit={
@@ -1992,8 +2027,8 @@ export function TicketSheet({
                 ) : (
                   <label className="field">
                     <span>
-                      {suggested
-                        ? `Bộ số, để trống là dùng ${pickText(suggested.pick)}`
+                      {fallbackSingle
+                        ? `Bộ số, để trống là dùng ${pickText(fallbackSingle.pick)}`
                         : 'Bộ số trên vé'}
                     </span>
                     <input
@@ -2001,8 +2036,8 @@ export function TicketSheet({
                       inputMode="numeric"
                       value={own}
                       placeholder={
-                        suggested
-                          ? pickToInputText(suggested.pick)
+                        fallbackSingle
+                          ? pickToInputText(fallbackSingle.pick)
                           : PICK_HINT[activeGame]
                       }
                       onChange={(e) => applyOwnInput(e.target.value)}

@@ -90,6 +90,7 @@ import {
   GAMES,
   pad,
   type Slot,
+  slotsBetween,
   vnDate,
   vnParts,
 } from '@/lib/schedule';
@@ -505,12 +506,26 @@ function LiveJackpotStrip({
           : need != null
             ? `Cần ~${fmtTy(need)}`
             : 'Đang tích lũy';
-    return { g, jp, hot, splitToday, tag, progress };
+    const upcomingSlots = slotsBetween(g, today, addDays(today, 7));
+    const nextSlot =
+      upcomingSlots.find((s) => s.drawAt > now) ?? upcomingSlots[0] ?? null;
+    const sched = nextSlot
+      ? nextSlot.date === today
+        ? `Nay ${fmtTime(nextSlot.drawAt)}`
+        : `${WEEK[(new Date(Date.parse(nextSlot.date)).getUTCDay() + 6) % 7]} ${fmtTime(nextSlot.drawAt)}`
+      : '';
+    return { g, jp, hot, splitToday, tag, progress, sched };
   });
 
   return (
-    <section className="jp-strip" aria-label="Jackpot hôm nay">
-      {items.map(({ g, jp, hot, splitToday, tag, progress }) => (
+    <section className="jp-strip" aria-label="Quỹ Jackpot tích lũy">
+      <div className="jp-strip__head">
+        <span className="jp-strip__title">Quỹ Jackpot tích lũy</span>
+        <span className="meta jp-strip__hint">
+          3 trò cộng dồn · chạm để ghi vé ngoài lịch
+        </span>
+      </div>
+      {items.map(({ g, jp, hot, splitToday, tag, progress, sched }) => (
         <button
           key={g}
           type="button"
@@ -522,6 +537,7 @@ function LiveJackpotStrip({
             <GameLogo game={g} variant="badge" size={18} />
             <span className="jp-strip__name">{GAMES[g].name}</span>
           </span>
+          {sched && <span className="jp-strip__sched num">{sched}</span>}
           <span className="jp-strip__bot">
             <strong className="jp-strip__val num">
               {jp != null ? fmtTy(jp) : '—'}
@@ -1294,6 +1310,14 @@ export default function Plan() {
     !effectiveCtx.lastSync ||
     now - Date.parse(effectiveCtx.lastSync) > 36 * 3600_000;
   const curJk = jackpotsAt(effectiveCtx)(now);
+  const effFloorToday = isFreeMode(effectiveCtx.settings)
+    ? Math.max(GAMES.bingo18.rtp, returnFloor(effectiveCtx.settings, curJk))
+    : returnFloor(effectiveCtx.settings, curJk);
+  const anyHotJackpot = (['power655', 'mega645', 'lotto535'] as const).some(
+    (g) =>
+      (g === 'lotto535' && curJk?.lotto535?.split_date === today) ||
+      expectedReturn(g, curJk) >= effFloorToday,
+  );
   const conflictJackpots = (
     ['power655', 'mega645', 'lotto535'] as GameCode[]
   ).filter((g) => {
@@ -1624,6 +1648,9 @@ export default function Plan() {
                   const stake = GAMES[handoffRow.game].stake;
                   const fee = momo ? momoFee(stake) : 0;
                   const slotId = `${handoffRow.game}_${handoffRow.slot.key}`;
+                  const chosenPick = pendingHandoff.pick ?? handoffRow.pick;
+                  const chosenMethod =
+                    pendingHandoff.method ?? handoffRow.method;
                   clearHandoff();
                   act(slotId, async () => {
                     await buy(
@@ -1631,8 +1658,8 @@ export default function Plan() {
                       {
                         game: handoffRow.game,
                         slot: handoffRow.slot,
-                        pick: handoffRow.pick,
-                        method: handoffRow.method,
+                        pick: chosenPick,
+                        method: chosenMethod,
                         stake,
                       },
                       () => fee,
@@ -1646,11 +1673,12 @@ export default function Plan() {
                 className="linkish"
                 type="button"
                 onClick={() => {
+                  const chosenPick = pendingHandoff.pick ?? handoffRow.pick;
                   clearHandoff();
                   setSheetTarget({
                     kind: 'slot',
                     row: handoffRow,
-                    initialPick: handoffRow.pick,
+                    initialPick: chosenPick,
                     openSms: true,
                   });
                 }}
@@ -1962,12 +1990,16 @@ export default function Plan() {
             )
           ))}
 
-        <LiveJackpotStrip
-          ctx={effectiveCtx}
-          now={now}
-          today={today}
-          onSelectGame={(g) => setSheetTarget({ kind: 'free', defaultGame: g })}
-        />
+        {sel === today && anyHotJackpot && (
+          <LiveJackpotStrip
+            ctx={effectiveCtx}
+            now={now}
+            today={today}
+            onSelectGame={(g) =>
+              setSheetTarget({ kind: 'free', defaultGame: g })
+            }
+          />
+        )}
 
         {!claims(effectiveCtx, now).some((c) => c.daysLeft <= 14) && (
           <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
@@ -2017,6 +2049,17 @@ export default function Plan() {
           onOpenSheet={setSheetTarget}
           onStartHandoff={startHandoff}
         />
+
+        {sel === today && !anyHotJackpot && (
+          <LiveJackpotStrip
+            ctx={effectiveCtx}
+            now={now}
+            today={today}
+            onSelectGame={(g) =>
+              setSheetTarget({ kind: 'free', defaultGame: g })
+            }
+          />
+        )}
       </div>
 
       {effectiveCtx.tickets.length === 0 &&
@@ -2758,11 +2801,20 @@ function Day({
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
 
-  const pendingAll = allRegular.filter(
-    (r) =>
-      slotState(r, now, pausedUntil) === 'open' &&
-      !isWrongDefaultDrawWindow(r.game, r.slot, now),
-  );
+  const pendingAll = allRegular
+    .filter(
+      (r) =>
+        slotState(r, now, pausedUntil) === 'open' &&
+        !isWrongDefaultDrawWindow(r.game, r.slot, now),
+    )
+    .map((r) => {
+      const slotId = `${r.game}_${r.slot.key}`;
+      const candIdx = selCand[slotId] ?? 0;
+      const activeCand = r.candidates?.[candIdx];
+      return candIdx > 0 && activeCand
+        ? { ...r, pick: activeCand.pick, method: activeCand.note }
+        : r;
+    });
   const eligibleUndo = allRegular.filter(
     (r) => r.ticket && now < r.slot.closeAt,
   );
@@ -2828,6 +2880,12 @@ function Day({
       </div>
       {rows.length === 0 && (
         <p className="meta">Không có vé nào trong kế hoạch ngày này.</p>
+      )}
+      {date > vnDate(now) && rows.length > 0 && (
+        <p className="meta day__future-note">
+          Lịch dự kiến theo ngân sách tháng. Mức đáng mua của giải tích lũy và
+          thống kê né đám đông tự cập nhật sau mỗi kỳ quay.
+        </p>
       )}
       {pendingAll.length >= 2 && (
         <DayBulkBar
@@ -3067,6 +3125,18 @@ function Day({
                         >
                           Hoàn tác
                         </button>
+                        {canEditTicketCore(t, now) && (
+                          <button
+                            className="linkish"
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              onOpenSheet({ kind: 'edit', ticket: t })
+                            }
+                          >
+                            Sửa vé
+                          </button>
+                        )}
                         <button
                           className="linkish"
                           type="button"

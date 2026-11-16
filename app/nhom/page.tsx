@@ -366,8 +366,14 @@ function GroupTicketContent() {
           <DrawPrizes game={g} prizes={draw.prizes} />
           <p className="meta">
             Tiền nhận đã trừ thuế 10% trên phần vượt{' '}
-            <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> của mỗi vé
-            trúng.
+            <b className="num">
+              {fmtMoney(
+                (draw.draw_date || payload.drawDate) < '2026-07-01'
+                  ? 10_000_000
+                  : TAX_FREE_THRESHOLD,
+              )}
+            </b>{' '}
+            của mỗi vé trúng.
           </p>
         </section>
       )}

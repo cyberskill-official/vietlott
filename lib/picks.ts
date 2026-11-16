@@ -676,7 +676,10 @@ export function derivePickCandidates(
 ): CandidatePick[] {
   const primary = derivePick(game, key, {
     ...opts,
-    specials: opts.splitSpecials ?? opts.specials ?? null,
+    specials:
+      opts.splitSpecials !== undefined
+        ? opts.splitSpecials
+        : (opts.specials ?? null),
     crowdWeights: opts.crowdWeights ?? null,
   });
   const { salt } = opts;

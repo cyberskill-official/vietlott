@@ -3,18 +3,25 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { GET } from '../app/version/route.ts';
-import { describeCrowdRisk } from './picks.ts';
+import type { Signal } from './app.ts';
+import {
+  derivePick,
+  derivePickCandidates,
+  describeCrowdRisk,
+  type GameCode,
+} from './picks.ts';
+import { bingoSlotById, slotOf } from './schedule.ts';
 import { APP_NAME, APP_VERSION, WAVE_NAME } from './version.ts';
 
 test('Wave UX v7: version constants and package.json parity', () => {
-  assert.equal(APP_VERSION, '7.0.0');
+  assert.equal(APP_VERSION, '7.0.1');
   assert.equal(APP_NAME, 'Vietlott Fortune');
   assert.equal(WAVE_NAME, 'Wave UX v7');
 
   const pkg = JSON.parse(
     readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
   );
-  assert.equal(pkg.version, '7.0.0');
+  assert.equal(pkg.version, '7.0.1');
 });
 
 test('Wave UX v7: /version route GET handler returns version, commit, name, and wave', async () => {
@@ -22,7 +29,7 @@ test('Wave UX v7: /version route GET handler returns version, commit, name, and 
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.deepEqual(data, {
-    version: '7.0.0',
+    version: '7.0.1',
     commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     name: 'Vietlott Fortune',
     wave: 'Wave UX v7',
@@ -174,4 +181,117 @@ test('describeCrowdRisk: diverse/random picks produce low risk, 0 warnings, and 
   assert.equal(res.isPopular, false);
   assert.ok(res.score < 25);
   assert.match(res.summary, /phân bổ tốt|độc lạ/);
+});
+
+test('candidatesFor[0].pick matches pickFor().pick bit-for-bit across non-split and split Lotto 5/35 and all games', async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://127.0.0.1:54321';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'test-anon-key';
+  const { candidatesFor, pickFor } = await import('./app.ts');
+  const signal: Signal = {
+    max3d: null,
+    max3dpro: null,
+    lotto535: {
+      special: 1,
+      ratio: 0.72,
+      specials: [
+        { special: 1, ratio: 0.72 },
+        { special: 12, ratio: 0.81 },
+        { special: 2, ratio: 0.85 },
+        { special: 4, ratio: 0.89 },
+        { special: 3, ratio: 0.92 },
+      ],
+    },
+    lotto535Specials: [
+      { special: 1, ratio: 0.72 },
+      { special: 12, ratio: 0.81 },
+      { special: 2, ratio: 0.85 },
+      { special: 4, ratio: 0.89 },
+      { special: 3, ratio: 0.92 },
+    ],
+    crowdWeights: { calendar: 1.4, pattern: 1.8 },
+  };
+
+  const salts = ['VF-2026', 'user-salt-alpha', 'user-salt-beta'];
+  const dates = ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19'];
+  const games: GameCode[] = [
+    'power655',
+    'mega645',
+    'lotto535',
+    'max3d',
+    'max3dplus',
+    'max3dpro',
+    'bingo18',
+  ];
+
+  for (const salt of salts) {
+    for (const date of dates) {
+      for (const g of games) {
+        const slot =
+          g === 'bingo18' ? bingoSlotById(196422) : slotOf(g, date, 0);
+        const opts = { salt, avoidPopular: true };
+        const p = pickFor(g, slot, opts, signal);
+        const cands = candidatesFor(g, slot, opts, signal);
+        assert.ok(cands.length >= 1, `${g} must yield at least 1 candidate`);
+        assert.deepEqual(
+          cands[0].pick,
+          p.pick,
+          `${g} on ${date} (${salt}) non-split candidate[0] must equal pickFor()`,
+        );
+      }
+
+      // Specifically verify Lotto 5/35 evening split vs non-split and unique special balls across candidates
+      const nonSplit = slotOf('lotto535', date, 0);
+      const nonSplitPick = pickFor(
+        'lotto535',
+        nonSplit,
+        { salt, avoidPopular: true },
+        signal,
+      );
+      const nonSplitCands = candidatesFor(
+        'lotto535',
+        nonSplit,
+        { salt, avoidPopular: true },
+        signal,
+      );
+      assert.deepEqual(nonSplitCands[0].pick, nonSplitPick.pick);
+      const specialsSeen = nonSplitCands.map(
+        (c) => (c.pick as { special: number }).special,
+      );
+      assert.equal(
+        new Set(specialsSeen).size,
+        specialsSeen.length,
+        'Lotto 5/35 candidates must not duplicate special balls',
+      );
+
+      const splitSlot = { ...slotOf('lotto535', date, 1), split: true };
+      const splitPick = pickFor(
+        'lotto535',
+        splitSlot,
+        { salt, avoidPopular: true },
+        signal,
+      );
+      const splitCands = candidatesFor(
+        'lotto535',
+        splitSlot,
+        { salt, avoidPopular: true },
+        signal,
+      );
+      assert.deepEqual(splitCands[0].pick, splitPick.pick);
+    }
+  }
+
+  // Direct derivePickCandidates with explicit splitSpecials: null must match derivePick with specials: null
+  const directKey = '2026-11-16';
+  const expectedPrimary = derivePick('lotto535', directKey, {
+    salt: 'VF-2026',
+    avoidPopular: true,
+    specials: null,
+  });
+  const directCands = derivePickCandidates('lotto535', directKey, {
+    salt: 'VF-2026',
+    avoidPopular: true,
+    specials: signal.lotto535Specials,
+    splitSpecials: null,
+  });
+  assert.deepEqual(directCands[0].pick, expectedPrimary);
 });

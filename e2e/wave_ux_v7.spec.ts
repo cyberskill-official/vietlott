@@ -372,18 +372,18 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/json');
     const body = await res.json();
-    expect(body.version).toBe('7.0.0');
+    expect(body.version).toBe('7.0.1');
     expect(body.name).toBe('Vietlott Fortune');
     expect(body.wave).toBe('Wave UX v7');
     expect(body).toHaveProperty('commit');
   });
 
-  test('TC-F01-02: package.json version matches 7.0.0 parity', async () => {
+  test('TC-F01-02: package.json version matches 7.0.1 parity', async () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     );
-    expect(pkg.version).toBe('7.0.0');
-    expect(APP_VERSION).toBe('7.0.0');
+    expect(pkg.version).toBe('7.0.1');
+    expect(APP_VERSION).toBe('7.0.1');
     expect(APP_NAME).toBe('Vietlott Fortune');
     expect(WAVE_NAME).toBe('Wave UX v7');
   });
@@ -416,7 +416,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const res = await page.goto('/version');
     expect(res?.status()).toBe(200);
     const content = await page.content();
-    expect(content).toContain('"version":"7.0.0"');
+    expect(content).toContain('"version":"7.0.1"');
     expect(content).toContain('"wave":"Wave UX v7"');
   });
 
@@ -1404,7 +1404,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     const res = await request.get('/version?probe=adversarial&v=999');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.0.0');
+    expect(body.version).toBe('7.0.1');
   });
 
   test('TC-F01-B04: Trailing slash URL on /version', async ({ request }) => {
@@ -1413,7 +1413,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
   });
 
   test('TC-F01-B05: Version string matches semver pattern strictly', async () => {
-    expect(APP_VERSION).toMatch(/^7\.0\.0$/);
+    expect(APP_VERSION).toMatch(/^7\.0\.1$/);
   });
 
   // Feature 2 Boundaries
@@ -2383,7 +2383,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const res = await request.get('/version');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.0.0');
+    expect(body.version).toBe('7.0.1');
     expect(body.wave).toBe('Wave UX v7');
     expect(body.name).toBe('Vietlott Fortune');
 
@@ -2427,5 +2427,196 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const stored = await getRecentChecks(page);
     expect(stored).toHaveLength(2);
     expect(stored[0].id).toBe('p655_offline_1');
+  });
+
+  test('TC-SC07: Lotto 5/35 non-split candidate parity, TicketSheet save, pre-cutoff Sửa vé, Mua thêm vé & LiveJackpotStrip clarity', async ({
+    page,
+  }) => {
+    const mondayMorning = '2026-11-16T10:50:00+07:00';
+    const storedTickets: Record<string, unknown>[] = [];
+    await installV7Mocks(page, {
+      nowIso: mondayMorning,
+      settings: {
+        budget: 500_000,
+        plan: {
+          bingo18: { on: false, target: null },
+          max3d: { on: true, target: 4 },
+          lotto535: { on: true, target: null, splitTickets: 10 },
+          power655: { on: true, target: null },
+          mega645: { on: true, target: null },
+        },
+      },
+    });
+
+    // Override sync_runs to provide live jackpots (< 12 tỷ on Lotto 5/35) and lotto535Specials signal
+    await page.route('**/rest/v1/vietlott_sync_runs*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: 99,
+            ran_at: '2026-11-16T03:00:00.000Z',
+            status: 'ok',
+            jackpots: {
+              power655: {
+                jackpot1: 37_600_000_000,
+                jackpot2: 3_500_000_000,
+                fetched_at: '2026-11-16T03:00:00.000Z',
+                status: 'ok',
+              },
+              mega645: {
+                jackpot: 13_800_000_000,
+                fetched_at: '2026-11-16T03:00:00.000Z',
+                status: 'ok',
+              },
+              lotto535: {
+                jackpot: 6_900_000_000,
+                split_date: null,
+                fetched_at: '2026-11-16T03:00:00.000Z',
+                status: 'ok',
+              },
+            },
+            signal: {
+              max3d: null,
+              max3dpro: null,
+              lotto535: {
+                special: 1,
+                ratio: 0.72,
+                specials: [
+                  { special: 1, ratio: 0.72 },
+                  { special: 12, ratio: 0.81 },
+                  { special: 2, ratio: 0.85 },
+                  { special: 4, ratio: 0.89 },
+                  { special: 3, ratio: 0.92 },
+                ],
+              },
+              lotto535Specials: [
+                { special: 1, ratio: 0.72 },
+                { special: 12, ratio: 0.81 },
+                { special: 2, ratio: 0.85 },
+                { special: 4, ratio: 0.89 },
+                { special: 3, ratio: 0.92 },
+              ],
+            },
+          },
+        ]),
+      });
+    });
+
+    await page.route('**/rest/v1/vietlott_tickets*', async (route) => {
+      const method = route.request().method();
+      if (method === 'POST') {
+        const body = JSON.parse(route.request().postData() ?? '[]');
+        const rows = Array.isArray(body) ? body : [body];
+        for (const r of rows) storedTickets.push(r);
+        await route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify(rows),
+        });
+        return;
+      }
+      if (method === 'PATCH') {
+        const patch = JSON.parse(route.request().postData() ?? '{}');
+        if (storedTickets[0]) Object.assign(storedTickets[0], patch);
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(storedTickets),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(storedTickets),
+      });
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hôm nay');
+
+    // 1. LiveJackpotStrip clearly explains purpose + draw schedule, and sits below Day when no jackpot is hot
+    const strip = page.locator('.jp-strip');
+    await expect(strip).toBeVisible();
+    await expect(strip).toContainText('Quỹ Jackpot tích lũy');
+    await expect(
+      strip.locator('.jp-strip__item[data-game="power655"]'),
+    ).toContainText('T3 18:00');
+    await expect(
+      strip.locator('.jp-strip__item[data-game="mega645"]'),
+    ).toContainText('T4 18:00');
+
+    // 2. Open Lotto 5/35 skipped row ("Vẫn mua") -> Candidate #1 inside sheet MUST match placeholder & saved pick
+    const lottoSkipRow = page.locator(
+      'li.dayrow.is-skip[data-game="lotto535"]',
+    );
+    await expect(lottoSkipRow).toBeVisible();
+    await lottoSkipRow.getByRole('button', { name: 'Vẫn mua' }).click();
+
+    const dlg = page.locator('dialog[open]');
+    await expect(dlg).toBeVisible();
+    const firstCandBalls = await dlg
+      .locator('.cand-sheet .cand-item')
+      .first()
+      .locator('.ball')
+      .allTextContents();
+    expect(firstCandBalls).toHaveLength(6);
+    const specialDigits = firstCandBalls[5].replace(/^ĐB\s*/, '');
+    const expectedPlaceholder = `${firstCandBalls.slice(0, 5).join(' ')} ĐB ${specialDigits}`;
+    const numInput = dlg.locator('input[placeholder*="ĐB"]');
+    await expect(numInput).toHaveAttribute('placeholder', expectedPlaceholder);
+
+    // Save Candidate #1 -> verify exact special ball saved & displayed on Hôm nay
+    await dlg.getByRole('button', { name: /Tôi đã mua/i }).click();
+    await expect(dlg).toHaveCount(0);
+    expect(storedTickets).toHaveLength(1);
+    const savedPick = storedTickets[0].pick as {
+      nums: number[];
+      special: number;
+    };
+    expect(String(savedPick.special).padStart(2, '0')).toBe(specialDigits);
+
+    const boughtLottoRow = page.locator(
+      'li.dayrow.is-done[data-game="lotto535"]',
+    );
+    await expect(boughtLottoRow).toBeVisible();
+    const rowBalls = await boughtLottoRow.locator('.ball').allTextContents();
+    expect(rowBalls).toEqual(firstCandBalls);
+
+    // 3. Pre-cutoff "Sửa vé" is exposed right on Hôm nay so player can edit special ball in 1 tap
+    await expect(
+      boughtLottoRow.getByRole('button', { name: 'Sửa vé' }),
+    ).toBeVisible();
+
+    // 4. "Mua thêm vé" opens dialog titled "Mua thêm vé", marks Candidate #1 as "Đã mua", and pre-checks Candidate #2
+    await boughtLottoRow.getByRole('button', { name: 'Mua thêm vé' }).click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg.locator('#ticket-sheet-h')).toHaveText('Mua thêm vé');
+    await expect(dlg.locator('.cand-sheet .cand-item').first()).toContainText(
+      'Đã mua',
+    );
+    await expect(
+      dlg
+        .locator('.cand-sheet .cand-item')
+        .nth(1)
+        .locator('input[type="checkbox"]'),
+    ).toBeChecked();
+    await dlg.getByRole('button', { name: 'Đóng' }).click();
+
+    // 5. Navigating to "Ngày mai" hides LiveJackpotStrip and displays post-draw recalculation notice
+    await page.getByRole('button', { name: 'Ngày mai' }).click();
+    await expect(page.locator('.jp-strip')).toHaveCount(0);
+    await expect(page.locator('.day__future-note')).toContainText(
+      'tự cập nhật sau mỗi kỳ quay',
+    );
+
+    // 6. Sổ vé "Chờ quay" filter displays today's waiting tickets in the main list instead of hiding them
+    await page.goto('/so-ve');
+    await page.locator('[data-status="open"]').click();
+    await expect(
+      page.locator('section[aria-labelledby="mine-h"] > ul.tks > li.tk'),
+    ).toHaveCount(1);
   });
 });

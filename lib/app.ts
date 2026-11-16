@@ -998,9 +998,14 @@ export function todayRows(ctx: Ctx, now: number) {
     );
     if (g === 'bingo18') {
       const plannedToday = all.some((s) => s.date === today && !s.released);
-      const boughtToday = ctx.tickets.find(
-        (t) => t.game === 'bingo18' && t.draw_date === today,
-      );
+      const boughtToday =
+        ctx.tickets.find(
+          (t) =>
+            t.game === 'bingo18' &&
+            t.draw_date === today &&
+            Date.parse(t.draw_at) > now,
+        ) ??
+        ctx.tickets.find((t) => t.game === 'bingo18' && t.draw_date === today);
       if (boughtToday) {
         const drawAt = Date.parse(boughtToday.draw_at);
         if (drawAt > now) {
