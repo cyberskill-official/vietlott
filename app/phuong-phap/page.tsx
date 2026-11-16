@@ -440,8 +440,10 @@ export default function MethodsPage() {
               </span>
               <p className="meta">
                 Trên Power 6/55, Mega 6/45 và Lotto 5/35, ứng dụng né bộ số đám
-                đông hay chọn (ngày sinh 01–31, dãy liên tiếp, cấp số cộng, cụm
-                hẹp) để nếu trúng Jackpot thì ít phải chia giải với người khác.
+                đông hay chọn (ngày sinh 01–31, đường kẻ trên phiếu tô, dãy liên
+                tiếp, cấp số cộng, cụm hẹp) và dùng mã sinh số riêng cho từng
+                tài khoản để nếu trúng giải chia thưởng thì ít phải chia với
+                người khác.
               </p>
             </li>
           </ul>

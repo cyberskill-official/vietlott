@@ -533,6 +533,8 @@ function CheckInner({
     setDateFilter(val);
     setCustomDrawId(null);
     setRes(null);
+    setSysRes(null);
+    setErr('');
     setShareMsg('');
     setSaveSuccessMsg('');
     if (!val) {
@@ -1363,6 +1365,10 @@ function CheckInner({
                   onClick={() => {
                     setGame('max3d');
                     setRes(null);
+                    setSysRes(null);
+                    setHist(null);
+                    setErr('');
+                    setSaveSuccessMsg('');
                   }}
                 >
                   3D Cơ bản
@@ -1374,6 +1380,10 @@ function CheckInner({
                   onClick={() => {
                     setGame('max3dplus');
                     setRes(null);
+                    setSysRes(null);
+                    setHist(null);
+                    setErr('');
+                    setSaveSuccessMsg('');
                   }}
                 >
                   3D+ (2 bộ)

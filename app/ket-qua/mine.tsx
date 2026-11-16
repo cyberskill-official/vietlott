@@ -14,6 +14,7 @@ import {
   findFavorite,
   fmtId,
   fmtMoney,
+  fmtTime,
   fmtVN,
   hasFamilyTag,
   hasResult,
@@ -595,7 +596,7 @@ export const MyTickets = memo(function MyTickets({
                     const url = buildGroupShareUrl(window.location.origin, {
                       game: r.t.game,
                       drawDate: r.t.draw_date,
-                      drawTime: fmtVN(r.at).slice(0, 5),
+                      drawTime: fmtTime(r.at),
                       drawId: r.t.draw_id,
                       picks: [r.t.pick],
                       stake: r.t.stake,
@@ -754,7 +755,7 @@ export const MyTickets = memo(function MyTickets({
                 {
                   game: r.t.game,
                   drawDate: r.t.draw_date,
-                  drawTime: fmtVN(r.at).slice(0, 5),
+                  drawTime: fmtTime(r.at),
                   drawId: r.t.draw_id,
                   picks: [r.t.pick],
                   stake: r.t.stake,

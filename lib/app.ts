@@ -236,8 +236,29 @@ async function q<T>(
 
 /** Auth is shared with other apps in the Supabase project, so "signed in" is not "registered here": registration = this tag in user_metadata. */
 export const APP = 'vietlott';
+export const LEGACY_SHARED_SALT = 'VF-2026';
+
+/** True when an account still uses the pre-migration shared default salt (`VF-2026`). */
+export function isLegacySharedSalt(salt?: string | null): boolean {
+  return !salt || salt.trim() === '' || salt.trim() === LEGACY_SHARED_SALT;
+}
+
+/** Generates an independent per-account deterministic seed (`VF-XXXXXXXX`, 32-bit random hex). */
+export function generateUserSalt(): string {
+  const bytes = new Uint8Array(4);
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 4; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+  return `VF-${hex}`;
+}
+
 const DEFAULT_SETTINGS: Settings = {
-  salt: 'VF-2026',
+  salt: LEGACY_SHARED_SALT,
   budget: 1_000_000,
   buyTime: '17:30',
   avoidPopular: true,
@@ -350,6 +371,7 @@ export function loadCtx(): Promise<Ctx> {
                 {
                   owner: me.id,
                   email: me.email,
+                  salt: generateUserSalt(),
                   start_date: today,
                   plan: suggestPlan('return', DEFAULT_SETTINGS.budget),
                 },
@@ -879,6 +901,8 @@ export function pickFor(
       specials: sp?.specials ?? null,
       splitCount,
       crowdWeights: signal?.crowdWeights ?? null,
+      dispersed: Boolean(slot.split),
+      strictCrowd: true,
     }),
   };
 }
@@ -904,6 +928,8 @@ export function candidatesFor(
     splitSpecials: sp?.specials ?? null,
     splitCount,
     crowdWeights: signal?.crowdWeights ?? null,
+    dispersed: Boolean(slot.split),
+    strictCrowd: true,
   });
   const pinned = pinnedDefaultPick(g, slot, s.plan);
   if (!pinned) return base;

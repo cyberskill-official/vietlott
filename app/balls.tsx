@@ -16,7 +16,7 @@ import {
   pickToInputText,
   toggleGridBall,
 } from '@/lib/app';
-import type { GameCode, Pick } from '@/lib/picks';
+import { describeCrowdRisk, type GameCode, type Pick } from '@/lib/picks';
 import type { SystemPick } from '@/lib/prizes';
 import { pad } from '@/lib/schedule';
 import { Icon } from './icons';
@@ -684,21 +684,45 @@ export function NumberGrid({
     onChange('');
   };
 
+  const isGridFull =
+    primaryCount >= effPrimaryLimit &&
+    (!spCfg || specialCount >= effSpecialLimit);
+
   const handleFillMissing = () => {
     triggerBallHaptic();
-    const nextNums = fillRandomMissing(game, selection.nums, effPrimaryLimit);
+    let nextNums = selection.nums;
+    if (primaryCount < effPrimaryLimit) {
+      for (let attempt = 0; attempt < 16; attempt++) {
+        const cand = fillRandomMissing(game, selection.nums, effPrimaryLimit);
+        nextNums = cand;
+        if (!describeCrowdRisk(game, cand).isPopular) break;
+      }
+    }
     let nextSpecial = selection.special;
     let nextSpecials = selection.specials;
-    if (
-      spCfg &&
-      nextSpecial == null &&
-      (!nextSpecials || nextSpecials.length === 0)
-    ) {
-      const spMin = spCfg.min;
-      const spMax = spCfg.max;
-      const pickedSp = Math.floor(Math.random() * (spMax - spMin + 1)) + spMin;
-      nextSpecial = pickedSp;
-      if (nextSpecials) nextSpecials = [pickedSp];
+    if (spCfg && specialCount < effSpecialLimit) {
+      const existingSp = selection.specials
+        ? [...selection.specials]
+        : selection.special != null
+          ? [selection.special]
+          : [];
+      const spPool: number[] = [];
+      for (let s = spCfg.min; s <= spCfg.max; s++) {
+        if (!existingSp.includes(s)) spPool.push(s);
+      }
+      while (existingSp.length < effSpecialLimit && spPool.length > 0) {
+        const pickIdx = Math.floor(Math.random() * spPool.length);
+        existingSp.push(spPool.splice(pickIdx, 1)[0]);
+      }
+      existingSp.sort((a, b) => a - b);
+      if (effSpecialLimit > 1) {
+        nextSpecials = existingSp;
+        nextSpecial = existingSp[0] ?? null;
+      } else {
+        nextSpecial = existingSp[0] ?? null;
+        if (nextSpecials)
+          nextSpecials = nextSpecial != null ? [nextSpecial] : [];
+      }
     }
     const nextSelection = {
       ...selection,
@@ -733,7 +757,7 @@ export function NumberGrid({
             type="button"
             className="btn ghost sm"
             onClick={handleFillMissing}
-            disabled={primaryCount >= effPrimaryLimit}
+            disabled={isGridFull}
             aria-label="Chọn ngẫu nhiên phần còn thiếu"
             title="Chọn ngẫu nhiên các số còn thiếu"
           >

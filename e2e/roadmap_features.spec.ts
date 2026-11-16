@@ -3128,7 +3128,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         .first();
       await expect(saveBtn).toBeVisible();
       await saveBtn.click();
-      expect(capturedPayload.length).toBeGreaterThan(1);
+      await expect.poll(() => capturedPayload.length).toBeGreaterThan(1);
       const keys = capturedPayload.map((p) => p.draw_ti ?? p.id);
       expect(new Set(keys).size).toBe(keys.length);
     });

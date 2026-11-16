@@ -372,18 +372,18 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/json');
     const body = await res.json();
-    expect(body.version).toBe('7.0.1');
+    expect(body.version).toBe('7.1.0');
     expect(body.name).toBe('Vietlott Fortune');
     expect(body.wave).toBe('Wave UX v7');
     expect(body).toHaveProperty('commit');
   });
 
-  test('TC-F01-02: package.json version matches 7.0.1 parity', async () => {
+  test('TC-F01-02: package.json version matches 7.1.0 parity', async () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     );
-    expect(pkg.version).toBe('7.0.1');
-    expect(APP_VERSION).toBe('7.0.1');
+    expect(pkg.version).toBe('7.1.0');
+    expect(APP_VERSION).toBe('7.1.0');
     expect(APP_NAME).toBe('Vietlott Fortune');
     expect(WAVE_NAME).toBe('Wave UX v7');
   });
@@ -416,7 +416,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const res = await page.goto('/version');
     expect(res?.status()).toBe(200);
     const content = await page.content();
-    expect(content).toContain('"version":"7.0.1"');
+    expect(content).toContain('"version":"7.1.0"');
     expect(content).toContain('"wave":"Wave UX v7"');
   });
 
@@ -1404,7 +1404,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     const res = await request.get('/version?probe=adversarial&v=999');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.0.1');
+    expect(body.version).toBe('7.1.0');
   });
 
   test('TC-F01-B04: Trailing slash URL on /version', async ({ request }) => {
@@ -1413,7 +1413,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
   });
 
   test('TC-F01-B05: Version string matches semver pattern strictly', async () => {
-    expect(APP_VERSION).toMatch(/^7\.0\.1$/);
+    expect(APP_VERSION).toMatch(/^7\.1\.0$/);
   });
 
   // Feature 2 Boundaries
@@ -2383,7 +2383,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const res = await request.get('/version');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.0.1');
+    expect(body.version).toBe('7.1.0');
     expect(body.wave).toBe('Wave UX v7');
     expect(body.name).toBe('Vietlott Fortune');
 
@@ -2618,5 +2618,152 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     await expect(
       page.locator('section[aria-labelledby="mine-h"] > ul.tks > li.tk'),
     ).toHaveCount(1);
+  });
+
+  test('TC-SC08: Legacy VF-2026 salt upgrade rotates per-user seed & Sổ vé group-share link encodes HH:mm drawTime', async ({
+    page,
+  }) => {
+    const mondayMorning = '2026-11-16T10:50:00+07:00';
+    let currentSalt = 'VF-2026';
+    let patchedSalt: string | null = null;
+
+    const testPlan = {
+      bingo18: { on: false, target: null },
+      max3d: { on: true, target: 13 },
+      lotto535: { on: false, target: null, splitTickets: 10 },
+      power655: { on: false, target: null },
+      mega645: { on: false, target: null },
+    };
+
+    await installV7Mocks(page, {
+      nowIso: mondayMorning,
+      settings: {
+        budget: 500_000,
+        plan: testPlan,
+      },
+      tickets: [
+        {
+          id: 'lotto535_2026-11-16_grp1',
+          owner: DEFAULT_USER.id,
+          game: 'lotto535',
+          draw_key: '2026-11-16',
+          draw_date: '2026-11-16',
+          draw_ti: 0,
+          draw_id: 1011,
+          draw_at: '2026-11-16T06:00:00.000Z', // 13:00 VN
+          pick: { nums: [6, 9, 21, 22, 24], special: 1 },
+          method: 'Chọn ngẫu nhiên',
+          stake: 10_000,
+          fee: 300,
+          confirmed_at: '2026-11-16T03:00:00.000Z',
+          actual_won: null,
+          note: '[Nhóm 4 người · Phòng kỹ thuật]',
+        },
+      ],
+    });
+
+    await page.route('**/rest/v1/vietlott_settings?*', async (route) => {
+      const method = route.request().method();
+      if (method === 'PATCH') {
+        const body = JSON.parse(route.request().postData() ?? '{}') as {
+          salt?: string;
+        };
+        if (body.salt) {
+          currentSalt = body.salt;
+          patchedSalt = body.salt;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: '[]',
+        });
+        return;
+      }
+      const row = {
+        owner: DEFAULT_USER.id,
+        user_id: DEFAULT_USER.id,
+        salt: currentSalt,
+        budget: 500_000,
+        buy_time: '17:30',
+        avoid_popular: true,
+        start_date: '2026-01-01',
+        email: DEFAULT_USER.email,
+        reminder_min: 15,
+        pause_until: null,
+        plan: testPlan,
+      };
+      const accept = route.request().headers().accept ?? '';
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          accept.includes('vnd.pgrst.object+json') ? row : [row],
+        ),
+      });
+    });
+
+    // 1. Legacy VF-2026 Max 3D pick on 2026-11-16 is "303"; rotating salt on /thiet-lap updates to independent VF-XXXXXXXX
+    await page.goto('/');
+    const max3dStubBefore = await page
+      .locator('section.next[data-game="max3d"] .stub')
+      .first()
+      .textContent();
+    expect(max3dStubBefore?.trim()).toBe('303');
+
+    await page.goto('/thiet-lap');
+    const legacyBanner = page.locator('.notice', {
+      hasText: 'mã sinh số mặc định cũ',
+    });
+    await expect(legacyBanner).toBeVisible();
+    await legacyBanner
+      .getByRole('button', { name: 'Tạo mã sinh số riêng' })
+      .click();
+
+    await expect.poll(() => patchedSalt).toMatch(/^VF-[0-9A-F]{8}$/);
+    await expect(legacyBanner).toHaveCount(0);
+    await expect(page.locator('.notice.is-ok')).toContainText(
+      String(patchedSalt),
+    );
+
+    // 2. Verify #account-fold displays the new per-user seed and "Đổi mã sinh số mới"
+    await page.locator('#account-fold > summary').click();
+    await expect(page.locator('#account-fold')).toContainText(
+      String(patchedSalt),
+    );
+    await expect(
+      page.getByRole('button', { name: 'Đổi mã sinh số mới' }),
+    ).toBeVisible();
+
+    await page.goto('/');
+    await expect
+      .poll(async () =>
+        (
+          await page
+            .locator('section.next[data-game="max3d"] .stub')
+            .first()
+            .textContent()
+        )?.trim(),
+      )
+      .not.toBe('303');
+
+    // 3. Verify Sổ vé group-share link encodes HH:mm ("13:00") rather than DD/MM ("16/11") and renders cleanly on /nhom
+    await page.goto('/so-ve');
+    await page.locator('[data-status="open"]').click();
+    const tkCard = page
+      .locator('section[aria-labelledby="mine-h"] > ul.tks > li.tk')
+      .first();
+    await tkCard.locator('details > summary').click();
+    await tkCard
+      .getByRole('button', { name: 'Link dò chung chia sẻ nhóm' })
+      .click();
+    const shareUrl = await page
+      .getByRole('textbox', { name: 'Link dò chung nhóm' })
+      .inputValue();
+    expect(shareUrl).toContain('/nhom?v=');
+
+    await page.goto(new URL(shareUrl).pathname + new URL(shareUrl).search);
+    await expect(page.locator('main')).toContainText('13:00');
+    await expect(page.locator('main')).toContainText('16/11/2026');
+    await expect(page.locator('main')).not.toContainText('quay 16/11 ngày');
   });
 });

@@ -9,7 +9,9 @@ import {
   fmtMoney,
   fmtTy,
   freeSlots,
+  generateUserSalt,
   isFreeMode,
+  isLegacySharedSalt,
   isMatrixGame,
   isPaused,
   isSmartFilter,
@@ -127,6 +129,7 @@ export default function SettingsPage() {
   const [acctOpen, setAcctOpen] = useState(false);
   const [pauseDraft, setPauseDraft] = useState<string | null>(null);
   const [savingRow, setSavingRow] = useState(false);
+  const [rotatingSalt, setRotatingSalt] = useState(false);
 
   const pinnedTargets = useRef<Partial<Record<GameCode, boolean>>>({});
   const pinnedSplit = useRef(false);
@@ -640,6 +643,7 @@ export default function SettingsPage() {
   const dirty =
     d.budget !== saved.budget ||
     d.buyTime !== saved.buyTime ||
+    d.avoidPopular !== saved.avoidPopular ||
     (d.feePct ?? 0) !== (saved.feePct ?? 0) ||
     (d.startDate ?? null) !== (saved.startDate ?? null) ||
     JSON.stringify(d.plan) !== JSON.stringify(saved.plan);
@@ -685,6 +689,7 @@ export default function SettingsPage() {
       const { error } = await saveSettings({
         budget: merged.budget,
         buyTime: merged.buyTime,
+        avoidPopular: merged.avoidPopular,
         plan: merged.plan,
         feePct: merged.feePct,
         startDate: merged.startDate,
@@ -706,6 +711,29 @@ export default function SettingsPage() {
       say('plan', (e as Error).message, true);
     } finally {
       setSavingRow(false);
+    }
+  }
+
+  async function rotateSalt(where: 'plan' | 'account') {
+    if (!d || isGuest) return;
+    setRotatingSalt(true);
+    try {
+      const nextSalt = generateUserSalt();
+      const { error } = await saveSettings({ salt: nextSalt });
+      if (error) {
+        say(where, error.message, true);
+        return;
+      }
+      setD({ ...d, salt: nextSalt });
+      say(
+        where,
+        `Đã cập nhật mã sinh số riêng ${nextSalt}. Các vé gợi ý mới sẽ độc lập hoàn toàn, vé đã mua trong Sổ vé không đổi.`,
+      );
+      reload();
+    } catch (e) {
+      say(where, (e as Error).message, true);
+    } finally {
+      setRotatingSalt(false);
     }
   }
 
@@ -961,47 +989,64 @@ export default function SettingsPage() {
           );
         })}
       </ul>
-      {(!freeMode || d.plan.lotto535?.on) && (
-        <details className="more">
-          <summary>Thêm</summary>
-          <div className="form">
-            {d.plan.lotto535?.on && (
-              <label className="field">
-                <span>Số vé mỗi ngày Lotto chia giải</span>
-                <input
-                  className="input num"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={100}
-                  value={d.plan.lotto535.splitTickets ?? ''}
-                  placeholder={String(splitFor(d.budget))}
-                  onChange={(e) => setSplitTickets(e.target.value)}
-                />
-              </label>
-            )}
-            {!freeMode &&
-              PLAN_ORDER.filter((g) => d.plan[g]?.on).map((g) => {
-                const E = eligibleSlots(g, p.y, p.m, d.buyTime).length;
-                return (
-                  <label key={g} className="field">
-                    <span>Số vé {GAMES[g].name} tối đa mỗi tháng</span>
-                    <input
-                      className="input num"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      max={E}
-                      value={d.plan[g]?.target ?? ''}
-                      placeholder={`${E} kỳ`}
-                      onChange={(e) => setTarget(g, e.target.value)}
-                    />
-                  </label>
-                );
-              })}
+      <details className="more">
+        <summary>Thêm</summary>
+        <div className="form">
+          <div className="pay">
+            <span className="meta">Lọc bộ số</span>
+            <fieldset className="seg" aria-label="Tránh bộ số nhiều người chọn">
+              <button
+                type="button"
+                aria-pressed={d.avoidPopular}
+                onClick={() => setD({ ...d, avoidPopular: true })}
+              >
+                Tránh đụng đám đông
+              </button>
+              <button
+                type="button"
+                aria-pressed={!d.avoidPopular}
+                onClick={() => setD({ ...d, avoidPopular: false })}
+              >
+                Ngẫu nhiên thuần
+              </button>
+            </fieldset>
           </div>
-        </details>
-      )}
+          {d.plan.lotto535?.on && (
+            <label className="field">
+              <span>Số vé mỗi ngày Lotto chia giải</span>
+              <input
+                className="input num"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={100}
+                value={d.plan.lotto535.splitTickets ?? ''}
+                placeholder={String(splitFor(d.budget))}
+                onChange={(e) => setSplitTickets(e.target.value)}
+              />
+            </label>
+          )}
+          {!freeMode &&
+            PLAN_ORDER.filter((g) => d.plan[g]?.on).map((g) => {
+              const E = eligibleSlots(g, p.y, p.m, d.buyTime).length;
+              return (
+                <label key={g} className="field">
+                  <span>Số vé {GAMES[g].name} tối đa mỗi tháng</span>
+                  <input
+                    className="input num"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={E}
+                    value={d.plan[g]?.target ?? ''}
+                    placeholder={`${E} kỳ`}
+                    onChange={(e) => setTarget(g, e.target.value)}
+                  />
+                </label>
+              );
+            })}
+        </div>
+      </details>
     </>
   );
 
@@ -1153,6 +1198,24 @@ export default function SettingsPage() {
     <>
       <h1>Kế hoạch</h1>
       {note('plan')}
+      {!isGuest && isLegacySharedSalt(d.salt) && (
+        <p className="notice" role="status">
+          <Icon name="sparkles" />
+          <span>
+            Tài khoản này đang dùng mã sinh số mặc định cũ (
+            <code className="num">{d.salt}</code>). Bạn nên tạo mã riêng để dãy
+            số gợi ý không trùng với các tài khoản đời đầu khác.{' '}
+            <button
+              className="linkish"
+              type="button"
+              disabled={rotatingSalt}
+              onClick={() => rotateSalt('plan')}
+            >
+              {rotatingSalt ? 'Đang tạo…' : 'Tạo mã sinh số riêng'}
+            </button>
+          </span>
+        </p>
+      )}
 
       {isReturningMember ? (
         <section
@@ -1474,6 +1537,30 @@ export default function SettingsPage() {
               <div className="account-block">
                 <h3>Thông tin cá nhân</h3>
                 <ProfileName profile={ctx.profile} onSaved={reload} />
+              </div>
+
+              <div className="account-block">
+                <h3>Mã sinh số riêng</h3>
+                <p className="meta">
+                  Mã hiện tại: <code className="num">{d.salt}</code>. Mỗi tài
+                  khoản có mã riêng để dãy số gợi ý độc lập với người chơi khác,
+                  nhưng vẫn đồng nhất giữa ứng dụng và lịch tự cập nhật của bạn.
+                  Đổi mã mới không làm thay đổi các vé đã mua trong Sổ vé.
+                </p>
+                <div className="done">
+                  <button
+                    className="btn ghost sm"
+                    type="button"
+                    disabled={rotatingSalt}
+                    onClick={() => rotateSalt('account')}
+                  >
+                    {rotatingSalt
+                      ? 'Đang đổi…'
+                      : isLegacySharedSalt(d.salt)
+                        ? 'Tạo mã sinh số riêng'
+                        : 'Đổi mã sinh số mới'}
+                  </button>
+                </div>
               </div>
 
               <div className="account-block">
@@ -1948,6 +2035,7 @@ async function saveSettings(s: LegacySettingsFields) {
   } = await supabase.auth.getUser();
   if (!user) return { error: { message: 'Chưa đăng nhập.' } };
   const row: Record<string, unknown> = {};
+  if (s.salt) row.salt = s.salt;
   if (s.budget != null) row.budget = s.budget;
   if (s.buyTime || s.buy_time) row.buy_time = s.buyTime ?? s.buy_time;
   if (s.avoidPopular != null || s.avoid_popular != null)

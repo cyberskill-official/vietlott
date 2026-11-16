@@ -14,14 +14,14 @@ import { bingoSlotById, slotOf } from './schedule.ts';
 import { APP_NAME, APP_VERSION, WAVE_NAME } from './version.ts';
 
 test('Wave UX v7: version constants and package.json parity', () => {
-  assert.equal(APP_VERSION, '7.0.1');
+  assert.equal(APP_VERSION, '7.1.0');
   assert.equal(APP_NAME, 'Vietlott Fortune');
   assert.equal(WAVE_NAME, 'Wave UX v7');
 
   const pkg = JSON.parse(
     readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
   );
-  assert.equal(pkg.version, '7.0.1');
+  assert.equal(pkg.version, '7.1.0');
 });
 
 test('Wave UX v7: /version route GET handler returns version, commit, name, and wave', async () => {
@@ -29,7 +29,7 @@ test('Wave UX v7: /version route GET handler returns version, commit, name, and 
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.deepEqual(data, {
-    version: '7.0.1',
+    version: '7.1.0',
     commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     name: 'Vietlott Fortune',
     wave: 'Wave UX v7',
@@ -294,4 +294,100 @@ test('candidatesFor[0].pick matches pickFor().pick bit-for-bit across non-split 
     splitSpecials: null,
   });
   assert.deepEqual(directCands[0].pick, expectedPrimary);
+});
+
+test('per-user salt helpers, zero crowd-risk contradiction on recommended picks, and cross-user split dispersion', async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://127.0.0.1:54321';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'test-anon-key';
+  const {
+    candidatesFor,
+    generateUserSalt,
+    isLegacySharedSalt,
+    LEGACY_SHARED_SALT,
+    pickFor,
+  } = await import('./app.ts');
+
+  assert.equal(isLegacySharedSalt(LEGACY_SHARED_SALT), true);
+  assert.equal(isLegacySharedSalt(''), true);
+  assert.equal(isLegacySharedSalt(null), true);
+
+  const generated = new Set<string>();
+  for (let i = 0; i < 128; i++) {
+    const s = generateUserSalt();
+    assert.match(s, /^VF-[0-9A-F]{8}$/);
+    assert.equal(isLegacySharedSalt(s), false);
+    generated.add(s);
+  }
+  assert.ok(generated.size >= 126, 'Generated user salts must be random');
+
+  const signal: Signal = {
+    max3d: null,
+    max3dpro: null,
+    lotto535: {
+      special: 1,
+      ratio: 0.72,
+      specials: [
+        { special: 1, ratio: 0.72 },
+        { special: 12, ratio: 0.78 },
+        { special: 2, ratio: 0.85 },
+        { special: 4, ratio: 0.91 },
+        { special: 3, ratio: 0.95 },
+      ],
+    },
+    lotto535Specials: [
+      { special: 1, ratio: 0.72 },
+      { special: 12, ratio: 0.78 },
+      { special: 2, ratio: 0.85 },
+      { special: 4, ratio: 0.91 },
+      { special: 3, ratio: 0.95 },
+    ],
+    crowdWeights: null,
+  };
+
+  // 1. Zero describeCrowdRisk().isPopular self-contradictions across primary + candidate picks (even when crowdWeights is null)
+  for (let i = 0; i < 120; i++) {
+    const salt = `VF-AUDIT-${i}`;
+    const date = `2026-11-${String((i % 28) + 1).padStart(2, '0')}`;
+    for (const g of ['power655', 'mega645', 'lotto535'] as const) {
+      const slot = slotOf(g, date, 0);
+      const cands = candidatesFor(
+        g,
+        slot,
+        { salt, avoidPopular: true },
+        signal,
+      );
+      for (const c of cands) {
+        if ('nums' in c.pick) {
+          const risk = describeCrowdRisk(g, c.pick.nums);
+          assert.equal(
+            risk.isPopular,
+            false,
+            `${g} candidate [${c.pick.nums.join(',')}] for ${salt} must not trigger crowd risk (${risk.warnings.map((w) => w.code).join(',')})`,
+          );
+        }
+      }
+    }
+  }
+
+  // 2. Cross-user Lotto 5/35 split dispersion: small-batch players (splitTickets = 2) disperse across multiple under-picked specials
+  const splitSlot = { ...slotOf('lotto535', '2026-11-20', 1), split: true };
+  const chosenSpecials = new Set<number>();
+  for (let i = 0; i < 48; i++) {
+    const salt = `VF-PLAYER-${i}`;
+    const opts = {
+      salt,
+      avoidPopular: true,
+      plan: { lotto535: { on: true, target: null, splitTickets: 2 } },
+    };
+    const p = pickFor('lotto535', splitSlot, opts, signal);
+    const cands = candidatesFor('lotto535', splitSlot, opts, signal);
+    assert.deepEqual(cands[0].pick, p.pick);
+    if ('special' in p.pick && p.pick.special != null) {
+      chosenSpecials.add(p.pick.special);
+    }
+  }
+  assert.ok(
+    chosenSpecials.size >= 3,
+    `Expected split-day specials across 48 users to disperse across >= 3 under-picked balls, got ${[...chosenSpecials].join(',')}`,
+  );
 });

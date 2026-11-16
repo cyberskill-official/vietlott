@@ -1,10 +1,54 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { Ctx } from '@/lib/app';
-import { todayRows } from '@/lib/app';
+import { type Ctx, supabase, todayRows } from '@/lib/app';
 import { vnDate } from '@/lib/schedule';
 import { Icon } from './icons';
+
+const VAPID_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
+
+function vapidBytes(b64: string) {
+  const s = atob(
+    (b64 + '='.repeat((4 - (b64.length % 4)) % 4))
+      .replace(/-/g, '+')
+      .replace(/_/g, '/'),
+  );
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+async function syncWebPushSubscription(userId?: string | null) {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  if (
+    VAPID_KEY &&
+    userId &&
+    typeof window !== 'undefined' &&
+    'PushManager' in window &&
+    reg.pushManager?.subscribe
+  ) {
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: vapidBytes(VAPID_KEY),
+      });
+    }
+    const j = sub.toJSON();
+    if (j.keys?.p256dh && j.keys?.auth) {
+      await supabase.from('vietlott_push').upsert(
+        {
+          endpoint: sub.endpoint,
+          p256dh: j.keys.p256dh,
+          auth: j.keys.auth,
+        },
+        { onConflict: 'endpoint' },
+      );
+    }
+  }
+  return reg;
+}
 
 export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
   const [mounted, setMounted] = useState(false);
@@ -13,6 +57,8 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
   const [pushStatus, setPushStatus] = useState<
     'default' | 'granted' | 'denied'
   >('default');
+  const [hint, setHint] = useState('');
+  const userId = ctx?.user?.id ?? null;
 
   useEffect(() => {
     setMounted(true);
@@ -43,6 +89,12 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
       }
     }
   }, []);
+
+  // Auto-repair: ensure devices that already granted Notification permission also have a live vietlott_push row
+  useEffect(() => {
+    if (!mounted || pushStatus !== 'granted' || !userId || !VAPID_KEY) return;
+    syncWebPushSubscription(userId).catch(() => {});
+  }, [mounted, pushStatus, userId]);
 
   if (!mounted || dismissed || isStandalone || !ctx) return null;
 
@@ -85,29 +137,35 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
         if (outcome === 'accepted') setIsStandalone(true);
       } catch {}
     } else {
-      alert(
-        'iPhone: bấm nút Chia sẻ rồi chọn Thêm vào Màn hình chính.\nAndroid: bấm nút ba chấm rồi chọn Cài đặt ứng dụng.',
+      setHint(
+        'Trên iPhone, iPad: bấm Chia sẻ rồi chọn Thêm vào Màn hình chính. Trên Android: bấm menu ba chấm rồi chọn Cài đặt ứng dụng.',
       );
     }
   };
 
   const handlePush = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
+    setHint('');
     try {
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
         setPushStatus('granted');
-        if ('serviceWorker' in navigator) {
-          const reg = await navigator.serviceWorker.register('/sw.js');
-          await reg.showNotification?.('Vietlott Fortune', {
-            body: 'Đã bật thông báo trên thiết bị này.',
-            icon: '/icons/192',
-          });
-        }
+        const reg = await syncWebPushSubscription(userId);
+        await reg?.showNotification?.('Vietlott Fortune', {
+          body: 'Đã bật thông báo trên thiết bị này.',
+          icon: '/icons/192',
+        });
       } else if (perm === 'denied') {
         setPushStatus('denied');
+        setHint(
+          'Trình duyệt đang chặn thông báo. Bấm biểu tượng ổ khóa cạnh thanh địa chỉ để cho phép.',
+        );
       }
-    } catch {}
+    } catch {
+      setHint(
+        'Chưa đăng ký được thông báo đẩy trên trình duyệt này. Bạn có thể mở mục Thiết lập để kiểm tra.',
+      );
+    }
   };
 
   return (
@@ -143,6 +201,11 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
           Để sau
         </button>
       </div>
+      {hint && (
+        <p className="meta" role="status">
+          {hint}
+        </p>
+      )}
     </section>
   );
 }

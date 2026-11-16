@@ -774,14 +774,39 @@ export function TicketSheet({
     }
   }
 
-  function rollAnotherRandom() {
+  function rollCleanPick(tag: 'reroll' | 'anticrowd', forceAvoid: boolean) {
     const seq = rerollSeq + 1;
     setRerollSeq(seq);
-    const seed = `${resolvedSlot?.key ?? today}:${activeGame}:reroll:${seq}`;
-    const nextPick = derivePick(activeGame, seed, {
-      salt: ctx.settings.salt,
-      avoidPopular: ctx.settings.avoidPopular,
-    });
+    const avoid = forceAvoid || ctx.settings.avoidPopular;
+    const specials =
+      activeGame === 'lotto535'
+        ? (ctx.signal?.lotto535Specials ??
+          ctx.signal?.lotto535?.specials ??
+          null)
+        : null;
+    let nextPick: Pick | null = null;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const seed = `${resolvedSlot?.key ?? today}:${activeGame}:${tag}:${seq}:${attempt}`;
+      const cand = derivePick(activeGame, seed, {
+        salt: ctx.settings.salt || 'VF-anticrowd',
+        avoidPopular: avoid,
+        specials: avoid ? specials : null,
+        splitCount: avoid && specials ? 1 : 0,
+        crowdWeights: ctx.signal?.crowdWeights ?? null,
+        dispersed: avoid,
+        strictCrowd: avoid,
+      });
+      nextPick = cand;
+      if (
+        !avoid ||
+        !('nums' in cand) ||
+        !describeCrowdRisk(activeGame, cand.nums).isPopular
+      ) {
+        break;
+      }
+    }
+    if (!nextPick) return;
+    if (forceAvoid) setBaoMode('single');
     setCheckedCands([]);
     setMultiPicks(null);
     setOwn(pickToInputText(nextPick));
@@ -789,20 +814,12 @@ export function TicketSheet({
     setFavSavedMsg('');
   }
 
+  function rollAnotherRandom() {
+    rollCleanPick('reroll', false);
+  }
+
   function rollAntiCrowdPick() {
-    const seq = rerollSeq + 1;
-    setRerollSeq(seq);
-    const seed = `${resolvedSlot?.key ?? today}:${activeGame}:anticrowd:${seq}`;
-    const nextPick = derivePick(activeGame, seed, {
-      salt: ctx.settings.salt || 'VF-anticrowd',
-      avoidPopular: true,
-    });
-    setBaoMode('single');
-    setCheckedCands([]);
-    setMultiPicks(null);
-    setOwn(pickToInputText(nextPick));
-    setBad('');
-    setFavSavedMsg('');
+    rollCleanPick('anticrowd', true);
   }
 
   function syncBaoModeFromPick(g: GameCode, p: Pick) {

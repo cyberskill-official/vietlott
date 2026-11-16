@@ -352,6 +352,17 @@ function parseLottoKey(key: string): [string, number] {
   return [key, 0];
 }
 
+function isCrowdClean(
+  game: 'power655' | 'mega645' | 'lotto535',
+  nums: number[],
+  N: number,
+  strict: boolean,
+): boolean {
+  if (isPopular(nums, N)) return false;
+  if (!strict) return true;
+  return !describeCrowdRisk(game, nums).isPopular;
+}
+
 function lottoBaseLine(
   salt: string,
   game: 'power655' | 'mega645',
@@ -359,23 +370,33 @@ function lottoBaseLine(
   N: number,
   avoidPopular: boolean,
   crowdWeights?: Partial<CrowdWeights> | null,
+  strictCrowd?: boolean,
 ): number[] {
   if (!avoidPopular)
     return sampleK(N, 6, mulberry32(seedOf(salt, game, ekey, 0)));
+  const strict = Boolean(strictCrowd) || hasCustomCrowdWeights(crowdWeights);
   let best: number[] | null = null,
     bestScore = Infinity,
+    fallbackBest: number[] | null = null,
+    fallbackScore = Infinity,
     valid = 0;
   for (let nonce = 0; ; nonce++) {
     const nums = sampleK(N, 6, mulberry32(seedOf(salt, game, ekey, nonce)));
     if (!isPopular(nums, N)) {
       const sc = crowdScore(nums, N, crowdWeights);
-      if (sc < bestScore) {
-        best = nums;
-        bestScore = sc;
+      if (sc < fallbackScore) {
+        fallbackBest = nums;
+        fallbackScore = sc;
       }
-      if (++valid >= 6) return best ?? nums;
+      if (!strict || !describeCrowdRisk(game, nums).isPopular) {
+        if (sc < bestScore) {
+          best = nums;
+          bestScore = sc;
+        }
+        if (++valid >= 6) return best ?? nums;
+      }
     }
-    if (nonce >= 99) return best ?? nums; // reference gives up after 100 tries
+    if (nonce >= 99) return best ?? fallbackBest ?? nums; // reference gives up after 100 tries
   }
 }
 
@@ -390,6 +411,7 @@ export function lottoPick(
   key: string,
   avoidPopular = true,
   crowdWeights?: Partial<CrowdWeights> | null,
+  strictCrowd?: boolean,
 ): number[] {
   const N = game === 'power655' ? 55 : 45;
   const B = Math.floor(N / 6);
@@ -398,9 +420,18 @@ export function lottoPick(
     slot = idx % B;
   const ekey = epoch ? `${baseKey}@${epoch}` : baseKey;
   if (slot === 0)
-    return lottoBaseLine(salt, game, ekey, N, avoidPopular, crowdWeights);
+    return lottoBaseLine(
+      salt,
+      game,
+      ekey,
+      N,
+      avoidPopular,
+      crowdWeights,
+      strictCrowd,
+    );
+  const strict = Boolean(strictCrowd) || hasCustomCrowdWeights(crowdWeights);
   const wTag = crowdCacheTag(crowdWeights);
-  const ck = `${salt}\0${game}\0${ekey}\0${avoidPopular ? 1 : 0}${wTag ? `\0${wTag}` : ''}`;
+  const ck = `${salt}\0${game}\0${ekey}\0${avoidPopular ? 1 : 0}\0${strict ? 1 : 0}${wTag ? `\0${wTag}` : ''}`;
   let perm = lottoWheelCachePerm;
   if (ck !== lottoWheelCacheKey) {
     const first = lottoBaseLine(
@@ -410,6 +441,7 @@ export function lottoPick(
       N,
       avoidPopular,
       crowdWeights,
+      strictCrowd,
     );
     const inFirst = new Set(first);
     const remPool: number[] = [];
@@ -422,7 +454,7 @@ export function lottoPick(
           cs = 0;
         for (let s = 0; s < B - 1; s++) {
           const sl = cand.slice(s * 6, s * 6 + 6).sort((a, b) => a - b);
-          if (isPopular(sl, N)) pop++;
+          if (!isCrowdClean(game, sl, N, strict)) pop++;
           cs += crowdScore(sl, N, crowdWeights);
         }
         return pop * 10000 + cs;
@@ -452,9 +484,11 @@ function lotto535Matrix(
   epoch: number,
   avoidPopular: boolean,
   crowdWeights?: Partial<CrowdWeights> | null,
+  strictCrowd?: boolean,
 ): number[] {
+  const strict = Boolean(strictCrowd) || hasCustomCrowdWeights(crowdWeights);
   const wTag = crowdCacheTag(crowdWeights);
-  const ck = `${salt}\0${baseKey}\0${epoch}\0${avoidPopular ? 1 : 0}${wTag ? `\0${wTag}` : ''}`;
+  const ck = `${salt}\0${baseKey}\0${epoch}\0${avoidPopular ? 1 : 0}\0${strict ? 1 : 0}${wTag ? `\0${wTag}` : ''}`;
   if (ck === wheelCacheKey) return wheelCachePerm;
   const rnd = mulberry32(
     seedOf(salt, 'lotto535-wheel', epoch ? `${baseKey}@${epoch}` : baseKey, 0),
@@ -462,7 +496,8 @@ function lotto535Matrix(
   let best = shuffleRange(35, rnd);
   if (avoidPopular) {
     const scorePerm = (perm: number[]) => {
-      let bad0 = 0,
+      let badPrimary = 0,
+        bad0 = 0,
         bad1 = 0,
         cs = 0;
       for (let s = 0; s < 7; s++) {
@@ -473,7 +508,10 @@ function lotto535Matrix(
           perm[s * 5 + 3],
           perm[s * 5 + 4],
         ].sort((a, b) => a - b);
-        if (isPopular(r0, 35)) bad0++;
+        if (!isCrowdClean('lotto535', r0, 35, strict)) {
+          bad0++;
+          if (strict && s === 0) badPrimary = 1;
+        }
         cs += crowdScore(r0, 35, crowdWeights);
         const r1 = [
           perm[s * 5],
@@ -482,13 +520,15 @@ function lotto535Matrix(
           perm[((s + 3) % 7) * 5 + 3],
           perm[((s + 4) % 7) * 5 + 4],
         ].sort((a, b) => a - b);
-        if (isPopular(r1, 35)) bad1++;
+        if (!isCrowdClean('lotto535', r1, 35, strict)) bad1++;
         cs += crowdScore(r1, 35, crowdWeights);
       }
-      return bad0 * 100000 + bad1 * 10000 + cs;
+      return badPrimary * 1000000 + bad0 * 100000 + bad1 * 10000 + cs;
     };
     let bestScore = scorePerm(best);
-    for (let t = 1; t < 24; t++) {
+    const maxTries = strict ? 72 : 24;
+    for (let t = 1; t < maxTries; t++) {
+      if (t >= 24 && bestScore < 100000) break;
       const cand = shuffleRange(35, rnd);
       const sc = scorePerm(cand);
       if (sc < bestScore) {
@@ -502,13 +542,13 @@ function lotto535Matrix(
   return best;
 }
 
-function swrrSpecial(specials: SpecialCrowd[], idx: number): number {
+function swrrSpecial(specials: SpecialCrowd[], idx: number, phase = 0): number {
   const K = specials.length;
   const w = specials.map((s) => 1 / Math.max(0.25, s.ratio));
   const total = w.reduce((a, b) => a + b, 0);
   const cur = new Array<number>(K).fill(0);
   let chosen = 0;
-  for (let step = 0; step <= idx; step++) {
+  for (let step = 0; step <= phase + idx; step++) {
     let best = 0;
     for (let j = 0; j < K; j++) {
       cur[j] += w[j];
@@ -531,6 +571,8 @@ export function lotto535Pick(
     specials?: SpecialCrowd[] | null;
     splitCount?: number | null;
     crowdWeights?: Partial<CrowdWeights> | null;
+    dispersed?: boolean;
+    strictCrowd?: boolean;
   },
 ) {
   const [baseKey, idx] = parseLottoKey(key);
@@ -541,6 +583,7 @@ export function lotto535Pick(
     Math.floor(idx / 49),
     avoidPopular,
     opts?.crowdWeights,
+    opts?.strictCrowd,
   );
   const rem = idx % 49,
     b = Math.floor(rem / 7),
@@ -549,12 +592,16 @@ export function lotto535Pick(
     .map((c) => perm[((s + b * c) % 7) * 5 + c])
     .sort((x, y) => x - y);
   let sp: number;
+  const minSwrr = opts?.dispersed ? 1 : 6;
   if (
     opts?.specials &&
     opts.specials.length > 1 &&
-    (opts.splitCount ?? 0) >= 6
+    (opts.splitCount ?? 0) >= minSwrr
   ) {
-    sp = swrrSpecial(opts.specials, idx);
+    const phase = opts?.dispersed
+      ? seedOf(salt, 'lotto535-swrr', baseKey, 0) % 12
+      : 0;
+    sp = swrrSpecial(opts.specials, idx, phase);
   } else if (special != null) {
     sp = special;
   } else if (opts?.specials && opts.specials.length > 0) {
@@ -603,12 +650,21 @@ export function derivePick(
     specials?: SpecialCrowd[] | null;
     splitCount?: number | null;
     crowdWeights?: Partial<CrowdWeights> | null;
+    dispersed?: boolean;
+    strictCrowd?: boolean;
   },
 ): Pick {
   const { salt } = opts;
   if (game === 'power655' || game === 'mega645')
     return {
-      nums: lottoPick(salt, game, key, opts.avoidPopular, opts.crowdWeights),
+      nums: lottoPick(
+        salt,
+        game,
+        key,
+        opts.avoidPopular,
+        opts.crowdWeights,
+        opts.strictCrowd,
+      ),
     };
   if (game === 'lotto535')
     return lotto535Pick(salt, key, opts.special ?? null, {
@@ -616,6 +672,8 @@ export function derivePick(
       specials: opts.specials ?? null,
       splitCount: opts.splitCount ?? null,
       crowdWeights: opts.crowdWeights ?? null,
+      dispersed: opts.dispersed,
+      strictCrowd: opts.strictCrowd,
     });
   if (game === 'bingo18')
     return { bet: { type: 'one', num: bingoNum(salt, key) } };
@@ -672,6 +730,8 @@ export function derivePickCandidates(
     splitSpecials?: { special: number; ratio: number }[] | null;
     splitCount?: number | null;
     crowdWeights?: Partial<CrowdWeights> | null;
+    dispersed?: boolean;
+    strictCrowd?: boolean;
   },
 ): CandidatePick[] {
   const primary = derivePick(game, key, {
@@ -681,6 +741,7 @@ export function derivePickCandidates(
         ? opts.splitSpecials
         : (opts.specials ?? null),
     crowdWeights: opts.crowdWeights ?? null,
+    strictCrowd: opts.strictCrowd,
   });
   const { salt } = opts;
   const customWeights = hasCustomCrowdWeights(opts.crowdWeights)
@@ -741,26 +802,43 @@ export function derivePickCandidates(
         (x) => !usedMain.has(x),
       );
       if (pool.length < 5) return;
+      const highLeft = pool.filter((x) => x > 24).length;
+      const reserveHigh = extraSpecials.length - 1 - idx;
+      const maxHighAllowed = Math.max(1, highLeft - reserveHigh);
       let chosen = pool.slice(0, 5);
       let bestScore = Infinity;
+      let fallbackChosen: number[] | null = null;
+      let fallbackScore = Infinity;
       let validSeen = 0;
-      for (let t = 0; t < 60; t++) {
+      for (let t = 0; t < 120; t++) {
         const rnd = mulberry32(
           seedOf(salt, 'lotto535:cand', key, (idx + 1) * 100 + t),
         );
         const cand = sampleFromPool(pool, 5, rnd).sort((a, b) => a - b);
-        if (!customWeights) {
-          chosen = cand;
-          if (!hasRunOrProgression(cand) && cand.some((x) => x > 12)) break;
-        } else if (!hasRunOrProgression(cand) && cand.some((x) => x > 12)) {
+        if (!hasRunOrProgression(cand) && cand.some((x) => x > 12)) {
           const sc = crowdScore(cand, 35, customWeights);
-          if (sc < bestScore) {
-            bestScore = sc;
-            chosen = cand;
+          if (sc < fallbackScore) {
+            fallbackScore = sc;
+            fallbackChosen = cand;
           }
-          if (++validSeen >= 6) break;
+          if (!opts.avoidPopular) {
+            chosen = cand;
+            break;
+          }
+          const candHigh = cand.filter((x) => x > 24).length;
+          if (
+            candHigh <= maxHighAllowed &&
+            isCrowdClean('lotto535', cand, 35, true)
+          ) {
+            if (sc < bestScore) {
+              bestScore = sc;
+              chosen = cand;
+            }
+            if (++validSeen >= 6) break;
+          }
         }
       }
+      if (validSeen === 0 && fallbackChosen) chosen = fallbackChosen;
       for (const x of chosen) usedMain.add(x);
       out.push({
         pick: { nums: chosen, special: sp.special },
@@ -806,8 +884,10 @@ export function derivePickCandidates(
 
     let picked: number[] | null = null;
     let bestScore = Infinity;
+    let fallbackPicked: number[] | null = null;
+    let fallbackScore = Infinity;
     let validSeen = 0;
-    for (let t = 0; t < 80; t++) {
+    for (let t = 0; t < 120; t++) {
       const rnd = mulberry32(
         seedOf(salt, `${game}:cand`, key, lineIdx * 100 + t),
       );
@@ -827,18 +907,21 @@ export function derivePickCandidates(
         ...sampleFromPool(unusedLow, kLow, rnd),
       ].sort((a, b) => a - b);
       if (!isPopular(cand, N)) {
-        if (!customWeights) {
-          picked = cand;
-          break;
-        }
         const sc = crowdScore(cand, N, customWeights);
-        if (sc < bestScore) {
-          bestScore = sc;
-          picked = cand;
+        if (sc < fallbackScore) {
+          fallbackScore = sc;
+          fallbackPicked = cand;
         }
-        if (++validSeen >= 6) break;
+        if (!describeCrowdRisk(game, cand).isPopular) {
+          if (sc < bestScore) {
+            bestScore = sc;
+            picked = cand;
+          }
+          if (++validSeen >= 6) break;
+        }
       }
     }
+    if (!picked) picked = fallbackPicked;
     if (!picked) break;
     for (const x of picked) used.add(x);
     out.push({
