@@ -758,6 +758,22 @@ export function TicketSheet({
     setFavSavedMsg('');
   }
 
+  function rollAntiCrowdPick() {
+    const seq = rerollSeq + 1;
+    setRerollSeq(seq);
+    const seed = `${resolvedSlot?.key ?? today}:${activeGame}:anticrowd:${seq}`;
+    const nextPick = derivePick(activeGame, seed, {
+      salt: ctx.settings.salt || 'VF-anticrowd',
+      avoidPopular: true,
+    });
+    setBaoMode('single');
+    setCheckedCands([]);
+    setMultiPicks(null);
+    setOwn(pickToInputText(nextPick));
+    setBad('');
+    setFavSavedMsg('');
+  }
+
   function syncBaoModeFromPick(g: GameCode, p: Pick) {
     const sp = toSystemPick(g, p);
     if (!sp) {
@@ -1851,9 +1867,9 @@ export function TicketSheet({
                             activeGame === 'lotto535') && (
                             <span
                               className="cand-item__dilution-chip tag ok"
-                              title="Thuật toán chống đụng hàng đám đông, bảo toàn trọn vẹn giải thưởng nếu trúng"
+                              title="Bộ số tránh các mẫu đám đông để giảm rủi ro chia giải Độc đắc"
                             >
-                              🛡️ 0% chia giải
+                              Ít trùng đám đông
                             </span>
                           )}
                         </button>
@@ -2003,7 +2019,7 @@ export function TicketSheet({
                   (crowdRisk.level === 'low' ? (
                     <div className="crowd-reassurance-chip" role="status">
                       <Icon name="check" size={14} />
-                      <span>🛡️ Bộ số độc lạ: Rủi ro chia giải thấp</span>
+                      <span>Bộ số phân tán tốt, ít trùng đám đông</span>
                     </div>
                   ) : (
                     <div
@@ -2012,14 +2028,16 @@ export function TicketSheet({
                       aria-live="polite"
                     >
                       <div className="crowd-risk-alert__badge">
+                        <Icon name="alert" size={14} />
                         <span>
                           {crowdRisk.level === 'extreme'
-                            ? '⚠️ Nguy cơ đụng hàng cực cao'
-                            : '⚠️ Nguy cơ đụng hàng cao'}
+                            ? 'Nguy cơ đụng hàng cực cao'
+                            : 'Nguy cơ đụng hàng cao'}
                         </span>
                       </div>
                       <p className="crowd-risk-alert__summary">
-                        {crowdRisk.summary}
+                        {crowdRisk.summary} Xác suất trúng vẫn bằng mọi bộ số
+                        khác.
                       </p>
                       {crowdRisk.warnings.length > 0 && (
                         <ul className="crowd-risk-alert__warnings plain">
@@ -2034,12 +2052,19 @@ export function TicketSheet({
                           ))}
                         </ul>
                       )}
-                      {crowdRisk.recommendation && (
-                        <p className="crowd-risk-alert__rec">
-                          <Icon name="sparkles" size={14} />
-                          <span>{crowdRisk.recommendation}</span>
-                        </p>
-                      )}
+                      <div className="crowd-risk-alert__rec">
+                        <Icon name="sparkles" size={14} />
+                        <span>{crowdRisk.recommendation}</span>
+                        {target.kind !== 'edit' && (
+                          <button
+                            type="button"
+                            className="linkish crowd-risk-alert__reroll"
+                            onClick={rollAntiCrowdPick}
+                          >
+                            Đổi bộ ít trùng
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
 

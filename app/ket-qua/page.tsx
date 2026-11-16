@@ -599,7 +599,7 @@ export default function Results() {
         </div>
       </div>
 
-      <PrizeGuide game={game} />
+      <PrizeGuide game={game} jackpot={jp} />
     </div>
   );
 }

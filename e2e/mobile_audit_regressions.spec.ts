@@ -660,6 +660,9 @@ test.describe('F-08: one loadCtx batch per page load', () => {
       });
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect
+        .poll(() => hits.length, { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(1);
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(500);
       expect(hits).toHaveLength(1);

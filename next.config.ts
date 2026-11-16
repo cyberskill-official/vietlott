@@ -1,4 +1,23 @@
+import { execSync } from 'node:child_process';
 import type { NextConfig } from 'next';
+
+function resolveBuildSha(): string {
+  const fromEnv =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.NEXT_PUBLIC_BUILD_SHA ||
+    '';
+  if (fromEnv.trim()) return fromEnv.trim().slice(0, 7);
+  try {
+    return execSync('git rev-parse --short=7 HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return '';
+  }
+}
 
 const cspHeader = `
   default-src 'self';
@@ -46,6 +65,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  env: {
+    NEXT_PUBLIC_BUILD_SHA: resolveBuildSha(),
+  },
   async headers() {
     return [
       {

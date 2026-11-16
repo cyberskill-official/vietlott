@@ -93,6 +93,7 @@ import {
   vnDate,
   vnParts,
 } from '@/lib/schedule';
+import { APP_BUILD_SHA, APP_NAME, APP_VERSION } from '@/lib/version';
 import { Balls } from './balls';
 import { Clock } from './clock';
 import { upcoming } from './community';
@@ -459,6 +460,8 @@ function TicketMore({
   );
 }
 
+const LOTTO_SPLIT_THRESHOLD = 12_000_000_000;
+
 /** Compact live Jackpot strip on signed-in Today view: shows Power 6/55, Mega 6/45, and Lotto 5/35 jackpots with 1-tap TicketSheet launch. */
 function LiveJackpotStrip({
   ctx,
@@ -481,17 +484,33 @@ function LiveJackpotStrip({
     const splitToday =
       g === 'lotto535' && curJk?.lotto535?.split_date === today;
     const hot = splitToday || r >= effFloor;
+    const need =
+      g === 'lotto535'
+        ? LOTTO_SPLIT_THRESHOLD
+        : jp != null && jp > 0
+          ? breakEven(g, curJk, effFloor)
+          : null;
+    const progress =
+      splitToday || hot
+        ? 1
+        : jp != null && need != null && need > 0
+          ? Math.max(0.08, Math.min(1, jp / need))
+          : 0;
     const tag = splitToday
-      ? 'Chia giải!'
-      : r >= effFloor
-        ? 'Cộng dồn'
-        : 'Tích lũy';
-    return { g, jp, hot, splitToday, tag };
+      ? 'Chia giải'
+      : hot
+        ? 'Đáng mua'
+        : g === 'lotto535'
+          ? 'Mốc 12 tỷ'
+          : need != null
+            ? `Cần ~${fmtTy(need)}`
+            : 'Đang tích lũy';
+    return { g, jp, hot, splitToday, tag, progress };
   });
 
   return (
     <section className="jp-strip" aria-label="Jackpot hôm nay">
-      {items.map(({ g, jp, hot, splitToday, tag }) => (
+      {items.map(({ g, jp, hot, splitToday, tag, progress }) => (
         <button
           key={g}
           type="button"
@@ -512,6 +531,9 @@ function LiveJackpotStrip({
             >
               {tag}
             </span>
+          </span>
+          <span className="jp-strip__meter" aria-hidden="true">
+            <i style={{ '--w': progress } as React.CSSProperties} />
           </span>
           <span className="visually-hidden"> — Ghi vé</span>
         </button>
@@ -885,11 +907,14 @@ function SmartClearHero({
           <p className="next__bought-status is-ok">
             <Icon name="check" />
             <span>
-              Đã mua vé · Đang chờ quay thưởng
+              Không còn vé nào cần mua lúc này · Đã mua vé, đang chờ quay thưởng
               {waitingDrawRows.length > 1
                 ? ` (${waitingDrawRows.length} vé hôm nay)`
                 : ''}
-            </span>
+            </span>{' '}
+            <Link className="linkish" href="/so-ve">
+              Sổ vé
+            </Link>
           </p>
         </div>
         <div className="next__clock">
@@ -920,7 +945,7 @@ function SmartClearHero({
           <div>
             <span className="next__t">
               {hasWon
-                ? `Hôm nay trúng ${fmtMoney(todayOutcome.totalWon)}!`
+                ? `Hôm nay trúng ${fmtMoney(todayOutcome.totalWon)}`
                 : isChecking
                   ? 'Đã quay xong · Đang cập nhật kết quả…'
                   : 'Kết quả hôm nay: Chưa trúng giải'}
@@ -930,7 +955,7 @@ function SmartClearHero({
                 ? `${todayOutcome.wonCount} vé trúng trong ${todayBoughtRows.length} vé đã mua.`
                 : isChecking
                   ? 'Hệ thống đang đối soát kết quả mở thưởng.'
-                  : 'Chúc bạn may mắn hơn ở kỳ quay tiếp theo!'}{' '}
+                  : 'Đã hoàn tất các vé trong ngày.'}{' '}
               <Link href="/so-ve">Xem chi tiết trong Sổ vé →</Link>
             </p>
           </div>
@@ -1784,6 +1809,9 @@ export default function Plan() {
             </span>
           </p>
         )}
+        {claims(effectiveCtx, now).some((c) => c.daysLeft <= 14) && (
+          <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
+        )}
         {sel === today &&
           (paused ? (
             <section className="next is-clear">
@@ -1941,7 +1969,9 @@ export default function Plan() {
           onSelectGame={(g) => setSheetTarget({ kind: 'free', defaultGame: g })}
         />
 
-        <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
+        {!claims(effectiveCtx, now).some((c) => c.daysLeft <= 14) && (
+          <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
+        )}
 
         {!paused && sel === today && <SplitSoon ctx={effectiveCtx} now={now} />}
         {split.length > 0 && !paused && sel === today && (
@@ -2481,6 +2511,19 @@ function BudgetStatusBar({
   );
   const left = Math.max(0, mSettings.budget - spent);
   const over = !free && spent > mSettings.budget;
+  const spentRatio =
+    !free && mSettings.budget > 0 ? Math.min(1, spent / mSettings.budget) : 0;
+  const lottoSplitTickets = mSettings.plan.lotto535?.on
+    ? (mSettings.plan.lotto535.splitTickets ?? 0)
+    : 0;
+  const reserveAmt =
+    !free && lottoSplitTickets > 0
+      ? lottoSplitTickets * GAMES.lotto535.stake
+      : 0;
+  const reserveRatio =
+    !free && mSettings.budget > 0 && reserveAmt > 0
+      ? Math.min(Math.max(0, 1 - spentRatio), reserveAmt / mSettings.budget)
+      : 0;
   const midMonthStart =
     ctx.settings.startDate?.startsWith(ym) &&
     ctx.settings.startDate.slice(8) > '01'
@@ -2489,7 +2532,15 @@ function BudgetStatusBar({
 
   return (
     <div className="budget-pill-wrap budget-status budget-bar">
-      <Link className={`budget-pill${over ? ' is-over' : ''}`} href="/so-ve">
+      <Link
+        className={`budget-pill${over ? ' is-over' : ''}${!free && mSettings.budget > 0 ? ' has-bar' : ''}`}
+        href="/so-ve"
+        title={
+          reserveAmt > 0
+            ? `Đã để dành ${fmtMoney(reserveAmt)} cho kỳ chia giải Lotto 5/35`
+            : undefined
+        }
+      >
         {free ? (
           <span>
             Tháng {m} đã chi <b className="num">{fmtMoney(spent)}</b>,{' '}
@@ -2502,6 +2553,21 @@ function BudgetStatusBar({
               {bought.length}/{live.length}
             </b>{' '}
             vé
+            {reserveAmt > 0 && !over ? ' · có dự phòng chia giải' : ''}
+          </span>
+        )}
+        {!free && mSettings.budget > 0 && (
+          <span className="budget-pill__bar" aria-hidden="true">
+            <i
+              className="budget-pill__spent"
+              style={{ '--w': spentRatio } as React.CSSProperties}
+            />
+            {reserveRatio > 0 && (
+              <i
+                className="budget-pill__reserve"
+                style={{ '--w': reserveRatio } as React.CSSProperties}
+              />
+            )}
           </span>
         )}
       </Link>
@@ -3298,8 +3364,6 @@ function Day({
   );
 }
 
-const LOTTO_SPLIT_THRESHOLD = 12_000_000_000;
-
 function Skip({
   ctx,
   r,
@@ -3936,6 +4000,9 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
             <Link className="btn" href="/thiet-lap">
               Lập kế hoạch
             </Link>
+            <Link className="btn ghost" href="/ket-qua#check-h">
+              Dò hoặc quét vé
+            </Link>
             <button className="linkish" type="button" onClick={openAuth}>
               Tạo tài khoản
             </button>
@@ -3991,6 +4058,14 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         <Link href="/phuong-phap">Phương pháp</Link>
         <Link href="/ung-ho">Ủng hộ</Link>
         <Link href="/chinh-sach-rieng-tu">Quyền riêng tư</Link>
+        <a
+          href="/version"
+          className="app-version"
+          title={`Phiên bản ${APP_NAME} v${APP_VERSION}${APP_BUILD_SHA ? ` (${APP_BUILD_SHA})` : ''}`}
+        >
+          v{APP_VERSION}
+          {APP_BUILD_SHA ? ` · ${APP_BUILD_SHA}` : ''}
+        </a>
       </p>
     </>
   );

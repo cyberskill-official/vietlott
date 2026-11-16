@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { type DataGame, fmtMoney, isSystemBetGame } from '@/lib/app';
+import { type DataGame, fmtMoney, fmtTy, isSystemBetGame } from '@/lib/app';
 import {
   afterTax,
   BINGO_SUM_MULT,
@@ -12,6 +12,7 @@ import {
   TAX_FREE_THRESHOLD,
 } from '@/lib/prizes';
 import { GAMES } from '@/lib/schedule';
+import { Icon } from '../icons';
 
 export type DrawPrizeItem = {
   tier: string;
@@ -343,10 +344,13 @@ export const TAX_PRESETS = [
 /** Interactive personal income tax (TNCN) calculator under Law 109/2025/QH15. */
 export function PrizeTaxCalculator({
   defaultGross = 0,
+  jackpot = null,
 }: {
   defaultGross?: number;
+  jackpot?: number | null;
 }) {
   const [gross, setGross] = useState<number>(defaultGross);
+  const [splitCount, setSplitCount] = useState<number>(1);
   const [inputValue, setInputValue] = useState<string>(
     defaultGross > 0 ? defaultGross.toLocaleString('vi-VN') : '',
   );
@@ -368,10 +372,11 @@ export function PrizeTaxCalculator({
     setInputValue(val.toLocaleString('vi-VN'));
   };
 
-  const exempt = Math.min(gross, TAX_FREE_THRESHOLD);
-  const taxable = Math.max(0, gross - TAX_FREE_THRESHOLD);
-  const net = afterTax(gross, true);
-  const tax = gross - net;
+  const perWinnerGross = Math.floor(gross / splitCount);
+  const exempt = Math.min(perWinnerGross, TAX_FREE_THRESHOLD);
+  const taxable = Math.max(0, perWinnerGross - TAX_FREE_THRESHOLD);
+  const net = afterTax(perWinnerGross, true);
+  const tax = perWinnerGross - net;
 
   return (
     <section
@@ -409,6 +414,15 @@ export function PrizeTaxCalculator({
         <div className="prize-tax-calc__presets">
           <span className="meta">Mức giải nhanh:</span>
           <fieldset className="chips" aria-label="Mức tiền trúng nhanh">
+            {jackpot != null && jackpot > 0 && (
+              <button
+                type="button"
+                aria-pressed={gross === jackpot}
+                onClick={() => selectPreset(jackpot)}
+              >
+                Jackpot hiện tại ({fmtTy(jackpot)})
+              </button>
+            )}
             {TAX_PRESETS.map((p) => (
               <button
                 key={p.value}
@@ -421,15 +435,41 @@ export function PrizeTaxCalculator({
             ))}
           </fieldset>
         </div>
+
+        <div className="prize-tax-calc__presets">
+          <span className="meta">Số người cùng trúng giải:</span>
+          <fieldset className="chips" aria-label="Số người cùng trúng">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={splitCount === n}
+                onClick={() => setSplitCount(n)}
+              >
+                {n === 1 ? '1 người (trọn giải)' : `${n} người`}
+              </button>
+            ))}
+          </fieldset>
+        </div>
       </div>
 
-      <div className="prize-tax-calc__card card">
+      <div className="prize-tax-calc__card">
         <div className="prize-tax-calc__row">
           <span className="prize-tax-calc__label">
             Tổng giải thưởng (Gross):
           </span>
           <b className="num prize-tax-calc__val">{fmtMoney(gross)}</b>
         </div>
+        {splitCount > 1 && (
+          <div className="prize-tax-calc__row">
+            <span className="prize-tax-calc__label">
+              Mỗi người trước thuế (chia {splitCount}):
+            </span>
+            <b className="num prize-tax-calc__val">
+              {fmtMoney(perWinnerGross)}
+            </b>
+          </div>
+        )}
         <div className="prize-tax-calc__row">
           <span className="prize-tax-calc__label">
             Phần miễn thuế (theo luật):
@@ -949,16 +989,25 @@ export function SystemPrizeCalculator({
 
       {/* Explanatory callout */}
       <p className="system-prize-calc__note">
-        💡 <b>Cơ chế ăn chồng giải vé Bao:</b> Khi bạn trúng các số chính, hệ
-        thống tự động nhân tổ hợp C(m, j) × C(k-m, r-j) để tạo ra hàng loạt giải
-        thưởng cùng lúc trên một vé duy nhất.
+        <Icon name="sparkles" size={14} />{' '}
+        <span>
+          <b>Cơ chế ăn chồng giải vé Bao:</b> Khi bạn trúng các số chính, hệ
+          thống tự động nhân tổ hợp C(m, j) × C(k-m, r-j) để tạo ra hàng loạt
+          giải thưởng cùng lúc trên một vé duy nhất.
+        </span>
       </p>
     </section>
   );
 }
 
 /** Collapsible official prize tiers & PIT Law 109/2025/QH15 tax guide for the active game. */
-export function PrizeGuide({ game }: { game: DataGame }) {
+export function PrizeGuide({
+  game,
+  jackpot = null,
+}: {
+  game: DataGame;
+  jackpot?: number | null;
+}) {
   const rows = guideRowsFor(game);
   return (
     <details className="more fold-sec prize-guide">
@@ -998,7 +1047,7 @@ export function PrizeGuide({ game }: { game: DataGame }) {
         </div>
 
         {/* Feature 11: Interactive TNCN Tax Calculator */}
-        <PrizeTaxCalculator />
+        <PrizeTaxCalculator jackpot={jackpot} />
 
         {/* Feature 12: Interactive Bao Stacked Prize Calculator */}
         <SystemPrizeCalculator initialGame={game} />

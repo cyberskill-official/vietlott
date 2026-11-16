@@ -995,6 +995,31 @@ export const MyTickets = memo(function MyTickets({
           net: L.net,
         }}
       />
+      {tickets.length >= 5 && (
+        <p className="meta mine__stats-jump">
+          <button
+            type="button"
+            className="linkish"
+            onClick={() => {
+              const el = document.getElementById(
+                'my-stats',
+              ) as HTMLDetailsElement | null;
+              if (!el) return;
+              el.open = true;
+              el.scrollIntoView({
+                block: 'start',
+                behavior:
+                  typeof window !== 'undefined' &&
+                  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'auto'
+                    : 'smooth',
+              });
+            }}
+          >
+            Xem thống kê của tôi ↓
+          </button>
+        </p>
+      )}
 
       <div className="mine-filters">
         <fieldset className="chips" aria-label="Trạng thái">

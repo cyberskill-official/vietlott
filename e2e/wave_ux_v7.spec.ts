@@ -593,7 +593,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     await expect(hero).toHaveClass(/is-summary/);
     await expect(hero.locator('.next__summary')).toBeVisible();
     await expect(hero.locator('.next__t')).toContainText(
-      'Hôm nay trúng 50.000 đ!',
+      'Hôm nay trúng 50.000 đ',
     );
   });
 

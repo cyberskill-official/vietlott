@@ -32,7 +32,7 @@ export const MyStats = memo(function MyStats({
     isFreeMode(ctx.settings) && s.months.every((x) => Boolean(x.freeMode));
   const maxMonthSpent = Math.max(...s.months.map((x) => x.spent), 1);
   return (
-    <details className="more stats">
+    <details id="my-stats" className="more stats">
       <summary>Thống kê của tôi</summary>
       <ul className="stats__top">
         <li>

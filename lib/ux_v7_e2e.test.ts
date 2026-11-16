@@ -577,3 +577,30 @@ test('WCAG Accessibility: globals.css outlines focus-visible and visually-hidden
   assert.match(css, /\.visually-hidden/);
   assert.match(css, /\.kq-sections/);
 });
+
+test('Sign-out privacy, Bản 10 emoji discipline, co-winner tax split, and deployed SHA contracts', () => {
+  const shell = read('app/shell.tsx');
+  const page = read('app/page.tsx');
+  const sheet = read('app/ticket-sheet.tsx');
+  const guide = read('app/ket-qua/prize-guide.tsx');
+  const thietLap = read('app/thiet-lap/page.tsx');
+
+  // Sign-out wipes vf_recent_checks_v1 alongside cached tickets
+  assert.match(shell, /removeItem\('vf_recent_checks_v1'\)/);
+
+  // Guest landing offers 1-tap quick check/scan shortcut without adding a second filled .btn
+  assert.match(page, /href="\/ket-qua#check-h"/);
+  assert.match(page, /jp-strip__meter/);
+  assert.match(page, /budget-pill__bar/);
+
+  // 1-tap anti-crowd reroll helper & honest copy without forbidden emojis
+  assert.match(sheet, /Đổi bộ ít trùng/);
+  for (const src of [shell, page, sheet, guide, thietLap]) {
+    assert.doesNotMatch(src, /🛡️|⚠️|💡/);
+  }
+  assert.doesNotMatch(sheet, /0% chia giải/);
+
+  // Co-winner split selector & build SHA display
+  assert.match(guide, /Số người cùng trúng/);
+  assert.match(thietLap, /Mã triển khai/);
+});

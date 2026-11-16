@@ -35,7 +35,7 @@ import {
   toSystemPick,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
-import type { GameCode, Pick } from '@/lib/picks';
+import { describeCrowdRisk, type GameCode, type Pick } from '@/lib/picks';
 import {
   breakEven,
   eligibleSlots,
@@ -60,7 +60,7 @@ import {
   vnParts,
 } from '@/lib/schedule';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
-import { APP_NAME, APP_VERSION, WAVE_NAME } from '@/lib/version';
+import { APP_BUILD_SHA, APP_NAME, APP_VERSION, WAVE_NAME } from '@/lib/version';
 import { Balls, NumberGrid, SystemBalls } from '../balls';
 import { openAuth, useCtx } from '../hooks';
 import { GoogleG, Icon } from '../icons';
@@ -1511,7 +1511,7 @@ export default function SettingsPage() {
 
       <section className="section app-info" aria-labelledby="app-info-h">
         <h2 id="app-info-h">Thông tin ứng dụng</h2>
-        <div className="card app-info__card">
+        <div className="app-info__card">
           <div className="app-info__row">
             <span className="meta">Ứng dụng</span>
             <strong>{APP_NAME}</strong>
@@ -1529,6 +1529,12 @@ export default function SettingsPage() {
             >
               v{APP_VERSION}
             </a>
+          </div>
+          <div className="app-info__row">
+            <span className="meta">Mã triển khai</span>
+            <code className="num app-build-sha">
+              {APP_BUILD_SHA ?? 'local'}
+            </code>
           </div>
         </div>
       </section>
@@ -2141,6 +2147,28 @@ function FavoritePicksManager({
               </span>
             </label>
           )}
+
+          {(() => {
+            if (
+              newGame !== 'power655' &&
+              newGame !== 'mega645' &&
+              newGame !== 'lotto535'
+            ) {
+              return null;
+            }
+            const parsed = parsePick(newGame, newText.trim());
+            if (!parsed || !('nums' in parsed)) return null;
+            const risk = describeCrowdRisk(newGame, parsed.nums);
+            if (!risk.isPopular) return null;
+            return (
+              <p className="meta fav-crowd-note" role="status">
+                <Icon name="alert" size={14} />{' '}
+                <span>
+                  {risk.summary} {risk.recommendation}
+                </span>
+              </p>
+            );
+          })()}
 
           <div className="fav-save">
             <input

@@ -2181,6 +2181,9 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+        'Hôm nay',
+      );
       await page.evaluate(() => {
         window.localStorage.setItem(
           'vf_outbox_queue_v1',
@@ -2210,12 +2213,17 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         }
       });
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await page.waitForTimeout(500);
-      expect(synced).toBe(true);
-      const remaining = await page.evaluate(() =>
-        JSON.parse(window.localStorage.getItem('vf_outbox_queue_v1') || '[]'),
-      );
-      expect(remaining).toHaveLength(0);
+      await expect.poll(() => synced, { timeout: 10_000 }).toBe(true);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              JSON.parse(
+                window.localStorage.getItem('vf_outbox_queue_v1') || '[]',
+              ).length,
+          ),
+        )
+        .toBe(0);
     });
 
     test('TC-F13-05: Successful synchronization clears outbox and updates pending badge to confirmed', async ({
@@ -2230,14 +2238,23 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       };
       await installRoadmapMocks(page, true, { outbox: [mockItem] });
       await page.goto('/');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+        'Hôm nay',
+      );
 
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await page.waitForTimeout(500);
-
-      const queue = await page.evaluate(() =>
-        JSON.parse(window.localStorage.getItem('vf_outbox_queue_v1') || '[]'),
-      );
-      expect(queue).toHaveLength(0);
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () =>
+                JSON.parse(
+                  window.localStorage.getItem('vf_outbox_queue_v1') || '[]',
+                ).length,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(0);
     });
   });
 

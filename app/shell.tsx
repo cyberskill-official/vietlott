@@ -29,7 +29,7 @@ import {
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 import { addDays, vnDate } from '@/lib/schedule';
-import { APP_NAME, APP_VERSION } from '@/lib/version';
+import { APP_BUILD_SHA, APP_NAME, APP_VERSION } from '@/lib/version';
 
 import { Logo } from './brand-icon';
 import { isPostDrawWatchWindow, openAuth, useNow } from './hooks';
@@ -50,6 +50,7 @@ function clearCachedTickets() {
   try {
     localStorage.removeItem('vf_sove_cache_v1');
     localStorage.removeItem('vf_mine_cache_v1');
+    localStorage.removeItem('vf_recent_checks_v1');
   } catch {}
   if (typeof window === 'undefined' || !('caches' in window)) return;
   caches
@@ -475,9 +476,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <a
             href="/version"
             className="app-version"
-            title={`Phiên bản ${APP_NAME} v${APP_VERSION}`}
+            title={`Phiên bản ${APP_NAME} v${APP_VERSION}${APP_BUILD_SHA ? ` (${APP_BUILD_SHA})` : ''}`}
           >
             v{APP_VERSION}
+            {APP_BUILD_SHA ? ` · ${APP_BUILD_SHA}` : ''}
           </a>
         </footer>
       )}

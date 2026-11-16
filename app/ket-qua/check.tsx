@@ -44,7 +44,7 @@ import {
   scanTicketImage,
 } from '@/lib/ocr';
 import { enqueueOutbox } from '@/lib/outbox';
-import type { GameCode, Pick } from '@/lib/picks';
+import { describeCrowdRisk, type GameCode, type Pick } from '@/lib/picks';
 import {
   afterTax,
   type Prize,
@@ -808,7 +808,7 @@ function CheckInner({
           0,
         );
         if (hasJackpot) {
-          summaryText = 'Trúng Jackpot!';
+          summaryText = 'Trúng Jackpot';
         } else if (knownAmount > 0) {
           summaryText = `Trúng ${fmtMoney(knownAmount)}`;
         } else {
@@ -859,7 +859,7 @@ function CheckInner({
           0,
         );
         if (hasJackpot) {
-          summaryText = 'Trúng Jackpot!';
+          summaryText = 'Trúng Jackpot';
         } else if (knownGross > 0) {
           summaryText = `Trúng ${fmtMoney(knownGross)}`;
         } else {
@@ -1676,6 +1676,23 @@ function CheckInner({
                 </div>
               </details>
             </div>
+            {res.picks.length === 1 &&
+              (game === 'power655' ||
+                game === 'mega645' ||
+                game === 'lotto535') &&
+              'nums' in res.picks[0].pick &&
+              (() => {
+                const risk = describeCrowdRisk(game, res.picks[0].pick.nums);
+                if (!risk.isPopular) return null;
+                return (
+                  <p className="meta check__crowd-note">
+                    <Icon name="alert" size={14} />{' '}
+                    <span>
+                      {risk.summary} Xác suất trúng vẫn bằng mọi bộ số khác.
+                    </span>
+                  </p>
+                );
+              })()}
             {shareMsg && (
               <p className="meta tk__note" role="status">
                 {shareMsg}
@@ -1825,6 +1842,21 @@ function CheckInner({
                 </div>
               </details>
             </div>
+            {(game === 'power655' ||
+              game === 'mega645' ||
+              game === 'lotto535') &&
+              (() => {
+                const risk = describeCrowdRisk(game, sysRes.pick.nums);
+                if (!risk.isPopular) return null;
+                return (
+                  <p className="meta check__crowd-note">
+                    <Icon name="alert" size={14} />{' '}
+                    <span>
+                      {risk.summary} Xác suất trúng vẫn bằng mọi bộ số khác.
+                    </span>
+                  </p>
+                );
+              })()}
             {shareMsg && (
               <p className="meta tk__note" role="status">
                 {shareMsg}
