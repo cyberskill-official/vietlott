@@ -14,14 +14,14 @@ import { bingoSlotById, slotOf } from './schedule.ts';
 import { APP_NAME, APP_VERSION, WAVE_NAME } from './version.ts';
 
 test('Wave UX v7: version constants and package.json parity', () => {
-  assert.equal(APP_VERSION, '7.1.0');
+  assert.equal(APP_VERSION, '7.2.0');
   assert.equal(APP_NAME, 'Vietlott Fortune');
   assert.equal(WAVE_NAME, 'Wave UX v7');
 
   const pkg = JSON.parse(
     readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
   );
-  assert.equal(pkg.version, '7.1.0');
+  assert.equal(pkg.version, '7.2.0');
 });
 
 test('Wave UX v7: /version route GET handler returns version, commit, name, and wave', async () => {
@@ -29,7 +29,7 @@ test('Wave UX v7: /version route GET handler returns version, commit, name, and 
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.deepEqual(data, {
-    version: '7.1.0',
+    version: '7.2.0',
     commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     name: 'Vietlott Fortune',
     wave: 'Wave UX v7',
