@@ -1050,4 +1050,75 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations).toEqual([]);
   });
+
+  test('v7.3.0 usability suite: /nhom Vé Bao stacked settlement, SplitCard batch-scoped Lần 1 confirmation, game-switch input preservation, and 320×568 AA accessibility', async ({
+    page,
+  }) => {
+    await installMocks(page, {
+      lottoSplit: true,
+      nowIso: '2026-11-12T15:00:00+07:00',
+    });
+
+    // 1. FB-01: /nhom decodes Power 6/55 Bao 8 (280.000 đ) and displays brand header + Bao metadata
+    const baoPayload = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        g: 'power655',
+        d: '2026-11-10',
+        t: '18:00',
+        i: 1423,
+        p: ['02 09 14 23 31 38 45 52'],
+        s: 280000,
+        f: 8400,
+        m: 7,
+        n: 'Nhóm Bao 8',
+      }),
+      'utf8',
+    ).toString('base64url');
+    await page.goto(`/nhom?v=${baoPayload}`);
+    await expect(page.locator('.group-view h1')).toHaveText('Vé mua chung');
+    await expect(page.locator('.group-view__who')).toContainText('Nhóm Bao 8');
+    await expect(page.locator('.group-view__role')).toContainText(
+      'Vietlott Fortune',
+    );
+    await expect(page.locator('.group-view__line')).toContainText(
+      'Bao 8 (28 bộ vé đơn)',
+    );
+    await expect(page.locator('main')).toContainText('41.200');
+
+    // 2. UX-02: SplitCard shows batch-scoped "Tôi đã mua Lần 1 · 6 vé" and secondary "Đã mua đủ cả ..."
+    await page.goto('/');
+    const splitSec = page.locator('section.split');
+    await expect(splitSec).toBeVisible();
+    await expect(
+      splitSec.getByRole('button', { name: /Tôi đã mua Lần 1 · 6 vé/ }),
+    ).toBeVisible();
+    await expect(
+      splitSec.getByRole('button', { name: /Đã mua đủ cả \d+ vé/ }),
+    ).toBeVisible();
+
+    // 3. UX-05 & UX-03: /ket-qua preserves typed numbers across Max 3D+ <-> Max 3D Pro and Power 6/55 <-> Mega 6/45 (with range hint)
+    await page.goto('/ket-qua?view=check');
+    const checkInput = page.locator('#check-nums-input');
+    await expect(checkInput).toBeVisible();
+    const checkGameSel = page.locator('.check select').first();
+    await checkGameSel.selectOption('power655');
+    await checkInput.fill('03 14 22 35 44 53');
+    await checkGameSel.selectOption('mega645');
+    await expect(checkInput).toHaveValue('03 14 22 35 44 53');
+    await expect(page.locator('#check-range-hint')).toContainText('53');
+
+    // 4. UX-11: 320×568 + Chữ to (AA) zero horizontal overflow and zero Axe violations
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => {
+      document.documentElement.dataset.text = 'lg';
+    });
+    await page.goto('/thiet-lap');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    expect(overflow).toBe(false);
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations).toEqual([]);
+  });
 });

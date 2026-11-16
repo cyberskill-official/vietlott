@@ -1398,6 +1398,13 @@ export function claims(
       amount != null && net != null && net < amount
         ? `Thuế thu nhập 10% phần trên ${threshLabel} được trừ trước khi trả: bạn nhận khoảng ${fmtMoney(net)}.`
         : null;
+    const metaText = `${t.method ?? ''} ${t.note ?? ''}`;
+    const isPaperHint = /(?:đại lý|vé giấy|quét ảnh)/i.test(metaText);
+    const isSmsHint =
+      !momo &&
+      !isPaperHint &&
+      /(?:vietlott\s*sms|tin nhắn sms|9969)/i.test(metaText);
+    const smallPrize = amount != null && amount <= 10_000_000;
     const steps = momo
       ? big
         ? [
@@ -1409,15 +1416,30 @@ export function claims(
             'Vietlott SMS sẽ nhắn tin (và báo trong MoMo) để bạn xác nhận tài khoản nhận thưởng. Xác nhận trong 5 ngày thì tiền về chậm nhất 5 ngày làm việc sau đó.',
             'Không xác nhận thì tiền tự chuyển vào tài khoản nhận thưởng đã đăng ký, chậm hơn khoảng 1 tuần.',
           ]
-      : [
-          amount != null && amount > 70_000_000_000
-            ? `Lĩnh tại ${VL_HQ}.`
-            : amount != null && amount > 10_000_000_000
-              ? 'Lĩnh tại chi nhánh Vietlott quản lý nơi bạn mua vé (gọi tổng đài 1900 55 88 89 để biết địa chỉ).'
-              : 'Mang vé đến đại lý Vietlott, tốt nhất là nơi bạn đã mua.',
-          'Mang vé gốc (không rách, không sửa) và căn cước bản gốc. Ghi họ tên, số căn cước ở mặt sau vé nếu chưa ghi.',
-          'Tiền được chuyển khoản chậm nhất 5 ngày làm việc.',
-        ];
+      : smallPrize && isSmsHint
+        ? [
+            'Mua trên Vietlott SMS: giải đến 10 triệu tự chuyển vào tài khoản nhận thưởng đã đăng ký.',
+            'Kiểm tra tài khoản nhận thưởng trên ứng dụng rồi bấm Đã nhận để chốt sổ.',
+          ]
+        : smallPrize && !isPaperHint
+          ? [
+              'Nếu mua trên Vietlott SMS: giải đến 10 triệu tự chuyển vào tài khoản nhận thưởng đã đăng ký.',
+              'Nếu mua vé giấy: mang vé gốc (không rách, không sửa) và căn cước bản gốc đến đại lý Vietlott để lĩnh.',
+            ]
+          : isSmsHint && !big
+            ? [
+                'Vietlott SMS sẽ nhắn tin để bạn xác nhận tài khoản nhận thưởng. Xác nhận trong 5 ngày thì tiền chuyển khoản chậm nhất 5 ngày làm việc sau đó.',
+                'Không xác nhận thì tiền tự chuyển vào tài khoản nhận thưởng đã đăng ký, chậm hơn khoảng 1 tuần.',
+              ]
+            : [
+                amount != null && amount > 70_000_000_000
+                  ? `Lĩnh tại ${VL_HQ}.`
+                  : amount != null && amount > 10_000_000_000
+                    ? 'Lĩnh tại chi nhánh Vietlott quản lý nơi bạn mua vé (gọi tổng đài 1900 55 88 89 để biết địa chỉ).'
+                    : 'Mang vé đến đại lý Vietlott, tốt nhất là nơi bạn đã mua.',
+                'Mang vé gốc (không rách, không sửa) và căn cước bản gốc. Ghi họ tên, số căn cước ở mặt sau vé nếu chưa ghi.',
+                'Tiền được chuyển khoản chậm nhất 5 ngày làm việc.',
+              ];
     out.push({
       t,
       label: s.prize_label,
@@ -1472,13 +1494,56 @@ export function validatePurchase(
   }
   return null;
 }
-/** The payment choice to offer first: the one used for the latest purchase (MoMo when its fee was 3% of the stake). */
+export const FEE_PREF_STORAGE_KEY = 'vf_fee_pref_v1';
+
+export function recordFeePreference(feePct: number, atIso?: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      FEE_PREF_STORAGE_KEY,
+      JSON.stringify({
+        feePct: feePct > 0 ? 3 : 0,
+        at: atIso ?? new Date().toISOString(),
+      }),
+    );
+  } catch {}
+}
+
+/** The payment choice to offer first: honors saved plan feePct when no tickets exist or when plan was saved after the latest purchase. */
 export const lastPaidByMomo = (ctx: Ctx) => {
-  const t = ctx.tickets.reduce<Ticket | null>(
+  const t = (ctx.tickets ?? []).reduce<Ticket | null>(
     (a, x) => (!a || x.confirmed_at > a.confirmed_at ? x : a),
     null,
   );
-  return !!t && (t.fee ?? 0) === momoFee(t.stake);
+  const settingsFeePct =
+    ctx.settings?.feePct ??
+    (ctx.settings?.plan as { feePct?: number } | undefined)?.feePct ??
+    0;
+  if (!t) return settingsFeePct > 0;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(FEE_PREF_STORAGE_KEY);
+      if (raw) {
+        const pref = JSON.parse(raw) as { feePct?: number; at?: string };
+        if (
+          typeof pref.at === 'string' &&
+          typeof pref.feePct === 'number' &&
+          pref.at > (t.confirmed_at || '')
+        ) {
+          return pref.feePct > 0;
+        }
+      }
+    } catch {}
+  }
+  const latestHist = ctx.history?.[ctx.history.length - 1];
+  if (
+    latestHist?.settings?.feePct != null &&
+    t.confirmed_at &&
+    latestHist.effective_from > t.confirmed_at.slice(0, 10)
+  ) {
+    return latestHist.settings.feePct > 0;
+  }
+  return (t.fee ?? 0) > 0 && (t.fee ?? 0) === momoFee(t.stake);
 };
 export type BuyItem = {
   game: GameCode;
@@ -1819,6 +1884,28 @@ export async function undo(id: string) {
     throw new Error(
       'Không xóa được vé (vé xác nhận trước giờ khóa đã đóng sổ hoặc chưa chạy migration mới).',
     );
+}
+
+/** Restores a recently deleted ticket back into vietlott_tickets when the user taps "Hoàn tác". */
+export async function restoreDeletedTicket(owner: string, t: Ticket) {
+  const { error } = await supabase.from('vietlott_tickets').insert({
+    id: t.id,
+    owner,
+    game: t.game,
+    draw_key: t.draw_key,
+    draw_date: t.draw_date,
+    draw_ti: t.draw_ti,
+    draw_id: t.draw_id ?? null,
+    draw_at: t.draw_at,
+    pick: t.pick,
+    method: t.method,
+    stake: t.stake,
+    fee: t.fee ?? 0,
+    confirmed_at: t.confirmed_at,
+    actual_won: t.actual_won ?? null,
+    note: t.note ?? null,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export const MAX_FAVORITES_PER_GAME = 20;
@@ -4528,6 +4615,7 @@ export function howToSteps({
                 ]
               : [`Chọn ${GAMES[game].name} (${drawTag}) → chọn 6 số ${nums}.`];
 
+  const sysMeta = sysPick ? systemBetMeta(sysPick) : null;
   return [
     {
       text: 'Mở ứng dụng Vietlott SMS hoặc MoMo.',
@@ -4549,7 +4637,147 @@ export function howToSteps({
       ],
     },
     ...mid.map((text) => ({ text })),
-    { text: 'Mệnh giá 10.000 đ → Xác nhận và trả tiền.' },
+    {
+      text: sysMeta
+        ? `Kiểm tra giá vé ${fmtMoney(sysMeta.stake)} (${sysMeta.combinations.toLocaleString('vi-VN')} bộ) → Xác nhận và trả tiền.`
+        : 'Mệnh giá 10.000 đ → Xác nhận và trả tiền.',
+    },
     { text: 'Quay lại đây bấm “Tôi đã mua”.' },
   ];
+}
+
+const is3dFamily = (g: GameCode) =>
+  g === 'max3d' || g === 'max3dplus' || g === 'max3dpro';
+const isLottoMatrix = (g: GameCode): g is 'power655' | 'mega645' | 'lotto535' =>
+  g === 'power655' || g === 'mega645' || g === 'lotto535';
+
+/** Preserves typed numbers when the player switches games or toggles Max 3D ↔ 3D+ instead of wiping their input. */
+export function adaptPickTextForGame(
+  rawText: string,
+  prevGame: GameCode,
+  nextGame: GameCode,
+  opts?: { multiLine?: boolean },
+): { text: string; outOfRange: number[] } {
+  const trimmed = rawText.trim();
+  if (!trimmed) return { text: '', outOfRange: [] };
+  if (prevGame === nextGame) return { text: rawText, outOfRange: [] };
+
+  // Max 3D ↔ Max 3D+ ↔ Max 3D Pro
+  if (is3dFamily(prevGame) && is3dFamily(nextGame)) {
+    const groups = trimmed.match(/\b\d{3}\b/g) ?? [];
+    if (nextGame === 'max3d' && groups.length >= 2 && !trimmed.includes(';')) {
+      return {
+        text: opts?.multiLine ? groups.join(' ; ') : (groups[0] ?? ''),
+        outOfRange: [],
+      };
+    }
+    return { text: rawText, outOfRange: [] };
+  }
+
+  // Power 6/55 ↔ Mega 6/45 ↔ Lotto 5/35
+  if (isLottoMatrix(prevGame) && isLottoMatrix(nextGame)) {
+    const maxMain =
+      nextGame === 'power655' ? 55 : nextGame === 'mega645' ? 45 : 35;
+    const cleanedText =
+      prevGame === 'lotto535' && nextGame !== 'lotto535'
+        ? rawText
+            .replace(/\s*(?:\/|\||\b(?:đb|db)\b)\s*\d+(?:\s*,\s*\d+)*/gi, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+        : rawText;
+    const mainPart =
+      nextGame === 'lotto535'
+        ? (cleanedText.split(/(?:đb|db|\/)/i)[0] ?? cleanedText)
+        : cleanedText;
+    const nums = (mainPart.match(/\d+/g) ?? []).map(Number);
+    const outOfRange = [...new Set(nums.filter((n) => n < 1 || n > maxMain))];
+    return { text: cleanedText, outOfRange };
+  }
+
+  // Full SMS with its own game/picks remains intact
+  if (
+    parsePicks(nextGame, rawText) ||
+    (isSystemBetGame(nextGame) && parseSystemPick(nextGame, rawText)?.ok)
+  ) {
+    return { text: rawText, outOfRange: [] };
+  }
+
+  return { text: '', outOfRange: [] };
+}
+
+/** Maps a CSS guide rectangle inside an `object-fit: cover` video stage to exact video frame pixel coordinates. */
+export function computeCoverCropRect(
+  vw: number,
+  vh: number,
+  stageW: number,
+  stageH: number,
+  guideRel?: { left: number; top: number; width: number; height: number },
+): { sx: number; sy: number; sw: number; sh: number } {
+  const safeVw = Math.max(1, vw);
+  const safeVh = Math.max(1, vh);
+  if (stageW <= 0 || stageH <= 0) {
+    const sx = Math.round(safeVw * 0.06);
+    const sy = Math.round(safeVh * 0.1);
+    return {
+      sx,
+      sy,
+      sw: Math.max(1, Math.round(safeVw * 0.88)),
+      sh: Math.max(1, Math.round(safeVh * 0.8)),
+    };
+  }
+  const scale = Math.max(stageW / safeVw, stageH / safeVh);
+  const dispW = safeVw * scale;
+  const dispH = safeVh * scale;
+  const offX = (dispW - stageW) / 2;
+  const offY = (dispH - stageH) / 2;
+  const gLeft = guideRel ? guideRel.left : stageW * 0.06;
+  const gTop = guideRel ? guideRel.top : stageH * 0.1;
+  const gW = guideRel && guideRel.width > 0 ? guideRel.width : stageW * 0.88;
+  const gH = guideRel && guideRel.height > 0 ? guideRel.height : stageH * 0.8;
+  const sx = Math.max(
+    0,
+    Math.min(safeVw - 1, Math.round((offX + gLeft) / scale)),
+  );
+  const sy = Math.max(
+    0,
+    Math.min(safeVh - 1, Math.round((offY + gTop) / scale)),
+  );
+  const sw = Math.max(1, Math.min(safeVw - sx, Math.round(gW / scale)));
+  const sh = Math.max(1, Math.min(safeVh - sy, Math.round(gH / scale)));
+  return { sx, sy, sw, sh };
+}
+
+/** True when running on a mobile/tablet OS capable of opening vietlottsms:// or momo:// native apps. */
+export function isMobileAppDevice(userAgent?: string): boolean {
+  const ua =
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+  if (
+    /Macintosh/i.test(ua) &&
+    typeof navigator !== 'undefined' &&
+    navigator.maxTouchPoints > 1
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** Formats a pick into short rhythmic chunks (e.g. "04 12 23  ·  31 44 51") so players can remember 6 numbers in one glance when switching to Vietlott SMS / MoMo. */
+export function chunkPickForMemory(pick: Pick): string {
+  if ('nums' in pick) {
+    const padded = pick.nums.map(pad);
+    const chunks: string[] = [];
+    for (let i = 0; i < padded.length; i += 3) {
+      chunks.push(padded.slice(i, i + 3).join(' '));
+    }
+    const base = chunks.join('  ·  ');
+    const sps =
+      pick.specials && pick.specials.length > 0
+        ? pick.specials
+        : pick.special != null
+          ? [pick.special]
+          : [];
+    return sps.length > 0 ? `${base}  ·  ĐB ${sps.map(pad).join(' ')}` : base;
+  }
+  return pickText(pick);
 }

@@ -565,7 +565,6 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
   .tabs a[aria-current="page"] { background: var(--color-accent-soft); }
   .tabs a[aria-current="page"] svg { animation: pop 360ms var(--ease-out); }
   .topbar__email { display: none; }
-  .wordmark__t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .next { grid-template-columns: 1fr; gap: var(--space-sm); margin-top: var(--space-xs); padding: var(--space-sm) var(--space-md) var(--space-sm) calc(var(--space-md) + 6px); }
   .next.is-clear.is-waiting-draw { grid-template-columns: 1fr; }
   .next.is-clear.has-upcoming { grid-template-columns: 1fr; }
@@ -2155,7 +2154,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 
 .live-camera__guide.guide-box {
   position: absolute;
-  inset: 12% 8%;
+  inset: 10% 6%;
   border: 2px dashed #34d399;
   border-radius: 8px;
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
@@ -2164,6 +2163,13 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   align-items: flex-end;
   justify-content: center;
   padding-bottom: 8px;
+}
+
+@media (max-width: 48rem) {
+  .live-camera__viewfinder.is-portrait {
+    aspect-ratio: 3 / 4;
+    max-height: 56dvh;
+  }
 }
 
 .live-camera__title { margin: 0; padding-right: 2.75rem; }
@@ -2319,7 +2325,12 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 }
 
 /* Topbar compact account popover */
+.topbar__user { position: relative; }
 .acct-menu { position: relative; }
+@media (max-width: 30rem) {
+  .topbar__user .acct-menu { position: static; }
+}
+.acct-menu:not([open]) .acct-menu__pop { display: none; }
 .acct-menu > summary { list-style: none; cursor: pointer; }
 .acct-menu > summary::-webkit-details-marker { display: none; }
 .acct-menu__name { display: none; }
@@ -2346,7 +2357,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   right: 0;
   top: calc(100% + 6px);
   z-index: 40;
-  min-width: 13.5rem;
+  min-width: min(13.5rem, calc(100vw - 32px));
   max-width: min(17rem, calc(100vw - 24px));
   padding: 6px;
   border-radius: var(--radius-inner);
@@ -2391,25 +2402,26 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .kq-mode-switch button { flex: 1 1 0; justify-content: center; }
 .kq-sections { display: grid; gap: 0; }
 .kq-sections.is-check-first > .kq-check-wrap { order: -1; }
+.kq-page.is-check-mode .jump-check { display: none; }
 
 @media (min-width: 56rem) {
-  .kq-sections:not(.is-check-first) {
+  .kq-sections {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
     gap: var(--space-lg);
     align-items: start;
   }
-  .kq-sections:not(.is-check-first) > * {
+  .kq-sections > * {
     min-width: 0;
   }
-  .kq-sections:not(.is-check-first) .check__form {
+  .kq-sections .check__form {
     grid-template-columns: 1fr 1fr;
   }
-  .kq-sections:not(.is-check-first) .check__nums,
-  .kq-sections:not(.is-check-first) .check__btns {
+  .kq-sections .check__nums,
+  .kq-sections .check__btns {
     grid-column: 1 / -1;
   }
-  .kq-sections.is-check-first {
-    grid-template-columns: minmax(0, 1fr);
+  .kq-sections.is-check-first > .kq-draws-wrap {
+    margin-top: var(--space-sm);
   }
 }
 
@@ -2783,6 +2795,42 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .split__why {
   margin-top: var(--space-2xs);
   line-height: 1.5;
+}
+.group-view__pick-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dayrow__del {
+  margin-left: var(--space-xs);
+}
+/* Show brand wordmark on wider phones (412px+) while keeping 0px overlap on 320px–390px and AA large text */
+@media (max-width: 25.5rem) {
+  .wordmark__t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 28.5rem) {
+  html[data-text="lg"] .wordmark__t {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Extra bottom scroll clearance on mobile when sticky .apply.is-dirty bar is open (scales in rem with AA) */
+@media (max-width: 48rem) {
+  .wizard:has(.apply.is-dirty) {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .live-dot, .is-checking-shimmer, .is-spin svg, .crowd-risk-alert { animation: none !important; }

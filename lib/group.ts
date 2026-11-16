@@ -1,8 +1,9 @@
 // Group pool ("Mua chung nhóm bạn") helpers encoded safely in ticket.note (<= 200 chars, no schema migration needed)
 // plus stateless read-only URL codecs for sharing group tickets at /nhom?v=... without storing PII.
 
-import { parsePick, pickToInputText } from './app.ts';
+import { parsePick, parseSystemPick, pickToInputText } from './app.ts';
 import type { GameCode, Pick } from './picks.ts';
+import { systemPickToPick } from './prizes.ts';
 import { GAMES } from './schedule.ts';
 
 export interface GroupPool {
@@ -225,15 +226,23 @@ export function decodeGroupSharePayload(
   for (const item of obj.p) {
     if (typeof item !== 'string') return null;
     const pk = parsePick(game, item);
-    if (!pk) return null;
-    picks.push(pk);
+    if (pk) {
+      picks.push(pk);
+      continue;
+    }
+    const sys = parseSystemPick(game, item);
+    if (sys?.ok) {
+      picks.push(systemPickToPick(sys.pick));
+      continue;
+    }
+    return null;
   }
   if (
     typeof obj.s !== 'number' ||
     !Number.isFinite(obj.s) ||
     !Number.isInteger(obj.s) ||
     obj.s < 10_000 ||
-    obj.s > 10_000_000
+    obj.s > 200_000_000
   ) {
     return null;
   }
@@ -243,7 +252,7 @@ export function decodeGroupSharePayload(
       !Number.isFinite(obj.f) ||
       !Number.isInteger(obj.f) ||
       obj.f < 0 ||
-      obj.f > 1_000_000)
+      obj.f > 10_000_000)
   ) {
     return null;
   }

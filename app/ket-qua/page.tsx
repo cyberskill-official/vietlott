@@ -285,9 +285,23 @@ export default function Results() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: hasDraws re-runs the scroll after the list above the form loads
   useEffect(() => {
     const syncFromLocation = () => {
-      const shared = new URLSearchParams(location.search).has('shared');
-      if (location.hash === '#check-h' || shared) setViewMode('check');
-      else if (location.hash === '#draws-h') setViewMode('draws');
+      const searchParams = new URLSearchParams(location.search);
+      const isCheckView =
+        searchParams.has('shared') || searchParams.get('view') === 'check';
+      if (
+        location.hash === '#check-h' ||
+        location.hash === '#do-ve' ||
+        isCheckView
+      ) {
+        setViewMode('check');
+        requestAnimationFrame(() => {
+          (
+            document.getElementById('check-nums-input') as HTMLElement | null
+          )?.focus({ preventScroll: true });
+        });
+      } else if (location.hash === '#draws-h') {
+        setViewMode('draws');
+      }
     };
     if (typeof window !== 'undefined') {
       syncFromLocation();
@@ -295,12 +309,20 @@ export default function Results() {
     }
     if (
       hasCtx &&
-      (location.hash === '#check-h' || location.hash === '#draws-h')
+      (location.hash === '#check-h' ||
+        location.hash === '#do-ve' ||
+        location.hash === '#draws-h')
     ) {
-      const targetId = location.hash.slice(1);
-      requestAnimationFrame(() =>
-        document.getElementById(targetId)?.scrollIntoView({ block: 'start' }),
-      );
+      const targetId =
+        location.hash === '#do-ve' ? 'check-h' : location.hash.slice(1);
+      requestAnimationFrame(() => {
+        document.getElementById(targetId)?.scrollIntoView({ block: 'start' });
+        if (targetId === 'check-h') {
+          (
+            document.getElementById('check-nums-input') as HTMLElement | null
+          )?.focus({ preventScroll: true });
+        }
+      });
     }
     return () => {
       if (typeof window !== 'undefined') {
@@ -329,7 +351,10 @@ export default function Results() {
       : null;
 
   return (
-    <div data-game={game}>
+    <div
+      data-game={game}
+      className={viewMode === 'check' ? 'kq-page is-check-mode' : 'kq-page'}
+    >
       <div className="start-head">
         <h1>Kết quả</h1>
         <a className="btn ghost sm jump-check" href="#check-h">
@@ -345,7 +370,16 @@ export default function Results() {
         <button
           type="button"
           aria-pressed={viewMode === 'draws'}
-          onClick={() => setViewMode('draws')}
+          onClick={() => {
+            setViewMode('draws');
+            if (typeof window !== 'undefined' && window.location.hash) {
+              window.history.replaceState(
+                null,
+                '',
+                window.location.pathname + window.location.search,
+              );
+            }
+          }}
         >
           Kết quả mở thưởng
         </button>

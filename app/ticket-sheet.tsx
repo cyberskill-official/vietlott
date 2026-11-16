@@ -2,6 +2,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  adaptPickTextForGame,
   BINGO_SAFE_LEAD_MS,
   baseSlotKey,
   buy,
@@ -229,6 +230,7 @@ export function TicketSheet({
   const [favSaving, setFavSaving] = useState(false);
   const [favSavedMsg, setFavSavedMsg] = useState('');
   const [favLabel, setFavLabel] = useState('');
+  const [ownRangeHint, setOwnRangeHint] = useState('');
   const initSnapRef = useRef({ ctx, today, now });
   initSnapRef.current = { ctx, today, now };
 
@@ -269,6 +271,7 @@ export function TicketSheet({
     setAllowOverBudget(false);
     setFavSavedMsg('');
     setFavLabel('');
+    setOwnRangeHint('');
 
     if (target.kind === 'edit') {
       const t = target.ticket;
@@ -362,7 +365,28 @@ export function TicketSheet({
       setGroupOn(false);
       setGroupMembers(4);
       setGroupName('');
-      const defG = target.defaultGame ?? 'bingo18';
+      const savedLastGame = (() => {
+        try {
+          const g = sessionStorage.getItem('vf_last_game');
+          return g &&
+            (
+              [
+                'power655',
+                'mega645',
+                'lotto535',
+                'max3d',
+                'max3dplus',
+                'max3dpro',
+                'bingo18',
+              ] as string[]
+            ).includes(g)
+            ? (g as GameCode)
+            : null;
+        } catch {
+          return null;
+        }
+      })();
+      const defG = target.defaultGame ?? savedLastGame ?? 'bingo18';
       setGame(defG);
       setTi(1);
       const liveB =
@@ -910,6 +934,7 @@ export function TicketSheet({
     smsFilledRef.current = false;
     setFavSavedMsg('');
     setBad('');
+    setOwnRangeHint('');
     setCheckedCands([]);
     setMultiPicks(null);
     const hasSmsOrBaoMarker =
@@ -1564,6 +1589,24 @@ export function TicketSheet({
       bad.startsWith('Chưa đọc được số'),
   );
 
+  function switchSheetGame(nextGame: GameCode) {
+    if (nextGame === activeGame) return;
+    const adapted = adaptPickTextForGame(own, activeGame, nextGame);
+    setGame(nextGame);
+    setOwn(adapted.text);
+    setOwnRangeHint(
+      adapted.outOfRange.length > 0
+        ? `Số ${adapted.outOfRange.map((n) => String(n).padStart(2, '0')).join(', ')} vượt quá giới hạn của ${GAMES[nextGame].name}. Hãy chỉnh lại số này.`
+        : '',
+    );
+    setMultiPicks(null);
+    setBaoMode('single');
+    setBad('');
+    try {
+      sessionStorage.setItem('vf_last_game', nextGame);
+    } catch {}
+  }
+
   const title =
     target?.kind === 'edit'
       ? 'Sửa vé'
@@ -1572,7 +1615,7 @@ export function TicketSheet({
         : target?.late
           ? 'Ghi bù vé'
           : existingSlotCount > 0
-            ? 'Mua thêm vé'
+            ? 'Ghi thêm vé'
             : 'Đổi số';
   const smsShown = smsOpen || Boolean(smsText);
 
@@ -1717,13 +1760,9 @@ export function TicketSheet({
                   <select
                     className="input"
                     value={game === 'max3dplus' ? 'max3d' : game}
-                    onChange={(e) => {
-                      setGame(e.target.value as GameCode);
-                      setOwn('');
-                      setMultiPicks(null);
-                      setBaoMode('single');
-                      setBad('');
-                    }}
+                    onChange={(e) =>
+                      switchSheetGame(e.target.value as GameCode)
+                    }
                   >
                     {TICKET_GAMES.map((g) => (
                       <option key={g} value={g}>
@@ -1740,12 +1779,7 @@ export function TicketSheet({
                         type="button"
                         data-subgame="max3d"
                         aria-pressed={activeGame === 'max3d'}
-                        onClick={() => {
-                          setGame('max3d');
-                          setOwn('');
-                          setMultiPicks(null);
-                          setBad('');
-                        }}
+                        onClick={() => switchSheetGame('max3d')}
                       >
                         3D Cơ bản (1 bộ)
                       </button>
@@ -1753,12 +1787,7 @@ export function TicketSheet({
                         type="button"
                         data-subgame="max3dplus"
                         aria-pressed={activeGame === 'max3dplus'}
-                        onClick={() => {
-                          setGame('max3dplus');
-                          setOwn('');
-                          setMultiPicks(null);
-                          setBad('');
-                        }}
+                        onClick={() => switchSheetGame('max3dplus')}
                       >
                         3D+ (2 bộ)
                       </button>
@@ -2140,6 +2169,60 @@ export function TicketSheet({
 
                 {isMatrixGame(activeGame) ? (
                   <>
+                    {isSystemBetGame(activeGame) &&
+                      !(multiPicks && multiPicks.length > 1) && (
+                        <div className="field">
+                          <span>Loại vé</span>
+                          <fieldset
+                            className="chips plain check__bao-modes"
+                            aria-label="Chọn loại vé đơn hoặc vé Bao"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={baoMode === 'single'}
+                              onClick={() => handleSelectBaoMode('single')}
+                            >
+                              {activeGame === 'lotto535'
+                                ? 'Vé đơn 5+1'
+                                : 'Vé đơn 6 số'}
+                            </button>
+                            {activeGame === 'lotto535' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-pressed={baoMode === 'db'}
+                                  onClick={() => handleSelectBaoMode('db')}
+                                >
+                                  Bao ĐB
+                                </button>
+                                {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    aria-pressed={baoMode === n}
+                                    onClick={() => handleSelectBaoMode(n)}
+                                  >
+                                    {`Bao ${n}`}
+                                  </button>
+                                ))}
+                              </>
+                            ) : (
+                              [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map(
+                                (n) => (
+                                  <button
+                                    key={n}
+                                    type="button"
+                                    aria-pressed={baoMode === n}
+                                    onClick={() => handleSelectBaoMode(n)}
+                                  >
+                                    {`Bao ${n}`}
+                                  </button>
+                                ),
+                              )
+                            )}
+                          </fieldset>
+                        </div>
+                      )}
                     {(activeSysPick ||
                       (baoMode !== 'single' &&
                         isSystemBetGame(activeGame))) && (
@@ -2179,30 +2262,59 @@ export function TicketSheet({
                           : undefined
                       }
                     />
+                    {ownRangeHint && (
+                      <p className="meta" role="status">
+                        {ownRangeHint}
+                      </p>
+                    )}
                   </>
                 ) : (
-                  <label className="field">
-                    <span>
-                      {fallbackSingle
-                        ? `Bộ số, để trống là dùng ${pickText(fallbackSingle.pick)}`
-                        : 'Bộ số trên vé'}
-                    </span>
-                    <input
-                      className="input num"
-                      inputMode="numeric"
-                      value={own}
-                      placeholder={
-                        fallbackSingle
-                          ? pickToInputText(fallbackSingle.pick)
-                          : PICK_HINT[activeGame]
-                      }
-                      onChange={(e) => applyOwnInput(e.target.value)}
-                      aria-describedby="sheet_pick_hint"
-                    />
-                    <span className="meta" id="sheet_pick_hint">
-                      {PICK_HINT[activeGame]}
-                    </span>
-                  </label>
+                  <>
+                    <label className="field">
+                      <span>
+                        {fallbackSingle
+                          ? `Bộ số, để trống là dùng ${pickText(fallbackSingle.pick)}`
+                          : 'Bộ số trên vé'}
+                      </span>
+                      <input
+                        className="input num"
+                        inputMode="numeric"
+                        value={own}
+                        placeholder={
+                          fallbackSingle
+                            ? pickToInputText(fallbackSingle.pick)
+                            : PICK_HINT[activeGame]
+                        }
+                        onChange={(e) => applyOwnInput(e.target.value)}
+                        aria-describedby="sheet_pick_hint"
+                      />
+                      <span className="meta" id="sheet_pick_hint">
+                        {PICK_HINT[activeGame]}
+                      </span>
+                    </label>
+                    {ownRangeHint && (
+                      <p className="meta" role="status">
+                        {ownRangeHint}
+                      </p>
+                    )}
+                  </>
+                )}
+                {multi && (
+                  <div className="field">
+                    <span>Mệnh giá mỗi vé</span>
+                    <fieldset className="chips plain" aria-label="Mệnh giá">
+                      {[1, 2, 5, 10].map((x) => (
+                        <button
+                          key={x}
+                          type="button"
+                          aria-pressed={k === x}
+                          onClick={() => setK(x)}
+                        >
+                          {fmtMoney(x * 10_000)}
+                        </button>
+                      ))}
+                    </fieldset>
+                  </div>
                 )}
 
                 {/* --- Crowd Risk Warning Alert & Reassurance UI --- */}
@@ -2348,73 +2460,14 @@ export function TicketSheet({
             <details
               className="more ticket-sheet__more"
               open={
-                moreOpen ||
-                baoMode !== 'single' ||
-                effectiveDrawCount > 1 ||
-                (multi && k > 1) ||
-                groupOn ||
-                Boolean(note)
+                moreOpen || effectiveDrawCount > 1 || groupOn || Boolean(note)
               }
               onToggle={(e) => setMoreOpen(e.currentTarget.open)}
             >
-              <summary>Thêm</summary>
+              <summary>
+                Tùy chọn vé: nhiều kỳ, trả tiền, mua hộ, mua chung
+              </summary>
               <div className="ticket-sheet__opts">
-                {isMatrixGame(activeGame) &&
-                  isSystemBetGame(activeGame) &&
-                  !(multiPicks && multiPicks.length > 1) && (
-                    <div className="field">
-                      <span>Vé Bao</span>
-                      <fieldset
-                        className="chips plain check__bao-modes"
-                        aria-label="Chọn loại vé đơn hoặc vé Bao"
-                      >
-                        <button
-                          type="button"
-                          aria-pressed={baoMode === 'single'}
-                          onClick={() => handleSelectBaoMode('single')}
-                        >
-                          {activeGame === 'lotto535'
-                            ? 'Vé đơn 5+1'
-                            : 'Vé đơn 6 số'}
-                        </button>
-                        {activeGame === 'lotto535' ? (
-                          <>
-                            <button
-                              type="button"
-                              aria-pressed={baoMode === 'db'}
-                              onClick={() => handleSelectBaoMode('db')}
-                            >
-                              Bao ĐB
-                            </button>
-                            {[6, 7, 8, 9, 10, 12, 15].map((n) => (
-                              <button
-                                key={n}
-                                type="button"
-                                aria-pressed={baoMode === n}
-                                onClick={() => handleSelectBaoMode(n)}
-                              >
-                                {`Bao ${n}`}
-                              </button>
-                            ))}
-                          </>
-                        ) : (
-                          [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
-                            <button
-                              key={n}
-                              type="button"
-                              aria-pressed={baoMode === n}
-                              onClick={() => handleSelectBaoMode(n)}
-                            >
-                              {`Bao ${n}`}
-                            </button>
-                          ))
-                        )}
-                      </fieldset>
-                      <span className="meta bao-mode-hint">
-                        {describeBaoMode(activeGame, baoMode, gridSpecialCount)}
-                      </span>
-                    </div>
-                  )}
                 {target.kind !== 'edit' && (
                   <div className="field ticket-sheet__draws">
                     <span>Số kỳ liên tiếp</span>
@@ -2430,23 +2483,6 @@ export function TicketSheet({
                           onClick={() => setDrawCount(n)}
                         >
                           {n} kỳ
-                        </button>
-                      ))}
-                    </fieldset>
-                  </div>
-                )}
-                {multi && (
-                  <div className="field">
-                    <span>Mệnh giá</span>
-                    <fieldset className="chips plain" aria-label="Mệnh giá">
-                      {[1, 2, 5, 10].map((x) => (
-                        <button
-                          key={x}
-                          type="button"
-                          aria-pressed={k === x}
-                          onClick={() => setK(x)}
-                        >
-                          {fmtMoney(x * 10_000)}
                         </button>
                       ))}
                     </fieldset>
@@ -2681,6 +2717,12 @@ export function TicketSheet({
               </div>
             )}
 
+            {target.kind !== 'edit' && (
+              <p className="meta">
+                Tự mua vé trên Vietlott SMS, MoMo hoặc đại lý rồi bấm nút dưới
+                đây để lưu vào sổ.
+              </p>
+            )}
             <div className="done ticket-sheet__actions">
               <button
                 className="btn"

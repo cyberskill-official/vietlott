@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { computeCoverCropRect } from '@/lib/app';
 import { Icon } from './icons';
 
 /** getUserMedia failures (DOMException.name) in the user's words; anything unlisted gets `other`. */
@@ -26,11 +27,14 @@ export function LiveCameraGuide({
 }: LiveCameraGuideProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const guideRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   const [hasTorch, setHasTorch] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isPortrait, setIsPortrait] = useState(false);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -142,12 +146,30 @@ export function LiveCameraGuide({
 
     const vw = video.videoWidth || 640;
     const vh = video.videoHeight || 480;
+    const stageRect = stageRef.current?.getBoundingClientRect();
+    const guideRect = guideRef.current?.getBoundingClientRect();
+    const guideRel =
+      stageRect &&
+      guideRect &&
+      stageRect.width > 0 &&
+      stageRect.height > 0 &&
+      guideRect.width > 0 &&
+      guideRect.height > 0
+        ? {
+            left: guideRect.left - stageRect.left,
+            top: guideRect.top - stageRect.top,
+            width: guideRect.width,
+            height: guideRect.height,
+          }
+        : undefined;
 
-    // Crop to the rectangular guide overlay (inset 15% top/bottom, 6% left/right)
-    const sx = Math.round(vw * 0.06);
-    const sy = Math.round(vh * 0.15);
-    const sw = Math.round(vw * 0.88);
-    const sh = Math.round(vh * 0.7);
+    const { sx, sy, sw, sh } = computeCoverCropRect(
+      vw,
+      vh,
+      stageRect?.width ?? 0,
+      stageRect?.height ?? 0,
+      guideRel,
+    );
 
     const canvas = document.createElement('canvas');
     canvas.width = sw;
@@ -186,7 +208,7 @@ export function LiveCameraGuide({
         <h2 className="live-camera__title">Máy ảnh</h2>
         {!cameraError && (
           <p className="meta live-camera__hint">
-            Đưa dãy số trên vé vào trong khung.
+            Căn cả tên trò chơi, mã kỳ và dãy số nằm gọn trong khung.
           </p>
         )}
 
@@ -196,15 +218,23 @@ export function LiveCameraGuide({
             <span>{cameraError}</span>
           </div>
         ) : (
-          <div className="live-camera__viewfinder">
+          <div
+            ref={stageRef}
+            className={`live-camera__viewfinder${isPortrait ? ' is-portrait' : ''}`}
+          >
             <video
               ref={videoRef}
               className="live-camera__video"
               playsInline
               autoPlay
               muted
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget;
+                setIsPortrait(v.videoHeight > v.videoWidth);
+              }}
             />
             <div
+              ref={guideRef}
               className="live-camera__guide guide-box camera-overlay"
               aria-hidden="true"
             >

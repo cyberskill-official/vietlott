@@ -187,4 +187,92 @@ test('decodeGroupSharePayload rejects tampered, malformed, and oversized tokens'
     ),
     null,
   );
+  assert.equal(
+    decodeGroupSharePayload(
+      encodeRaw({
+        v: 1,
+        g: 'power655',
+        d: '2026-11-12',
+        p: ['01 02 03 04 05 06'],
+        s: 250_000_000,
+        m: 2,
+      }),
+    ),
+    null,
+  );
+});
+
+test('FB-01: encodeGroupSharePayload and decodeGroupSharePayload support Vé Bao across Power 6/55, Mega 6/45, and Lotto 5/35', () => {
+  // Power 6/55 Bao 8 (280.000 đ)
+  const bao8Token = encodeGroupSharePayload({
+    game: 'power655',
+    drawDate: '2026-11-14',
+    drawTime: '18:00',
+    drawId: 1424,
+    picks: [{ nums: [2, 9, 14, 23, 31, 38, 45, 52], bao: 8 }],
+    stake: 280_000,
+    fee: 8_400,
+    members: 7,
+    name: 'Nhóm Bao 8',
+  });
+  const decodedBao8 = decodeGroupSharePayload(bao8Token);
+  assert.ok(decodedBao8, 'Bao 8 group share token must decode');
+  assert.deepEqual(decodedBao8?.picks, [
+    { nums: [2, 9, 14, 23, 31, 38, 45, 52], bao: 8 },
+  ]);
+  assert.equal(decodedBao8?.stake, 280_000);
+  assert.equal(decodedBao8?.fee, 8_400);
+
+  // Power 6/55 Bao 5 (500.000 đ)
+  const bao5Token = encodeGroupSharePayload({
+    game: 'power655',
+    drawDate: '2026-11-14',
+    picks: [{ nums: [5, 12, 24, 36, 48], bao: 5 }],
+    stake: 500_000,
+    members: 5,
+  });
+  assert.deepEqual(decodeGroupSharePayload(bao5Token)?.picks, [
+    { nums: [5, 12, 24, 36, 48], bao: 5 },
+  ]);
+
+  // Power 6/55 Bao 18 (18.564 combinations = 185.640.000 đ + 3% MoMo fee 5.569.200 đ)
+  const bao18Nums = Array.from({ length: 18 }, (_, i) => i * 3 + 1);
+  const bao18Token = encodeGroupSharePayload({
+    game: 'power655',
+    drawDate: '2026-11-14',
+    picks: [{ nums: bao18Nums, bao: 18 }],
+    stake: 185_640_000,
+    fee: 5_569_200,
+    members: 20,
+    name: 'Hội Bao 18',
+  });
+  const decodedBao18 = decodeGroupSharePayload(bao18Token);
+  assert.ok(decodedBao18, 'Bao 18 stake 185.640.000 đ must decode cleanly');
+  assert.equal(decodedBao18?.stake, 185_640_000);
+  assert.equal(decodedBao18?.fee, 5_569_200);
+  assert.deepEqual(decodedBao18?.picks, [{ nums: bao18Nums, bao: 18 }]);
+
+  // Lotto 5/35 Bao 7 and Bao ĐB
+  const lottoBaoToken = encodeGroupSharePayload({
+    game: 'lotto535',
+    drawDate: '2026-11-12',
+    drawTime: '21:00',
+    picks: [
+      { nums: [1, 6, 12, 19, 24, 29, 34], special: 8 },
+      { nums: [2, 8, 15, 22, 31], specials: [3, 7, 11] },
+    ],
+    stake: 240_000,
+    members: 6,
+  });
+  const decodedLottoBao = decodeGroupSharePayload(lottoBaoToken);
+  assert.ok(decodedLottoBao);
+  assert.equal(decodedLottoBao?.picks.length, 2);
+  assert.deepEqual(decodedLottoBao?.picks[0], {
+    nums: [1, 6, 12, 19, 24, 29, 34],
+    special: 8,
+  });
+  assert.deepEqual(decodedLottoBao?.picks[1], {
+    nums: [2, 8, 15, 22, 31],
+    specials: [3, 7, 11],
+  });
 });

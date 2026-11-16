@@ -151,6 +151,7 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
       if (perm === 'granted') {
         setPushStatus('granted');
         const reg = await syncWebPushSubscription(userId);
+        window.dispatchEvent(new Event('vf-push-changed'));
         await reg?.showNotification?.('Vietlott Fortune', {
           body: 'Đã bật thông báo trên thiết bị này.',
           icon: '/icons/192',

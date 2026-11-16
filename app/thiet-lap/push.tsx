@@ -14,27 +14,63 @@ const bytes = (b64: string) => {
   );
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 };
-type State = 'loading' | 'unsupported' | 'ios' | 'denied' | 'off' | 'on';
+export type PushDeviceState =
+  | 'loading'
+  | 'unsupported'
+  | 'ios'
+  | 'denied'
+  | 'off'
+  | 'on';
 
 const isAppleMobile = () =>
   typeof navigator !== 'undefined' &&
   (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
+function detectPushState(cb: (state: PushDeviceState) => void) {
+  if (
+    typeof window === 'undefined' ||
+    !KEY ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    cb(isAppleMobile() && KEY ? 'ios' : 'unsupported');
+    return;
+  }
+  if (
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'denied'
+  ) {
+    cb('denied');
+    return;
+  }
+  navigator.serviceWorker
+    .getRegistration('/')
+    .then((r) => r?.pushManager.getSubscription())
+    .then((s) => cb(s ? 'on' : 'off'))
+    .catch(() => cb('off'));
+}
+
+export function usePushDeviceState(): PushDeviceState {
+  const [st, setSt] = useState<PushDeviceState>('loading');
+  useEffect(() => {
+    detectPushState(setSt);
+    const onChanged = () => detectPushState(setSt);
+    window.addEventListener('vf-push-changed', onChanged);
+    return () => window.removeEventListener('vf-push-changed', onChanged);
+  }, []);
+  return st;
+}
+
 export function PushToggle() {
-  const [st, setSt] = useState<State>('loading');
+  const [st, setSt] = useState<PushDeviceState>('loading');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!KEY || !('serviceWorker' in navigator) || !('PushManager' in window)) {
-      // iPhone/iPad: web push only works once the app is added to the home screen and opened from there
-      return setSt(isAppleMobile() && KEY ? 'ios' : 'unsupported');
-    }
-    if (Notification.permission === 'denied') return setSt('denied');
-    navigator.serviceWorker
-      .getRegistration('/')
-      .then((r) => r?.pushManager.getSubscription())
-      .then((s) => setSt(s ? 'on' : 'off'));
+    detectPushState(setSt);
+    const onChanged = () => detectPushState(setSt);
+    window.addEventListener('vf-push-changed', onChanged);
+    return () => window.removeEventListener('vf-push-changed', onChanged);
   }, []);
   async function on() {
     setBusy(true);
@@ -67,6 +103,7 @@ export function PushToggle() {
         icon: '/icons/192',
       });
       setSt('on');
+      window.dispatchEvent(new Event('vf-push-changed'));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -87,6 +124,7 @@ export function PushToggle() {
       await sub.unsubscribe();
     }
     setSt('off');
+    window.dispatchEvent(new Event('vf-push-changed'));
     setBusy(false);
   }
   if (st === 'loading') return null;

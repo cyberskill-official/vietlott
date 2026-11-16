@@ -21,8 +21,11 @@ import {
   type LedgerRow,
   ledger,
   paidPrize,
+  pickText,
+  restoreDeletedTicket,
   resultOf,
   supabase,
+  type Ticket,
   type TicketStatusFilter,
   toggleFavoritePick,
   uiGameOptionLabel,
@@ -128,6 +131,8 @@ export const MyTickets = memo(function MyTickets({
   const [syncing, setSyncing] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [actionErr, setActionErr] = useState('');
+  const [deletedTicket, setDeletedTicket] = useState<Ticket | null>(null);
+  const [restoringDel, setRestoringDel] = useState(false);
   const [groupEditId, setGroupEditId] = useState<string | null>(null);
   const [groupEditMembers, setGroupEditMembers] = useState(4);
   const [groupEditName, setGroupEditName] = useState('');
@@ -486,7 +491,11 @@ export const MyTickets = memo(function MyTickets({
           </div>
         )}
         <details className="more tk__more">
-          <summary>Thêm</summary>
+          <summary
+            aria-label={`Tùy chọn vé ${GAMES[r.t.game].name}${r.t.draw_id != null ? ` kỳ ${fmtId(r.t.game, r.t.draw_id)}` : ''}`}
+          >
+            Tùy chọn vé
+          </summary>
           {out && !(won && g !== 'max3d' && g !== 'max3dpro') && (
             <div className="tk__res tk__drawn-fold">
               <span className="meta">Kỳ này ra</span>
@@ -551,7 +560,7 @@ export const MyTickets = memo(function MyTickets({
                 }
               >
                 <Icon name="refresh" />
-                Mua lại kỳ tới
+                Ghi cho kỳ tới
               </button>
             )}
             {canDel && (
@@ -560,18 +569,12 @@ export const MyTickets = memo(function MyTickets({
                 type="button"
                 disabled={busyId === r.t.id}
                 onClick={async () => {
-                  if (
-                    !confirm(
-                      now < Date.parse(r.t.draw_at)
-                        ? 'Hoàn tác vé này? Tiền sẽ trừ khỏi thống kê chi.'
-                        : 'Xóa vĩnh viễn vé này khỏi Sổ vé?',
-                    )
-                  )
-                    return;
-                  setBusyId(r.t.id);
+                  const snapshot = r.t;
+                  setBusyId(snapshot.id);
                   setActionErr('');
                   try {
-                    await undo(r.t.id);
+                    await undo(snapshot.id);
+                    setDeletedTicket(snapshot);
                     reload();
                   } catch (e) {
                     setActionErr((e as Error).message);
@@ -1024,6 +1027,44 @@ export const MyTickets = memo(function MyTickets({
           <span>{actionErr}</span>
         </p>
       )}
+      {deletedTicket && ctx.user && (
+        <p className="notice is-ok" role="status" aria-live="polite">
+          <Icon name="check" />
+          <span>
+            Đã xóa vé {GAMES[deletedTicket.game].name} (
+            {pickText(deletedTicket.pick)}). Bấm nhầm?{' '}
+            <button
+              className="linkish"
+              type="button"
+              disabled={restoringDel}
+              onClick={async () => {
+                if (!ctx.user) return;
+                setRestoringDel(true);
+                setActionErr('');
+                try {
+                  await restoreDeletedTicket(ctx.user.id, deletedTicket);
+                  setDeletedTicket(null);
+                  reload();
+                } catch (e) {
+                  setActionErr((e as Error).message);
+                } finally {
+                  setRestoringDel(false);
+                }
+              }}
+            >
+              {restoringDel ? 'Đang khôi phục…' : 'Hoàn tác'}
+            </button>{' '}
+            ·{' '}
+            <button
+              className="linkish"
+              type="button"
+              onClick={() => setDeletedTicket(null)}
+            >
+              Đóng
+            </button>
+          </span>
+        </p>
+      )}
 
       {showPinned && (
         <section
@@ -1196,6 +1237,15 @@ export const MyTickets = memo(function MyTickets({
         {tickets.length > 0 && filtered.length === 0 && (
           <li className="meta">Không có vé nào phù hợp với bộ lọc.</li>
         )}
+        {tickets.length > 0 &&
+          filtered.length > 0 &&
+          listed.length === 0 &&
+          showPinned && (
+            <li className="meta" role="status">
+              Tất cả vé hiện có đang nằm ở mục Chờ quay hôm nay phía trên. Sau
+              giờ mở thưởng, kết quả sẽ lưu tại đây.
+            </li>
+          )}
         {displayEntries.map((entry) =>
           entry.kind === 'group'
             ? renderGroupEntry(entry.key, entry.items)
@@ -1235,7 +1285,7 @@ export const MyTickets = memo(function MyTickets({
           </details>
         )}
         <details className="more" id="sove-export">
-          <summary>Thêm</summary>
+          <summary>Kiểm tra kết quả mới và tải file CSV</summary>
           <div className="tk__edit-act">
             <button
               className="linkish sync-btn"

@@ -28,6 +28,7 @@ import {
   type QuickPickHistorySummary,
   quickCheckPickHistory,
   readPlanLink,
+  recordFeePreference,
   renameFavorite,
   type Settings,
   saveFavorite,
@@ -68,7 +69,7 @@ import { Balls, NumberGrid, SystemBalls } from '../balls';
 import { openAuth, useCtx } from '../hooks';
 import { GoogleG, Icon } from '../icons';
 import { CalendarLink } from './calendar';
-import { InstallApp, PushToggle } from './push';
+import { InstallApp, PushToggle, usePushDeviceState } from './push';
 
 const PLAN_ORDER: GameCode[] = [
   'bingo18',
@@ -135,6 +136,7 @@ export default function SettingsPage() {
   const pinnedTargets = useRef<Partial<Record<GameCode, boolean>>>({});
   const pinnedSplit = useRef(false);
   const [prov, setProv] = useState<string[] | null>(null);
+  const pushState = usePushDeviceState();
 
   const userId = ctx?.user?.id;
   useEffect(() => {
@@ -704,6 +706,7 @@ export default function SettingsPage() {
       }
       shared.current = null;
       setHasSharedPreview(false);
+      recordFeePreference(merged.feePct ?? 0);
       await saveHistory(merged, vnDate(Date.now()));
       setEditingRow(null);
       say('plan', 'Đã lưu thay đổi kế hoạch.');
@@ -991,7 +994,7 @@ export default function SettingsPage() {
         })}
       </ul>
       <details className="more">
-        <summary>Thêm</summary>
+        <summary>Lọc bộ số và giới hạn vé từng trò</summary>
         <div className="form">
           <div className="pay">
             <span className="meta">Lọc bộ số</span>
@@ -1097,7 +1100,7 @@ export default function SettingsPage() {
         </p>
       )}
       <details className="more">
-        <summary>Thêm</summary>
+        <summary>Cách trả tiền ({payName}) và ngày bắt đầu</summary>
         <div className="pay">
           <span className="meta">Trả tiền qua</span>
           <fieldset className="seg" aria-label="Cách trả tiền thường dùng">
@@ -1203,9 +1206,9 @@ export default function SettingsPage() {
         <p className="notice" role="status">
           <Icon name="sparkles" />
           <span>
-            Tài khoản này đang dùng mã sinh số mặc định cũ (
-            <code className="num">{d.salt}</code>). Bạn nên tạo mã riêng để dãy
-            số gợi ý không trùng với các tài khoản đời đầu khác.{' '}
+            Tài khoản này đang dùng mã sinh số mặc định cũ dùng chung cho người
+            mới. Bạn nên tạo mã riêng để bộ số gợi ý không trùng với người dùng
+            khác.{' '}
             <button
               className="linkish"
               type="button"
@@ -1251,10 +1254,35 @@ export default function SettingsPage() {
               <div className="plan-row__head">
                 <span className="meta">Giờ mua</span>
                 <span className="plan-row__val">
-                  <b className="num">{d.buyTime}</b>, nhắc trước{' '}
-                  <span className="num">{d.reminderMin} phút</span>
+                  <b className="num">{d.buyTime}</b>
+                  {pushState === 'on' ? (
+                    <>
+                      , đã bật nhắc trước{' '}
+                      <span className="num">{d.reminderMin} phút</span>
+                    </>
+                  ) : pushState === 'loading' ? (
+                    <>
+                      , nhắc trước{' '}
+                      <span className="num">{d.reminderMin} phút</span>
+                    </>
+                  ) : (
+                    ', chưa bật thông báo nhắc'
+                  )}
                 </span>
-                {editLink('time', 'giờ mua')}
+                {editingRow !== 'time' && (
+                  <button
+                    className="linkish"
+                    type="button"
+                    aria-label={
+                      pushState === 'on'
+                        ? 'Sửa giờ mua và thông báo'
+                        : 'Bật thông báo nhắc và sửa giờ mua'
+                    }
+                    onClick={() => setEditingRow('time')}
+                  >
+                    {pushState === 'on' ? 'Sửa' : 'Bật nhắc'}
+                  </button>
+                )}
               </div>
               {editingRow === 'time' && (
                 <div className="plan-row__edit">
@@ -1414,6 +1442,13 @@ export default function SettingsPage() {
           <div className="step">
             <h2>Giờ mua</h2>
             {timeControlsBlock}
+            {!isGuest && (
+              <>
+                <PushToggle />
+                <InstallApp />
+                {ctx.user && <CalendarLink owner={ctx.user.id} />}
+              </>
+            )}
           </div>
           {!freeMode && (
             <div className="step">

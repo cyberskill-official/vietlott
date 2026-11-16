@@ -6,6 +6,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  adaptPickTextForGame,
   buildQuickCheckBuyItems,
   buyMany,
   type Ctx,
@@ -18,7 +19,9 @@ import {
   formatGridSelection,
   isMatrixGame,
   isSystemBetGame,
+  lastPaidByMomo,
   loadCtx,
+  momoFee,
   PICK_HINT,
   paidPrize,
   paidSystemPrize,
@@ -56,7 +59,14 @@ import {
   type SystemPick,
   type SystemSettlement,
 } from '@/lib/prizes';
-import { addDays, dataGameOf, GAMES, UI_GAMES, vnDate } from '@/lib/schedule';
+import {
+  addDays,
+  dataGameOf,
+  GAME_START_DATES,
+  GAMES,
+  UI_GAMES,
+  vnDate,
+} from '@/lib/schedule';
 import { Balls, hitsOf, NumberGrid, ResultBalls, SystemBalls } from '../balls';
 import { Fireworks } from '../fireworks-ui';
 import { openAuth, useCtx } from '../hooks';
@@ -289,6 +299,8 @@ function CheckInner({
   const [customDrawId, setCustomDrawId] = useState<number | null>(null);
   const [fetchingDraw, setFetchingDraw] = useState(false);
   const [recentChecks, setRecentChecks] = useState<RecentCheckItem[]>([]);
+  const [rangeHint, setRangeHint] = useState('');
+  const drawIdInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setRecentChecks(readRecentChecks());
@@ -312,7 +324,8 @@ function CheckInner({
   };
 
   const today = vnDate(Date.now());
-  const minDate = addDays(today, -60);
+  const claimExpiredCutoff = addDays(today, -60);
+  const minDate = GAME_START_DATES[dataGameOf(game)] ?? '2016-01-01';
 
   async function fetchDraw(targetGame: GameCode, targetId: number) {
     const { data, error } = await supabase
@@ -394,13 +407,14 @@ function CheckInner({
     setSysRes(null);
     setShareMsg('');
     setSaveSuccessMsg('');
+    const recentLimit = targetGame === 'bingo18' ? 180 : 30;
     const { data, error } = await supabase
       .from('vietlott_draws')
       .select('draw_id,draw_date,draw_at,numbers,prizes')
       .eq('game', dataGameOf(targetGame))
       .neq('status', 'conflict')
       .order('draw_id', { ascending: false })
-      .limit(30);
+      .limit(recentLimit);
     if (error) {
       setErr(error.message);
       return;
@@ -434,13 +448,14 @@ function CheckInner({
     setHist(null);
     setShareMsg('');
     setSaveSuccessMsg('');
+    const recentLimit = game === 'bingo18' ? 180 : 30;
     supabase
       .from('vietlott_draws')
       .select('draw_id,draw_date,draw_at,numbers,prizes')
       .eq('game', dataGameOf(game))
       .neq('status', 'conflict')
       .order('draw_id', { ascending: false })
-      .limit(30)
+      .limit(recentLimit)
       .then(({ data, error }) => {
         if (!live) return;
         if (error) {
@@ -547,7 +562,8 @@ function CheckInner({
       return;
     }
     if (val < minDate) {
-      setErr('Chỉ hỗ trợ tra cứu trong vòng 60 ngày gần nhất.');
+      const startD = minDate.split('-').reverse().join('/');
+      setErr(`${GAMES[game].name} chỉ có dữ liệu từ ngày ${startD}.`);
       return;
     }
     if (val > today) {
@@ -621,6 +637,7 @@ function CheckInner({
 
   function updateText(next: string) {
     setText(next);
+    setRangeHint('');
     setRes(null);
     setSysRes(null);
     setHist(null);
@@ -641,6 +658,29 @@ function CheckInner({
     const smsDid = range?.startId ?? parseSmsDrawId(next);
     if (smsDid != null && draws.some((x) => x.draw_id === smsDid))
       setId(smsDid);
+  }
+
+  function switchCheckGame(nextGame: GameCode) {
+    if (nextGame === game) return;
+    const adapted = adaptPickTextForGame(text, game, nextGame, {
+      multiLine: true,
+    });
+    setGame(nextGame);
+    setText(adapted.text);
+    setRangeHint(
+      adapted.outOfRange.length > 0
+        ? `Số ${adapted.outOfRange.map((n) => String(n).padStart(2, '0')).join(', ')} vượt quá giới hạn của ${GAMES[nextGame].name}. Hãy chỉnh lại số này.`
+        : '',
+    );
+    setRes(null);
+    setSysRes(null);
+    setHist(null);
+    setErr('');
+    setShareMsg('');
+    setSaveSuccessMsg('');
+    try {
+      sessionStorage.setItem('vf_last_game', nextGame);
+    } catch {}
   }
 
   async function check(...args: Parameters<typeof runCheck>) {
@@ -1097,8 +1137,19 @@ function CheckInner({
     await runOcrFile(file);
   }
 
-  async function handleSaveToLedger() {
+  async function handleSaveToLedger(overridePending?: {
+    game: GameCode;
+    text: string;
+    targetId: number | null;
+    drawCount: number;
+  }) {
     if (saving) return;
+    const effGame = overridePending?.game ?? game;
+    const effText = overridePending?.text ?? text;
+    const effTargetId =
+      overridePending !== undefined ? overridePending.targetId : id;
+    const effDrawCount = overridePending?.drawCount ?? drawCount;
+
     setSaving(true);
     let currentUser: User | null = ctx?.user ?? null;
     if (!currentUser) {
@@ -1114,19 +1165,31 @@ function CheckInner({
     }
     if (!currentUser) {
       setSaving(false);
+      try {
+        sessionStorage.setItem(
+          'vf_pending_check_save',
+          JSON.stringify({
+            game: effGame,
+            text: effText,
+            targetId: effTargetId,
+            drawCount: effDrawCount,
+            savedAt: Date.now(),
+          }),
+        );
+      } catch {}
       openAuth('quick-check-save');
-      setErr('Vui lòng đăng nhập để lưu vé vào Sổ vé.');
+      setErr('Đăng nhập xong ứng dụng sẽ tự lưu tờ vé này vào Sổ vé.');
       return;
     }
     setErr('');
     setSaveSuccessMsg('');
     const res = buildQuickCheckBuyItems({
-      game,
-      text,
-      targetId: id,
-      drawCount,
-      draws,
-      lastKnown: ctx?.last?.[dataGameOf(game)] ?? null,
+      game: effGame,
+      text: effText,
+      targetId: effTargetId,
+      drawCount: effDrawCount,
+      draws: effGame === game ? draws : [],
+      lastKnown: ctx?.last?.[dataGameOf(effGame)] ?? null,
       existingTickets: ctx?.tickets ?? [],
       today,
     });
@@ -1135,13 +1198,18 @@ function CheckInner({
       setErr(res.err);
       return;
     }
+    const useMomo = Boolean(ctx && lastPaidByMomo(ctx));
     try {
       if (typeof window !== 'undefined' && !navigator.onLine) {
         throw new Error('offline');
       }
-      await buyMany(currentUser.id, res.items);
+      await buyMany(currentUser.id, res.items, useMomo ? momoFee : () => 0);
       if (reload) await reload();
-      setSaveSuccessMsg(`Đã lưu ${res.items.length} vé vào Sổ vé.`);
+      setSaveSuccessMsg(
+        overridePending
+          ? `Đã tự động lưu ${res.items.length} vé bạn vừa dò vào Sổ vé.`
+          : `Đã lưu ${res.items.length} vé vào Sổ vé.`,
+      );
       setIsSharedSession(false);
     } catch (e: unknown) {
       if (
@@ -1172,6 +1240,42 @@ function CheckInner({
       setSaving(false);
     }
   }
+
+  // Auto-resume pending save when a guest finishes signing in after clicking "Lưu vào Sổ vé"
+  const pendingResumeRef = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: triggers once when signed-in user arrives
+  useEffect(() => {
+    if (!ctx?.user?.id || pendingResumeRef.current) return;
+    try {
+      const raw = sessionStorage.getItem('vf_pending_check_save');
+      if (!raw) return;
+      sessionStorage.removeItem('vf_pending_check_save');
+      const parsed = JSON.parse(raw) as {
+        game?: GameCode;
+        text?: string;
+        targetId?: number | null;
+        drawCount?: number;
+        savedAt?: number;
+      };
+      if (
+        !parsed.game ||
+        !parsed.text ||
+        typeof parsed.savedAt !== 'number' ||
+        Date.now() - parsed.savedAt > 15 * 60_000
+      ) {
+        return;
+      }
+      pendingResumeRef.current = true;
+      if (parsed.game !== game) setGame(parsed.game);
+      setText(parsed.text);
+      void handleSaveToLedger({
+        game: parsed.game,
+        text: parsed.text,
+        targetId: parsed.targetId ?? null,
+        drawCount: parsed.drawCount ?? 1,
+      });
+    } catch {}
+  }, [ctx?.user?.id]);
 
   async function pasteClipboard() {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.readText)
@@ -1346,7 +1450,7 @@ function CheckInner({
             <button
               type="button"
               className="btn ghost sm"
-              onClick={handleSaveToLedger}
+              onClick={() => void handleSaveToLedger()}
               disabled={saving || Boolean(saveSuccessMsg)}
             >
               <Icon name="book" />
@@ -1379,6 +1483,152 @@ function CheckInner({
           </a>
         </p>
       )}
+      <div className="check__assist">
+        <div className="check__tools check__fast-tools">
+          <label className="linkish">
+            <Icon name="image" />
+            <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="visually-hidden"
+              disabled={ocrBusy}
+              onChange={handleScanFile}
+              aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
+            />
+          </label>
+          <button
+            type="button"
+            className="linkish"
+            disabled={ocrBusy}
+            onClick={() => setLiveCamOpen(true)}
+          >
+            <Icon name="camera" />
+            <span>Mở máy ảnh</span>
+          </button>
+          <button type="button" className="linkish" onClick={pasteClipboard}>
+            <Icon name="copy" />
+            <span>Dán tin nhắn</span>
+          </button>
+          {isMatrixGame(game) && (
+            <button
+              type="button"
+              className="linkish"
+              aria-expanded={showGrid}
+              onClick={() => setShowGrid((v) => !v)}
+            >
+              <Icon name="grid" />
+              <span>{showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}</span>
+            </button>
+          )}
+        </div>
+
+        {showGrid && isMatrixGame(game) && (
+          <div className="check__grid-wrap">
+            {isSystemBetGame(game) && (
+              <>
+                <fieldset
+                  className="chips plain check__bao-modes"
+                  aria-label="Chọn loại vé đơn hoặc vé Bao"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={baoMode === 'single'}
+                    onClick={() => handleSelectCheckBaoMode('single')}
+                  >
+                    {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
+                  </button>
+                  {game === 'lotto535' ? (
+                    <>
+                      <button
+                        type="button"
+                        aria-pressed={baoMode === 'db'}
+                        onClick={() => handleSelectCheckBaoMode('db')}
+                      >
+                        Bao ĐB
+                      </button>
+                      {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          aria-pressed={baoMode === n}
+                          onClick={() => handleSelectCheckBaoMode(n)}
+                        >
+                          {`Bao ${n}`}
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={baoMode === n}
+                        onClick={() => handleSelectCheckBaoMode(n)}
+                      >
+                        {`Bao ${n}`}
+                      </button>
+                    ))
+                  )}
+                </fieldset>
+                <p className="meta bao-mode-hint">
+                  {describeBaoMode(game, baoMode, checkSpecialCount)}
+                </p>
+              </>
+            )}
+            <NumberGrid
+              game={game}
+              value={text}
+              onChange={updateText}
+              showInput={false}
+              primaryLimit={
+                baoMode === 'single'
+                  ? undefined
+                  : baoMode === 'db'
+                    ? 5
+                    : baoMode
+              }
+              specialLimit={
+                game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
+              }
+            />
+          </div>
+        )}
+      </div>
+
+      {gameFavorites.length > 0 && (
+        <fieldset className="fav-picks" aria-label="Số ruột đã lưu">
+          <span className="meta">Số ruột đã lưu</span>
+          <div className="chips plain">
+            {gameFavorites.map((f) => {
+              const inputVal = pickToInputText(f.pick);
+              const isSel = text.trim() === inputVal.trim();
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={isSel}
+                  onClick={() => {
+                    const targetFavGame = f.game;
+                    if (
+                      parsePick(targetFavGame, inputVal) ||
+                      (isSystemBetGame(targetFavGame) &&
+                        parseSystemPick(targetFavGame, inputVal)?.ok)
+                    ) {
+                      if (targetFavGame !== game) setGame(targetFavGame);
+                      updateText(inputVal);
+                    }
+                  }}
+                >
+                  {f.label ? <strong>{f.label}: </strong> : null}
+                  <span>{pickText(f.pick)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+
       <div className="check" ref={outRef}>
         <form
           className="check__form"
@@ -1392,11 +1642,7 @@ function CheckInner({
             <select
               className="input"
               value={game === 'max3dplus' ? 'max3d' : game}
-              onChange={(e) => {
-                setGame(e.target.value as GameCode);
-                setText('');
-                setSaveSuccessMsg('');
-              }}
+              onChange={(e) => switchCheckGame(e.target.value as GameCode)}
             >
               {UI_GAMES.map((x) => (
                 <option key={x} value={x}>
@@ -1413,14 +1659,7 @@ function CheckInner({
                   type="button"
                   data-subgame="max3d"
                   aria-pressed={game === 'max3d'}
-                  onClick={() => {
-                    setGame('max3d');
-                    setRes(null);
-                    setSysRes(null);
-                    setHist(null);
-                    setErr('');
-                    setSaveSuccessMsg('');
-                  }}
+                  onClick={() => switchCheckGame('max3d')}
                 >
                   3D Cơ bản
                 </button>
@@ -1428,14 +1667,7 @@ function CheckInner({
                   type="button"
                   data-subgame="max3dplus"
                   aria-pressed={game === 'max3dplus'}
-                  onClick={() => {
-                    setGame('max3dplus');
-                    setRes(null);
-                    setSysRes(null);
-                    setHist(null);
-                    setErr('');
-                    setSaveSuccessMsg('');
-                  }}
+                  onClick={() => switchCheckGame('max3dplus')}
                 >
                   3D+ (2 bộ)
                 </button>
@@ -1447,9 +1679,24 @@ function CheckInner({
               </span>
             </div>
           )}
-          <label className="field">
-            <span>Kỳ quay</span>
+          <div className="field">
+            <div className="start-head">
+              <label htmlFor="check-draw-select">Kỳ quay</label>
+              <button
+                type="button"
+                className="linkish"
+                onClick={() => {
+                  setMoreOpen(true);
+                  requestAnimationFrame(() => {
+                    drawIdInputRef.current?.focus();
+                  });
+                }}
+              >
+                Tìm mã kỳ cũ
+              </button>
+            </div>
             <select
+              id="check-draw-select"
               className="input"
               value={id ?? ''}
               onChange={(e) => {
@@ -1459,15 +1706,60 @@ function CheckInner({
                 setSaveSuccessMsg('');
               }}
             >
-              {draws.map((d, i) => (
-                <option key={d.draw_id} value={d.draw_id}>
-                  {fmtId(g, d.draw_id)},{' '}
-                  {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
-                  {i === 0 && !isFiltered ? ' (mới nhất)' : ''}
-                </option>
-              ))}
+              {game === 'bingo18' && !isFiltered && draws.length > 30
+                ? (() => {
+                    const buckets: Record<
+                      'evening' | 'afternoon' | 'morning' | 'older',
+                      Draw[]
+                    > = {
+                      evening: [],
+                      afternoon: [],
+                      morning: [],
+                      older: [],
+                    };
+                    for (const d of draws) {
+                      const dDate =
+                        d.draw_date ?? vnDate(Date.parse(d.draw_at));
+                      const vnStr = fmtVN(Date.parse(d.draw_at)); // HH:mm DD/MM/YYYY
+                      const hr = Number.parseInt(vnStr.slice(0, 2), 10);
+                      if (dDate === today) {
+                        if (hr >= 18) buckets.evening.push(d);
+                        else if (hr >= 12) buckets.afternoon.push(d);
+                        else buckets.morning.push(d);
+                      } else {
+                        buckets.older.push(d);
+                      }
+                    }
+                    const groups: [string, Draw[]][] = [
+                      ['Hôm nay · Tối (18:00–22:00)', buckets.evening],
+                      ['Hôm nay · Chiều (12:00–18:00)', buckets.afternoon],
+                      ['Hôm nay · Sáng (06:00–12:00)', buckets.morning],
+                      ['Kỳ ngày trước', buckets.older],
+                    ];
+                    const newestId = draws[0]?.draw_id;
+                    return groups
+                      .filter(([, list]) => list.length > 0)
+                      .map(([label, list]) => (
+                        <optgroup key={label} label={label}>
+                          {list.map((d) => (
+                            <option key={d.draw_id} value={d.draw_id}>
+                              {fmtId(g, d.draw_id)},{' '}
+                              {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
+                              {d.draw_id === newestId ? ' (mới nhất)' : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ));
+                  })()
+                : draws.map((d, i) => (
+                    <option key={d.draw_id} value={d.draw_id}>
+                      {fmtId(g, d.draw_id)},{' '}
+                      {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
+                      {i === 0 && !isFiltered ? ' (mới nhất)' : ''}
+                    </option>
+                  ))}
             </select>
-          </label>
+          </div>
           <div className="field check__nums">
             <label htmlFor="check-nums-input">Số trên vé</label>
             <input
@@ -1498,6 +1790,11 @@ function CheckInner({
               }}
               onChange={(e) => updateText(e.target.value)}
             />
+            {rangeHint && (
+              <p id="check-range-hint" className="meta" role="status">
+                {rangeHint}
+              </p>
+            )}
           </div>
           <div className="check__btns">
             <button
@@ -1525,7 +1822,7 @@ function CheckInner({
                   className="btn ghost tk__save"
                   type="button"
                   disabled={!hasValidPick || saving || Boolean(saveSuccessMsg)}
-                  onClick={handleSaveToLedger}
+                  onClick={() => void handleSaveToLedger()}
                 >
                   <Icon name="book" />
                   <span>
@@ -1702,7 +1999,9 @@ function CheckInner({
                         : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? `, sau thuế còn khoảng ${fmtMoney(got)}` : ''}.`}
               </p>
               <details className="more check__res-more">
-                <summary>Thêm</summary>
+                <summary>
+                  {won ? 'Chia sẻ kết quả hoặc bắn pháo hoa' : 'Chia sẻ kết quả'}
+                </summary>
                 <div className="check__tools">
               {won && (
                 <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}>
@@ -1799,6 +2098,17 @@ function CheckInner({
                   </p>
                 );
               })()}
+            {won &&
+              (res.d.draw_date ?? vnDate(Date.parse(res.d.draw_at))) <
+                claimExpiredCutoff && (
+                <p className="meta check__crowd-note" role="status">
+                  <Icon name="clock" size={14} />{' '}
+                  <span>
+                    Kỳ quay này đã quá thời hạn lĩnh thưởng 60 ngày theo quy
+                    định Vietlott.
+                  </span>
+                </p>
+              )}
             {shareMsg && (
               <p className="meta tk__note" role="status">
                 {shareMsg}
@@ -1888,7 +2198,11 @@ function CheckInner({
                       : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? `, sau thuế còn khoảng ${fmtMoney(sysGot)}` : ''}.`}
               </p>
               <details className="more check__res-more">
-                <summary>Thêm</summary>
+                <summary>
+                  {sysWon
+                    ? 'Chia sẻ kết quả hoặc bắn pháo hoa'
+                    : 'Chia sẻ kết quả'}
+                </summary>
                 <div className="check__tools">
                   {sysWon && (
                     <button
@@ -1963,124 +2277,22 @@ function CheckInner({
                   </p>
                 );
               })()}
+            {sysWon &&
+              (sysRes.d.draw_date ?? vnDate(Date.parse(sysRes.d.draw_at))) <
+                claimExpiredCutoff && (
+                <p className="meta check__crowd-note" role="status">
+                  <Icon name="clock" size={14} />{' '}
+                  <span>
+                    Kỳ quay này đã quá thời hạn lĩnh thưởng 60 ngày theo quy
+                    định Vietlott.
+                  </span>
+                </p>
+              )}
             {shareMsg && (
               <p className="meta tk__note" role="status">
                 {shareMsg}
               </p>
             )}
-          </div>
-        )}
-      </div>
-
-      <div className="check__assist">
-        <div className="check__tools check__fast-tools">
-          <label className="linkish">
-            <Icon name="image" />
-            <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Quét ảnh vé'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="visually-hidden"
-              disabled={ocrBusy}
-              onChange={handleScanFile}
-              aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
-            />
-          </label>
-          <button
-            type="button"
-            className="linkish"
-            disabled={ocrBusy}
-            onClick={() => setLiveCamOpen(true)}
-          >
-            <Icon name="camera" />
-            <span>Mở máy ảnh</span>
-          </button>
-          <button type="button" className="linkish" onClick={pasteClipboard}>
-            <Icon name="copy" />
-            <span>Dán tin nhắn</span>
-          </button>
-          {isMatrixGame(game) && (
-            <button
-              type="button"
-              className="linkish"
-              aria-expanded={showGrid}
-              onClick={() => setShowGrid((v) => !v)}
-            >
-              <Icon name="grid" />
-              <span>{showGrid ? 'Ẩn bảng chọn số' : 'Chọn trên bảng số'}</span>
-            </button>
-          )}
-        </div>
-
-        {showGrid && isMatrixGame(game) && (
-          <div className="check__grid-wrap">
-            {isSystemBetGame(game) && (
-              <>
-                <fieldset
-                  className="chips plain check__bao-modes"
-                  aria-label="Chọn loại vé đơn hoặc vé Bao"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={baoMode === 'single'}
-                    onClick={() => handleSelectCheckBaoMode('single')}
-                  >
-                    {game === 'lotto535' ? 'Vé đơn (5+1)' : 'Vé đơn (6 số)'}
-                  </button>
-                  {game === 'lotto535' ? (
-                    <>
-                      <button
-                        type="button"
-                        aria-pressed={baoMode === 'db'}
-                        onClick={() => handleSelectCheckBaoMode('db')}
-                      >
-                        Bao ĐB
-                      </button>
-                      {[6, 7, 8, 9, 10, 12, 15].map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          aria-pressed={baoMode === n}
-                          onClick={() => handleSelectCheckBaoMode(n)}
-                        >
-                          {`Bao ${n}`}
-                        </button>
-                      ))}
-                    </>
-                  ) : (
-                    [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={baoMode === n}
-                        onClick={() => handleSelectCheckBaoMode(n)}
-                      >
-                        {`Bao ${n}`}
-                      </button>
-                    ))
-                  )}
-                </fieldset>
-                <p className="meta bao-mode-hint">
-                  {describeBaoMode(game, baoMode, checkSpecialCount)}
-                </p>
-              </>
-            )}
-            <NumberGrid
-              game={game}
-              value={text}
-              onChange={updateText}
-              showInput={false}
-              primaryLimit={
-                baoMode === 'single'
-                  ? undefined
-                  : baoMode === 'db'
-                    ? 5
-                    : baoMode
-              }
-              specialLimit={
-                game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
-              }
-            />
           </div>
         )}
       </div>
@@ -2140,7 +2352,7 @@ function CheckInner({
         open={moreOpen}
         onToggle={(e) => setMoreOpen(e.currentTarget.open)}
       >
-        <summary>Thêm</summary>
+        <summary>Dò nâng cao: nhiều kỳ, tìm kỳ cũ, dò mọi kỳ</summary>
         <div className="check__more-body">
           <div className="check__tools">
             {/* biome-ignore format: preserve backtest button signature for a11y test */}
@@ -2191,38 +2403,6 @@ function CheckInner({
               ))}
             </select>
           </label>
-          {gameFavorites.length > 0 && (
-            <fieldset className="fav-picks" aria-label="Số ruột đã lưu">
-              <span className="meta">Số ruột đã lưu</span>
-              <div className="chips plain">
-                {gameFavorites.map((f) => {
-                  const inputVal = pickToInputText(f.pick);
-                  const isSel = text.trim() === inputVal.trim();
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      aria-pressed={isSel}
-                      onClick={() => {
-                        const targetFavGame = f.game;
-                        if (
-                          parsePick(targetFavGame, inputVal) ||
-                          (isSystemBetGame(targetFavGame) &&
-                            parseSystemPick(targetFavGame, inputVal)?.ok)
-                        ) {
-                          if (targetFavGame !== game) setGame(targetFavGame);
-                          updateText(inputVal);
-                        }
-                      }}
-                    >
-                      {f.label ? <strong>{f.label}: </strong> : null}
-                      <span>{pickText(f.pick)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </fieldset>
-          )}
           <div className="check__lookup">
             <label className="field">
               <span>Kỳ cũ theo ngày</span>
@@ -2245,6 +2425,8 @@ function CheckInner({
               <span>Mã kỳ</span>
               <div className="check__id-group">
                 <input
+                  ref={drawIdInputRef}
+                  id="check-draw-id-input"
                   className="input sm num"
                   type="number"
                   inputMode="numeric"
@@ -2267,7 +2449,7 @@ function CheckInner({
                 type="button"
                 onClick={() => loadRecentDraws(game)}
               >
-                30 kỳ gần nhất
+                {game === 'bingo18' ? 'Các kỳ hôm nay' : '30 kỳ gần nhất'}
               </button>
             )}
           </div>

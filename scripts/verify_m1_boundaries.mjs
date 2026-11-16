@@ -173,7 +173,15 @@ async function setupMocks(page, signedIn) {
 
 async function auditPage(page) {
   return await page.evaluate(() => {
-    for (const a of document.getAnimations()) a.finish();
+    for (const a of document.getAnimations()) {
+      if (
+        a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY
+      ) {
+        a.pause();
+      } else {
+        a.finish();
+      }
+    }
     const vw = window.innerWidth;
     const docOverflow = document.documentElement.scrollWidth - vw;
     const bodyOverflow = document.body.scrollWidth - vw;

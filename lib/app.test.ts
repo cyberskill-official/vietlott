@@ -3614,7 +3614,7 @@ test('Single-player privacy, personal "Tên", and "Chưa đáng mua" override co
 
   const home = fs.readFileSync(path.join(root, 'app/page.tsx'), 'utf8');
   assert.ok(home.includes('Chưa đáng mua'));
-  assert.ok(home.includes('Vẫn mua'));
+  assert.ok(home.includes('Vẫn ghi vé'));
   assert.ok(home.includes('mốc chia giải'));
   assert.ok(home.includes('vượt 12 tỷ'));
 });

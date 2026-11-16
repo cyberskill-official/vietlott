@@ -9,6 +9,7 @@ import {
   fmtMoney,
   fmtVN,
   paidPrize,
+  paidSystemPrize,
   pickToInputText,
   supabase,
 } from '@/lib/app';
@@ -17,7 +18,13 @@ import {
   decodeGroupSharePayload,
   splitGroupMoney,
 } from '@/lib/group';
-import { afterTax, type Prize, TAX_FREE_THRESHOLD } from '@/lib/prizes';
+import {
+  afterTax,
+  type Prize,
+  systemBetMeta,
+  TAX_FREE_THRESHOLD,
+  toSystemPick,
+} from '@/lib/prizes';
 import { dataGameOf, GAMES } from '@/lib/schedule';
 import { BackLink } from '../back-link';
 import { Balls, hitsOf, ResultBalls } from '../balls';
@@ -251,8 +258,8 @@ function GroupTicketContent() {
           {payload.name ? `, ${payload.name}` : ''}
         </p>
         <p className="meta group-view__role" role="status">
-          Phiếu dò chung, chế độ chỉ xem. Người giữ vé gốc đi lĩnh thưởng nếu
-          trúng rồi chia đều theo bảng dưới đây.
+          Vietlott Fortune · Phiếu dò chung, chế độ chỉ xem. Người giữ vé gốc đi
+          lĩnh thưởng nếu trúng rồi chia đều theo bảng dưới đây.
         </p>
 
         {err && (
@@ -305,7 +312,7 @@ function GroupTicketContent() {
           </button>
         </div>
         <details className="more">
-          <summary>Thêm</summary>
+          <summary>Tải ảnh hoặc chép liên kết</summary>
           <div className="done">
             <button className="linkish" type="button" onClick={shareImage}>
               Tải ảnh vé
@@ -339,13 +346,34 @@ function GroupTicketContent() {
             const lineRes = settledLines[idx];
             const labelLetter =
               idx < 26 ? String.fromCharCode(65 + idx) : String(idx + 1);
+            const sp = toSystemPick(payload.game, pk);
+            const spMeta = sp ? systemBetMeta(sp) : null;
+            const spSettle =
+              sp && hasOfficialResult && draw
+                ? paidSystemPrize(sp, draw)
+                : null;
             return (
               <li
                 key={`${pickToInputText(pk)}-${labelLetter}`}
                 className="group-view__line"
               >
                 <span className="split__l">{labelLetter}</span>
-                <Balls pick={pk} mini hit={hit} />
+                <div className="group-view__pick-wrap">
+                  {spMeta && (
+                    <span className="meta num">
+                      {spMeta.label} (
+                      {spMeta.combinations.toLocaleString('vi-VN')} bộ vé đơn)
+                    </span>
+                  )}
+                  <Balls pick={pk} mini hit={hit} />
+                  {spSettle && spSettle.tiers.length > 0 && (
+                    <span className="meta num">
+                      {spSettle.tiers
+                        .map((tier) => `${tier.count} × ${tier.label}`)
+                        .join(', ')}
+                    </span>
+                  )}
+                </div>
                 {hasOfficialResult && lineRes && (
                   <span className={lineRes.won ? 'tag win' : 'status'}>
                     {lineRes.won

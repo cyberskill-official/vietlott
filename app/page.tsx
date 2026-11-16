@@ -11,6 +11,7 @@ import {
   type Ctx,
   canDeleteTicket,
   canEditTicketCore,
+  chunkPickForMemory,
   claims,
   copyText,
   findFavorite,
@@ -24,6 +25,7 @@ import {
   handleAppLaunch,
   hasResult,
   howToSteps,
+  isMobileAppDevice,
   isPaused,
   isWrongDefaultDrawWindow,
   jackpotsAt,
@@ -36,6 +38,7 @@ import {
   pickToInputText,
   type Row,
   remainingBudget,
+  restoreDeletedTicket,
   resultOf,
   type SlotState,
   slotDrawId,
@@ -272,7 +275,7 @@ function CandidatePanel({
             })
           }
         >
-          Mua {checked.length} bộ số{' '}
+          Ghi {checked.length} bộ số{' '}
           <span className="num">
             {fmtMoney(checked.length * GAMES[row.game].stake)}
           </span>
@@ -428,7 +431,9 @@ function TicketMore({
   const jt = jackpotText(row.game, row.jackpots);
   return (
     <details className="more ticket-more">
-      <summary>Thêm</summary>
+      <summary aria-label={`Bộ số khác · Cách mua ${GAMES[row.game].name}`}>
+        Bộ số khác · Cách mua
+      </summary>
       <div className="ticket-more__links">
         {(baseRow.candidates?.length ?? 0) > 1 && tab('cand', 'Bộ số khác')}
         {tab('how', 'Cách mua')}
@@ -576,13 +581,59 @@ function useLaunchHint() {
   return [stuck, arm] as const;
 }
 
-function LaunchHint() {
+function LaunchHint({ pick }: { pick?: Pick }) {
   return (
     <p className="notice" role="status">
       <Icon name="alert" />
       <span>
-        Ứng dụng chưa mở thì hãy tự mở MoMo hoặc Vietlott SMS để mua. Bộ số đã
-        chép sẵn.
+        Ứng dụng chưa mở thì hãy tự mở MoMo hoặc Vietlott SMS, bấm chọn từng số
+        {pick ? (
+          <>
+            {' '}
+            <b className="num">{chunkPickForMemory(pick)}</b>
+          </>
+        ) : null}
+        . Bộ số cũng đã chép sẵn để đối chiếu.
+      </span>
+    </p>
+  );
+}
+
+function DesktopHandoffNotice({
+  appName,
+  game,
+  slot,
+  pick,
+  fallbackUrl,
+}: {
+  appName: string;
+  game: GameCode;
+  slot: Slot;
+  pick?: Pick;
+  fallbackUrl: string;
+}) {
+  return (
+    <p className="notice" role="status">
+      <Icon name="clock" />
+      <span>
+        {appName} chỉ nhận đặt vé trên điện thoại. Mở {appName} trên điện thoại
+        của bạn, chọn {GAMES[game].name}
+        {slot.expectedId != null ? ` kỳ ${fmtId(game, slot.expectedId)}` : ''}{' '}
+        {pick ? (
+          <>
+            rồi bấm chọn <b className="num">{chunkPickForMemory(pick)}</b>.{' '}
+          </>
+        ) : (
+          'rồi nhập các bộ số đã chép. '
+        )}
+        <a
+          className="linkish"
+          href={fallbackUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Trang giới thiệu
+        </a>
       </span>
     </p>
   );
@@ -625,6 +676,7 @@ function QuickBuyBar({
     : '';
   const handoff = getAppHandoff(game, momo);
   const [stuck, armHint] = useLaunchHint();
+  const [desktopGuide, setDesktopGuide] = useState(false);
 
   function submitDefault(allowOver = false) {
     if (quickDisabled || (budgetExceeded && !allowOver) || !ctx.user) return;
@@ -739,6 +791,7 @@ function QuickBuyBar({
             rel="noopener noreferrer"
             onClick={(e) => {
               void copyText(pickToInputText(pick));
+              const mobile = isMobileAppDevice();
               onStartHandoff?.({
                 game,
                 slotKey: slot.key,
@@ -749,7 +802,13 @@ function QuickBuyBar({
                 drawAt: slot.drawAt,
                 pick,
                 method,
+                copiedOnly: !mobile,
               });
+              if (!mobile) {
+                e.preventDefault();
+                setDesktopGuide(true);
+                return;
+              }
               handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
               armHint();
             }}
@@ -765,7 +824,16 @@ function QuickBuyBar({
           {momo ? <span className="meta">qua MoMo</span> : null}
         </span>
       </div>
-      {stuck && <LaunchHint />}
+      {stuck && <LaunchHint pick={pick} />}
+      {desktopGuide && (
+        <DesktopHandoffNotice
+          appName={handoff.appName}
+          game={game}
+          slot={slot}
+          pick={pick}
+          fallbackUrl={handoff.fallbackUrl}
+        />
+      )}
       {budgetMsg && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
@@ -1069,10 +1137,22 @@ export default function Plan() {
   );
   const [handoffReturned, setHandoffReturned] = useState(false);
   const [dayShareMsg, setDayShareMsg] = useState('');
+  const [deletedLateTicket, setDeletedLateTicket] = useState<Ticket | null>(
+    null,
+  );
   const pendingFocusRef = useRef<FocusTarget | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    const targetEl = e.target instanceof Element ? e.target : null;
+    if (
+      targetEl?.closest(
+        'button, a, input, select, textarea, summary, .scroll, .chips',
+      )
+    ) {
+      touchStartRef.current = null;
+      return;
+    }
     if (e.touches.length === 1) {
       touchStartRef.current = {
         x: e.touches[0].clientX,
@@ -1089,7 +1169,7 @@ export default function Plan() {
     const deltaX = end.clientX - start.x;
     const deltaY = end.clientY - start.y;
 
-    if (Math.abs(deltaX) > Math.abs(deltaY) * 1.5 && Math.abs(deltaX) >= 50) {
+    if (Math.abs(deltaX) > Math.abs(deltaY) * 2.2 && Math.abs(deltaX) >= 72) {
       if (deltaX < 0) {
         setDay((prev) => {
           const current = prev ?? today;
@@ -1495,7 +1575,7 @@ export default function Plan() {
           Ghi vé
         </button>
         <details className="more home-more">
-          <summary>Thêm</summary>
+          <summary aria-label="Gửi ảnh lịch hôm nay">Gửi ảnh lịch</summary>
           <div>
             <button
               className="linkish"
@@ -1837,6 +1917,35 @@ export default function Plan() {
             </span>
           </p>
         )}
+        {deletedLateTicket && (
+          <p className="notice" role="status">
+            <Icon name="check" />
+            <span>
+              Đã xóa vé {GAMES[deletedLateTicket.game].name} (
+              {pickText(deletedLateTicket.pick)}). Bấm nhầm?{' '}
+              <button
+                className="linkish"
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  const t = deletedLateTicket;
+                  const uid = effectiveCtx.user?.id;
+                  if (!uid) return;
+                  setDeletedLateTicket(null);
+                  act(t.id, () => restoreDeletedTicket(uid, t), {
+                    apply: (tickets) => [t, ...tickets],
+                    slotId: `${t.game}_${t.draw_key}`,
+                    source: 'row',
+                    action: 'buy',
+                    announcement: `Đã khôi phục vé ${GAMES[t.game].name}`,
+                  });
+                }}
+              >
+                Hoàn tác
+              </button>
+            </span>
+          </p>
+        )}
         {claims(effectiveCtx, now).some((c) => c.daysLeft <= 14) && (
           <Claims ctx={effectiveCtx} now={now} reload={reload} act={act} />
         )}
@@ -1990,6 +2099,18 @@ export default function Plan() {
             )
           ))}
 
+        {effectiveCtx.tickets.length === 0 && !hideSteps && (
+          <section className="section" aria-labelledby="start-h">
+            <div className="start-head">
+              <h2 id="start-h">Bắt đầu trong 3 bước</h2>
+              <button className="linkish" type="button" onClick={dismissSteps}>
+                Ẩn
+              </button>
+            </div>
+            <Steps />
+          </section>
+        )}
+
         {sel === today && anyHotJackpot && (
           <LiveJackpotStrip
             ctx={effectiveCtx}
@@ -2015,6 +2136,7 @@ export default function Plan() {
             act={act}
             setActiveSlot={setActiveSlot}
             onOpenSheet={setSheetTarget}
+            onStartHandoff={startHandoff}
           />
         )}
         {actErr && (
@@ -2048,6 +2170,7 @@ export default function Plan() {
           setActiveSlot={setActiveSlot}
           onOpenSheet={setSheetTarget}
           onStartHandoff={startHandoff}
+          onDeletedTicket={setDeletedLateTicket}
         />
 
         {sel === today && !anyHotJackpot && (
@@ -2061,20 +2184,6 @@ export default function Plan() {
           />
         )}
       </div>
-
-      {effectiveCtx.tickets.length === 0 &&
-        !hideSteps &&
-        effectiveCtx.history.length === 0 && (
-          <section className="section" aria-labelledby="start-h">
-            <div className="start-head">
-              <h2 id="start-h">Bắt đầu trong 3 bước</h2>
-              <button className="linkish" type="button" onClick={dismissSteps}>
-                Ẩn
-              </button>
-            </div>
-            <Steps />
-          </section>
-        )}
 
       <PwaPromptCard ctx={effectiveCtx} now={now} />
 
@@ -2763,6 +2872,7 @@ function Day({
   setActiveSlot,
   onOpenSheet,
   onStartHandoff,
+  onDeletedTicket,
 }: {
   ctx: Ctx;
   reload: () => void;
@@ -2779,6 +2889,7 @@ function Day({
   setActiveSlot?: (slotId: string) => void;
   onOpenSheet: (target: TicketSheetTarget) => void;
   onStartHandoff?: (h: PendingHandoff) => void;
+  onDeletedTicket?: (t: Ticket) => void;
 }) {
   const splitDrawIds = new Set(
     rows
@@ -3143,7 +3254,7 @@ function Day({
                           disabled={busy}
                           onClick={() => onOpenSheet({ kind: 'slot', row: r })}
                         >
-                          Mua thêm vé
+                          Ghi thêm vé
                         </button>
                       </>
                     )}
@@ -3159,11 +3270,12 @@ function Day({
                     )}
                     {closed && canDeleteTicket(t, now) && (
                       <button
-                        className="linkish"
+                        className="linkish dayrow__del"
                         type="button"
                         disabled={busy}
                         onClick={() => {
                           if (setActiveSlot) setActiveSlot(slotId);
+                          onDeletedTicket?.(t);
                           act(t.id, () => undo(t.id), {
                             apply: (tickets) =>
                               tickets.filter((x) => x.id !== t.id),
@@ -3533,7 +3645,7 @@ function Skip({
             disabled={busy}
             onClick={() => onOpenSheet({ kind: 'slot', row: r })}
           >
-            Vẫn mua
+            Vẫn ghi vé
           </button>
         ) : !tooOld ? (
           <button
@@ -3569,6 +3681,7 @@ function SplitCard({
   act,
   setActiveSlot,
   onOpenSheet,
+  onStartHandoff,
 }: {
   ctx: Ctx;
   rows: Row[];
@@ -3577,13 +3690,13 @@ function SplitCard({
   act: Act;
   setActiveSlot?: (slotId: string) => void;
   onOpenSheet?: (target: TicketSheetTarget) => void;
+  onStartHandoff?: (h: PendingHandoff) => void;
 }) {
   const s = rows[0].slot,
     closed = now >= s.closeAt,
     todo = rows.filter((r) => !r.ticket),
     done = rows.length - todo.length;
-  const [n, setN] = useState(todo.length);
-  const k = Math.min(Math.max(1, n), todo.length);
+  const [customN, setCustomN] = useState<number | null>(null);
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [bad, setBad] = useState('');
@@ -3598,16 +3711,33 @@ function SplitCard({
   const [groupName, setGroupName] = useState('');
   const [shareMsg, setShareMsg] = useState('');
   const [copiedGroupLink, setCopiedGroupLink] = useState(false);
+  const [desktopGuide, setDesktopGuide] = useState(false);
   const each = momo ? momoFee(GAMES.lotto535.stake) : Number(fee) || 0;
   const handoff = getAppHandoff('lotto535', momo);
   const [stuck, armHint] = useLaunchHint();
   const groups = Array.from({ length: Math.ceil(rows.length / 6) }, (_, i) =>
     rows.slice(i * 6, i * 6 + 6),
   );
+  const gi = Math.min(groupIdx, groups.length - 1);
+  const g = groups[gi];
+  const groupTodo = g.filter((r) => !r.ticket);
+  const useBatchScope =
+    customN == null &&
+    groups.length > 1 &&
+    groupTodo.length > 0 &&
+    groupTodo.length < todo.length;
+  const k =
+    customN != null
+      ? Math.min(Math.max(1, customN), Math.max(1, todo.length))
+      : useBatchScope
+        ? groupTodo.length
+        : todo.length;
   const ym = s.date.slice(0, 7);
   const totalCost = k * (GAMES.lotto535.stake + each);
+  const allTodoCost = todo.length * (GAMES.lotto535.stake + each);
   const remaining = remainingBudget(ctx, ym);
   const budgetExceeded = totalCost > remaining;
+  const allBudgetExceeded = allTodoCost > remaining;
   const budgetMsg = budgetExceeded
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
@@ -3617,13 +3747,26 @@ function SplitCard({
         name: groupName,
       })
     : null;
-  function buySplit() {
-    if (budgetExceeded && !allowOverBudget) return setBad(budgetMsg);
+  function buySplit(overrideItems?: Row[]) {
+    const buyItems =
+      overrideItems ?? (useBatchScope ? groupTodo : todo.slice(0, k));
+    const buyCost = buyItems.length * (GAMES.lotto535.stake + each);
+    if (buyCost > remaining && !allowOverBudget) {
+      return setBad(
+        `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(buyCost)}.`,
+      );
+    }
     const userId = ctx.user?.id;
     if (!userId) return setBad('Vui lòng đăng nhập.');
     setBad('');
     if (setActiveSlot) setActiveSlot('split');
-    const buyItems = todo.slice(0, k);
+    const boughtKeySet = new Set(buyItems.map((r) => r.slot.key));
+    if (!overrideItems && useBatchScope) {
+      const nextGi = groups.findIndex((grp) =>
+        grp.some((r) => !r.ticket && !boughtKeySet.has(r.slot.key)),
+      );
+      if (nextGi >= 0) setGroupIdx(nextGi);
+    }
     const newSplitTickets: Ticket[] = buyItems.map((r) => ({
       id: `lotto535_${r.slot.key}_${userId}`,
       game: 'lotto535',
@@ -3659,7 +3802,7 @@ function SplitCard({
         slotId: 'split',
         source: 'split',
         action: 'buy',
-        announcement: `Đã ghi nhận mua ${k} vé Lotto 5/35`,
+        announcement: `Đã ghi nhận mua ${buyItems.length} vé Lotto 5/35`,
       },
     );
   }
@@ -3687,8 +3830,6 @@ function SplitCard({
           `${'ABCDEF'[j]}: ${pickToInputText(r.ticket ? r.ticket.pick : r.pick)}`,
       )
       .join('\n');
-  const gi = Math.min(groupIdx, groups.length - 1);
-  const g = groups[gi];
   const waiting = guard.phase === 'before_13h';
   const splitBody = (
     <>
@@ -3699,7 +3840,10 @@ function SplitCard({
             type="button"
             aria-pressed={i === gi}
             aria-label={`Lần đặt ${i + 1}${x.every((r) => r.ticket) ? ', đã mua' : ''}`}
-            onClick={() => setGroupIdx(i)}
+            onClick={() => {
+              setGroupIdx(i);
+              setCustomN(null);
+            }}
           >
             {x.every((r) => r.ticket) && <Icon name="check" />}
             Lần {i + 1}
@@ -3764,6 +3908,24 @@ function SplitCard({
               rel="noopener noreferrer"
               onClick={(e) => {
                 void copyText(groupCopyText(g));
+                const mobile = isMobileAppDevice();
+                onStartHandoff?.({
+                  game: 'lotto535',
+                  slotKey: g[0].slot.key,
+                  pickLabel: `${g.length} bộ số Lần ${gi + 1}`,
+                  appName: handoff.appName,
+                  at: Date.now(),
+                  expectedId: s.expectedId ?? null,
+                  drawAt: s.drawAt,
+                  pick: g[0].pick,
+                  method: g[0].method,
+                  copiedOnly: !mobile,
+                });
+                if (!mobile) {
+                  e.preventDefault();
+                  setDesktopGuide(true);
+                  return;
+                }
                 handleAppLaunch(e, handoff.deepLink, handoff.fallbackUrl);
                 armHint();
               }}
@@ -3776,23 +3938,45 @@ function SplitCard({
             </a>
           ))}
       </div>
-      {stuck && <LaunchHint />}
+      {stuck && <LaunchHint pick={g[0]?.pick} />}
+      {desktopGuide && (
+        <DesktopHandoffNotice
+          appName={handoff.appName}
+          game="lotto535"
+          slot={s}
+          fallbackUrl={handoff.fallbackUrl}
+        />
+      )}
       {todo.length > 0 && !closed && (
         <div className="buy__row">
           <button
             className="btn ghost"
             type="button"
             disabled={busy || (budgetExceeded && !allowOverBudget) || waiting}
-            onClick={buySplit}
+            onClick={() => buySplit()}
           >
-            {k === todo.length
-              ? `Tôi đã mua cả ${k} vé`
-              : `Tôi đã mua ${k} vé đầu`}
+            {useBatchScope
+              ? `Tôi đã mua Lần ${gi + 1} · ${groupTodo.length} vé`
+              : k === todo.length
+                ? `Tôi đã mua cả ${k} vé`
+                : `Tôi đã mua ${k} vé đầu`}
           </button>
           <span className="buy__sum">
             <span className="num">{fmtMoney(totalCost)}</span>
             {momo ? <span className="meta">qua MoMo</span> : null}
           </span>
+          {useBatchScope && (
+            <button
+              className="linkish"
+              type="button"
+              disabled={
+                busy || (allBudgetExceeded && !allowOverBudget) || waiting
+              }
+              onClick={() => buySplit(todo)}
+            >
+              Đã mua đủ cả {todo.length} vé
+            </button>
+          )}
         </div>
       )}
       {bad && bad !== budgetMsg && todo.length > 0 && !closed && (
@@ -3866,7 +4050,7 @@ function SplitCard({
         )}
       </div>
       <details className="more">
-        <summary>Thêm</summary>
+        <summary>Đọc to, chỉnh số vé hoặc mua chung</summary>
         <div className="split__more">
           <SpeakButton
             text={() =>
@@ -3899,7 +4083,7 @@ function SplitCard({
                   min={1}
                   max={todo.length}
                   value={k}
-                  onChange={(e) => setN(Number(e.target.value) || 1)}
+                  onChange={(e) => setCustomN(Number(e.target.value) || 1)}
                   aria-label="Số vé đã mua"
                 />
                 <span className="meta">trên {todo.length}</span>
@@ -4089,7 +4273,8 @@ function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
         <div className="hero__text">
           <h1>Chơi Vietlott có kế hoạch</h1>
           <p className="lede">
-            Đặt mức chi mỗi tháng, ứng dụng chỉ vé nên mua và tự dò kết quả.
+            Đặt mức chi mỗi tháng, ứng dụng chọn số và tự dò kết quả. Bạn tự mua
+            vé trên ứng dụng Vietlott, MoMo hoặc đại lý, nơi này không bán vé.
           </p>
           <div className="done">
             <Link className="btn" href="/thiet-lap">

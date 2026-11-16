@@ -14,14 +14,14 @@ import { bingoSlotById, slotOf } from './schedule.ts';
 import { APP_NAME, APP_VERSION, WAVE_NAME } from './version.ts';
 
 test('Wave UX v7: version constants and package.json parity', () => {
-  assert.equal(APP_VERSION, '7.2.0');
+  assert.equal(APP_VERSION, '7.3.0');
   assert.equal(APP_NAME, 'Vietlott Fortune');
   assert.equal(WAVE_NAME, 'Wave UX v7');
 
   const pkg = JSON.parse(
     readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
   );
-  assert.equal(pkg.version, '7.2.0');
+  assert.equal(pkg.version, '7.3.0');
 });
 
 test('Wave UX v7: /version route GET handler returns version, commit, name, and wave', async () => {
@@ -29,7 +29,7 @@ test('Wave UX v7: /version route GET handler returns version, commit, name, and 
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.deepEqual(data, {
-    version: '7.2.0',
+    version: '7.3.0',
     commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     name: 'Vietlott Fortune',
     wave: 'Wave UX v7',
@@ -492,4 +492,222 @@ test('Usability audit static contracts: plain Vietnamese, co-located budget over
   // Tab naming & dark-mode token purity
   assert.doesNotMatch(pwa, /mục Thiết lập/);
   assert.doesNotMatch(css, /#fee2e2|#991b1b|#fecaca/);
+});
+
+test('v7.3.0 functional & usability fixes: feePct sync, SMS vs paper claim steps, dynamic Bao howToSteps, adaptPickTextForGame, memory chunking, and cover-crop math', async () => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://localhost';
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'x';
+  const {
+    adaptPickTextForGame,
+    chunkPickForMemory,
+    claims,
+    computeCoverCropRect,
+    FEE_PREF_STORAGE_KEY,
+    howToSteps,
+    lastPaidByMomo,
+    recordFeePreference,
+  } = await import('./app.ts');
+  const { DEFAULT_PLAN } = await import('./planner.ts');
+
+  // 1. FB-02: lastPaidByMomo honors plan.feePct for 0-ticket users & recordFeePreference override
+  const mockStore = new Map<string, string>();
+  const g = globalThis as Record<string, unknown>;
+  const prevStorage = g.localStorage;
+  g.localStorage = {
+    getItem: (k: string) => mockStore.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      mockStore.set(k, v);
+    },
+    removeItem: (k: string) => {
+      mockStore.delete(k);
+    },
+  };
+  try {
+    const baseSettings = {
+      salt: 'VF-2026',
+      budget: 500_000,
+      buyTime: '17:30',
+      avoidPopular: true,
+      startDate: '2026-11-01',
+      email: null,
+      pauseUntil: null,
+      feePct: 3,
+      plan: DEFAULT_PLAN,
+    };
+    const zeroTicketCtx = {
+      user: { id: 'u1', email: 'a@b.c' },
+      settings: baseSettings,
+      history: [],
+      tickets: [],
+      favorites: [],
+      settlements: {},
+      jackpots: null,
+      last: {},
+      lastSync: null,
+      signals: {},
+    } as unknown as Parameters<typeof lastPaidByMomo>[0];
+    assert.equal(
+      lastPaidByMomo(zeroTicketCtx),
+      true,
+      '0-ticket user with plan.feePct = 3 defaults to MoMo +3%',
+    );
+
+    const oldMomoTicketCtx = {
+      ...zeroTicketCtx,
+      settings: { ...baseSettings, plan: { ...DEFAULT_PLAN, feePct: 0 } },
+      tickets: [
+        {
+          id: 't1',
+          fee: 300,
+          confirmed_at: '2026-11-10T01:00:00.000Z',
+        },
+      ],
+    } as unknown as Parameters<typeof lastPaidByMomo>[0];
+    recordFeePreference(0);
+    assert.ok(mockStore.has(FEE_PREF_STORAGE_KEY));
+    assert.equal(
+      lastPaidByMomo(oldMomoTicketCtx),
+      false,
+      'Saving 0% fee preference overrides older MoMo ticket',
+    );
+  } finally {
+    g.localStorage = prevStorage;
+  }
+
+  // 2. FB-03: claims() distinguishes Vietlott SMS auto-credit vs paper agency tickets for <= 10M prizes
+  const nowMs = Date.parse('2026-11-15T12:00:00+07:00');
+  const claimCtx = {
+    tickets: [
+      {
+        id: 't_sms',
+        game: 'mega645',
+        draw_key: '2026-11-13',
+        draw_date: '2026-11-13',
+        draw_ti: 0,
+        draw_id: 1585,
+        draw_at: '2026-11-13T11:00:00.000Z',
+        pick: { nums: [1, 2, 3, 4, 5, 6] },
+        method: 'Dán SMS',
+        stake: 10_000,
+        fee: 0,
+        confirmed_at: '2026-11-13T08:00:00.000Z',
+        actual_won: null,
+        note: 'Mua qua Vietlott SMS',
+      },
+      {
+        id: 't_paper',
+        game: 'mega645',
+        draw_key: '2026-11-13#2',
+        draw_date: '2026-11-13',
+        draw_ti: 0,
+        draw_id: 1585,
+        draw_at: '2026-11-13T11:00:00.000Z',
+        pick: { nums: [7, 8, 9, 10, 11, 12] },
+        method: 'Quét ảnh vé',
+        stake: 10_000,
+        fee: 0,
+        confirmed_at: '2026-11-13T08:00:00.000Z',
+        actual_won: null,
+        note: null,
+      },
+    ],
+    settlements: {
+      t_sms: {
+        status: 'settled',
+        prize_label: 'Giải Ba',
+        prize_before_tax: 300_000,
+        prize_after_tax: 300_000,
+        prize_rule: 300_000,
+      },
+      t_paper: {
+        status: 'settled',
+        prize_label: 'Giải Ba',
+        prize_before_tax: 300_000,
+        prize_after_tax: 300_000,
+        prize_rule: 300_000,
+      },
+    },
+  } as unknown as Parameters<typeof claims>[0];
+  const claimList = claims(claimCtx, nowMs);
+  const smsClaim = claimList.find((c) => c.t.id === 't_sms');
+  const paperClaim = claimList.find((c) => c.t.id === 't_paper');
+  assert.ok(smsClaim && paperClaim);
+  assert.match(smsClaim.steps[0], /tự chuyển vào tài khoản nhận thưởng/);
+  assert.match(paperClaim.steps[0], /đại lý Vietlott/);
+
+  // 3. FB-04: howToSteps dynamic Vé Bao stake & computeCoverCropRect object-fit: cover math
+  const baoSteps = howToSteps({
+    game: 'power655',
+    slot: {
+      game: 'power655',
+      key: '2026-11-14',
+      date: '2026-11-14',
+      ti: 0,
+      closeAt: 0,
+      drawAt: Date.parse('2026-11-14T11:00:00Z'),
+      expectedId: 1424,
+    },
+    pick: { nums: [1, 2, 3, 4, 5, 6, 7, 8], bao: 8 },
+  });
+  assert.match(baoSteps[2].text, /280\.000\s*đ/);
+  assert.match(baoSteps[2].text, /28 bộ/);
+
+  // Portrait 9:16 video (1080×1920) inside 300×400 (3:4) stage with guide inset 10% top (40px), 6% left (18px), 88% w (264px), 80% h (320px)
+  const crop = computeCoverCropRect(1080, 1920, 300, 400, {
+    left: 18,
+    top: 40,
+    width: 264,
+    height: 320,
+  });
+  // Scale = max(300/1080, 400/1920) = 300/1080 = 0.27778 -> dispH = 1920 * (300/1080) = 533.33, offY = (533.33 - 400)/2 = 66.67 -> sy = (66.67 + 40) / (300/1080) = 384
+  assert.equal(crop.sx, Math.round(0.06 * 1080));
+  assert.equal(crop.sw, Math.round(0.88 * 1080));
+  assert.equal(crop.sy, 384);
+  assert.equal(crop.sh, 1152);
+
+  // 4. UX-05: adaptPickTextForGame preserves numbers across compatible games & reports out-of-range
+  assert.deepEqual(adaptPickTextForGame('123 456', 'max3dplus', 'max3d'), {
+    text: '123',
+    outOfRange: [],
+  });
+  assert.deepEqual(
+    adaptPickTextForGame('123 456', 'max3dplus', 'max3d', { multiLine: true }),
+    { text: '123 ; 456', outOfRange: [] },
+  );
+  assert.deepEqual(
+    adaptPickTextForGame('03 14 22 35 44 53', 'power655', 'mega645'),
+    { text: '03 14 22 35 44 53', outOfRange: [53] },
+  );
+  assert.deepEqual(
+    adaptPickTextForGame('02 09 17 25 33 / 08', 'lotto535', 'mega645'),
+    { text: '02 09 17 25 33', outOfRange: [] },
+  );
+
+  // 5. UX-07: chunkPickForMemory formats scannable triplets/pairs
+  assert.equal(
+    chunkPickForMemory({ nums: [3, 14, 22, 35, 44, 53] }),
+    '03 14 22  ·  35 44 53',
+  );
+  assert.equal(
+    chunkPickForMemory({ nums: [2, 9, 17, 25, 33], special: 8 }),
+    '02 09 17  ·  25 33  ·  ĐB 08',
+  );
+
+  // 6. Static UX contracts across updated app surfaces
+  const root = process.cwd();
+  const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
+  const page = read('app/page.tsx');
+  const mine = read('app/ket-qua/mine.tsx');
+  const thietLap = read('app/thiet-lap/page.tsx');
+  const phuongPhap = read('app/phuong-phap/page.tsx');
+
+  assert.match(page, /Tôi đã mua Lần/);
+  assert.match(page, /nơi này không bán vé/);
+  assert.doesNotMatch(mine, /confirm\(/);
+  assert.match(mine, /Ghi cho kỳ tới/);
+  assert.match(thietLap, /chưa bật thông báo nhắc/);
+  assert.doesNotMatch(
+    phuongPhap,
+    /Tái hiện thực nghiệm nhân quả|Kiểm định trượt ngoài mẫu/,
+  );
 });

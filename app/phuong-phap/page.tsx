@@ -135,11 +135,12 @@ function Backtest({ bt }: { bt: BacktestData }) {
     <div>
       <h3>Tái hiện {bt.months} tháng qua theo từng kiểu chơi</h3>
       <p className="meta">
-        Tái hiện thực nghiệm nhân quả (không nhìn trước tương lai) từ{' '}
-        {m(bt.from)} đến {m(bt.to)}: ngân sách {fmtMoney(bt.budget)} mỗi tháng,
-        mua lúc {bt.buyTime}, đối chiếu với kết quả mở thưởng thực tế (có{' '}
-        {bt.splitDays} ngày Lotto chia giải
-        {saltsN > 1 ? `, kiểm định trên ${saltsN} dãy ngẫu nhiên độc lập` : ''}
+        Chạy thử lại đúng trình tự thời gian (chỉ dùng dữ liệu đã có tại mỗi
+        ngày mua, không nhìn trước kết quả tương lai) từ {m(bt.from)} đến{' '}
+        {m(bt.to)}: ngân sách {fmtMoney(bt.budget)} mỗi tháng, mua lúc{' '}
+        {bt.buyTime}, đối chiếu với kết quả mở thưởng thực tế (có {bt.splitDays}{' '}
+        ngày Lotto chia giải
+        {saltsN > 1 ? `, thử trên ${saltsN} dãy ngẫu nhiên độc lập` : ''}
         ). Chưa tính phí MoMo.
       </p>
       <ul className="bt">
@@ -645,7 +646,10 @@ export default function MethodsPage() {
                         biệt) qua {m.crowd.nDraws.toLocaleString('vi-VN')} kỳ
                         Power 6/55, Mega 6/45 và Lotto 5/35.
                         {m.crowd.oosN >= 20 &&
-                          ` Kiểm định trượt ngoài mẫu (${m.crowd.oosN.toLocaleString('vi-VN')} kỳ): hệ số tương quan r = ${dec(m.crowd.oosCorr, 3)} (z = ${dec(m.crowd.oosZ)}), nhóm ít đám đông nhất giảm khoảng ${dec(m.crowd.oosReductionPct, 1)}% mật độ trùng người trúng so với nhóm đông nhất.`}
+                          ` Kiểm tra trên ${m.crowd.oosN.toLocaleString('vi-VN')} kỳ độc lập về sau: hệ số tương quan r = ${dec(m.crowd.oosCorr, 3)} (độ lệch z = ${dec(m.crowd.oosZ)}), nhóm ít đụng đám đông nhất giảm khoảng ${dec(m.crowd.oosReductionPct, 1)}% mật độ trùng người trúng so với nhóm đông nhất.`}{' '}
+                        Mức sai sót (q) là xác suất nhầm do ngẫu nhiên khi xét
+                        nhiều mẫu cùng lúc (q càng sát 0 thì xu hướng càng chắc
+                        chắn).
                       </p>
                       <section
                         className="scroll fold"

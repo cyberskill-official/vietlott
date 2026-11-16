@@ -372,18 +372,18 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/json');
     const body = await res.json();
-    expect(body.version).toBe('7.2.0');
+    expect(body.version).toBe('7.3.0');
     expect(body.name).toBe('Vietlott Fortune');
     expect(body.wave).toBe('Wave UX v7');
     expect(body).toHaveProperty('commit');
   });
 
-  test('TC-F01-02: package.json version matches 7.2.0 parity', async () => {
+  test('TC-F01-02: package.json version matches 7.3.0 parity', async () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     );
-    expect(pkg.version).toBe('7.2.0');
-    expect(APP_VERSION).toBe('7.2.0');
+    expect(pkg.version).toBe('7.3.0');
+    expect(APP_VERSION).toBe('7.3.0');
     expect(APP_NAME).toBe('Vietlott Fortune');
     expect(WAVE_NAME).toBe('Wave UX v7');
   });
@@ -416,7 +416,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const res = await page.goto('/version');
     expect(res?.status()).toBe(200);
     const content = await page.content();
-    expect(content).toContain('"version":"7.2.0"');
+    expect(content).toContain('"version":"7.3.0"');
     expect(content).toContain('"wave":"Wave UX v7"');
   });
 
@@ -1275,7 +1275,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const openCard = page.locator('li.tk').filter({ hasText: /1152/ });
     await expect(openCard).toBeVisible();
     await expect(
-      openCard.locator('button:has-text("Mua lại kỳ tới")'),
+      openCard.locator('button:has-text("Ghi cho kỳ tới")'),
     ).toHaveCount(0);
   });
 
@@ -1404,7 +1404,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     const res = await request.get('/version?probe=adversarial&v=999');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.2.0');
+    expect(body.version).toBe('7.3.0');
   });
 
   test('TC-F01-B04: Trailing slash URL on /version', async ({ request }) => {
@@ -1413,7 +1413,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
   });
 
   test('TC-F01-B05: Version string matches semver pattern strictly', async () => {
-    expect(APP_VERSION).toMatch(/^7\.2\.0$/);
+    expect(APP_VERSION).toMatch(/^7\.3\.0$/);
   });
 
   // Feature 2 Boundaries
@@ -2383,7 +2383,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const res = await request.get('/version');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.2.0');
+    expect(body.version).toBe('7.3.0');
     expect(body.wave).toBe('Wave UX v7');
     expect(body.name).toBe('Vietlott Fortune');
 
@@ -2548,12 +2548,12 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
       strip.locator('.jp-strip__item[data-game="mega645"]'),
     ).toContainText('T4 18:00');
 
-    // 2. Open Lotto 5/35 skipped row ("Vẫn mua") -> Candidate #1 inside sheet MUST match placeholder & saved pick
+    // 2. Open Lotto 5/35 skipped row ("Vẫn ghi vé") -> Candidate #1 inside sheet MUST match placeholder & saved pick
     const lottoSkipRow = page.locator(
       'li.dayrow.is-skip[data-game="lotto535"]',
     );
     await expect(lottoSkipRow).toBeVisible();
-    await lottoSkipRow.getByRole('button', { name: 'Vẫn mua' }).click();
+    await lottoSkipRow.getByRole('button', { name: 'Vẫn ghi vé' }).click();
 
     const dlg = page.locator('dialog[open]');
     await expect(dlg).toBeVisible();
@@ -2590,10 +2590,10 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
       boughtLottoRow.getByRole('button', { name: 'Sửa vé' }),
     ).toBeVisible();
 
-    // 4. "Mua thêm vé" opens dialog titled "Mua thêm vé", marks Candidate #1 as "Đã mua", and pre-checks Candidate #2
-    await boughtLottoRow.getByRole('button', { name: 'Mua thêm vé' }).click();
+    // 4. "Ghi thêm vé" opens dialog titled "Ghi thêm vé", marks Candidate #1 as "Đã mua", and pre-checks Candidate #2
+    await boughtLottoRow.getByRole('button', { name: 'Ghi thêm vé' }).click();
     await expect(dlg).toBeVisible();
-    await expect(dlg.locator('#ticket-sheet-h')).toHaveText('Mua thêm vé');
+    await expect(dlg.locator('#ticket-sheet-h')).toHaveText('Ghi thêm vé');
     await expect(dlg.locator('.cand-sheet .cand-item').first()).toContainText(
       'Đã mua',
     );

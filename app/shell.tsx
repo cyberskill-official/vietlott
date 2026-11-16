@@ -51,6 +51,9 @@ function clearCachedTickets() {
     localStorage.removeItem('vf_sove_cache_v1');
     localStorage.removeItem('vf_mine_cache_v1');
     localStorage.removeItem('vf_recent_checks_v1');
+    localStorage.removeItem('vf_fee_pref_v1');
+    sessionStorage.removeItem('vf_pending_check_save');
+    sessionStorage.removeItem('vf_last_game');
   } catch {}
   if (typeof window === 'undefined' || !('caches' in window)) return;
   caches

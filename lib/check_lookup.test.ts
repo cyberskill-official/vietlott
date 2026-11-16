@@ -9,53 +9,51 @@ const { resolveDrawResult, resolveTargetDraw, parseSmsDrawId, parsePicks } =
   await import('./app.ts');
 
 // Tests for Historical Draw Lookup (date picker and draw ID direct lookup)
-test('draw lookup: date picker boundaries are bounded between today and 60 days in the past', () => {
+test('draw lookup: date picker supports full game history from GAME_START_DATES up to today, with 60-day claim expiry detection', async () => {
+  const { GAME_START_DATES } = await import('./schedule.ts');
   const fixedNow = Date.parse('2026-11-10T12:00:00+07:00');
   const today = vnDate(fixedNow);
   assert.equal(today, '2026-11-10');
 
-  const minDate = addDays(today, -60);
-  assert.equal(minDate, '2026-09-11');
+  const minPower = GAME_START_DATES.power655;
+  assert.equal(minPower, '2017-08-01');
+  const claimCutoff = addDays(today, -60);
+  assert.equal(claimCutoff, '2026-09-11');
 
-  // Verify difference is exactly 60 days
-  const diffDays = Math.round(
-    (Date.parse(today) - Date.parse(minDate)) / 86400_000,
-  );
-  assert.equal(diffDays, 60);
-});
-
-test('draw lookup: rejects dates older than 60 days and future dates', () => {
-  const today = '2026-11-10';
-  const minDate = addDays(today, -60); // '2026-09-11'
-
-  function validateDate(d: string): { valid: boolean; err?: string } {
+  function validateDate(
+    d: string,
+    minDate: string,
+  ): { valid: boolean; claimExpired?: boolean; err?: string } {
     if (!d) return { valid: false };
-    if (d < minDate)
+    if (d < minDate) {
       return {
         valid: false,
-        err: 'Chỉ hỗ trợ tra cứu trong vòng 60 ngày gần nhất.',
+        err: `Trò chơi này bắt đầu mở thưởng từ ngày ${minDate}.`,
       };
-    if (d > today)
+    }
+    if (d > today) {
       return { valid: false, err: 'Ngày chọn không được ở tương lai.' };
-    return { valid: true };
+    }
+    return { valid: true, claimExpired: d < claimCutoff };
   }
 
-  // Valid dates
-  assert.equal(validateDate('2026-11-10').valid, true);
-  assert.equal(validateDate('2026-10-01').valid, true);
-  assert.equal(validateDate('2026-09-11').valid, true);
-
-  // Older than 60 days
-  const olderDate = addDays(minDate, -1); // '2026-09-10' (61 days ago)
-  const resOld = validateDate(olderDate);
-  assert.equal(resOld.valid, false);
-  assert.equal(resOld.err, 'Chỉ hỗ trợ tra cứu trong vòng 60 ngày gần nhất.');
-
+  // Recent date within 60 days: valid and claimable
+  assert.deepEqual(validateDate('2026-10-01', minPower), {
+    valid: true,
+    claimExpired: false,
+  });
+  // Historical date > 60 days ago (e.g. forgotten drawer ticket): valid for checking, marked claimExpired
+  assert.deepEqual(validateDate('2026-08-15', minPower), {
+    valid: true,
+    claimExpired: true,
+  });
+  // Before game launch
+  assert.equal(validateDate('2017-07-01', minPower).valid, false);
   // Future date
-  const futureDate = addDays(today, 1);
-  const resFuture = validateDate(futureDate);
-  assert.equal(resFuture.valid, false);
-  assert.equal(resFuture.err, 'Ngày chọn không được ở tương lai.');
+  assert.equal(
+    validateDate(addDays(today, 1), minPower).err,
+    'Ngày chọn không được ở tương lai.',
+  );
 });
 
 test('draw lookup: date query constraint enforces max 160 draws per date', () => {

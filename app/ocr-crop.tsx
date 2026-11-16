@@ -74,6 +74,8 @@ export function OcrCropDialog({
   const [loadErr, setLoadErr] = useState('');
   const [rotation, setRotation] = useState<OcrRotation>(0);
   const [box, setBox] = useState<CropBox>(DEFAULT_CROP);
+  const boxRef = useRef<CropBox>(DEFAULT_CROP);
+  boxRef.current = box;
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -154,16 +156,54 @@ export function OcrCropDialog({
       getComputedStyle(document.documentElement)
         .getPropertyValue('--color-accent')
         .trim() || '#e11d48';
+    const strokeW = Math.max(2, Math.round(preview.width / 220));
     ctx.strokeStyle = accent;
-    ctx.lineWidth = Math.max(2, Math.round(preview.width / 220));
+    ctx.lineWidth = strokeW;
     ctx.strokeRect(rx, ry, rw, rh);
+
+    // Draw 4 corner handles so touch users clearly see draggable edges
+    const handleR = Math.max(6, Math.round(preview.width / 64));
+    ctx.fillStyle = accent;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    for (const [cx, cy] of [
+      [rx, ry],
+      [rx + rw, ry],
+      [rx, ry + rh],
+      [rx + rw, ry + rh],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, handleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }, [ready, rotation, box]);
 
-  // Pointer drag selection directly on canvas (attached via DOM listener to satisfy static A11y rules)
+  // Pointer drag selection directly on canvas: supports corner/edge resize, interior pan, and outside redraw
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !ready) return;
-    let startPt: { x: number; y: number } | null = null;
+    type DragState =
+      | {
+          mode: 'resize';
+          init: CropBox;
+          left: boolean;
+          right: boolean;
+          top: boolean;
+          bottom: boolean;
+        }
+      | {
+          mode: 'move';
+          init: CropBox;
+          startX: number;
+          startY: number;
+        }
+      | {
+          mode: 'new';
+          startX: number;
+          startY: number;
+        };
+    let drag: DragState | null = null;
     const toPct = (ev: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return { x: 50, y: 50 };
@@ -179,26 +219,95 @@ export function OcrCropDialog({
       };
     };
     const onDown = (ev: PointerEvent) => {
-      startPt = toPct(ev);
+      const pt = toPct(ev);
+      const curBox = boxRef.current;
+      const tol = 8.5;
+      const nearLeft =
+        Math.abs(pt.x - curBox.left) <= tol &&
+        pt.y >= curBox.top - tol &&
+        pt.y <= curBox.bottom + tol;
+      const nearRight =
+        Math.abs(pt.x - curBox.right) <= tol &&
+        pt.y >= curBox.top - tol &&
+        pt.y <= curBox.bottom + tol;
+      const nearTop =
+        Math.abs(pt.y - curBox.top) <= tol &&
+        pt.x >= curBox.left - tol &&
+        pt.x <= curBox.right + tol;
+      const nearBottom =
+        Math.abs(pt.y - curBox.bottom) <= tol &&
+        pt.x >= curBox.left - tol &&
+        pt.x <= curBox.right + tol;
+
+      if (nearLeft || nearRight || nearTop || nearBottom) {
+        drag = {
+          mode: 'resize',
+          init: { ...curBox },
+          left: nearLeft && !nearRight,
+          right: nearRight,
+          top: nearTop && !nearBottom,
+          bottom: nearBottom,
+        };
+      } else if (
+        pt.x > curBox.left &&
+        pt.x < curBox.right &&
+        pt.y > curBox.top &&
+        pt.y < curBox.bottom
+      ) {
+        drag = {
+          mode: 'move',
+          init: { ...curBox },
+          startX: pt.x,
+          startY: pt.y,
+        };
+      } else {
+        drag = { mode: 'new', startX: pt.x, startY: pt.y };
+      }
       canvas.setPointerCapture?.(ev.pointerId);
     };
     const onMove = (ev: PointerEvent) => {
-      if (!startPt) return;
+      if (!drag) return;
       const cur = toPct(ev);
-      if (Math.abs(cur.x - startPt.x) < 4 || Math.abs(cur.y - startPt.y) < 4) {
-        return;
+      if (drag.mode === 'resize') {
+        const next: CropBox = { ...drag.init };
+        if (drag.left) next.left = Math.round(Math.min(cur.x, next.right - 14));
+        if (drag.right)
+          next.right = Math.round(Math.max(cur.x, next.left + 14));
+        if (drag.top) next.top = Math.round(Math.min(cur.y, next.bottom - 14));
+        if (drag.bottom)
+          next.bottom = Math.round(Math.max(cur.y, next.top + 14));
+        setBox(clampBox(next));
+      } else if (drag.mode === 'move') {
+        const w = drag.init.right - drag.init.left;
+        const h = drag.init.bottom - drag.init.top;
+        const dx = cur.x - drag.startX;
+        const dy = cur.y - drag.startY;
+        const left = Math.round(
+          Math.max(0, Math.min(100 - w, drag.init.left + dx)),
+        );
+        const top = Math.round(
+          Math.max(0, Math.min(100 - h, drag.init.top + dy)),
+        );
+        setBox({ left, right: left + w, top, bottom: top + h });
+      } else {
+        if (
+          Math.abs(cur.x - drag.startX) < 4 ||
+          Math.abs(cur.y - drag.startY) < 4
+        ) {
+          return;
+        }
+        setBox(
+          clampBox({
+            left: Math.round(Math.min(drag.startX, cur.x)),
+            right: Math.round(Math.max(drag.startX, cur.x)),
+            top: Math.round(Math.min(drag.startY, cur.y)),
+            bottom: Math.round(Math.max(drag.startY, cur.y)),
+          }),
+        );
       }
-      setBox(
-        clampBox({
-          left: Math.round(Math.min(startPt.x, cur.x)),
-          right: Math.round(Math.max(startPt.x, cur.x)),
-          top: Math.round(Math.min(startPt.y, cur.y)),
-          bottom: Math.round(Math.max(startPt.y, cur.y)),
-        }),
-      );
     };
     const onUp = () => {
-      startPt = null;
+      drag = null;
     };
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
@@ -261,8 +370,8 @@ export function OcrCropDialog({
       </div>
       <div className="ocr-crop__body">
         <p className="meta">
-          Kéo trên ảnh hoặc chọn vùng nhanh để bỏ phần bàn/tay xung quanh, giúp
-          quét chính xác hơn ngay trên máy bạn.
+          Kéo 4 góc để chỉnh mép, kéo giữa khung để dịch chuyển hoặc chọn vùng
+          nhanh bên dưới.
         </p>
         {loadErr ? (
           <p className="notice is-error" role="alert">
