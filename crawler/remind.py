@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import os
 import sys
+import requests
 from crawl import VN, Supa, push, require_supa_env, run as run_crawl
 
 SLOT = 15  # minutes between runs
@@ -193,6 +194,40 @@ def needs_sync(last_ran_at, now):
     return (now - datetime.datetime.fromisoformat(last_ran_at).astimezone(VN)) >= datetime.timedelta(minutes=14)
 
 
+def load_settings_for_remind(db, since_date):
+    """Fetches vietlott_settings using only schema.sql columns and enriches recent plan-save timestamps
+    from vietlott_settings_history.saved_at so auto-snooze respects recent plan updates without requiring
+    an updated_at column on vietlott_settings."""
+    rows = db.get(
+        "settings",
+        {"select": "owner,buy_time,reminder_min,pause_until,start_date,plan"},
+    )
+    latest_saved = {}
+    try:
+        hist = db.get(
+            "settings_history",
+            {
+                "select": "owner,saved_at,effective_from",
+                "saved_at": f"gte.{since_date}",
+            },
+        )
+        for h in hist:
+            ow = h.get("owner")
+            ts = h.get("saved_at") or h.get("effective_from")
+            if ow and ts and str(ts) > str(latest_saved.get(ow, "")):
+                latest_saved[ow] = str(ts)
+    except requests.HTTPError:
+        pass
+    out = []
+    for r in rows:
+        item = dict(r)
+        ow = item.get("owner")
+        if ow in latest_saved and not item.get("updated_at"):
+            item["updated_at"] = latest_saved[ow]
+        out.append(item)
+    return out
+
+
 def selftest():
     s = [
         {"owner": "a", "buy_time": "12:00:00", "reminder_min": 30},
@@ -262,6 +297,69 @@ def selftest():
     assert "Tạm ngưng nhắc mua vé 1 tuần" in notices["idle_user"][0]
     assert list(due(s_auto, at(11, 31), skip_owners=frozenset(upd))) == ["active_user", "just_resumed"]
 
+    # Schema-strict DB selftest: vietlott_settings has NO updated_at column in supabase/schema.sql
+    valid_settings_cols = {
+        "owner",
+        "salt",
+        "budget",
+        "buy_time",
+        "email",
+        "avoid_popular",
+        "start_date",
+        "reminder_min",
+        "plan",
+        "pause_until",
+        "fee_pct",
+        "jackpot_cap",
+        "calendar_token",
+    }
+
+    class StrictRemindDb:
+        def __init__(self, fail_history=False):
+            self.fail_history = fail_history
+
+        def get(self, table, params):
+            sel = {c.strip() for c in str(params.get("select", "")).split(",") if c.strip()}
+            if table == "settings":
+                bad = sel - valid_settings_cols
+                if bad:
+                    raise requests.HTTPError(f"400 Bad Request: unknown settings columns {sorted(bad)}")
+                return [
+                    {
+                        "owner": "reconfigured_user",
+                        "buy_time": "12:00:00",
+                        "reminder_min": 30,
+                        "start_date": "2026-10-01",
+                        "pause_until": None,
+                        "plan": {"power655": {"on": True}},
+                    },
+                    {
+                        "owner": "idle_user",
+                        "buy_time": "12:00:00",
+                        "reminder_min": 30,
+                        "start_date": "2026-10-01",
+                        "pause_until": None,
+                        "plan": {"power655": {"on": True}},
+                    },
+                ]
+            if table == "settings_history":
+                if self.fail_history:
+                    raise requests.HTTPError("404 Not Found")
+                return [
+                    {
+                        "owner": "reconfigured_user",
+                        "saved_at": "2026-11-09T10:00:00+07:00",
+                        "effective_from": "2026-11-09",
+                    }
+                ]
+            raise AssertionError(f"Unexpected table {table}")
+
+    enriched = load_settings_for_remind(StrictRemindDb(), "2026-10-19")
+    upd2, _ = auto_snooze_inactive(enriched, [], at(11, 31))
+    assert upd2 == {"idle_user": "2026-11-17"}, upd2  # reconfigured_user saved plan on 11-09 -> protected
+    fallback_rows = load_settings_for_remind(StrictRemindDb(fail_history=True), "2026-10-19")
+    assert len(fallback_rows) == 2
+
     print("remind selftest OK")
 
 
@@ -273,17 +371,15 @@ if __name__ == "__main__":
     db = Supa(supa_url, supa_key)
     now = datetime.datetime.now(VN)
     today = now.date().isoformat()
+    since_22d = (now.date() - datetime.timedelta(days=22)).isoformat()
     tickets = db.get(
         "tickets",
         {
             "select": "owner,draw_date,draw_at,settlements:vietlott_settlements(status)",
-            "draw_date": f"gte.{(now.date() - datetime.timedelta(days=22)).isoformat()}",
+            "draw_date": f"gte.{since_22d}",
         },
     )
-    settings_rows = db.get(
-        "settings",
-        {"select": "owner,buy_time,reminder_min,pause_until,start_date,updated_at,plan"},
-    )
+    settings_rows = load_settings_for_remind(db, since_22d)
     snooze_updates, snooze_notices = auto_snooze_inactive(settings_rows, tickets, now)
     for owner_id, pause_until_val in snooze_updates.items():
         db.patch("settings", {"owner": f"eq.{owner_id}"}, {"pause_until": pause_until_val})
