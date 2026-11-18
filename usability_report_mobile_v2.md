@@ -318,3 +318,34 @@ Tuy nhiên, **trải nghiệm nhìn trên màn hình điện thoại vẫn còn 
 | 19 | ThongKe Detail 360 AA `(giả lập)` | `thongke_detail_360aa.png` | `/thong-ke` | `360×800` | `360 / 2195` | Không | `2,7x` | `16` | `0` | `1/4` | `269` | `0` |
 
 > *Ghi chú đối chứng Axe:* Khi quét tức thời `80 ms` ngay lúc điều hướng trước khi kết thúc hiệu ứng trượt/opacity trên `/`, `/so-ve` khách, `/thiet-lap` khách, Axe bắt tương ứng `19`, `3`, `18` phần tử đang tăng dần độ mờ (`opacity < 1`). Khi đợi hiệu ứng kết thúc (`200 ms` + `a.finish()`), cả 19 lượt đo đạt **`0` vi phạm WCAG 2.2 AA**. Các ảnh chụp PNG và file số liệu gốc `metrics.json` được lưu tại thư mục nháp phiên làm việc `scratch/mobile_audit_v2/`.
+
+
+---
+
+## 10. Kết quả triển khai & kiểm chứng sau tinh gọn v2 (`PH-28`..`PH-36`)
+
+Sau khi triển khai toàn bộ 9 hạng mục `PH-28`..`PH-36` và chạy lại đo đạc thực tế trên bản dựng `.next` với `audit.mjs` (`19` cảnh chụp) cùng bộ kiểm thử tự động:
+
+### Trạng thái từng hạng mục
+- **`PH-28` (Đã khắc phục & kiểm chứng):** Thẻ vé mở trên `/` chỉ giữ 2 vùng phụ gọn (`Đổi số` + `Tùy chọn vé ▾`) trên 1 dòng; danh sách vé hôm nay nối liền không bị `Quỹ Jackpot tích lũy` cắt đôi; cảnh báo dự phòng Lotto 5/35 gom thành 1 dòng `<details>`; chiều cao Trang chủ đã đăng nhập `(giả lập)` giảm từ **`2.180 px` → `2.014 px`**.
+- **`PH-29` (Đã khắc phục & kiểm chứng):** Trong `TicketSheet` (`Ghi vé`), ô gõ tay `Hoặc nhập bộ số` mặc định thu gọn sau nút `Nhập bằng chữ hoặc dán số`, dòng mô tả kỳ quay rút gọn 1 dòng — toàn bộ **4 chip `Mệnh giá mỗi vé` (`10.000 đ`, `20.000 đ`, `50.000 đ`, `100.000 đ`)** nằm trọn phía trên thanh dính `Lưu vé | Hủy` trên `375×812`.
+- **`PH-30` (Đã khắc phục & kiểm chứng):** Chip `Vé đơn (6 số)` trên `NumberGrid` giữ `1` dòng chiều cao đồng nhất; hiển thị đúng `#01425` (hết `##`); bấm nút `Dò` chính tự đóng bảng 55 bóng giúp màn hình kết quả rút từ **`2.441 px` (`108` tương tác) → `1.675 px` (`32` tương tác)**.
+- **`PH-31` (Đã khắc phục & kiểm chứng):** Đầu `/so-ve` đặt `‹ Tháng 11/2026 ›` cùng hàng gạt `Theo tháng | Tất cả`; `Bung từng vé` chuyển về cạnh hộp chọn trò chơi; 4 chip trạng thái nằm trên `1` hàng trượt ngang; 5 ngăn cuối trang gom còn **2 nhóm** (`Thống kê của tôi & Tổng kết năm` và `Kiểm tra kết quả mới, tải CSV & … vé bỏ qua`), tổng chiều cao giảm từ **`2.512 px` → `2.252 px`** và `<details>` giảm từ `10` → **`7`**.
+- **`PH-32` (Đã khắc phục & kiểm chứng):** Thu gọn mặc định `Máy tính thưởng ăn chồng Vé Bao` trong `<details className="bao-calc-fold">` giúp tab `Giải & Thuế` (`390×844` Dark) giảm từ **`3.490 px` (`4,1x VH`) → `2.184 px` (`2,6x VH`)**, và cột thuế `−6.250.000 đ` giữ `white-space: nowrap` không rớt dòng dấu trừ.
+- **`PH-33` (Đã khắc phục & kiểm chứng):** Nút chính `Lưu kế hoạch` đạt `>= 44 px` chiều cao (`0` small target toàn cục), danh sách 6 công tắc trò gập gọn trong `<details>Tùy chỉnh trò chơi</details>` ở chế độ tự động (chiều cao `/thiet-lap` khách giảm từ **`2.117 px` → `1.733 px`**), và cập nhật nhãn `"Phần ngân sách đầu tháng đã qua"`.
+- **`PH-34` (Đã khắc phục & kiểm chứng):** Cổng `/thong-ke` dùng `.pwd-box` đưa nút mắt vào gọn bên trong `#admin-pwd-input`; thẻ tài khoản căn 2 cột `Tên + Badge` gọn và lưới 2 cột `.admin-acct__facts` (`ThongKe Detail 360 AA` `2.162 px`, `0 px` tràn ngang).
+- **`PH-35` (Đã khắc phục & kiểm chứng):** Trang chủ khách đưa biểu đồ `Nhận lại bao nhiêu` lên trước và gập `Kỳ sắp quay` thành `<details>` — chiều cao giảm từ **`2.043 px` → `1.624 px`** (`375×812`) và từ **`2.299 px` → `1.823 px`** (`360×800 AA`).
+- **`PH-36` (Đã khắc phục & kiểm chứng):** Loại bỏ `opacity: 0` khởi đầu trong `@keyframes rise` và `@keyframes pop`, bổ sung `:has(input.visually-hidden:focus-visible)` cho `.linkish` — kết quả chạy Axe đạt **`0 / 19` vi phạm WCAG 2.2 AA** ngay lập tức ở mọi lượt đo.
+
+### Bảng tổng hợp trước → sau (`metrics.json`, `375×812` trừ khi ghi khác)
+
+| Cảnh kiểm tra | Trước v2 (`px`) | Sau v2 (`px`) | Small targets (`< 44px`) | Tràn ngang (`overflowX`) | Axe AA (`violations`) |
+|---|---|---|---|---|---|
+| Trang chủ khách (`375×812`) | `2.043 px` (`2,5x`) | **`1.624 px` (`2,0x`)** | `0` | Không | **`0`** |
+| Trang chủ khách (`360×800 AA`) | `2.299 px` (`2,9x`) | **`1.823 px` (`2,3x`)** | `0` | Không | **`0`** |
+| Trang chủ đã đăng nhập `(giả lập)` | `2.180 px` (`2,7x`) | **`2.014 px` (`2,5x`)** | `0` | Không | **`0`** |
+| Kết quả Dò vé + Kết quả (`?view=check`) | `2.441 px` (`108` chạm) | **`1.675 px` (`32` chạm)** | `0` | Không | **`0`** |
+| Giải & Thuế (`390×844` Dark) | `3.490 px` (`4,1x`) | **`2.184 px` (`2,6x`)** | `0` | Không | **`0`** |
+| Sổ vé đã đăng nhập `(giả lập)` | `2.512 px` (`10` `<details>`) | **`2.252 px` (`7` `<details>`)** | `0` | Không | **`0`** |
+| Kế hoạch khách (`/thiet-lap`) | `2.117 px` (`1` nút `40px`) | **`1.733 px` (`0` nút `<44px`)** | **`0`** | Không | **`0`** |
+| Toàn bộ `19 / 19` lượt `audit.mjs` | `1` nút `40px`, `3` lượt fade Axe | **`0`** nút `<44px` | **`0 / 19`** | **`0 / 19`** | **`0 / 19`** |

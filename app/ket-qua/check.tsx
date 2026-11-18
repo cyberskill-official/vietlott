@@ -1693,6 +1693,7 @@ function CheckInner({
           className="check__form"
           onSubmit={(e) => {
             e.preventDefault();
+            setShowGrid(false);
             check();
           }}
         >
@@ -1819,7 +1820,7 @@ function CheckInner({
             </select>
             {drawCount === 1 && selectedDraw && (
               <p className="meta check__draw-peek">
-                Đang dò kỳ #{fmtId(g, selectedDraw.draw_id)} (
+                Đang dò kỳ {fmtId(g, selectedDraw.draw_id)} (
                 {fmtVN(Date.parse(selectedDraw.draw_at)).slice(0, 10)})
                 {Array.isArray(selectedDraw.numbers) &&
                 selectedDraw.numbers.length > 0 &&

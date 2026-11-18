@@ -190,7 +190,14 @@ test.describe('Adversarial Stress: NumberGrid Ball Selection & Touch Targets', (
     await expect(ball07).toHaveClass(/is-selected/);
     await expect(badge).toHaveText('Số chính 1/5 số');
 
-    // Verify input text synchronization
+    // Open text sync fold when collapsed before verifying input synchronization
+    const syncFold = grid.locator('.number-grid__sync-fold');
+    if (
+      (await syncFold.count()) > 0 &&
+      (await syncFold.getAttribute('open')) === null
+    ) {
+      await syncFold.locator('> summary').click();
+    }
     const syncInput = grid.locator('.number-grid__sync input');
     await expect(syncInput).toHaveValue('07');
 

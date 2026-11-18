@@ -51,10 +51,12 @@ export function YearCard({
   ctx,
   rows,
   now,
+  embedded = false,
 }: {
   ctx: Ctx;
   rows: LedgerRow[];
   now: number;
+  embedded?: boolean;
 }) {
   const p = vnParts(now),
     years = [
@@ -65,9 +67,8 @@ export function YearCard({
   );
   const s = yearStats(ctx, rows, y);
   if (!s.tickets) return null;
-  return (
-    <details className="more year" open={p.m === 12 || p.m === 1}>
-      <summary>Năm {y} của bạn</summary>
+  const content = (
+    <>
       {years.length > 1 && (
         <fieldset className="chips" aria-label="Năm">
           {years.map((x) => (
@@ -91,6 +92,20 @@ export function YearCard({
         ))}
       </dl>
       <p className="meta">{verdict(s)}</p>
+    </>
+  );
+  if (embedded) {
+    return (
+      <div className="year year--embedded">
+        <h3 className="year__h">Năm {y} của bạn</h3>
+        {content}
+      </div>
+    );
+  }
+  return (
+    <details className="more year" open={p.m === 12 || p.m === 1}>
+      <summary>Năm {y} của bạn</summary>
+      {content}
     </details>
   );
 }

@@ -716,16 +716,6 @@ export const MyTickets = memo(function MyTickets({
       <div className="mine-head">
         <h2 id="mine-h">Vé đã mua</h2>
         <div className="mine-head__act">
-          {multiLineClusters && !searchQuery.trim() && (
-            <button
-              className="btn ghost sm"
-              type="button"
-              aria-pressed={groupByDraw}
-              onClick={() => setGroupByDraw((v) => !v)}
-            >
-              {groupByDraw ? 'Bung từng vé' : 'Gộp cùng kỳ'}
-            </button>
-          )}
           <button
             className="btn ghost sm"
             type="button"
@@ -857,22 +847,34 @@ export const MyTickets = memo(function MyTickets({
             </button>
           ))}
         </fieldset>
-        <select
-          className="input sm mine__game-select"
-          aria-label="Lọc theo trò chơi"
-          value={gameFilter}
-          onChange={(e) => {
-            setGameFilter(e.target.value as 'all' | GameCode);
-            setLimit(PAGE_SIZE);
-          }}
-        >
-          <option value="all">Tất cả trò ({tickets.length})</option>
-          {TICKET_GAMES.map((g) => (
-            <option key={g} value={g}>
-              {uiGameOptionLabel(g)}
-            </option>
-          ))}
-        </select>
+        <div className="mine-filters__row">
+          <select
+            className="input sm mine__game-select"
+            aria-label="Lọc theo trò chơi"
+            value={gameFilter}
+            onChange={(e) => {
+              setGameFilter(e.target.value as 'all' | GameCode);
+              setLimit(PAGE_SIZE);
+            }}
+          >
+            <option value="all">Tất cả trò ({tickets.length})</option>
+            {TICKET_GAMES.map((g) => (
+              <option key={g} value={g}>
+                {uiGameOptionLabel(g)}
+              </option>
+            ))}
+          </select>
+          {multiLineClusters && !searchQuery.trim() && (
+            <button
+              className="btn ghost sm"
+              type="button"
+              aria-pressed={groupByDraw}
+              onClick={() => setGroupByDraw((v) => !v)}
+            >
+              {groupByDraw ? 'Bung từng vé' : 'Gộp cùng kỳ'}
+            </button>
+          )}
+        </div>
       </div>
 
       <details className="more mine__filter">
@@ -946,29 +948,22 @@ export const MyTickets = memo(function MyTickets({
         </button>
       )}
       <div className="mine__more">
-        <MyStats ctx={ctx} rows={L.rows} now={now} />
-        <YearCard ctx={ctx} rows={L.rows} now={now} />
-        <details className="more">
-          <summary>Cách tính tiền</summary>
-          <p className="meta">
-            Tiền chi là giá vé cộng phí nếu có. Tiền nhận là tiền thưởng sau
-            thuế theo kết quả Vietlott công bố. Nếu số thực nhận khác, mở Thêm
-            trên vé rồi bấm “Sửa tiền nhận”.
-          </p>
-        </details>
-        {skipped.length > 0 && (
-          <details className="more">
-            <summary>{skipped.length} vé đã bỏ qua</summary>
+        <MyStats ctx={ctx} rows={L.rows} now={now}>
+          <YearCard ctx={ctx} rows={L.rows} now={now} embedded />
+          <div className="mine__calc-note">
+            <h3>Cách tính tiền</h3>
             <p className="meta">
-              {skipped
-                .map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`)
-                .join(', ')}
-              .
+              Tiền chi là giá vé cộng phí nếu có. Tiền nhận là tiền thưởng sau
+              thuế theo kết quả Vietlott công bố. Nếu số thực nhận khác, mở chi
+              tiết vé rồi bấm “Sửa tiền nhận”.
             </p>
-          </details>
-        )}
+          </div>
+        </MyStats>
         <details className="more" id="sove-export">
-          <summary>Kiểm tra kết quả mới và tải file CSV</summary>
+          <summary>
+            Kiểm tra kết quả mới, tải CSV
+            {skipped.length > 0 ? ` & ${skipped.length} vé bỏ qua` : ''}
+          </summary>
           <div className="tk__edit-act">
             <button
               className="linkish sync-btn"
@@ -998,6 +993,21 @@ export const MyTickets = memo(function MyTickets({
               Tải danh sách vé CSV
             </button>
           </div>
+          {skipped.length > 0 && (
+            <p className="meta">
+              Đã bỏ qua ({skipped.length} vé):{' '}
+              {skipped
+                .map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`)
+                .join(', ')}
+              .
+            </p>
+          )}
+          {tickets.length === 0 && (
+            <p className="meta">
+              Tiền chi là giá vé cộng phí nếu có. Tiền nhận là tiền thưởng sau
+              thuế theo kết quả Vietlott công bố.
+            </p>
+          )}
         </details>
       </div>
 

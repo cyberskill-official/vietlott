@@ -430,6 +430,10 @@ test.describe('Mobile revamp (PH-01..PH-27)', () => {
     await expect(
       page.locator('.prize-guide--standalone .prize-tax-calc'),
     ).toBeVisible();
+    const baoFold = page.locator('.prize-guide--standalone .bao-calc-fold');
+    if ((await baoFold.getAttribute('open')) === null) {
+      await baoFold.locator('> summary').click();
+    }
     await expect(
       page.locator('.prize-guide--standalone .system-prize-calc'),
     ).toBeVisible();

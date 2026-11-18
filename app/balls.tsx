@@ -380,6 +380,7 @@ export type NumberGridProps = {
   hintId?: string;
   className?: string;
   showInput?: boolean;
+  collapsibleInput?: boolean;
   primaryLimit?: number;
   specialLimit?: number;
 };
@@ -411,7 +412,7 @@ const BINGO_TABS: { type: BingoBet['type']; label: string }[] = [
 ];
 
 const BINGO_TAB_HINTS: Record<BingoBet['type'], string> = {
-  one: 'Chọn 1 mặt từ 1 đến 6. Ba xúc xắc ra 1, 2 hoặc 3 mặt trùng đều trúng.',
+  one: 'Chọn 1 mặt từ 1 đến 6 (ra 1–3 mặt trùng đều trúng).',
   two: 'Chọn 1 cặp giống nhau từ 11 đến 66. Có ít nhất 2 mặt ra đúng số đó là trúng.',
   three:
     'Chọn đúng bộ ba giống nhau từ 111 đến 666. Cả 3 mặt ra đúng số đó mới trúng.',
@@ -430,11 +431,25 @@ export function NumberGrid({
   hintId,
   className = '',
   showInput = true,
+  collapsibleInput = false,
   primaryLimit,
   specialLimit,
 }: NumberGridProps) {
   const [bingoTab, setBingoTab] = useState<BingoBet['type']>('one');
   if (!isMatrixGame(game)) return null;
+
+  const renderSyncFold = (node: React.ReactNode) =>
+    collapsibleInput ? (
+      <details
+        className="more number-grid__sync-fold"
+        open={value.includes(';') || undefined}
+      >
+        <summary>Nhập bằng chữ hoặc dán số</summary>
+        {node}
+      </details>
+    ) : (
+      node
+    );
 
   if (game === 'bingo18') {
     const parsed = parsePick('bingo18', value);
@@ -624,47 +639,48 @@ export function NumberGrid({
           </fieldset>
         )}
 
-        {showInput && (
-          <div className="number-grid__sync">
-            <div className="field">
-              <div className="field__row">
-                <label htmlFor="bingo-sync-input">Hoặc nhập bộ số</label>
-                <button
-                  type="button"
-                  className="linkish"
-                  onClick={async () => {
-                    if (
-                      typeof navigator === 'undefined' ||
-                      !navigator.clipboard?.readText
-                    )
-                      return;
-                    try {
-                      const text = await navigator.clipboard.readText();
-                      if (text?.trim()) onChange(text.trim());
-                    } catch {}
-                  }}
-                  title="Dán từ bộ nhớ tạm"
-                >
-                  Dán
-                </button>
+        {showInput &&
+          renderSyncFold(
+            <div className="number-grid__sync">
+              <div className="field">
+                <div className="field__row">
+                  <label htmlFor="bingo-sync-input">Hoặc nhập bộ số</label>
+                  <button
+                    type="button"
+                    className="linkish"
+                    onClick={async () => {
+                      if (
+                        typeof navigator === 'undefined' ||
+                        !navigator.clipboard?.readText
+                      )
+                        return;
+                      try {
+                        const text = await navigator.clipboard.readText();
+                        if (text?.trim()) onChange(text.trim());
+                      } catch {}
+                    }}
+                    title="Dán từ bộ nhớ tạm"
+                  >
+                    Dán
+                  </button>
+                </div>
+                <input
+                  id="bingo-sync-input"
+                  className="input num"
+                  inputMode="numeric"
+                  value={value}
+                  placeholder={placeholder}
+                  onChange={(e) => onChange(e.target.value)}
+                  aria-describedby={hintId}
+                />
               </div>
-              <input
-                id="bingo-sync-input"
-                className="input num"
-                inputMode="numeric"
-                value={value}
-                placeholder={placeholder}
-                onChange={(e) => onChange(e.target.value)}
-                aria-describedby={hintId}
-              />
-            </div>
-            {hintId && (
-              <span className="meta" id={hintId}>
-                {PICK_HINT.bingo18}
-              </span>
-            )}
-          </div>
-        )}
+              {hintId && (
+                <span className="meta" id={hintId}>
+                  {PICK_HINT.bingo18}
+                </span>
+              )}
+            </div>,
+          )}
       </div>
     );
   }
@@ -885,49 +901,50 @@ export function NumberGrid({
         </div>
       )}
 
-      {showInput && (
-        <div className="number-grid__sync">
-          <div className="field">
-            <div className="field__row">
-              <label htmlFor="number-grid-sync-input">
-                Hoặc nhập / dán dãy số:
-              </label>
-              <button
-                type="button"
-                className="linkish"
-                onClick={async () => {
-                  if (
-                    typeof navigator === 'undefined' ||
-                    !navigator.clipboard?.readText
-                  )
-                    return;
-                  try {
-                    const text = await navigator.clipboard.readText();
-                    if (text?.trim()) onChange(text.trim());
-                  } catch {}
-                }}
-                title="Dán từ bộ nhớ tạm"
-              >
-                Dán
-              </button>
+      {showInput &&
+        renderSyncFold(
+          <div className="number-grid__sync">
+            <div className="field">
+              <div className="field__row">
+                <label htmlFor="number-grid-sync-input">
+                  Hoặc nhập / dán dãy số:
+                </label>
+                <button
+                  type="button"
+                  className="linkish"
+                  onClick={async () => {
+                    if (
+                      typeof navigator === 'undefined' ||
+                      !navigator.clipboard?.readText
+                    )
+                      return;
+                    try {
+                      const text = await navigator.clipboard.readText();
+                      if (text?.trim()) onChange(text.trim());
+                    } catch {}
+                  }}
+                  title="Dán từ bộ nhớ tạm"
+                >
+                  Dán
+                </button>
+              </div>
+              <input
+                id="number-grid-sync-input"
+                className="input num"
+                inputMode="numeric"
+                value={value}
+                placeholder={placeholder}
+                onChange={(e) => onChange(e.target.value)}
+                aria-describedby={hintId}
+              />
             </div>
-            <input
-              id="number-grid-sync-input"
-              className="input num"
-              inputMode="numeric"
-              value={value}
-              placeholder={placeholder}
-              onChange={(e) => onChange(e.target.value)}
-              aria-describedby={hintId}
-            />
-          </div>
-          {hintId && (
-            <span className="meta" id={hintId}>
-              {PICK_HINT[game]}
-            </span>
-          )}
-        </div>
-      )}
+            {hintId && (
+              <span className="meta" id={hintId}>
+                {PICK_HINT[game]}
+              </span>
+            )}
+          </div>,
+        )}
     </div>
   );
 }
