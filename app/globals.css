@@ -40,7 +40,7 @@
   --color-warn-soft: light-dark(oklch(95% 0.045 70), oklch(29% 0.06 62));
   --color-error: light-dark(oklch(48% 0.19 27), oklch(74% 0.15 27));
   --color-error-soft: light-dark(oklch(95% 0.035 27), oklch(28% 0.07 27));
-  --color-success: light-dark(oklch(44% 0.14 150), oklch(78% 0.13 150));
+  --color-success: light-dark(oklch(39% 0.14 150), oklch(78% 0.13 150));
   --color-success-soft: light-dark(oklch(94.5% 0.05 150), oklch(27% 0.06 150));
   --shadow-card: 0 1px 2px var(--color-shade), 0 14px 32px -20px var(--color-shade);
 
@@ -106,6 +106,14 @@ svg { flex: none; } .btn svg, .linkish svg { width: 18px; height: 18px; }
 
 /* ---- frame */
 .container { width: 100%; max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); padding-top: env(safe-area-inset-top, 0px); }
+@media (min-width: 48.01rem) {
+  .container { display: flex; flex-direction: column; }
+  .container > .topbar { order: 1; }
+  .container > .tabs { order: 2; }
+  .container > .notice { order: 3; }
+  .container > .panel { order: 4; }
+  .container > .app-foot { order: 5; }
+}
 .topbar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) 0; min-height: 56px; }
 .wordmark { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; gap: var(--space-xs); font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); letter-spacing: var(--tracking-display); text-decoration: none; white-space: nowrap; flex: none; }
 .wordmark svg { width: 26px; height: 26px; color: var(--color-accent); }
@@ -319,12 +327,15 @@ td .done { flex-wrap: nowrap; } /* checkbox + game pill stay on one line; the .s
 .input { min-height: 44px; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-inner); background: var(--color-card); color: var(--color-ink); outline: 2px solid transparent; outline-offset: -3px; width: 100%; max-width: 100%; transition: border-color var(--dur-micro); }
 .input:hover { border-color: var(--color-muted); }
 .input:focus-visible { outline-color: var(--color-focus); border-color: var(--color-focus); }
+input[type="time"]:focus, .input[type="time"]:focus { outline: 2px solid var(--color-focus); outline-offset: -3px; border-color: var(--color-focus); }
 .input::placeholder { color: var(--color-muted); opacity: 1; }
 .input.w-s { width: 7em; }
 textarea.input { min-height: 120px; }
 input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--color-accent); margin: 0; vertical-align: middle; }
 .field { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; }
-.field > span { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
+.field > span, .field > label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
+.field__err { margin: 2px 0 0; font-size: var(--text-xs); color: var(--color-error); font-weight: 600; }
+.auth__reason { margin: calc(-1 * var(--space-2xs)) 0 var(--space-xs); }
 .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-sm) var(--space-md); align-items: end; }
 .section { margin-top: var(--space-md); padding: var(--space-md); border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-card); }
 .section > h2 { margin-top: 0; }
@@ -394,7 +405,10 @@ details.fold-sec > summary .meta { margin-left: auto; }
 /* motion: one entrance for the page, balls drop in on the hero, a bought ticket's check pops */
 .panel > :not(dialog) { animation: rise var(--dur-enter) var(--ease-out) both; }
 .panel > :not(dialog):nth-child(2) { animation-delay: 50ms; } .panel > :not(dialog):nth-child(3) { animation-delay: 100ms; } .panel > :not(dialog):nth-child(n+4) { animation-delay: 150ms; }
-.next .ball, .next .stub, .latest .stub { animation: pop 480ms var(--ease-out) both; animation-delay: calc(200ms + var(--i, 0) * 60ms); }
+/* Keep .wizard free of transform animations so fixed .apply.is-dirty dock always anchors to the viewport */
+.panel > .wizard { animation: none; }
+.wizard > .wizard-card { animation: rise var(--dur-enter) var(--ease-out) both; }
+.next .ball, .next .stub { animation: pop 480ms var(--ease-out) both; animation-delay: calc(200ms + var(--i, 0) * 60ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes pop { from { opacity: 0; transform: scale(0.6); } 70% { transform: scale(1.06); } }
 
@@ -608,8 +622,8 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
    phone-only): a centred transparent hit area on every control drawn smaller than that (::before where ::after is
    already an arrow or a mark). Rows of them need an 8px gap so the areas do not overlap. */
 @media (max-width: 48rem), (pointer: coarse) {
-  :where(.btn.sm, .iconbtn, .chips button, .seg button, .cand-toggle, .linkish, .wordmark, .panel a:not([class]), .modal a:not([class]), summary, .info__t, .ball-chip) { position: relative; }
-  .btn.sm::after, .iconbtn::after, .chips button::after, .seg button::after, .cand-toggle::after, .linkish::after, .wordmark::after, .panel a:not([class])::after, .modal a:not([class])::after,
+  :where(.btn.sm, .iconbtn, .chips button, .seg button, .cand-toggle, .linkish, .wordmark, .app-version, .panel a:not([class]), .modal a:not([class]), summary, .info__t, .ball-chip) { position: relative; }
+  .btn.sm::after, .iconbtn::after, .chips button::after, .seg button::after, .cand-toggle::after, .linkish::after, .wordmark::after, .app-version::after, .panel a:not([class])::after, .modal a:not([class])::after,
   summary::before, .info__t::before, .ball-chip::before { content: ""; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
@@ -819,11 +833,35 @@ details.method > summary .game { flex: none; }
 .ball.is-miss, .stub.is-miss { opacity: .3; }
 .tk__pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); }
 .tk__res { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); font-size: var(--text-sm); }
-/* Thiết lập: while the plan has unapplied changes, the apply bar stays on screen inside the plan section */
-.apply { margin-top: var(--space-md); }
+/* Thiết lập: 3 step cards + compact fixed bottom dock when unapplied/guest changes exist */
+.wizard { display: grid; gap: var(--space-md); }
+.wizard-card { margin-top: 0; }
+.budget__zero-note { margin: var(--space-xs) 0 0; }
+.done.smart { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-sm); margin-block: var(--space-xs); cursor: pointer; }
+.done.smart > span:last-child { min-width: 0; font-size: var(--text-sm); }
+.apply { margin-top: 0; }
 .apply.is-dirty { position: sticky; bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-xs)); z-index: 5; padding: var(--space-sm); border-radius: var(--radius-inner); background: var(--color-card); box-shadow: var(--shadow-card), 0 0 0 1.5px var(--color-accent); }
 .signout { margin-top: 0; }
-@media (max-width: 48rem) { .apply.is-dirty { flex-wrap: nowrap; } .apply.is-dirty .btn { width: auto; flex: 1; } .apply.is-dirty .meta { display: none; } }
+@media (max-width: 48rem) {
+  .apply.is-dirty {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px));
+    z-index: 9;
+    min-height: 48px;
+    padding: 6px var(--gutter);
+    border-radius: 0;
+    border-top: 1px solid var(--color-rule);
+    box-shadow: 0 -6px 20px -12px var(--color-shade);
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-xs);
+  }
+  .apply.is-dirty.is-guest { flex-wrap: nowrap; max-height: 56px; }
+  .apply.is-dirty .btn { width: auto; flex: 0 1 auto; min-height: 40px; padding-inline: var(--space-md); white-space: nowrap; }
+  .apply.is-dirty .meta { display: none; }
+}
 /* Max 3D in lists and under a ticket: one row per prize with small stubs, instead of a sentence of 20 numbers */
 .tiers.mini { gap: 4px; }
 .tiers.mini .tier { grid-template-columns: 2.6em minmax(0, 1fr); gap: 6px; }
@@ -889,7 +927,7 @@ details.tk__res > .tiers { margin-top: var(--space-2xs); }
 /* Ủng hộ tác giả: the MoMo QR card */
 .support__ways { max-width: 28rem; }
 .support__ways .section { display: grid; gap: var(--space-sm); justify-items: start; }
-.support__qr { width: min(100%, 260px); height: auto; border-radius: 22px; }
+.support__qr { display: block; margin-inline: auto; width: min(100%, 260px); height: auto; border-radius: 22px; }
 .support__momo { display: grid; gap: var(--space-sm); width: 100%; }
 .support__creds { width: 100%; }
 .support__cred { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
@@ -922,14 +960,21 @@ a.btn { text-decoration: none; }
 @media (max-width: 48rem) {
   .check__lookup { display: grid; grid-template-columns: 1fr; gap: var(--space-xs); }
   .check__lookup .field { flex: 1 1 100%; }
-  .check__form { grid-template-columns: 1fr 1fr; }
+  .check__form { grid-template-columns: 1fr; }
   .check__nums, .check__btns { grid-column: 1 / -1; }
-  .check__btns .btn { flex: 1; }
+  .check__btns .btn { flex: 1 1 auto; }
   .check__row { grid-template-columns: 1fr; gap: 4px; }
   .draws__search { display: grid; grid-template-columns: 1fr; gap: var(--space-xs); }
   .draws__search .field { flex: 1 1 100%; }
   .draws__search .btn { width: 100%; }
 }
+.check__draw-peek { margin: 2px 0 0; font-size: var(--text-xs); }
+.sim__legend { display: flex; flex-wrap: wrap; gap: 6px var(--space-md); margin: calc(-1 * var(--space-xs)) 0 var(--space-xs); font-size: var(--text-xs); }
+.sim__swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.sim__swatch.is-range { background: color-mix(in oklab, var(--color-accent) 45%, transparent); }
+.sim__swatch.is-mid { background: var(--color-accent); }
+.sim__swatch.is-even { background: var(--color-ink); }
+.jchart__axis { display: flex; justify-content: space-between; gap: var(--space-sm); font-size: var(--text-xs); margin-top: 2px; }
 /* Nếu chơi 1 năm: the usual money back, a bar of where 9 in 10 years land against break-even */
 .sim__body { display: grid; gap: var(--space-xs); padding-top: var(--space-2xs); max-width: 40rem; }
 .sim__big { margin: 0; }
@@ -965,6 +1010,13 @@ a.btn { text-decoration: none; }
 .btn.danger:disabled { opacity: .45; }
 /* Chữ to (header A A): every rem 1/8 larger */
 html[data-text="lg"] { font-size: 112.5%; }
+html[data-text="lg"] .seg button { white-space: normal; text-align: center; line-height: 1.25; height: auto; min-height: 40px; padding-block: 6px; }
+@media (max-width: 26rem) {
+  .guest-preview__chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .guest-preview__chips button { justify-content: center; padding-inline: 4px; font-size: var(--text-xs); white-space: nowrap; }
+}
+html[data-text="lg"] .guest-preview__chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; }
+html[data-text="lg"] .guest-preview__chips button { justify-content: center; padding-inline: 4px; font-size: var(--text-xs); white-space: nowrap; }
 .textsize { font-weight: 700; font-size: 1rem; letter-spacing: -0.02em; }
 .textsize small { font-size: .7em; }
 .textsize[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); border-color: var(--color-accent); }
@@ -1141,10 +1193,17 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .pwd-box .pwd-toggle svg { width: 18px; height: 18px; }
 .settings-tabs { max-width: 36rem; }
 .apply__sum { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink-2); }
-@media (max-width: 48rem) { .apply.is-dirty { flex-wrap: wrap; } .apply__sum { order: -1; flex: 1 1 100%; font-size: var(--text-xs); } }
-/* Guest: one compact row on phones (ticket count over the amount, then the sign-in button) */
+@media (max-width: 48rem) {
+  .apply.is-dirty:not(.is-guest) { flex-wrap: wrap; }
+  .apply.is-dirty .apply__sum { order: 0; flex: 0 1 auto; font-size: var(--text-xs); white-space: nowrap; }
+}
+/* Guest: compact single-row dock on phones (ticket count + amount on left, Lưu kế hoạch button on right) */
 .apply.is-guest .apply__sum { display: inline-flex; gap: 0 var(--space-xs); white-space: nowrap; }
-@media (max-width: 48rem) { .apply.is-guest { flex-wrap: nowrap; padding: var(--space-xs); } .apply.is-guest .apply__sum { flex: none; flex-direction: column; } .apply.is-guest .btn { min-width: 0; padding: 4px var(--space-sm); white-space: normal; line-height: 1.25; } }
+@media (max-width: 48rem) {
+  .apply.is-guest { flex-wrap: nowrap; padding: 6px var(--space-sm); }
+  .apply.is-guest .apply__sum { flex: 0 1 auto; flex-direction: column; line-height: 1.2; }
+  .apply.is-guest .btn { min-width: 0; flex: 0 0 auto; padding: 0 var(--space-md); white-space: nowrap; }
+}
 .start-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
 .guest-preview__list { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; }
 .guest-preview__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); padding: var(--space-xs) 0; border-top: 1px solid var(--color-rule); }
@@ -1350,7 +1409,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   border-top: 1px solid var(--color-rule);
 }
 @media (max-width: 48rem) {
-  .panel:has(+ .app-foot) { padding-bottom: 0; } /* the footer reserves the tab bar space instead */
+  .panel:has(~ .app-foot) { padding-bottom: 0; } /* the footer reserves the tab bar space instead */
   .app-foot { padding-top: var(--space-xs); }
 }
 
@@ -1383,34 +1442,9 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   }
 }
 
-/* App info section in Settings (/thiet-lap) */
-.app-info {
-  margin-top: var(--space-xl);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-rule);
-}
-.app-info h2 {
-  font-size: var(--text-md);
-  color: var(--color-ink-2);
-  margin-bottom: var(--space-sm);
-  font-weight: 600;
-}
-.app-info__card {
-  display: grid;
-  gap: var(--space-sm);
-}
-.app-info__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--text-sm);
-}
-.app-info__row .meta {
-  margin: 0;
-}
-.app-info__row strong {
-  font-weight: 600;
-  color: var(--color-ink);
+/* Footer link uses .app-version and optional .app-version-badge */
+.app-version {
+  position: relative;
 }
 .app-version-badge {
   display: inline-flex;
@@ -1508,6 +1542,21 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .check__grid-wrap {
   grid-column: 1 / -1;
   margin-top: var(--space-xs);
+}
+.check__grid-dock {
+  position: sticky;
+  bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + 4px);
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--color-card);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-inner);
+  box-shadow: var(--shadow-card);
 }
 
 /* 5 Recent Checks History */
@@ -1734,7 +1783,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .prize-tax-calc__presets .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2xs);
+  gap: 8px;
   border: none;
   padding: 0;
   margin: 0;
@@ -1752,7 +1801,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   justify-content: space-between;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  gap: var(--space-2xs) var(--space-sm);
   font-size: var(--text-sm);
 }
 .prize-tax-calc__label {
@@ -1763,7 +1812,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   text-align: right;
 }
 .prize-tax-calc__tax-amt {
-  color: var(--color-danger, #d32f2f);
+  color: var(--color-error);
 }
 .prize-tax-calc__divider {
   height: 1px;
@@ -1831,7 +1880,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   margin: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2xs);
+  gap: 8px;
 }
 .system-prize-calc__group-label {
   font-size: var(--text-xs);
@@ -1862,6 +1911,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .system-prize-calc__toggle {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: var(--space-xs);
   font-size: var(--text-xs);
   color: var(--color-ink);
@@ -1900,7 +1950,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   color: var(--color-success, #2e7d32);
 }
 .system-prize-calc__kpi-val.negative {
-  color: var(--color-danger, #dc2626);
+  color: var(--color-error);
 }
 .system-prize-calc__kpi-sub {
   font-size: var(--text-xs);
@@ -1930,6 +1980,26 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .system-prize-calc__table tfoot tr td {
   border-bottom: none;
   border-top: 1px solid var(--color-rule);
+}
+@media (max-width: 48rem) {
+  .system-prize-calc__table.fold th.full {
+    font-weight: 700;
+    color: var(--color-ink);
+    margin-bottom: 2px;
+  }
+  .system-prize-calc__table.fold tfoot tr {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-sm);
+    padding: var(--space-xs) 0;
+    border-top: 1px solid var(--color-rule);
+    border-bottom: 0;
+  }
+  .system-prize-calc__table.fold tfoot tr td {
+    border: 0;
+    padding: 0;
+  }
 }
 .system-prize-calc__note {
   display: flex;
@@ -2002,6 +2072,17 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .check__bao-modes {
   margin-block: var(--space-xs);
 }
+@media (max-width: 48rem) {
+  .check__bao-modes {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .check__bao-modes::-webkit-scrollbar {
+    display: none;
+  }
+}
 .check__bao-preview {
   margin-top: var(--space-xs);
   color: var(--color-accent);
@@ -2051,8 +2132,10 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 }
 
 .modal.ocr-crop {
+  display: flex;
+  flex-direction: column;
   width: min(36rem, calc(100vw - 1.25rem));
-  max-height: min(90dvh, calc(100dvh - 1.25rem));
+  max-height: min(92dvh, calc(100dvh - 1rem));
   overflow-y: auto;
   padding: var(--space-md);
   background: var(--color-card);
@@ -2397,14 +2480,22 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .acct-menu__signout { color: var(--color-error); }
 .acct-menu__signout svg { color: var(--color-error); }
 
-/* Kết quả top mode switch (visual re-order without unmounting or changing DOM order) */
-.kq-mode-switch { margin-top: var(--space-sm); width: 100%; max-width: 24rem; }
-.kq-mode-switch button { flex: 1 1 0; justify-content: center; }
+/* Kết quả 3-tab mobile layout vs 2-column desktop layout */
+.kq-mode-switch { margin-top: var(--space-sm); width: 100%; max-width: 28rem; }
+.kq-mode-switch button { flex: 1 1 0; justify-content: center; white-space: nowrap; }
 .kq-sections { display: grid; gap: 0; }
-.kq-sections.is-check-first > .kq-check-wrap { order: -1; }
-.kq-page.is-check-mode .jump-check { display: none; }
+.draws__head-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-sm); }
+
+@media (max-width: 55.99rem) {
+  .kq-panel:not(.is-active) {
+    display: none !important;
+  }
+}
 
 @media (min-width: 56rem) {
+  .kq-panel--guide {
+    grid-column: 1 / -1;
+  }
   .kq-sections {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
     gap: var(--space-lg);
@@ -2419,9 +2510,6 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   .kq-sections .check__nums,
   .kq-sections .check__btns {
     grid-column: 1 / -1;
-  }
-  .kq-sections.is-check-first > .kq-draws-wrap {
-    margin-top: var(--space-sm);
   }
 }
 
@@ -2826,10 +2914,22 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
     white-space: nowrap;
   }
 }
-/* Extra bottom scroll clearance on mobile when sticky .apply.is-dirty bar is open (scales in rem with AA) */
+/* Extra bottom scroll clearance on mobile when fixed .apply.is-dirty dock is open (scales in rem with AA) */
 @media (max-width: 48rem) {
+  html {
+    scroll-padding-bottom: calc(var(--tabbar) + 1rem + env(safe-area-inset-bottom, 0px));
+  }
+  html:has(.apply.is-dirty) {
+    scroll-padding-bottom: calc(var(--tabbar) + 5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .wizard :where(summary, button, input, label, a) {
+    scroll-margin-bottom: calc(var(--tabbar) + 5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .container:has(.apply.is-dirty) {
+    padding-bottom: calc(var(--tabbar) + 5.5rem + env(safe-area-inset-bottom, 0px));
+  }
   .wizard:has(.apply.is-dirty) {
-    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--space-md);
   }
 }
 @media (prefers-reduced-motion: reduce) {

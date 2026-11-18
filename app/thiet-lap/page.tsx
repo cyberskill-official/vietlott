@@ -19,6 +19,7 @@ import {
   jackpotsAt,
   MAX_FAVORITES_PER_GAME,
   PICK_HINT,
+  PLAN_DRAFT_STORAGE_KEY,
   type PlanMode,
   parsePick,
   parseSystemPick,
@@ -64,7 +65,6 @@ import {
   vnParts,
 } from '@/lib/schedule';
 import { simulateYear, type YearPlan, type YearResult } from '@/lib/simulate';
-import { APP_BUILD_SHA, APP_NAME, APP_VERSION, WAVE_NAME } from '@/lib/version';
 import { Balls, NumberGrid, SystemBalls } from '../balls';
 import { openAuth, useCtx } from '../hooks';
 import { GoogleG, Icon } from '../icons';
@@ -230,6 +230,39 @@ export default function SettingsPage() {
     }
     if (shared.current) {
       s = { ...s, ...shared.current };
+    } else if (!ctx.user && typeof window !== 'undefined') {
+      try {
+        const rawDraft = localStorage.getItem(PLAN_DRAFT_STORAGE_KEY);
+        if (rawDraft) {
+          const draft = JSON.parse(rawDraft) as Partial<Settings>;
+          if (
+            typeof draft.budget === 'number' &&
+            Number.isFinite(draft.budget) &&
+            draft.budget >= 10_000 &&
+            draft.budget <= MAX_BUDGET
+          ) {
+            s.budget = draft.budget;
+          }
+          if (
+            typeof draft.buyTime === 'string' &&
+            /^\d{2}:\d{2}$/.test(draft.buyTime)
+          ) {
+            s.buyTime = draft.buyTime;
+          }
+          if (draft.feePct === 0 || draft.feePct === 3) {
+            s.feePct = draft.feePct;
+          }
+          if (draft.mode === 'free' || draft.mode === undefined) {
+            s.mode = draft.mode;
+          }
+          if (typeof draft.smartFilter === 'boolean') {
+            s.smartFilter = draft.smartFilter;
+          }
+          if (draft.plan && typeof draft.plan === 'object') {
+            s.plan = { ...s.plan, ...draft.plan };
+          }
+        }
+      } catch {}
     }
     const found = strategyOf(s.plan, s.budget);
     const free0 = isFreeMode(s);
@@ -269,6 +302,23 @@ export default function SettingsPage() {
     setSt(found);
     setBase(found ?? 'return');
   }, [ctx]);
+
+  useEffect(() => {
+    if (!ctx || ctx.user || !d || typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(
+        PLAN_DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          budget: d.budget,
+          buyTime: d.buyTime,
+          feePct: d.feePct ?? 0,
+          mode: d.mode,
+          smartFilter: d.smartFilter,
+          plan: d.plan,
+        }),
+      );
+    } catch {}
+  }, [ctx, d]);
 
   if (err) {
     return (
@@ -319,7 +369,29 @@ export default function SettingsPage() {
           n++;
           r += expectedReturn(g as GameCode, jk(sl.closeAt), sl.split);
         }
-    return { n, per10k: n ? Math.round((r / n) * 1000) * 10 : 0 };
+    if (n === 0) {
+      let enN = 0,
+        enR = 0;
+      for (const [g, G] of Object.entries(m.games)) {
+        if (!G) continue;
+        const gameCode = g as GameCode;
+        const slots = G.slots ?? [];
+        if (slots.length > 0) {
+          for (const sl of slots) {
+            enN++;
+            enR += expectedReturn(gameCode, jk(sl.closeAt), sl.split);
+          }
+        } else {
+          enN++;
+          enR += expectedReturn(gameCode, cur, false);
+        }
+      }
+      return {
+        n: 0,
+        per10k: enN ? Math.round((enR / enN) * 1000) * 10 : 0,
+      };
+    }
+    return { n, per10k: Math.round((r / n) * 1000) * 10 };
   };
 
   const be = (g: 'power655' | 'mega645') => {
@@ -475,6 +547,9 @@ export default function SettingsPage() {
   const revert = () => {
     shared.current = null;
     setHasSharedPreview(false);
+    try {
+      localStorage.removeItem(PLAN_DRAFT_STORAGE_KEY);
+    } catch {}
     setMsg(null);
     pinnedTargets.current = {};
     pinnedSplit.current = false;
@@ -706,6 +781,9 @@ export default function SettingsPage() {
       }
       shared.current = null;
       setHasSharedPreview(false);
+      try {
+        localStorage.removeItem(PLAN_DRAFT_STORAGE_KEY);
+      } catch {}
       recordFeePreference(merged.feePct ?? 0);
       await saveHistory(merged, vnDate(Date.now()));
       setEditingRow(null);
@@ -828,7 +906,7 @@ export default function SettingsPage() {
         aria-pressed={!freeMode}
         onClick={() => setPlanMode('budget')}
       >
-        Theo ngân sách tháng
+        Theo ngân sách
       </button>
       <button
         type="button"
@@ -1100,7 +1178,11 @@ export default function SettingsPage() {
         </p>
       )}
       <details className="more">
-        <summary>Cách trả tiền ({payName}) và ngày bắt đầu</summary>
+        <summary>
+          {isGuest
+            ? `Cách trả tiền (${payName})`
+            : `Cách trả tiền (${payName}) và ngày bắt đầu`}
+        </summary>
         <div className="pay">
           <span className="meta">Trả tiền qua</span>
           <fieldset className="seg" aria-label="Cách trả tiền thường dùng">
@@ -1276,7 +1358,7 @@ export default function SettingsPage() {
                     aria-label={
                       pushState === 'on'
                         ? 'Sửa giờ mua và thông báo'
-                        : 'Bật thông báo nhắc và sửa giờ mua'
+                        : 'Bật nhắc và sửa giờ mua'
                     }
                     onClick={() => setEditingRow('time')}
                   >
@@ -1434,35 +1516,51 @@ export default function SettingsPage() {
           </div>
         </section>
       ) : (
-        <section className="section wizard" aria-label="Lập kế hoạch">
-          <div className="step">
+        <div className="wizard">
+          <section className="section wizard-card" aria-labelledby="plan-h">
             <h2 id="plan-h">Ngân sách tháng</h2>
             {budgetControlsBlock}
-          </div>
-          <div className="step">
-            <h2>Giờ mua</h2>
-            {timeControlsBlock}
-            {!isGuest && (
-              <>
-                <PushToggle />
-                <InstallApp />
-                {ctx.user && <CalendarLink owner={ctx.user.id} />}
-              </>
-            )}
-          </div>
-          {!freeMode && (
             <div className="step">
-              <h2>Kiểu chơi</h2>
-              {strategyPickerBlock}
+              <h2>Giờ mua</h2>
+              {timeControlsBlock}
+              {!isGuest && (
+                <>
+                  <PushToggle />
+                  <InstallApp />
+                  {ctx.user && <CalendarLink owner={ctx.user.id} />}
+                </>
+              )}
             </div>
-          )}
-          <div className="step">
-            <h2>Trò chơi</h2>
-            {gamesToggleBlock}
-          </div>
-          <div className="step">
-            <h2>Dự kiến tháng {p.m}</h2>
+          </section>
+
+          <section
+            className="section wizard-card"
+            aria-label="Cách chơi và trò chơi"
+          >
+            {!freeMode && (
+              <div>
+                <h2>Kiểu chơi</h2>
+                {strategyPickerBlock}
+              </div>
+            )}
+            <div className={freeMode ? undefined : 'step'}>
+              <h2>Trò chơi</h2>
+              {gamesToggleBlock}
+            </div>
+          </section>
+
+          <section
+            className="section wizard-card"
+            aria-labelledby="plan-forecast-h"
+          >
+            <h2 id="plan-forecast-h">Dự kiến từ hôm nay đến hết tháng {p.m}</h2>
             <ul className="budget" aria-label="Ngân sách đi đâu">
+              {!freeMode && before > 0 && (
+                <li>
+                  <span>Đã qua trước ngày bắt đầu</span>
+                  <span className="num">{fmtMoney(before)}</span>
+                </li>
+              )}
               <li>
                 <span>{sched.length} vé đến cuối tháng</span>
                 <span className="num">{fmtMoney(schedCost)}</span>
@@ -1486,22 +1584,37 @@ export default function SettingsPage() {
                 </>
               )}
             </ul>
+            {!freeMode && d.budget >= ticketCost && sched.length === 0 && (
+              <p className="meta budget__zero-note">
+                Ngân sách còn lại hoặc các kỳ còn lại trong tháng chưa đủ mở vé
+                mới — ứng dụng giữ nguyên {fmtMoney(spare)} chưa chi.
+              </p>
+            )}
             {yearSim}
             <Link className="linkish" href="/phuong-phap">
               Xem phương pháp
             </Link>
-          </div>
+          </section>
 
           {isGuest ? (
             <div className="done apply is-dirty is-guest">
-              <button className="btn" type="button" onClick={openAuth}>
-                Đăng nhập hoặc tạo tài khoản
-              </button>
               <span className="apply__sum num">
                 <span>{sched.length} vé</span>
                 <span>{fmtMoney(schedCost)}</span>
               </span>
-              <span className="meta">Đăng nhập để lưu kế hoạch này.</span>
+              <button
+                className="btn"
+                type="button"
+                onClick={(e) =>
+                  openAuth({
+                    trigger: e.currentTarget,
+                    reason:
+                      'Đăng nhập để lưu kế hoạch này và đồng bộ sang Hôm nay.',
+                  })
+                }
+              >
+                Lưu kế hoạch
+              </button>
             </div>
           ) : (
             <div
@@ -1528,7 +1641,7 @@ export default function SettingsPage() {
               </button>
             </div>
           )}
-        </section>
+        </div>
       )}
 
       {!isGuest && (
@@ -1631,36 +1744,6 @@ export default function SettingsPage() {
           </details>
         </>
       )}
-
-      <section className="section app-info" aria-labelledby="app-info-h">
-        <h2 id="app-info-h">Thông tin ứng dụng</h2>
-        <div className="app-info__card">
-          <div className="app-info__row">
-            <span className="meta">Ứng dụng</span>
-            <strong>{APP_NAME}</strong>
-          </div>
-          <div className="app-info__row">
-            <span className="meta">Đợt phát hành</span>
-            <span>{WAVE_NAME}</span>
-          </div>
-          <div className="app-info__row">
-            <span className="meta">Phiên bản</span>
-            <a
-              href="/version"
-              className="app-version-badge"
-              title={`Xem thông tin phiên bản ${APP_NAME} v${APP_VERSION}`}
-            >
-              v{APP_VERSION}
-            </a>
-          </div>
-          <div className="app-info__row">
-            <span className="meta">Mã triển khai</span>
-            <code className="num app-build-sha">
-              {APP_BUILD_SHA ?? 'local'}
-            </code>
-          </div>
-        </div>
-      </section>
     </>
   );
 }
@@ -1951,6 +2034,20 @@ function YearSim({
               style={{ left: at(r.spent) }}
             >
               <small>hòa vốn</small>
+            </span>
+          </div>
+          <div className="sim__legend meta" aria-hidden="true">
+            <span>
+              <i className="sim__swatch is-range" />
+              Khoảng thường gặp (8/10 lần)
+            </span>
+            <span>
+              <i className="sim__swatch is-mid" />
+              Trung vị
+            </span>
+            <span>
+              <i className="sim__swatch is-even" />
+              Hòa vốn
             </span>
           </div>
           <ul className="plain meta">

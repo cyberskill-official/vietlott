@@ -43,7 +43,7 @@ for (const [path, text] of [
   ['/so-ve', 'Sổ vé'],
   ['/ket-qua', 'Các kỳ quay'],
   ['/phuong-phap', 'Tiền nhận lại'],
-  ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
+  ['/thiet-lap', 'Lưu kế hoạch'],
   ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
   ['/ung-ho', 'Ủng hộ tác giả'],
 ] as const) {
@@ -192,13 +192,6 @@ test('home: next draws and money back per game', async ({ page }) => {
 
 test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => {
   await page.goto('/ket-qua');
-  // Latest results come before the check form.
-  const headings = await page.locator('h2').allTextContents();
-  expect(headings.indexOf('Các kỳ quay')).toBeLessThan(
-    headings.indexOf('Dò vé'),
-  );
-  await page.getByRole('link', { name: 'Dò vé' }).click();
-  await expect(page.locator('#check-h')).toBeInViewport();
   const rows = page.locator('.draws > li');
   await expect(rows.nth(5)).toBeVisible();
   const n = await rows.count();
@@ -207,6 +200,8 @@ test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => 
   await expect(rows).toHaveCount(n + 30);
   await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
   await expect(page.getByText(/Kỳ mới nhất #/)).toBeVisible();
+  await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+  await expect(page.locator('#check-h')).toBeInViewport();
 });
 
 test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line SMS settles Dãy A & B", async ({
@@ -218,6 +213,12 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
   await expect(latest.nth(5)).toBeVisible();
   const balls = (await latest.allTextContents()).slice(0, 6);
   const nums = balls.join(' ');
+  const allDrawn = new Set(
+    (await page.locator('.latest .ball').allTextContents()).map((x) =>
+      x.replace('ĐB', '').trim(),
+    ),
+  );
+  await page.getByRole('button', { name: 'Dò kỳ này' }).first().click();
   await expect(
     page.locator('.check select').nth(1).locator('option'),
   ).not.toHaveCount(0);
@@ -233,11 +234,6 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
   await expect(page.getByText(/Đã tải ảnh vé trúng về máy/)).toBeVisible();
 
   // Multi-line SMS format: Dãy A matches first 3 numbers (50.000 đ), Dãy B matches all 6
-  const allDrawn = new Set(
-    (await page.locator('.latest .ball').allTextContents()).map((x) =>
-      x.replace('ĐB', '').trim(),
-    ),
-  );
   const misses: string[] = [];
   for (let i = 1; i <= 55 && misses.length < 3; i++) {
     const s = String(i).padStart(2, '0');
@@ -255,9 +251,7 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
 
 test('sign-in dialog offers Google and email', async ({ page }) => {
   await page.goto('/thiet-lap');
-  await page
-    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
-    .click();
+  await page.getByRole('button', { name: 'Lưu kế hoạch' }).click();
   const dlg = page.locator('dialog[open]');
   await expect(
     dlg.getByRole('button', { name: 'Đăng nhập bằng Google' }),
@@ -272,19 +266,16 @@ test('sign-in dialog handles password reset flow with status feedback', async ({
   page,
 }) => {
   await page.goto('/thiet-lap');
-  await page
-    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
-    .click();
+  await page.getByRole('button', { name: 'Lưu kế hoạch' }).click();
   const dlg = page.locator('dialog[open]');
   const resetBtn = dlg.getByRole('button', { name: 'Quên mật khẩu?' });
   await expect(resetBtn).toBeVisible();
 
-  // 1. Trigger reset without email to verify validation feedback
+  // 1. Trigger reset without email to verify inline validation feedback
   await resetBtn.click();
-  const notice = dlg.locator('[role="status"]');
-  await expect(notice).toBeVisible();
-  await expect(notice).toHaveClass(/is-error/);
-  await expect(notice).toContainText(
+  const emailErr = dlg.locator('#auth-email-err');
+  await expect(emailErr).toBeVisible();
+  await expect(emailErr).toContainText(
     'Hãy nhập email trước, rồi bấm Quên mật khẩu.',
   );
 
@@ -301,6 +292,7 @@ test('sign-in dialog handles password reset flow with status feedback', async ({
   await resetBtn.click();
 
   // 3. Verify success confirmation feedback
+  const notice = dlg.locator('[role="status"]');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-ok/);
   await expect(notice).toContainText(
@@ -315,9 +307,7 @@ test('sign-in dialog displays localized rate limit feedback for password reset',
   page,
 }) => {
   await page.goto('/thiet-lap');
-  await page
-    .getByRole('button', { name: 'Đăng nhập hoặc tạo tài khoản' })
-    .click();
+  await page.getByRole('button', { name: 'Lưu kế hoạch' }).click();
   const dlg = page.locator('dialog[open]');
   const resetBtn = dlg.getByRole('button', { name: 'Quên mật khẩu?' });
 
@@ -335,7 +325,7 @@ test('sign-in dialog displays localized rate limit feedback for password reset',
   await dlg.getByLabel('Email').fill('guest@example.com');
   await resetBtn.click();
 
-  const notice = dlg.locator('[role="status"]');
+  const notice = dlg.locator('.notice[role="alert"]');
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-error/);
   await expect(notice).toContainText('Hãy đợi 60 giây rồi thử lại.');
@@ -463,7 +453,7 @@ test('offline: the saved tickets of today open with no connection', async ({
 test('Dò vé: historical lookup controls for date and draw ID', async ({
   page,
 }) => {
-  await page.goto('/ket-qua');
+  await page.goto('/ket-qua?view=check');
   await openMore(page, '.check__more');
   const dateInput = page.locator('.check__lookup input[type="date"]');
   const drawIdInput = page.locator('.check__lookup input[type="number"]');

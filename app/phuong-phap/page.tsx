@@ -51,7 +51,8 @@ function JackpotChart({
   need: number;
 }) {
   if (series.length < 2) return null;
-  const top = Math.max(need, ...series.map((p) => p.j)) * 1.1,
+  const peak = Math.max(...series.map((p) => p.j)),
+    top = Math.max(need, peak) * 1.1,
     y = (v: number) => 40 - (v / top) * 38,
     c = climbs(series, need);
   const pts = series
@@ -81,6 +82,10 @@ function JackpotChart({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
+      <div className="jchart__axis meta" aria-hidden="true">
+        <span>Đỉnh {fmtTy(peak)}</span>
+        {need > 0 ? <span>Mốc mua {fmtTy(need)}</span> : null}
+      </div>
       <figcaption className="meta">
         Từ {d(first)}/{first.slice(0, 4)}:{' '}
         {c.n && c.last
@@ -141,7 +146,8 @@ function Backtest({ bt }: { bt: BacktestData }) {
         {bt.buyTime}, đối chiếu với kết quả mở thưởng thực tế (có {bt.splitDays}{' '}
         ngày Lotto chia giải
         {saltsN > 1 ? `, thử trên ${saltsN} dãy ngẫu nhiên độc lập` : ''}
-        ). Chưa tính phí MoMo.
+        ). Chưa tính phí MoMo. Khoảng P5–P95 là dải mà 90% trường hợp nằm giữa
+        mức thấp (P5) và mức cao (P95).
       </p>
       <ul className="bt">
         {(['return', 'steady', 'jackpot'] as const).map((k) => {
@@ -204,9 +210,9 @@ function Backtest({ bt }: { bt: BacktestData }) {
       </ul>
       <p className="meta">
         Chú thích: Thanh đậm là trung vị thực nhận lịch sử (dải mờ là khoảng
-        phân vị 5%–95% khi thay đổi dãy số ngẫu nhiên của người chơi), vạch đen
-        là kỳ vọng toán học lý thuyết. Cả hai đều cho thấy mọi kiểu chơi đều lỗ
-        trong dài hạn.
+        phân vị 5%–95% khi thay đổi dãy số ngẫu nhiên của người chơi), vạch đứng
+        đậm nét là kỳ vọng toán học lý thuyết. Cả hai đều cho thấy mọi kiểu chơi
+        đều lỗ trong dài hạn.
       </p>
     </div>
   );

@@ -9,8 +9,10 @@ import {
   adaptPickTextForGame,
   buildQuickCheckBuyItems,
   buyMany,
+  CHECK_DRAFT_STORAGE_KEY,
   type Ctx,
   describeBaoMode,
+  diagnosePickError,
   type FavoritePick,
   fetchHistoricalDraws,
   fmtId,
@@ -300,7 +302,9 @@ function CheckInner({
   const [fetchingDraw, setFetchingDraw] = useState(false);
   const [recentChecks, setRecentChecks] = useState<RecentCheckItem[]>([]);
   const [rangeHint, setRangeHint] = useState('');
+  const [draftRestored, setDraftRestored] = useState(false);
   const drawIdInputRef = useRef<HTMLInputElement>(null);
+  const draftsRef = useRef<Partial<Record<GameCode, string>>>({});
 
   useEffect(() => {
     setRecentChecks(readRecentChecks());
@@ -375,7 +379,7 @@ function CheckInner({
           'Vé Bao hãy bấm “Dò”. “Dò với mọi kỳ” chỉ dùng cho vé đơn 10.000 đ.',
         );
       }
-      return setErr(`Số chưa đúng: cần ${PICK_HINT[gTarget]}.`);
+      return setErr(diagnosePickError(gTarget, text));
     }
     setErr('');
     setRes(null);
@@ -662,11 +666,14 @@ function CheckInner({
 
   function switchCheckGame(nextGame: GameCode) {
     if (nextGame === game) return;
+    draftsRef.current[game] = text;
     const adapted = adaptPickTextForGame(text, game, nextGame, {
       multiLine: true,
     });
+    const nextText = adapted.text || draftsRef.current[nextGame] || '';
+    draftsRef.current[nextGame] = nextText;
     setGame(nextGame);
-    setText(adapted.text);
+    setText(nextText);
     setRangeHint(
       adapted.outOfRange.length > 0
         ? `Số ${adapted.outOfRange.map((n) => String(n).padStart(2, '0')).join(', ')} vượt quá giới hạn của ${GAMES[nextGame].name}. Hãy chỉnh lại số này.`
@@ -705,9 +712,7 @@ function CheckInner({
       setRes(null);
       setSysRes(null);
       setErr(
-        sys && !sys.ok
-          ? sys.reason
-          : `Số chưa đúng: cần ${PICK_HINT[gTarget]}.`,
+        sys && !sys.ok ? sys.reason : diagnosePickError(gTarget, checkText),
       );
       return;
     }
@@ -1070,8 +1075,12 @@ function CheckInner({
       nextSpan > 1 ? `${nextSpan} kỳ liên tiếp` : null,
       scan.drawId != null ? `kỳ #${scan.drawId}` : null,
     ].filter(Boolean);
+    const missingIdNote =
+      scan.drawId == null
+        ? ' Chưa nhận diện được mã kỳ — đang dò với kỳ mới nhất.'
+        : '';
     setOcrMsg(
-      `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh. Hãy kiểm tra lại số trước khi dò.`,
+      `Đã đọc ${metaParts.join(' · ')}${rotNote} từ ảnh. Hãy kiểm tra lại số trước khi dò.${missingIdNote}`,
     );
     if (scan.drawId != null || nextGame === game) {
       await check(nextText, nextGame, nextSpan);
@@ -1298,6 +1307,7 @@ function CheckInner({
 
   const shareInitRef = useRef({ runOcrFile, updateText, check });
   shareInitRef.current = { runOcrFile, updateText, check };
+  const hasInitialPrefillRef = useRef(Boolean(prefilledDraw));
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1305,7 +1315,40 @@ function CheckInner({
     const isShared = params.get('shared') === '1';
     const smsParam = params.get('sms');
     const coldFile = params.get('shared_file_cold') === '1';
-    if (!isShared && !smsParam && !coldFile) return;
+    if (!isShared && !smsParam && !coldFile) {
+      if (!hasInitialPrefillRef.current) {
+        try {
+          const rawDraft = sessionStorage.getItem(CHECK_DRAFT_STORAGE_KEY);
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft) as {
+              game?: GameCode;
+              text?: string;
+              drawCount?: number;
+              drafts?: Partial<Record<GameCode, string>>;
+            };
+            if (parsed.drafts && typeof parsed.drafts === 'object') {
+              draftsRef.current = { ...parsed.drafts };
+            }
+            if (parsed.game && parsed.game in GAMES) {
+              setGame(parsed.game);
+            }
+            if (typeof parsed.text === 'string') {
+              setText(parsed.text);
+            }
+            if (
+              typeof parsed.drawCount === 'number' &&
+              parsed.drawCount >= 1 &&
+              parsed.drawCount <= 6
+            ) {
+              setDrawCount(parsed.drawCount);
+            }
+          }
+        } catch {}
+      }
+      setDraftRestored(true);
+      return;
+    }
+    setDraftRestored(true);
 
     setIsSharedSession(true);
 
@@ -1393,6 +1436,23 @@ function CheckInner({
     };
   }, []);
 
+  useEffect(() => {
+    if (!draftRestored || typeof window === 'undefined') return;
+    draftsRef.current[game] = text;
+    try {
+      sessionStorage.setItem(
+        CHECK_DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          game,
+          text,
+          drawCount,
+          drafts: draftsRef.current,
+        }),
+      );
+    } catch {}
+  }, [draftRestored, game, text, drawCount]);
+
+  const selectedDraw = draws.find((d) => d.draw_id === id) ?? draws[0] ?? null;
   const hasOcrError = Boolean(
     err && lastOcrFile && err.startsWith('Chưa nhận diện rõ'),
   );
@@ -1592,6 +1652,22 @@ function CheckInner({
                 game === 'lotto535' && baoMode !== 'single' ? 12 : undefined
               }
             />
+            <div className="check__grid-dock">
+              <span className="meta">
+                {text.trim() ? 'Đã chọn trên bảng số' : 'Chạm số để chọn nhanh'}
+              </span>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={!text.trim()}
+                onClick={() => {
+                  void check(text);
+                  setShowGrid(false);
+                }}
+              >
+                Dò ngay
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -1759,15 +1835,53 @@ function CheckInner({
                     </option>
                   ))}
             </select>
+            {drawCount === 1 && selectedDraw && (
+              <p className="meta check__draw-peek">
+                Đang dò kỳ #{fmtId(g, selectedDraw.draw_id)} (
+                {fmtVN(Date.parse(selectedDraw.draw_at)).slice(0, 10)})
+                {Array.isArray(selectedDraw.numbers) &&
+                selectedDraw.numbers.length > 0 &&
+                game !== 'max3d' &&
+                game !== 'max3dplus' &&
+                game !== 'max3dpro'
+                  ? `: ${selectedDraw.numbers.slice(0, 7).join(' · ')}`
+                  : ''}
+              </p>
+            )}
           </div>
           <div className="field check__nums">
-            <label htmlFor="check-nums-input">Số trên vé</label>
+            <div className="field__row">
+              <label htmlFor="check-nums-input">Số trên vé</label>
+              <button
+                type="button"
+                className="linkish"
+                onClick={() => {
+                  const next =
+                    text.trim() && !/[;\n]\s*$/.test(text)
+                      ? `${text.trim()}; `
+                      : text;
+                  if (next !== text) updateText(next);
+                  document.getElementById('check-nums-input')?.focus();
+                }}
+              >
+                + Thêm dãy (;)
+              </button>
+            </div>
             <input
               id="check-nums-input"
               className="input num"
-              inputMode="numeric"
+              inputMode={game === 'bingo18' ? 'text' : 'numeric'}
               value={text}
               placeholder={PICK_HINT[game]}
+              aria-invalid={err ? true : undefined}
+              aria-describedby={
+                [
+                  !text.trim() && !err ? 'check-empty-hint' : '',
+                  err ? 'check-err-msg' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onPaste={async (e) => {
                 const clip = e.clipboardData?.getData('text');
                 if (clip) {
@@ -1790,6 +1904,11 @@ function CheckInner({
               }}
               onChange={(e) => updateText(e.target.value)}
             />
+            {!text.trim() && (
+              <span id="check-empty-hint" className="sr-only">
+                Nhập dãy số hoặc mở bảng chọn số trước khi bấm Dò.
+              </span>
+            )}
             {rangeHint && (
               <p id="check-range-hint" className="meta" role="status">
                 {rangeHint}
@@ -1809,6 +1928,8 @@ function CheckInner({
             >
               {fetchingDraw ? 'Đang tải kỳ quay…' : 'Dò'}
             </button>
+            {/* biome-ignore format: preserve backtest button signature for a11y test */}
+            <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}><Icon name="clock" /><span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span></button>
             {(() => {
               const targetSaveGame = parseSmsGame(text) ?? game;
               const hasValidPick = Boolean(
@@ -1837,7 +1958,7 @@ function CheckInner({
             })()}
           </div>
         </form>
-        {ocrMsg && (
+        {ocrMsg && !res && !sysRes && (
           <p
             className="meta ok check__ocr-msg"
             role="status"
@@ -1860,7 +1981,7 @@ function CheckInner({
           </p>
         )}
         {err && (
-          <p className="notice is-error" role="alert">
+          <p id="check-err-msg" className="notice is-error" role="alert">
             <Icon name="alert" />
             <span>{err}</span>
           </p>
@@ -1904,6 +2025,16 @@ function CheckInner({
         {hist && <History h={hist} game={game} />}
         {res && (
           <div className={`check__res${won ? ' is-win' : ''}`} data-game={game}>
+            {ocrMsg && (
+              <p
+                className="meta ok check__ocr-msg"
+                role="status"
+                aria-live="polite"
+              >
+                <Icon name="check" />
+                <span>{ocrMsg}</span>
+              </p>
+            )}
             {won && <Fireworks replayKey={fwKey} />}
             {res.picks.length === 1 ? (
               <div className="check__row">
@@ -2121,6 +2252,16 @@ function CheckInner({
             className={`check__res${sysWon ? ' is-win' : ''}`}
             data-game={game}
           >
+            {ocrMsg && (
+              <p
+                className="meta ok check__ocr-msg"
+                role="status"
+                aria-live="polite"
+              >
+                <Icon name="check" />
+                <span>{ocrMsg}</span>
+              </p>
+            )}
             {sysWon && <Fireworks replayKey={fwKey} />}
             <div className="check__row">
               <span className="meta">
@@ -2352,39 +2493,35 @@ function CheckInner({
         open={moreOpen}
         onToggle={(e) => setMoreOpen(e.currentTarget.open)}
       >
-        <summary>Dò nâng cao: nhiều kỳ, tìm kỳ cũ, dò mọi kỳ</summary>
+        <summary>Dò nâng cao: nhiều kỳ, tìm kỳ cũ</summary>
         <div className="check__more-body">
-          <div className="check__tools">
-            {/* biome-ignore format: preserve backtest button signature for a11y test */}
-            <button className="linkish" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}><Icon name="clock" /><span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span></button>
-            {!hasOcrError && lastOcrFile && (
-              <>
-                <button
-                  type="button"
-                  className="linkish"
-                  disabled={ocrBusy}
-                  onClick={() => setCropOpen(true)}
-                >
-                  <Icon name="crop" />
-                  <span>Cắt vùng số</span>
-                </button>
-                <button
-                  type="button"
-                  className="linkish"
-                  disabled={ocrBusy}
-                  onClick={() =>
-                    void runOcrFile(
-                      lastOcrFile,
-                      ((ocrRotation + 90) % 360) as OcrRotation,
-                    )
-                  }
-                >
-                  <Icon name="refresh" />
-                  <span>Xoay ảnh 90°</span>
-                </button>
-              </>
-            )}
-          </div>
+          {!hasOcrError && lastOcrFile && (
+            <div className="check__tools">
+              <button
+                type="button"
+                className="linkish"
+                disabled={ocrBusy}
+                onClick={() => setCropOpen(true)}
+              >
+                <Icon name="crop" />
+                <span>Cắt vùng số</span>
+              </button>
+              <button
+                type="button"
+                className="linkish"
+                disabled={ocrBusy}
+                onClick={() =>
+                  void runOcrFile(
+                    lastOcrFile,
+                    ((ocrRotation + 90) % 360) as OcrRotation,
+                  )
+                }
+              >
+                <Icon name="refresh" />
+                <span>Xoay ảnh 90°</span>
+              </button>
+            </div>
+          )}
           <label className="field check__draw-count">
             <span>Số kỳ liên tiếp</span>
             <select
@@ -2422,7 +2559,7 @@ function CheckInner({
                 lookupDrawId();
               }}
             >
-              <span>Mã kỳ</span>
+              <label htmlFor="check-draw-id-input">Mã kỳ</label>
               <div className="check__id-group">
                 <input
                   ref={drawIdInputRef}

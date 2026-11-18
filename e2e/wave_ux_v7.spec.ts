@@ -406,7 +406,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     await installV7Mocks(page);
     await page.goto('/thiet-lap');
     await expect(page.locator('.app-version-badge')).toHaveText(
-      `v${APP_VERSION}`,
+      new RegExp(`^v${APP_VERSION.replaceAll('.', '\\.')}`),
     );
   });
 
@@ -772,11 +772,11 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
   }) => {
     await installV7Mocks(page);
     await page.goto('/ket-qua');
-    const input = page.locator('#check-nums-input');
-    await expect(input).toBeVisible();
     const btn = page.locator('button').filter({ hasText: 'Dò kỳ này' }).first();
     await expect(btn).toBeVisible();
     await btn.click();
+    const input = page.locator('#check-nums-input');
+    await expect(input).toBeVisible();
     await expect(input).toBeFocused();
   });
 
@@ -819,6 +819,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const megaTab = page.getByRole('button', { name: 'Mega 6/45' }).first();
     await expect(megaTab).toBeVisible();
     await megaTab.click();
+    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
     await expect(page.locator('.kq-check-wrap')).toBeVisible();
   });
 
@@ -829,7 +830,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await expect(page.locator('.kq-check-wrap')).toBeVisible();
 
     // Verify fast input tools container is directly surfaced on the check form face
@@ -869,7 +870,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await expect(page.locator('.kq-check-wrap')).toBeVisible();
 
     // 1. Unconditionally verify and click the number grid launcher button
@@ -943,7 +944,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('input#check-nums-input');
     await expect(input).toBeVisible();
     await input.fill('04 11 19 25 33 41');
@@ -967,7 +968,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
 
   test('TC-F07-04: 5 Recent Checks FIFO cap enforcement', async ({ page }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('input#check-nums-input');
     await expect(input).toBeVisible();
     const submitBtn = page
@@ -1017,7 +1018,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('input#check-nums-input');
     await expect(input).toBeVisible();
     await input.fill('03 15 22 31 39 44');
@@ -1287,13 +1288,9 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
   }) => {
     await installV7Mocks(page);
     await page.goto('/ket-qua');
-    // Open PrizeGuide disclosure if present
-    const guideToggle = page
-      .locator('summary')
-      .filter({ hasText: /Giải thưởng và thuế|Cơ cấu giải thưởng/ })
-      .first();
-    await expect(guideToggle).toBeVisible();
-    await guideToggle.click();
+    await page
+      .getByRole('button', { name: 'Giải & Thuế', exact: true })
+      .click();
     await expect(
       page.getByText(/20\.000\.000|20 triệu|Thuế TNCN/).first(),
     ).toBeVisible();
@@ -1664,7 +1661,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('#check-nums-input');
     await expect(input).toBeVisible();
     await input.fill('01 02 03 04 05 06');
@@ -1716,7 +1713,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('input#check-nums-input');
     await expect(input).toBeVisible();
     await input.fill('  01   02   03  04  05  06  ');
@@ -1737,7 +1734,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await page.evaluate(() => {
       try {
         const original = window.localStorage.setItem;
@@ -1753,7 +1750,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
 
   test('TC-F07-B03: Rapid ball selection in NumberGrid', async ({ page }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await expect(page.locator('.kq-check-wrap')).toBeVisible();
 
     const gridBtn = page
@@ -1784,7 +1781,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
 
   test('TC-F07-B04: Multi-line paste formatting', async ({ page }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('input#check-nums-input');
     await expect(input).toBeVisible();
     await input.evaluate((el) => {
@@ -1804,7 +1801,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const input = page.locator('input#check-nums-input');
     await expect(input).toBeVisible();
     // 04 11 19 25 33 41 matches draw 1150 in DEFAULT_DRAWS
@@ -2172,7 +2169,7 @@ test.describe('Tier 3 - Cross-Feature Combinations (TC-X01 to TC-X15)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await expect(page.locator('.kq-check-wrap')).toBeVisible();
   });
 
@@ -2248,7 +2245,7 @@ test.describe('Tier 3 - Cross-Feature Combinations (TC-X01 to TC-X15)', () => {
     page,
   }) => {
     await installV7Mocks(page);
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     const items: RecentCheckItem[] = Array.from({ length: 5 }, (_, i) => ({
       id: `check_${i}`,
       game: 'power655',

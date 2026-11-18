@@ -4584,19 +4584,17 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await page.goto('/ket-qua');
 
     await expect(page.locator('.overview-sec')).toHaveCount(0);
-    await openMore(page, '.draws__find');
     await expect(
       page.getByRole('button', { name: 'Kiểm tra kết quả mới' }),
     ).toHaveCount(1);
 
+    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
     await expect(page.locator('.check input')).toHaveCount(1);
-    await openMore(page, '.check__more');
     const favBtn = page.getByRole('button', { name: /Số ruột Power/ });
     await expect(favBtn).toBeVisible();
     await favBtn.click();
     await expect(page.locator('.check input')).toHaveValue('03 14 23 37 43 52');
 
-    await openMore(page, '.check__more');
     await page.getByRole('button', { name: 'Chọn trên bảng số' }).click();
     await expect(page.locator('.check input')).toHaveCount(1);
     const grid = page.locator('.check__assist .number-grid');
@@ -4625,14 +4623,17 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await expect(page.locator('.check__ocr-msg')).toBeVisible();
     await expect(page.locator('.check input')).toHaveValue('05 12 23 34 45 54');
 
+    await page.getByRole('button', { name: 'Mở thưởng', exact: true }).click();
     const drawPrizes = page.locator('.draw-prizes').first();
     await expect(drawPrizes).toBeVisible();
     await page.locator('.draw-prizes > summary').first().click();
     await expect(drawPrizes.locator('.draw-prizes__tbl')).toBeVisible();
 
-    const prizeGuide = page.locator('.prize-guide');
+    await page
+      .getByRole('button', { name: 'Giải & Thuế', exact: true })
+      .click();
+    const prizeGuide = page.locator('.prize-guide:visible').first();
     await expect(prizeGuide).toBeVisible();
-    await page.locator('.prize-guide > summary').click();
     await expect(prizeGuide).toContainText('109/2025/QH15');
     await expect(prizeGuide).toContainText('20.000.000 đ');
 

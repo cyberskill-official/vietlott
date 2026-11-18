@@ -49,7 +49,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     page,
   }) => {
     await page.goto('/ket-qua');
-    await expect(page.locator('.check select').first()).toBeVisible();
 
     // Fill numbers: 5 numbers matching the draw and 1 non-matching to test both hit and miss
     const latestBalls = page.locator('.latest .ball:not(.special)');
@@ -69,6 +68,8 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     }
     const ticketNums = [...winningNums, missingNum].join(' ');
 
+    await page.getByRole('button', { name: 'Dò kỳ này' }).first().click();
+    await expect(page.locator('.check select').first()).toBeVisible();
     await page.locator('.check input').fill(ticketNums);
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
@@ -165,10 +166,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
   test('Dò với mọi kỳ (backtest): focuses the result when done and announces results in polite live region', async ({
     page,
   }) => {
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await expect(page.locator('.check select').first()).toBeVisible();
 
-    await openMore(page, '.check__more');
     const backtestBtn = page.getByRole('button', { name: /Dò với mọi kỳ/ });
     // Empty input: button is natively disabled
     await expect(backtestBtn).toBeDisabled();
@@ -256,13 +256,14 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     page,
   }) => {
     await page.goto('/ket-qua');
-    await expect(page.locator('.check select').first()).toBeVisible();
 
     const latest = page.locator('.latest .ball:not(.special)');
     await expect(latest.nth(5)).toBeVisible();
     const balls = (await latest.allTextContents()).slice(0, 6);
     const nums = balls.join(' ');
 
+    await page.getByRole('button', { name: 'Dò kỳ này' }).first().click();
+    await expect(page.locator('.check select').first()).toBeVisible();
     await page.locator('.check input').fill(nums);
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
