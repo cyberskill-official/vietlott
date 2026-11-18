@@ -1023,7 +1023,7 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
     await expect(bingoHint).toContainText('bộ ba giống nhau ở Nhỏ và Lớn');
     await dlg.getByRole('button', { name: 'Đóng', exact: true }).click();
 
-    // Group share read-only notice on /nhom
+    // Legacy /nhom?v=... link stays hidden behind 404
     const payload = Buffer.from(
       JSON.stringify({
         v: 1,
@@ -1039,12 +1039,10 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
       'utf8',
     ).toString('base64url');
     await page.goto(`/nhom?v=${payload}`);
-    await expect(page.locator('.group-view__role')).toContainText(
-      'chế độ chỉ xem',
-    );
-    await expect(page.locator('.group-view__role')).toContainText(
-      'Người giữ vé gốc',
-    );
+    await expect(page.locator('.group-view')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
+    ).toBeVisible();
 
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations).toEqual([]);
@@ -1058,7 +1056,7 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
       nowIso: '2026-11-12T15:00:00+07:00',
     });
 
-    // 1. FB-01: /nhom decodes Power 6/55 Bao 8 (280.000 đ) and displays brand header + Bao metadata
+    // 1. Legacy /nhom?v=... Bao route is hidden behind 404
     const baoPayload = Buffer.from(
       JSON.stringify({
         v: 1,
@@ -1075,15 +1073,10 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
       'utf8',
     ).toString('base64url');
     await page.goto(`/nhom?v=${baoPayload}`);
-    await expect(page.locator('.group-view h1')).toHaveText('Vé mua chung');
-    await expect(page.locator('.group-view__who')).toContainText('Nhóm Bao 8');
-    await expect(page.locator('.group-view__role')).toContainText(
-      'Vietlott Fortune',
-    );
-    await expect(page.locator('.group-view__line')).toContainText(
-      'Bao 8 (28 bộ vé đơn)',
-    );
-    await expect(page.locator('main')).toContainText('41.200');
+    await expect(page.locator('.group-view')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
+    ).toBeVisible();
 
     // 2. UX-02: SplitCard shows batch-scoped "Tôi đã mua Lần 1 · 6 vé" and secondary "Đã mua đủ cả ..."
     await page.goto('/');

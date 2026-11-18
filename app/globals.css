@@ -2932,6 +2932,84 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
     padding-bottom: var(--space-md);
   }
 }
+/* Dedicated /thong-ke multi-account dashboard */
+.admin-gate__form { margin-top: var(--space-sm); max-width: 24rem; }
+.admin-stats { display: grid; gap: var(--space-md); }
+.admin-stats > .section { margin-top: 0; }
+.admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+}
+.admin-head__acts { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.admin-kpis { margin-top: var(--space-sm); }
+.admin-games-fold { margin-top: var(--space-sm); }
+.admin-game-list {
+  list-style: none;
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.admin-game-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px var(--space-sm);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+.admin-game-list li:last-child { border-bottom: 0; }
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0 var(--space-xs);
+}
+.admin-toolbar__search { flex: 1 1 14rem; min-height: 44px; }
+.admin-toolbar__sort { flex: 0 1 13rem; min-height: 44px; }
+.admin-acct__email { word-break: break-all; }
+.admin-acct__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-md);
+  font-size: var(--text-sm);
+}
+.admin-acct__facts {
+  margin: var(--space-xs) 0 0;
+  display: grid;
+  gap: var(--space-2xs);
+}
+.admin-acct__facts > div { display: grid; gap: 2px; }
+.admin-acct__facts dd { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.admin-acct__recent { margin-top: var(--space-xs); }
+.admin-recent-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+.admin-recent-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-xs);
+  padding: 4px 0;
+  border-top: 1px dashed var(--color-rule);
+}
+.tag.admin-tag-over {
+  padding: 1px var(--space-xs);
+  border-radius: var(--radius-inner);
+  background: var(--color-error-soft);
+  color: light-dark(oklch(40% 0.17 27), oklch(82% 0.13 27));
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-dot, .is-checking-shimmer, .is-spin svg, .crowd-risk-alert { animation: none !important; }
 }

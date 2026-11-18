@@ -28,6 +28,7 @@ test('OpenGraph image and route metadata layouts exist', () => {
     'phuong-phap',
     'thiet-lap',
     'nhom',
+    'thong-ke',
   ]) {
     const file = join(ROOT, 'app', route, 'layout.tsx');
     assert.equal(

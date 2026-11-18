@@ -1,12 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
-
-/** Opens a "Thêm" / "Lọc" disclosure (details.more) the way a user would, if it is still closed. */
-async function openMore(page: Page, selector: string) {
-  const d = page.locator(selector).first();
-  if ((await d.getAttribute('open')) === null)
-    await d.locator('> summary').click();
-}
+import { expect, test } from '@playwright/test';
 
 test.describe('Accessibility: ARIA Labels & Live Region', () => {
   test('Skip navigation: bypass block routes keyboard focus to main content', async ({
@@ -275,8 +268,7 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(winContainer).not.toHaveAttribute('role', 'button');
     await expect(winContainer).not.toHaveAttribute('tabindex', '0'); // -1 only: focused by script after a check, never a tab stop
 
-    // 3. Dedicated replay button exists with accessible name "Bắn lại pháo hoa" (Requirements 1, 3, 4)
-    await openMore(page, '.check__res-more');
+    // 3. Dedicated replay button renders directly on win without social share drawer
     const replayBtn = page.getByRole('button', { name: 'Bắn lại pháo hoa' });
     await expect(replayBtn).toBeVisible();
     await expect(replayBtn).toHaveAttribute('type', 'button');
@@ -303,9 +295,10 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await replayBtn.click();
     await expect(winContainer.locator('.fw')).toBeAttached();
 
-    // Verify share button also remains operational next to replay button
-    const shareBtn = page.getByRole('button', { name: 'Khoe vé trúng' });
-    await expect(shareBtn).toBeVisible();
+    // Verify social share button is hidden
+    await expect(
+      page.getByRole('button', { name: 'Khoe vé trúng' }),
+    ).toHaveCount(0);
 
     // Capture screenshot for PR artifact
     await page.screenshot({

@@ -1550,8 +1550,8 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     });
   });
 
-  test.describe('F8: Private Family Tag Chips', () => {
-    test('TC-F8-01: Family tag chips Bố, Mẹ, Vợ, Chồng, Con are rendered in TicketSheet', async ({
+  test.describe('F8: Personal Ticket Notes (Family/Group UI Hidden)', () => {
+    test('TC-F8-01: Family tag chips and group pool controls are hidden in TicketSheet', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -1560,18 +1560,13 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
         .click();
 
-      const familyTags = page.locator(
-        '.ticket-sheet__family-tags, .family-chips',
-      );
-      await expect(
-        familyTags.getByRole('button', { name: 'Bố' }),
-      ).toBeVisible();
-      await expect(
-        familyTags.getByRole('button', { name: 'Mẹ' }),
-      ).toBeVisible();
+      const sheet = page.locator('dialog.modal.ticket-sheet');
+      await expect(sheet).toBeVisible();
+      await expect(sheet.locator('.ticket-sheet__family-tags')).toHaveCount(0);
+      await expect(sheet.locator('.group-box')).toHaveCount(0);
     });
 
-    test('TC-F8-02: Tapping Bố chip appends tag to ticket note and marks chip aria-pressed="true"', async ({
+    test('TC-F8-02: Personal note input accepts text and enforces 200-char limit', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -1580,20 +1575,16 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
         .click();
 
-      const chip = page.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
-      );
-      await expect(chip.first()).toBeVisible();
-      await chip.first().click();
-      await expect(chip.first()).toHaveAttribute('aria-pressed', 'true');
+      await openMore(page, '.ticket-sheet__more');
       const noteInput = page.locator(
         'input[maxLength="200"], input[name="note"], label:has-text("Ghi chú") input',
       );
       await expect(noteInput.first()).toBeVisible();
-      await expect(noteInput.first()).toHaveValue(/Bố/);
+      await noteInput.first().fill('Vé cá nhân cuối tuần');
+      await expect(noteInput.first()).toHaveValue('Vé cá nhân cuối tuần');
     });
 
-    test('TC-F8-03: Tapping Bố chip again toggles off tag and removes it from note', async ({
+    test('TC-F8-03: Clearing personal note input leaves clean empty note', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -1602,44 +1593,16 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
         .click();
 
-      const chip = page.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
-      );
-      await expect(chip.first()).toBeVisible();
-      await chip.first().click();
-      await chip.first().click();
-      await expect(chip.first()).toHaveAttribute('aria-pressed', 'false');
-    });
-
-    test('TC-F8-04: Tapping multiple family chips appends tags with clean separators', async ({
-      page,
-    }) => {
-      await installRoadmapMocks(page, true);
-      await page.goto('/');
-      await page
-        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
-        .click();
-
-      const boChip = page.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
-      );
-      const meChip = page.locator(
-        '.ticket-sheet__family-tags button:has-text("Mẹ"), .family-chips button:has-text("Mẹ")',
-      );
-      await expect(boChip.first()).toBeVisible();
-      await expect(meChip.first()).toBeVisible();
-      await boChip.first().click();
-      await meChip.first().click();
+      await openMore(page, '.ticket-sheet__more');
       const noteInput = page.locator(
         'input[maxLength="200"], input[name="note"], label:has-text("Ghi chú") input',
       );
-      await expect(noteInput.first()).toBeVisible();
-      const val = await noteInput.first().inputValue();
-      expect(val).toContain('Bố');
-      expect(val).toContain('Mẹ');
+      await noteInput.first().fill('Ghi chú tạm');
+      await noteInput.first().fill('');
+      await expect(noteInput.first()).toHaveValue('');
     });
 
-    test('TC-F8-05: Family tag coexists cleanly with existing group note prefix without corruption', async ({
+    test('TC-F8-04: Personal note supports Vietnamese characters', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -1648,19 +1611,23 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
         .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
         .click();
 
+      await openMore(page, '.ticket-sheet__more');
       const noteInput = page.locator(
         'input[maxLength="200"], input[name="note"], label:has-text("Ghi chú") input',
       );
-      await expect(noteInput.first()).toBeVisible();
-      await noteInput.first().fill('[Nhóm 2 người · Bạn thân]');
-      const boChip = page.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố"), .family-chips button:has-text("Bố")',
+      await noteInput.first().fill('Mua ở đại lý Quận 1');
+      await expect(noteInput.first()).toHaveValue('Mua ở đại lý Quận 1');
+    });
+
+    test('TC-F8-05: Legacy group note prefix is stripped when editing old tickets', async ({
+      page,
+    }) => {
+      await installRoadmapMocks(page, true);
+      await page.goto('/so-ve');
+      await expect(page.locator('.group-tag')).toHaveCount(0);
+      await expect(page.locator('.tk__note').first()).not.toContainText(
+        '[Nhóm 4 người',
       );
-      await expect(boChip.first()).toBeVisible();
-      await boChip.first().click();
-      const val = await noteInput.first().inputValue();
-      expect(val).toContain('[Nhóm 2 người · Bạn thân]');
-      expect(val).toContain('Bố');
     });
   });
 
@@ -1713,20 +1680,20 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await expect(tickets).toHaveCount(1);
     });
 
-    test('TC-F9-04: Quick family filter chips filter Sổ vé with single click', async ({
+    test('TC-F9-04: Family filter chips are removed from Sổ vé search panel while instant search works', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
 
       await openMore(page, '.mine__filter');
-      const meFilter = page.locator(
-        '.mine__family-filters button:has-text("Mẹ"), .family-filter-chips button:has-text("Mẹ")',
+      await expect(page.locator('.mine__family-filters')).toHaveCount(0);
+      const searchInput = page.locator(
+        '.mine__search input, input.mine__search-input',
       );
-      await expect(meFilter.first()).toBeVisible();
-      await meFilter.first().click();
-      const tickets = page.locator('ul.tks li.tk');
-      await expect(tickets).toHaveCount(1);
+      await expect(searchInput.first()).toBeVisible();
+      await searchInput.first().fill('Mẹ');
+      await expect(page.locator('ul.tks li.tk')).toHaveCount(1);
     });
 
     test('TC-F9-05: Clear search button resets query and restores full ticket list', async ({
@@ -1829,8 +1796,8 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     });
   });
 
-  test.describe('F11: Strict Family Privacy Preservation', () => {
-    test('TC-F11-01: Stateless /nhom?v=... token decodes and renders without Supabase database writes', async ({
+  test.describe('F11: Single-Player Privacy Preservation (/nhom & /thong-ke hidden)', () => {
+    test('TC-F11-01: Legacy /nhom?v=... route returns 404 without community data', async ({
       page,
     }) => {
       await installRoadmapMocks(page, false);
@@ -1849,64 +1816,52 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
 
       await page.goto(`/nhom?v=${token}`);
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Vé mua chung' }),
+        page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
       ).toBeVisible();
-      await expect(page.locator('.group-view__who')).toContainText(
-        'Nhóm 4 người, Team Dev',
-      );
+      await expect(page.locator('.group-view')).toHaveCount(0);
     });
 
-    test('TC-F11-02: Tampered or invalid /nhom token displays safe error notice without data leak', async ({
+    test('TC-F11-02: Tampered or invalid /nhom token returns 404 safely', async ({
       page,
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/nhom?v=corrupted_invalid_token');
 
-      await expect(page.locator('.notice.is-error')).toBeVisible();
       await expect(
-        page.getByRole('link', { name: 'Về trang chủ' }),
+        page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
       ).toBeVisible();
+      await expect(page.locator('main a[href="/"]')).toBeVisible();
     });
 
-    test('TC-F11-03: Private family tags are strictly local and not leaked in /nhom share URL', async ({
+    test('TC-F11-03: Personal ticket notes stay private and are absent from public home page', async ({
       page,
     }) => {
       await installRoadmapMocks(page, false);
-      const token = Buffer.from(
-        JSON.stringify({
-          v: 1,
-          g: 'mega645',
-          d: '2026-11-08',
-          i: 1585,
-          p: ['04 12 19 25 38 44'],
-          s: 20_000,
-          m: 2,
-          n: 'Hai người',
-        }),
-      ).toString('base64url');
-
-      await page.goto(`/nhom?v=${token}`);
+      await page.goto('/');
       const bodyText = await page.locator('body').textContent();
+      expect(bodyText).not.toContain('Mua chung nhóm bạn');
       expect(bodyText).not.toContain('Bố trí bí mật');
     });
 
-    test('TC-F11-04: robots.txt disallows /nhom and /so-ve to protect user privacy', async ({
+    test('TC-F11-04: robots.txt disallows /nhom, /thong-ke and /so-ve to protect user privacy', async ({
       page,
     }) => {
       const robotsRes = await page.request.get('/robots.txt');
       expect(robotsRes.status()).toBe(200);
       const robotsTxt = await robotsRes.text();
       expect(robotsTxt).toContain('Disallow: /nhom');
+      expect(robotsTxt).toContain('Disallow: /thong-ke');
       expect(robotsTxt).toContain('Disallow: /so-ve');
     });
 
-    test('TC-F11-05: sitemap.xml omits /nhom and /so-ve search engine indexing', async ({
+    test('TC-F11-05: sitemap.xml omits /nhom, /thong-ke and /so-ve search engine indexing', async ({
       page,
     }) => {
       const sitemapRes = await page.request.get('/sitemap.xml');
       expect(sitemapRes.status()).toBe(200);
       const sitemapXml = await sitemapRes.text();
       expect(sitemapXml).not.toContain('/nhom');
+      expect(sitemapXml).not.toContain('/thong-ke');
       expect(sitemapXml).not.toContain('/so-ve');
     });
   });
@@ -2617,7 +2572,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       expect(fs).toBeGreaterThanOrEqual(16);
     });
 
-    test('BC-F2-04: Numeric input bounds (min="2" max="20") reject negative values', async ({
+    test('BC-F2-04: TicketSheet hides group member input cleanly without invalid numeric controls', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -2628,22 +2583,13 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
-      const groupToggle = sheet.getByRole('button', {
-        name: /Mua chung nhóm bạn/i,
-      });
-      await expect(groupToggle).toBeVisible();
-      await groupToggle.click();
-
-      const memberInput = sheet.locator(
-        '.group-pool__fields input[type="number"], input.w-s[type="number"]',
-      );
-      await expect(memberInput.first()).toBeVisible();
-      await memberInput.first().fill('-5');
-      const val = Number(await memberInput.first().inputValue());
-      const isValid = await memberInput
-        .first()
-        .evaluate((el: HTMLInputElement) => el.checkValidity());
-      expect(!isValid || val >= 2).toBe(true);
+      await expect(
+        sheet.getByRole('button', { name: /Mua chung nhóm bạn/i }),
+      ).toHaveCount(0);
+      const kInput = sheet.locator('input[aria-label="Số lần"]');
+      if ((await kInput.count()) > 0) {
+        await expect(kInput.first()).toBeVisible();
+      }
     });
 
     test('BC-F2-05: Focus/blur transitions do not induce layout reflow or viewport shifting', async ({
@@ -3134,10 +3080,8 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     });
   });
 
-  test.describe('BC-F8: Private Family Tag Boundaries', () => {
-    test('BC-F8-01: Note at 198 chars: tapping chip clamps at MAX_TICKET_NOTE_LEN = 200', async ({
-      page,
-    }) => {
+  test.describe('BC-F8: Personal Note Boundaries (Family Tags Hidden)', () => {
+    test('BC-F8-01: Note input enforces maxLength=200', async ({ page }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/');
       await page
@@ -3145,22 +3089,28 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
-      await expect(sheet).toBeVisible();
+      await openMore(page, '.ticket-sheet__more');
       const noteInput = sheet.locator(
         'input[maxLength="200"], input[name="note"]',
       );
       await expect(noteInput.first()).toBeVisible();
-      await noteInput.first().fill('A'.repeat(198));
-      const boChip = sheet.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố")',
-      );
-      await expect(boChip.first()).toBeVisible();
-      await boChip.first().click();
+      await noteInput.first().fill('A'.repeat(220));
       const val = await noteInput.first().inputValue();
       expect(val.length).toBeLessThanOrEqual(200);
     });
 
-    test('BC-F8-02: Note containing "Bố trí" or "Bốn": word boundary regex does not falsely activate "Bố"', async ({
+    test('BC-F8-02: Family chips absent in TicketSheet', async ({ page }) => {
+      await installRoadmapMocks(page, true);
+      await page.goto('/');
+      await page
+        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
+        .click();
+
+      const sheet = page.locator('dialog.modal.ticket-sheet');
+      await expect(sheet.locator('.ticket-sheet__family-tags')).toHaveCount(0);
+    });
+
+    test('BC-F8-03: Special characters in note are preserved cleanly', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -3170,21 +3120,16 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
-      await expect(sheet).toBeVisible();
+      await openMore(page, '.ticket-sheet__more');
       const noteInput = sheet.locator(
         'input[maxLength="200"], input[name="note"]',
       );
       await expect(noteInput.first()).toBeVisible();
-      await noteInput.first().fill('Bố trí mua vé số bốn');
-      const boChip = sheet.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố")',
-      );
-      await expect(boChip.first()).toBeVisible();
-      const pressed = await boChip.first().getAttribute('aria-pressed');
-      expect(pressed === 'false' || pressed === null).toBe(true);
+      await noteInput.first().fill('Mua ở cây xăng #2');
+      await expect(noteInput.first()).toHaveValue('Mua ở cây xăng #2');
     });
 
-    test('BC-F8-03: Special characters and emojis in note: tags toggle cleanly', async ({
+    test('BC-F8-04: Group note fields are hidden inside TicketSheet', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
@@ -3194,57 +3139,17 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
         .click();
 
       const sheet = page.locator('dialog.modal.ticket-sheet');
-      await expect(sheet).toBeVisible();
-      const noteInput = sheet.locator(
-        'input[maxLength="200"], input[name="note"]',
-      );
-      await expect(noteInput.first()).toBeVisible();
-      await noteInput.first().fill('🎉 Lucky Ticket! 🍀');
-      const boChip = sheet.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố")',
-      );
-      await expect(boChip.first()).toBeVisible();
-      await boChip.first().click();
-      const val = await noteInput.first().inputValue();
-      expect(val).toContain('🍀');
-      expect(val).toContain('Bố');
+      await expect(sheet.locator('.group-pool__fields')).toHaveCount(0);
     });
 
-    test('BC-F8-04: Multiple family tags toggled sequentially maintain clean separators', async ({
-      page,
-    }) => {
-      await installRoadmapMocks(page, true);
-      await page.goto('/');
-      await page
-        .getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i })
-        .click();
-
-      const sheet = page.locator('dialog.modal.ticket-sheet');
-      await expect(sheet).toBeVisible();
-      const boChip = sheet.locator(
-        '.ticket-sheet__family-tags button:has-text("Bố")',
-      );
-      const meChip = sheet.locator(
-        '.ticket-sheet__family-tags button:has-text("Mẹ")',
-      );
-      await expect(boChip.first()).toBeVisible();
-      await expect(meChip.first()).toBeVisible();
-      await boChip.first().click();
-      await meChip.first().click();
-      const noteInput = sheet.locator(
-        'input[maxLength="200"], input[name="note"]',
-      );
-      const val = await noteInput.first().inputValue();
-      expect(val).not.toContain('··');
-    });
-
-    test('BC-F8-05: Editing existing ticket with note "Vé của Bố": "Bố" initializes as aria-pressed="true"', async ({
+    test('BC-F8-05: Existing note text renders cleanly in Sổ vé without group badge', async ({
       page,
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/so-ve');
       const ticketCard = page.locator('ul.tks li.tk:has-text("Bố")');
       await expect(ticketCard.first()).toBeVisible();
+      await expect(page.locator('.group-tag')).toHaveCount(0);
     });
   });
 
@@ -3380,16 +3285,18 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     });
   });
 
-  test.describe('BC-F11: Family Privacy Boundaries', () => {
-    test('BC-F11-01: Corrupted Base64URL string displays clean error banner', async ({
+  test.describe('BC-F11: Single-Player Privacy Boundaries', () => {
+    test('BC-F11-01: /nhom with corrupted query returns 404 page safely', async ({
       page,
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/nhom?v=!!!non-base64-corrupted-data$$$');
-      await expect(page.locator('.notice.is-error')).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
+      ).toBeVisible();
     });
 
-    test('BC-F11-02: Negative members count clamped to [2, 20]', async ({
+    test('BC-F11-02: /nhom ignores group payload tokens and stays 404', async ({
       page,
     }) => {
       await installRoadmapMocks(page, false);
@@ -3407,12 +3314,13 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       ).toString('base64url');
 
       await page.goto(`/nhom?v=${token}`);
-      const groupTag = page.locator('.group-view__who, .group-tag');
-      await expect(groupTag.first()).toBeVisible();
-      expect(await groupTag.first().textContent()).toMatch(/Nhóm 2 người/);
+      await expect(page.locator('.group-view')).toHaveCount(0);
+      await expect(
+        page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
+      ).toBeVisible();
     });
 
-    test('BC-F11-03: Note text rendered safely without XSS vulnerability', async ({
+    test('BC-F11-03: Token payload never executes scripts on hidden /nhom route', async ({
       page,
     }) => {
       await installRoadmapMocks(page, false);
@@ -3446,28 +3354,17 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       ).toHaveCount(0);
     });
 
-    test('BC-F11-05: Group share link generation is stateless without DB inserts', async ({
+    test('BC-F11-05: Group share controls are completely removed from Sổ vé', async ({
       page,
     }) => {
-      let dbInserts = 0;
       await installRoadmapMocks(page, true);
-      await page.route('**/rest/v1/**', async (route) => {
-        if (route.request().method() === 'POST') dbInserts++;
-        await route.fallback();
-      });
       await page.goto('/so-ve');
-      await openMore(page, '.tk:has(.group-tag) .tk__more');
-      const shareLinkBtn = page.getByRole('button', {
-        name: /Link dò chung|Chia sẻ nhóm/i,
-      });
-      await expect(shareLinkBtn.first()).toBeVisible();
-      dbInserts = 0;
-      await shareLinkBtn.first().click();
-      const linkModalOrInput = page.locator(
-        'dialog.modal, input[readonly], .share-link',
-      );
-      await expect(linkModalOrInput.first()).toBeVisible();
-      expect(dbInserts).toBe(0);
+      await expect(
+        page.getByRole('button', {
+          name: /Link dò chung|Chia sẻ phiếu nhóm|Chia nhóm/i,
+        }),
+      ).toHaveCount(0);
+      await expect(page.locator('.group-tag')).toHaveCount(0);
     });
   });
 
@@ -4005,7 +3902,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await expect(footer).toBeInViewport();
   });
 
-  test('TC-P03: F1 + F8 — Family tag chips wrap cleanly within bottom sheet width without overflow', async ({
+  test('TC-P03: F1 + F8 — Bottom sheet note input fits cleanly on 320px without family chips', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 568 });
@@ -4015,9 +3912,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
-
-    const chips = sheet.locator('.ticket-sheet__family-tags');
-    await expect(chips).toBeVisible();
+    await expect(sheet.locator('.ticket-sheet__family-tags')).toHaveCount(0);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
@@ -4124,7 +4019,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await expect(footer).toBeVisible();
   });
 
-  test('TC-P09: F4 + F8 — Random picker combined with family tag chip selection before saving ticket', async ({
+  test('TC-P09: F4 + F8 — TicketSheet allows personal note without family tags', async ({
     page,
   }) => {
     await installRoadmapMocks(page, true);
@@ -4133,13 +4028,12 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
 
     const sheet = page.locator('dialog.modal.ticket-sheet');
     await expect(sheet).toBeVisible();
-
-    const boChip = sheet.locator(
-      '.ticket-sheet__family-tags button:has-text("Bố")',
+    await expect(sheet.locator('.ticket-sheet__family-tags')).toHaveCount(0);
+    await openMore(page, '.ticket-sheet__more');
+    const noteInput = sheet.locator(
+      'input[maxLength="200"], input[name="note"]',
     );
-    await expect(boChip).toBeVisible();
-    await boChip.click();
-    await expect(boChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(noteInput.first()).toBeVisible();
   });
 
   test('TC-P10: F5 + F10 — Tapping Sổ vé tab badge navigates to /so-ve where pinned today tickets are highlighted', async ({
@@ -4227,17 +4121,14 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
     await expect(pinnedSection.first()).toBeVisible();
   });
 
-  test('TC-P14: F8 + F9 — Family tags attached in TicketSheet can be filtered in Sổ vé via quick filter chips', async ({
+  test('TC-P14: F8 + F9 — Sổ vé filters notes cleanly without family filter chips', async ({
     page,
   }) => {
     await installRoadmapMocks(page, true);
     await page.goto('/so-ve');
     await openMore(page, '.mine__filter');
-    const boChip = page.locator(
-      '.mine__family-filters button:has-text("Bố"), .family-filter-chips button:has-text("Bố")',
-    );
-    await expect(boChip.first()).toBeVisible();
-    await boChip.first().click();
+    await expect(page.locator('.mine__family-filters')).toHaveCount(0);
+    await page.locator('.mine__search input').fill('Bố');
     await expect(page.locator('ul.tks li.tk').first()).toBeVisible();
   });
 
@@ -4325,7 +4216,7 @@ test.describe('Tier 3: Cross-Feature Pairwise Interactions', () => {
 });
 
 test.describe('Tier 4: Real-World Application Scenarios', () => {
-  test('SC-01: Full Mobile Ingestion & Family Tagging (F1, F2, F3, F4, F8, F10)', async ({
+  test('SC-01: Full Mobile Ingestion & Personal Save (F1, F2, F3, F4, F10)', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -4343,12 +4234,7 @@ test.describe('Tier 4: Real-World Application Scenarios', () => {
     await expect(pasteBtn).toBeVisible();
     await pasteBtn.click();
 
-    const boChip = sheet.locator(
-      '.ticket-sheet__family-tags button:has-text("Bố")',
-    );
-    await expect(boChip).toBeVisible();
-    await boChip.click();
-    await expect(boChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(sheet.locator('.ticket-sheet__family-tags')).toHaveCount(0);
 
     const submitBtn = sheet.locator(
       '.ticket-sheet__actions button[type="submit"]',
@@ -4640,7 +4526,7 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await assertNoOverflowAndCleanAxe(page, 'signed-in /ket-qua');
   });
 
-  test('1.2, 4.3, 4.4 — Signed-in / SplitCard quick actions, TicketSheet OCR + Group Pool, and /so-ve Group share', async ({
+  test('1.2, 4.3, 4.4 — Signed-in / SplitCard quick actions, TicketSheet OCR, and group UI hidden on / & /so-ve', async ({
     page,
   }) => {
     await installRoadmapMocks(page, true, {
@@ -4664,11 +4550,10 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await page
       .locator('section.split details.more:not(.split__defer) > summary')
       .click();
-    await page.getByRole('button', { name: 'Mua chung nhóm bạn' }).click();
-    await expect(page.locator('.split__group-pool')).toBeVisible();
+    await expect(page.locator('.split__group-pool')).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: /Chia sẻ phiếu nhóm/ }),
-    ).toBeVisible();
+      page.getByRole('button', { name: 'Mua chung nhóm bạn' }),
+    ).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
     const dlg = page.locator('dialog[open]');
@@ -4684,34 +4569,22 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     });
     await expect(dlg).toContainText('Đã đọc 1 bộ số Lotto 5/35');
 
-    await dlg.getByRole('button', { name: 'Mua chung nhóm bạn' }).click();
-    await expect(dlg.locator('.group-pool__fields')).toBeVisible();
-    await expect(dlg).toContainText('Mỗi người góp');
+    await expect(dlg.locator('.group-box')).toHaveCount(0);
     await dlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(dlg).toHaveCount(0);
 
     await page.goto('/so-ve');
-    const teamTag = page.locator('.group-tag', {
-      hasText: 'Nhóm 4 người, Team Dev',
-    });
-    await expect(teamTag).toBeVisible();
-    await expect(teamTag).toContainText('mỗi người góp');
-    await openMore(page, '.tk:has(.group-tag) .tk__more');
+    await expect(page.locator('.group-tag')).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: /Link dò chung/i }).first(),
-    ).toBeVisible();
-    const downloadPromise = page.waitForEvent('download');
-    await page
-      .getByRole('button', { name: /Chia sẻ phiếu nhóm/i })
-      .first()
-      .click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toContain('.png');
+      page.getByRole('button', {
+        name: /Link dò chung|Chia sẻ phiếu nhóm|Chia nhóm/i,
+      }),
+    ).toHaveCount(0);
 
-    await assertNoOverflowAndCleanAxe(page, 'signed-in /so-ve group pool');
+    await assertNoOverflowAndCleanAxe(page, 'signed-in /so-ve single player');
   });
 
-  test('Stateless /nhom?v= Group Pool read-only view settles live wins and rejects tampered tokens', async ({
+  test('Legacy /nhom?v= route stays hidden behind 404 across valid & malformed tokens', async ({
     page,
   }) => {
     await installRoadmapMocks(page, false, {
@@ -4732,24 +4605,17 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     ).toString('base64url');
 
     await page.goto(`/nhom?v=${token}`);
+    await expect(page.locator('.group-view')).toHaveCount(0);
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Vé mua chung' }),
+      page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
     ).toBeVisible();
-    await expect(page.locator('.group-view__who')).toContainText(
-      'Nhóm 4 người, Team Dev',
-    );
-    await expect(page.locator('.group-view__summary')).toContainText('Trúng');
-    await expect(page.locator('.group-view__stats')).toContainText(
-      '5.000.000 đ',
-    );
-    await assertNoOverflowAndCleanAxe(page, 'guest /nhom valid');
+    await assertNoOverflowAndCleanAxe(page, 'guest /nhom 404');
 
     await page.goto('/nhom?v=corrupted_token');
-    await expect(page.locator('.notice.is-error')).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Về trang chủ' }),
+      page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
     ).toBeVisible();
-    await assertNoOverflowAndCleanAxe(page, 'guest /nhom invalid');
+    await assertNoOverflowAndCleanAxe(page, 'guest /nhom invalid 404');
   });
 
   test('SEO robots/sitemap/manifest, dynamic /thiet-lap title, Vé Bao checker, and OCR manual rotate', async ({
