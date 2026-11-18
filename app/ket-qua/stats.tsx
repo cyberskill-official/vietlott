@@ -1,5 +1,5 @@
 'use client';
-import { memo, useMemo } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 import {
   type Ctx,
   fmtId,
@@ -19,10 +19,12 @@ export const MyStats = memo(function MyStats({
   ctx,
   rows,
   now,
+  children,
 }: {
   ctx: Ctx;
   rows: LedgerRow[];
   now: number;
+  children?: ReactNode;
 }) {
   const s = useMemo(() => myStats(ctx, rows, now), [ctx, rows, now]);
   const cur = useMemo(() => jackpotsAt(ctx)(now), [ctx, now]);
@@ -33,7 +35,7 @@ export const MyStats = memo(function MyStats({
   const maxMonthSpent = Math.max(...s.months.map((x) => x.spent), 1);
   return (
     <details id="my-stats" className="more stats">
-      <summary>Thống kê của tôi</summary>
+      <summary>Thống kê của tôi &amp; Tổng kết năm</summary>
       <ul className="stats__top">
         <li>
           {allFree ? (
@@ -237,6 +239,7 @@ export const MyStats = memo(function MyStats({
       <p className="meta">
         Ít vé thì con số còn dao động nhiều, cao hay thấp đều là may rủi.
       </p>
+      {children}
     </details>
   );
 });

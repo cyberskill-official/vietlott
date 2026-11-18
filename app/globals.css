@@ -264,6 +264,8 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 label.btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .btn:has(input.visually-hidden:focus:not(:focus-visible)) { outline: none; }
 .btn:has(input.visually-hidden:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.linkish:has(input.visually-hidden:focus:not(:focus-visible)) { outline: none; }
+.linkish:has(input.visually-hidden:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
 .tag { display: inline-block; color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; line-height: 1.5; } /* plain words by default */
 .tag.ok, .tag.open { color: var(--color-ink-2); }
 .tag.wait, .tag.win, .tag.is-pending, .tag.outbox-badge, .tag.danger { padding: 1px var(--space-xs); border-radius: var(--radius-inner); } /* the only pills: Chờ quay, Trúng, and the offline badges */
@@ -409,8 +411,8 @@ details.fold-sec > summary .meta { margin-left: auto; }
 .panel > .wizard { animation: none; }
 .wizard > .wizard-card { animation: rise var(--dur-enter) var(--ease-out) both; }
 .next .ball, .next .stub { animation: pop 480ms var(--ease-out) both; animation-delay: calc(200ms + var(--i, 0) * 60ms); }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes pop { from { opacity: 0; transform: scale(0.6); } 70% { transform: scale(1.06); } }
+@keyframes rise { from { transform: translateY(6px); } }
+@keyframes pop { from { transform: scale(0.86); } 70% { transform: scale(1.04); } }
 
 /* ---- mobile bottom sheet animation & drag handle */
 @keyframes sheet-rise {
@@ -859,7 +861,7 @@ details.method > summary .game { flex: none; }
     gap: var(--space-xs);
   }
   .apply.is-dirty.is-guest { flex-wrap: nowrap; max-height: 56px; }
-  .apply.is-dirty .btn { width: auto; flex: 0 1 auto; min-height: 40px; padding-inline: var(--space-md); white-space: nowrap; }
+  .apply.is-dirty .btn { width: auto; flex: 0 1 auto; min-height: 44px; padding-inline: var(--space-md); white-space: nowrap; }
   .apply.is-dirty .meta { display: none; }
 }
 /* Max 3D in lists and under a ticket: one row per prize with small stubs, instead of a sentence of 20 numbers */
@@ -1157,6 +1159,11 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .month__head { flex-wrap: wrap; gap: var(--space-xs); }
 .month__nav { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .month__scope { margin-left: auto; }
+@media (max-width: 48rem) {
+  .month__head { flex-wrap: nowrap; gap: var(--space-2xs); }
+  .month__nav h3 { font-size: var(--text-md); white-space: nowrap; }
+  .month__scope button { padding-inline: var(--space-xs); font-size: var(--text-xs); white-space: nowrap; }
+}
 .month__facts b.num { font-size: var(--text-md); }
 .late-box { margin-top: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px dashed var(--color-rule); border-radius: var(--radius-inner); background: var(--color-paper-2); }
 .late-box > summary { font-weight: 600; color: var(--color-accent); }
@@ -1200,7 +1207,7 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 /* Guest: compact single-row dock on phones (ticket count + amount on left, Lưu kế hoạch button on right) */
 .apply.is-guest .apply__sum { display: inline-flex; gap: 0 var(--space-xs); white-space: nowrap; }
 @media (max-width: 48rem) {
-  .apply.is-guest { flex-wrap: nowrap; padding: 6px var(--space-sm); }
+  .apply.is-guest { flex-wrap: nowrap; padding: 5px var(--space-sm); }
   .apply.is-guest .apply__sum { flex: 0 1 auto; flex-direction: column; line-height: 1.2; }
   .apply.is-guest .btn { min-width: 0; flex: 0 0 auto; padding: 0 var(--space-md); white-space: nowrap; }
 }
@@ -1296,6 +1303,8 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 }
 .modal.ticket-sheet, .ticket-sheet { width: min(36rem, calc(100vw - 1.25rem)); max-height: min(90dvh, calc(100dvh - 1.25rem)); overflow-y: auto; padding: var(--space-md); background: var(--color-card); color: var(--color-ink); border: 1px solid var(--color-rule); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .ticket-sheet__form { display: grid; gap: var(--space-sm); }
+@media (max-width: 48rem) { .ticket-sheet__form { gap: var(--space-xs); } }
+.ticket-sheet__slot-hint { margin: 0; }
 .ticket-sheet__form h2 { margin: 0; padding-right: 2.75rem; font-size: var(--text-lg); }
 .ticket-sheet__sms, textarea.input.ticket-sheet__sms { width: 100%; resize: vertical; min-height: 3.6rem; font-size: var(--text-sm); }
 .ticket-sheet__row { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); align-items: end; }
@@ -1307,8 +1316,15 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .ticket-sheet__lines { display: grid; gap: 6px; width: 100%; }
 .ticket-sheet__lines li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .ticket-sheet__actions { margin-top: var(--space-2xs); }
-.mine-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); margin: var(--space-sm) 0; }
-.mine-filters .chips { flex: 1 1 15rem; }
+.mine-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); margin: var(--space-sm) 0; min-width: 0; max-width: 100%; }
+.mine-filters .chips { flex: 1 1 15rem; min-width: 0; max-width: 100%; }
+.mine-filters__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); min-width: 0; max-width: 100%; }
+@media (max-width: 48rem) {
+  .mine-filters { flex-direction: column; align-items: stretch; gap: var(--space-xs); }
+  .mine-filters > .chips { flex: 0 0 auto; width: 100%; min-width: 0; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .mine-filters > .chips::-webkit-scrollbar { display: none; }
+  .mine-filters > .chips > button { flex: 0 0 auto; white-space: nowrap; }
+}
 .mine__game-select { width: auto; min-width: 9.5rem; max-width: 100%; }
 .mine__search-bar { display: grid; gap: var(--space-xs); }
 .mine__search { position: relative; display: flex; align-items: center; }
@@ -2071,6 +2087,10 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 
 .check__bao-modes {
   margin-block: var(--space-xs);
+}
+.check__bao-modes > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 @media (max-width: 48rem) {
   .check__bao-modes {
@@ -2932,6 +2952,40 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
     padding-bottom: var(--space-md);
   }
 }
+/* Decluttered sub-bar & progressive disclosure polish (PH-28..PH-36) */
+.ticket-sub-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-md);
+  width: 100%;
+}
+.ticket-sub-bar > .ticket-quick { width: auto; margin-top: 0; }
+.ticket-sub-bar > .ticket-more { width: auto; flex: 0 1 auto; }
+.ticket-sub-bar > .ticket-more[open] { flex: 1 1 100%; width: 100%; }
+details.notice.split-soon {
+  display: block;
+  padding: var(--space-xs) var(--space-sm);
+  margin-top: var(--space-sm);
+}
+details.notice.split-soon > summary {
+  width: 100%;
+  color: var(--color-ink);
+  justify-content: flex-start;
+}
+details.notice.split-soon > summary span { flex: 1 1 auto; min-width: 0; }
+details.notice.split-soon > p { padding-top: var(--space-2xs); margin: 0; }
+.guest-upcoming > summary h2 { margin: 0; }
+.bao-calc-fold > summary h3 { margin: 0; color: var(--color-ink); font-size: var(--text-md); }
+.wizard-games-fold > summary { width: 100%; font-weight: 600; color: var(--color-ink); }
+.wizard-games-fold > .meta { margin-top: var(--space-2xs); }
+.number-grid__sync-fold { margin-top: var(--space-2xs); }
+.year--embedded { margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--color-rule); }
+.year--embedded .year__h,
+.mine__calc-note h3 { margin: 0 0 var(--space-2xs); font-size: var(--text-md); }
+.mine__calc-note { margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--color-rule); }
+.mine__calc-note p { margin: 0; }
+
 /* Dedicated /thong-ke multi-account dashboard */
 .admin-gate__form { margin-top: var(--space-sm); max-width: 24rem; }
 .admin-stats { display: grid; gap: var(--space-md); }
@@ -2971,6 +3025,20 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 }
 .admin-toolbar__search { flex: 1 1 14rem; min-height: 44px; }
 .admin-toolbar__sort { flex: 0 1 13rem; min-height: 44px; }
+.admin-acct__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+.admin-acct__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-xs);
+  min-width: 0;
+}
+.admin-acct__head > .tag { flex: 0 0 auto; white-space: nowrap; }
 .admin-acct__email { word-break: break-all; }
 .admin-acct__line {
   display: flex;
@@ -2982,9 +3050,11 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .admin-acct__facts {
   margin: var(--space-xs) 0 0;
   display: grid;
-  gap: var(--space-2xs);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-xs) var(--space-sm);
 }
-.admin-acct__facts > div { display: grid; gap: 2px; }
+.admin-acct__facts > div { display: grid; gap: 2px; min-width: 0; }
+.admin-acct__facts > div.is-wide { grid-column: 1 / -1; }
 .admin-acct__facts dd { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .admin-acct__recent { margin-top: var(--space-xs); }
 .admin-recent-list {

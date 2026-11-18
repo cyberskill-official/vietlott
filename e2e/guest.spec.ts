@@ -184,10 +184,11 @@ test('phuong-phap: renders distinct labels for expected returns and neutral audi
 
 test('home: next draws and money back per game', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.up li').first()).toBeVisible();
   await expect(
     page.getByRole('heading', { name: 'Nhận lại bao nhiêu' }),
   ).toBeVisible();
+  await openMore(page, 'details.guest-upcoming');
+  await expect(page.locator('.up li').first()).toBeVisible();
 });
 
 test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => {

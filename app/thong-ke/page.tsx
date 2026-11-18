@@ -237,7 +237,7 @@ export default function AdminStatsPage() {
         >
           <label htmlFor="admin-pwd-input">
             <span>Mật khẩu truy cập</span>
-            <div className="pwd">
+            <div className="pwd-box">
               <input
                 id="admin-pwd-input"
                 className="input num"
@@ -254,7 +254,7 @@ export default function AdminStatsPage() {
               />
               <button
                 type="button"
-                className="iconbtn sm"
+                className="pwd-toggle"
                 aria-label={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 aria-pressed={showPwd}
                 onClick={() => setShowPwd((v) => !v)}
@@ -429,11 +429,15 @@ export default function AdminStatsPage() {
                   : 'Chưa bật trò nào';
               return (
                 <li key={a.owner} className="tk admin-acct">
-                  <div className="tk__head">
-                    <span className="game">{a.displayName}</span>
-                    {a.email && (
-                      <span className="meta admin-acct__email">{a.email}</span>
-                    )}
+                  <div className="admin-acct__head">
+                    <div className="admin-acct__who">
+                      <span className="game">{a.displayName}</span>
+                      {a.email && (
+                        <span className="meta admin-acct__email">
+                          {a.email}
+                        </span>
+                      )}
+                    </div>
                     <span className={badge.cls}>{badge.label}</span>
                   </div>
                   <div className="admin-acct__line">
@@ -456,7 +460,7 @@ export default function AdminStatsPage() {
                   <details className="more admin-acct__more">
                     <summary>Chi tiết tài khoản</summary>
                     <dl className="admin-acct__facts">
-                      <div>
+                      <div className="is-wide">
                         <dt className="meta">Kế hoạch</dt>
                         <dd className="num">
                           {a.mode === 'free'
@@ -479,7 +483,7 @@ export default function AdminStatsPage() {
                           {a.wonCount} / {a.settledCount} / {a.pendingCount}
                         </dd>
                       </div>
-                      <div>
+                      <div className="is-wide">
                         <dt className="meta">Cài đặt & Nhắc giờ</dt>
                         <dd>
                           Giờ mua {a.buyTime} · Thông báo đẩy:{' '}
@@ -490,16 +494,17 @@ export default function AdminStatsPage() {
                             : ''}
                         </dd>
                       </div>
-                      <div>
+                      <div className="is-wide">
                         <dt className="meta">Trò chơi đang bật</dt>
                         <dd>{enabledLabels}</dd>
                       </div>
                       <div>
-                        <dt className="meta">Hoạt động / Tạo tài khoản</dt>
-                        <dd className="num">
-                          {fmtShortDate(a.lastActiveAt)} · Tạo{' '}
-                          {fmtShortDate(a.createdAt)}
-                        </dd>
+                        <dt className="meta">Hoạt động gần nhất</dt>
+                        <dd className="num">{fmtShortDate(a.lastActiveAt)}</dd>
+                      </div>
+                      <div>
+                        <dt className="meta">Tạo tài khoản</dt>
+                        <dd className="num">{fmtShortDate(a.createdAt)}</dd>
                       </div>
                     </dl>
 

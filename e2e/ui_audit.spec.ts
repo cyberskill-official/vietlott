@@ -766,17 +766,17 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(sheetDlg).toHaveCount(0);
 
-    // Also audit surfaced quick actions (.ticket-quick), secondary "Thêm" (.ticket-more), and "Đổi số" slot-mode TicketSheet
+    // Also audit surfaced quick action (.ticket-quick "Đổi số"), "Tùy chọn vé" (.ticket-more), and slot-mode TicketSheet
     const heroCard = page.locator('section.next').first();
     const heroQuick = heroCard.locator('.ticket-quick');
-    await expect(
-      heroQuick.getByRole('button', { name: 'Sao chép bộ số' }),
-    ).toBeVisible();
-    await expect(
-      heroQuick.getByRole('button', { name: /Lưu số yêu thích|Bỏ lưu/i }),
-    ).toBeVisible();
     const heroMore = heroCard.locator('.ticket-more');
     await heroMore.locator('summary').click();
+    await expect(
+      heroMore.getByRole('button', { name: 'Sao chép bộ số' }),
+    ).toBeVisible();
+    await expect(
+      heroMore.getByRole('button', { name: /Lưu số yêu thích|Bỏ lưu/i }),
+    ).toBeVisible();
     for (const name of ['Cách mua', 'Vì sao'])
       await expect(heroMore.getByRole('button', { name })).toBeVisible();
     await heroQuick.getByRole('button', { name: /Đổi số/i }).click();
@@ -1122,9 +1122,10 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       expect(decodeURIComponent(src)).not.toContain('>HOT<');
     }
 
-    // 2. Mobile TTS button invokes /api/tts and falls back cleanly without uncaught errors
-    const heroQuick = page.locator('section.next .ticket-quick').first();
-    await heroQuick.getByRole('button', { name: /Đọc to/i }).click();
+    // 2. Mobile TTS button inside "Tùy chọn vé" invokes /api/tts and falls back cleanly without uncaught errors
+    const heroMore = page.locator('section.next .ticket-more').first();
+    await heroMore.locator('summary').click();
+    await heroMore.getByRole('button', { name: /Đọc to/i }).click();
     await expect.poll(() => ttsCalls).toBeGreaterThan(0);
 
     // 3. LiveJackpotStrip opens TicketSheet for Power 6/55 with surfaced Favorite & History check buttons

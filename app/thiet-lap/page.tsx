@@ -1515,10 +1515,30 @@ export default function SettingsPage() {
                 {strategyPickerBlock}
               </div>
             )}
-            <div className={freeMode ? undefined : 'step'}>
-              <h2>Trò chơi</h2>
-              {gamesToggleBlock}
-            </div>
+            {freeMode ? (
+              <div>
+                <h2>Trò chơi</h2>
+                {gamesToggleBlock}
+              </div>
+            ) : (
+              <details
+                className="more step wizard-games-fold"
+                open={!st || undefined}
+              >
+                <summary>
+                  Tùy chỉnh trò chơi (đang bật{' '}
+                  {
+                    UI_PLAN_ORDER.filter((g) =>
+                      g === 'max3d'
+                        ? Boolean(d.plan.max3d?.on || d.plan.max3dplus?.on)
+                        : Boolean(d.plan[g]?.on),
+                    ).length
+                  }{' '}
+                  trò)
+                </summary>
+                {gamesToggleBlock}
+              </details>
+            )}
           </section>
 
           <section
@@ -1529,7 +1549,7 @@ export default function SettingsPage() {
             <ul className="budget" aria-label="Ngân sách đi đâu">
               {!freeMode && before > 0 && (
                 <li>
-                  <span>Đã qua trước ngày bắt đầu</span>
+                  <span>Phần ngân sách đầu tháng đã qua</span>
                   <span className="num">{fmtMoney(before)}</span>
                 </li>
               )}

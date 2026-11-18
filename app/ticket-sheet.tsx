@@ -1982,15 +1982,14 @@ export function TicketSheet({
             })()}
 
             {resolvedSlot && target.kind === 'free' && (
-              <p className="meta">
-                Kỳ {fmtId(activeGame, resolvedSlot.expectedId)}, quay{' '}
-                {fmtTime(resolvedSlot.drawAt)} ngày{' '}
-                {resolvedSlot.date.split('-').reverse().join('/')}.
+              <p className="meta ticket-sheet__slot-hint">
+                Kỳ {fmtId(activeGame, resolvedSlot.expectedId)} ·{' '}
+                {fmtTime(resolvedSlot.drawAt)}{' '}
+                {resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')}
                 {suggested && !own.trim() ? (
                   <>
                     {' '}
-                    Để trống ô số sẽ lưu bộ số gợi ý{' '}
-                    <b className="num">{pickText(suggested.pick)}</b>.
+                    · Mặc định <b className="num">{pickText(suggested.pick)}</b>
                   </>
                 ) : null}
               </p>
@@ -2214,6 +2213,7 @@ export function TicketSheet({
                       game={activeGame}
                       value={own}
                       onChange={applyOwnInput}
+                      collapsibleInput
                       placeholder={
                         baoMode === 'single' && fallbackSingle
                           ? pickToInputText(fallbackSingle.pick)

@@ -87,3 +87,41 @@ test('mobile revamp static architectural contracts across routes, shell, and CSS
   assert.match(methods, /vạch đứng\s+đậm nét/);
   assert.match(methods, /jchart__axis/);
 });
+
+test('mobile declutter v2 contracts across Home, TicketSheet, /so-ve, /ket-qua, /thiet-lap, and /thong-ke (PH-28..PH-36)', () => {
+  const home = read('app/page.tsx');
+  assert.match(home, /ticket-sub-bar/);
+  assert.match(home, /Tùy chọn vé/);
+  assert.match(home, /details className="more notice split-soon"/);
+  assert.match(home, /guest-upcoming/);
+  assert.ok(home.indexOf('Nhận lại bao nhiêu') < home.indexOf('Kỳ sắp quay'));
+
+  const balls = read('app/balls.tsx');
+  assert.match(balls, /collapsibleInput/);
+  assert.match(balls, /number-grid__sync-fold/);
+
+  const sheet = read('app/ticket-sheet.tsx');
+  assert.match(sheet, /collapsibleInput/);
+
+  const check = read('app/ket-qua/check.tsx');
+  assert.ok(!check.includes('kỳ #{fmtId('));
+  assert.match(check, /setShowGrid\(false\);\s*check\(\);/);
+
+  const prizeGuide = read('app/ket-qua/prize-guide.tsx');
+  assert.match(prizeGuide, /bao-calc-fold/);
+  assert.match(prizeGuide, /whiteSpace:\s*'nowrap'/);
+
+  const thietLap = read('app/thiet-lap/page.tsx');
+  assert.match(thietLap, /wizard-games-fold/);
+  assert.match(thietLap, /Phần ngân sách đầu tháng đã qua/);
+
+  const thongKe = read('app/thong-ke/page.tsx');
+  assert.match(thongKe, /pwd-box/);
+  assert.match(thongKe, /admin-acct__head/);
+  assert.match(thongKe, /className="is-wide"/);
+
+  const css = read('app/globals.css');
+  assert.match(css, /\.apply\.is-dirty \.btn[\s\S]*min-height:\s*44px/);
+  assert.match(css, /@keyframes rise\s*\{\s*from\s*\{\s*transform:/);
+  assert.match(css, /@keyframes pop\s*\{\s*from\s*\{\s*transform:/);
+});

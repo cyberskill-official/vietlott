@@ -979,9 +979,12 @@ export function SystemPrizeCalculator({
                   <td
                     colSpan={2}
                     className="num"
-                    style={{ color: 'var(--color-error)' }}
+                    style={{
+                      color: 'var(--color-error)',
+                      whiteSpace: 'nowrap',
+                    }}
                   >
-                    − {fmtMoney(tax)}
+                    −{fmtMoney(tax)}
                   </td>
                 </tr>
               )}
@@ -1076,8 +1079,14 @@ export function PrizeGuide({
       {/* Feature 11: Interactive TNCN Tax Calculator */}
       <PrizeTaxCalculator jackpot={jackpot} />
 
-      {/* Feature 12: Interactive Bao Stacked Prize Calculator */}
-      <SystemPrizeCalculator initialGame={game} />
+      {/* Feature 12: Interactive Bao Stacked Prize Calculator (folded on mobile by default) */}
+      <details className="more fold-sec bao-calc-fold">
+        <summary>
+          <h3>Máy tính thưởng ăn chồng Vé Bao</h3>
+          <span className="meta">Bao 5–18</span>
+        </summary>
+        <SystemPrizeCalculator initialGame={game} />
+      </details>
 
       <p className="meta prize-guide__tax">
         Theo Luật 109/2025/QH15, từ 01/07/2026 mỗi vé trúng được miễn thuế{' '}

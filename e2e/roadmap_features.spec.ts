@@ -1023,6 +1023,13 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
 
+      const syncFold = sheet.locator('.number-grid__sync-fold');
+      if (
+        (await syncFold.count()) > 0 &&
+        (await syncFold.getAttribute('open')) === null
+      ) {
+        await syncFold.locator('> summary').click();
+      }
       const syncInput = sheet.locator(
         '#number-grid-sync-input, .number-grid input.num, .number-grid__sync input',
       );
@@ -2498,6 +2505,13 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       const sheet = page.locator('dialog.modal.ticket-sheet');
       await expect(sheet).toBeVisible();
 
+      const syncFold = sheet.locator('.number-grid__sync-fold');
+      if (
+        (await syncFold.count()) > 0 &&
+        (await syncFold.getAttribute('open')) === null
+      ) {
+        await syncFold.locator('> summary').click();
+      }
       const numInput = sheet
         .locator(
           'input[aria-describedby="sheet_pick_hint"], #number-grid-sync-input',
