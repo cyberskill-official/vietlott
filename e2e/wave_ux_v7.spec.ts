@@ -372,18 +372,18 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/json');
     const body = await res.json();
-    expect(body.version).toBe('7.3.0');
+    expect(body.version).toBe('7.4.0');
     expect(body.name).toBe('Vietlott Fortune');
     expect(body.wave).toBe('Wave UX v7');
     expect(body).toHaveProperty('commit');
   });
 
-  test('TC-F01-02: package.json version matches 7.3.0 parity', async () => {
+  test('TC-F01-02: package.json version matches 7.4.0 parity', async () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     );
-    expect(pkg.version).toBe('7.3.0');
-    expect(APP_VERSION).toBe('7.3.0');
+    expect(pkg.version).toBe('7.4.0');
+    expect(APP_VERSION).toBe('7.4.0');
     expect(APP_NAME).toBe('Vietlott Fortune');
     expect(WAVE_NAME).toBe('Wave UX v7');
   });
@@ -416,7 +416,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const res = await page.goto('/version');
     expect(res?.status()).toBe(200);
     const content = await page.content();
-    expect(content).toContain('"version":"7.3.0"');
+    expect(content).toContain('"version":"7.4.0"');
     expect(content).toContain('"wave":"Wave UX v7"');
   });
 
@@ -1401,7 +1401,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     const res = await request.get('/version?probe=adversarial&v=999');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.3.0');
+    expect(body.version).toBe('7.4.0');
   });
 
   test('TC-F01-B04: Trailing slash URL on /version', async ({ request }) => {
@@ -1410,7 +1410,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
   });
 
   test('TC-F01-B05: Version string matches semver pattern strictly', async () => {
-    expect(APP_VERSION).toMatch(/^7\.3\.0$/);
+    expect(APP_VERSION).toMatch(/^7\.4\.0$/);
   });
 
   // Feature 2 Boundaries
@@ -2380,7 +2380,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const res = await request.get('/version');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.3.0');
+    expect(body.version).toBe('7.4.0');
     expect(body.wave).toBe('Wave UX v7');
     expect(body.name).toBe('Vietlott Fortune');
 
