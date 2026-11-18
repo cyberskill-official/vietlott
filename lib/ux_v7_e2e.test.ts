@@ -602,5 +602,5 @@ test('Sign-out privacy, Bản 10 emoji discipline, co-winner tax split, and depl
 
   // Co-winner split selector & build SHA display
   assert.match(guide, /Số người cùng trúng/);
-  assert.match(thietLap, /Mã triển khai/);
+  assert.match(shell, /Mã triển khai/);
 });

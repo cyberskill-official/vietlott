@@ -169,12 +169,19 @@ export default function TicketsLedgerPage() {
             <span>Đang mất mạng, chỉ xem được 50 vé gần nhất.</span>
           </div>
         )}
-        <NeedsLogin text="Đăng nhập để lưu vé và tự dò kết quả." />
+        <NeedsLogin
+          text="Đăng nhập để lưu vé và tự dò kết quả."
+          secondaryHref="/ket-qua?view=check"
+          secondaryLabel="Dò vé không cần đăng nhập"
+        />
         <section
           className="section ledger-preview"
           aria-labelledby="ledger-preview-h"
         >
           <h2 id="ledger-preview-h">Ví dụ sổ vé</h2>
+          <p className="meta">
+            Dữ liệu minh họa khi bạn đã ghi vé vào tài khoản.
+          </p>
           <ul className="month__facts">
             <li>
               <span className="meta">Đã mua</span>

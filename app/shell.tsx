@@ -52,8 +52,10 @@ function clearCachedTickets() {
     localStorage.removeItem('vf_mine_cache_v1');
     localStorage.removeItem('vf_recent_checks_v1');
     localStorage.removeItem('vf_fee_pref_v1');
+    localStorage.removeItem('vf_plan_draft_v1');
     sessionStorage.removeItem('vf_pending_check_save');
     sessionStorage.removeItem('vf_last_game');
+    sessionStorage.removeItem('vf_check_draft_v1');
   } catch {}
   if (typeof window === 'undefined' || !('caches' in window)) return;
   caches
@@ -84,6 +86,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     undefined,
   );
   const [recovering, setRecovering] = useState(false);
+  const [authReason, setAuthReason] = useState('');
   const [snoozeMsg, setSnoozeMsg] = useState('');
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
@@ -247,12 +250,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (c) setCtx(c);
     };
     const open = (e: Event) => {
-      const custom = (e as CustomEvent)?.detail?.trigger;
+      const detail = (
+        e as CustomEvent<
+          { trigger?: HTMLElement | null; reason?: string } | undefined
+        >
+      )?.detail;
+      const custom = detail?.trigger;
       const active =
         custom instanceof HTMLElement
           ? custom
           : (document.activeElement as HTMLElement | null);
       triggerRef.current = active && active !== document.body ? active : null;
+      setAuthReason(detail?.reason ?? '');
       dlg.current?.showModal();
     };
     const openRecovery = (e?: Event) => {
@@ -438,6 +447,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </span>
         </p>
       )}
+      <main id="main-content" tabIndex={-1} className="panel">
+        {children}
+      </main>
       <nav className="tabs" aria-label="Khu vực">
         {TABS.map(([href, label, icon]) => {
           const hasBadge =
@@ -468,9 +480,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           );
         })}
       </nav>
-      <main id="main-content" tabIndex={-1} className="panel">
-        {children}
-      </main>
       {(registered || path !== '/') && (
         <footer className="meta fine links app-foot">
           <Link href="/phuong-phap">Phương pháp</Link>
@@ -478,15 +487,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <Link href="/chinh-sach-rieng-tu">Quyền riêng tư</Link>
           <a
             href="/version"
-            className="app-version"
-            title={`Phiên bản ${APP_NAME} v${APP_VERSION}${APP_BUILD_SHA ? ` (${APP_BUILD_SHA})` : ''}`}
+            className="app-version app-version-badge"
+            title={`Phiên bản ${APP_NAME} v${APP_VERSION} · Mã triển khai: ${APP_BUILD_SHA ?? 'local'}`}
           >
             v{APP_VERSION}
             {APP_BUILD_SHA ? ` · ${APP_BUILD_SHA}` : ''}
           </a>
         </footer>
       )}
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the click only dismisses on the backdrop; the keyboard has Esc (onCancel) */}
       <dialog
         ref={dlg}
         className="modal"
@@ -499,11 +507,41 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         }
         onClose={() => {
           setRecovering(false);
+          setAuthReason('');
           restoreFocus();
         }}
         onCancel={() => {
           setRecovering(false);
+          setAuthReason('');
           restoreFocus();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab') return;
+          const dialogEl = dlg.current;
+          if (!dialogEl) return;
+          const focusables = [
+            ...dialogEl.querySelectorAll<HTMLElement>(
+              'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            ),
+          ].filter(
+            (el) =>
+              el.tabIndex >= 0 &&
+              el.getAttribute('aria-hidden') !== 'true' &&
+              (el.offsetParent !== null || el === document.activeElement),
+          );
+          if (!focusables.length) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (e.shiftKey) {
+            if (!active || active === first || !dialogEl.contains(active)) {
+              e.preventDefault();
+              focusElement(last);
+            }
+          } else if (!active || active === last || !dialogEl.contains(active)) {
+            e.preventDefault();
+            focusElement(first);
+          }
         }}
         onPointerDown={(e) => {
           downOnBackdrop.current = e.target === e.currentTarget;
@@ -530,6 +568,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           aria-label="Đóng"
           onClick={() => {
             setRecovering(false);
+            setAuthReason('');
             dlg.current?.close();
           }}
         >
@@ -539,13 +578,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <UpdatePassword
             onDone={() => {
               setRecovering(false);
+              setAuthReason('');
               dlg.current?.close();
             }}
           />
         ) : account === 'unregistered' && session ? (
           <Register email={session.user.email ?? ''} defaultName={metaName} />
         ) : (
-          <Login />
+          <Login reason={authReason} />
         )}
       </dialog>
     </div>
@@ -553,7 +593,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 }
 
 /** A guest's empty state on pages that need an account: says what is there and opens the modal. */
-export function NeedsLogin({ text }: { text: string }) {
+export function NeedsLogin({
+  text,
+  secondaryHref,
+  secondaryLabel,
+}: {
+  text: string;
+  secondaryHref?: string;
+  secondaryLabel?: string;
+}) {
   return (
     <div className="section empty">
       <p className="meta">{text}</p>
@@ -561,6 +609,11 @@ export function NeedsLogin({ text }: { text: string }) {
         <button className="btn" type="button" onClick={openAuth}>
           Đăng nhập
         </button>
+        {secondaryHref && secondaryLabel && (
+          <Link className="btn ghost" href={secondaryHref}>
+            {secondaryLabel}
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -604,7 +657,7 @@ export async function signInWithGoogle() {
   }
 }
 
-function Login() {
+function Login({ reason = '' }: { reason?: string }) {
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -612,10 +665,43 @@ function Login() {
   const [confirmPwd, setConfirmPwd] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [msg, setMsg] = useState('');
+  const [emailErr, setEmailErr] = useState('');
+  const [pwdErr, setPwdErr] = useState('');
+  const [confirmErr, setConfirmErr] = useState('');
   const [busy, setBusy] = useState(false);
   async function run(kind: 'in' | 'up') {
-    if (kind === 'up' && password !== confirmPwd) {
-      setMsg('Mật khẩu nhập lại chưa khớp.');
+    const trimmedEmail = email.trim();
+    let nextEmailErr = '';
+    let nextPwdErr = '';
+    let nextConfirmErr = '';
+    if (!trimmedEmail) {
+      nextEmailErr = 'Hãy nhập địa chỉ email.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      nextEmailErr = 'Email chưa đúng định dạng (vd: ten@gmail.com).';
+    }
+    if (!password) {
+      nextPwdErr = 'Hãy nhập mật khẩu.';
+    } else if (password.length < 6) {
+      nextPwdErr = 'Mật khẩu cần ít nhất 6 ký tự.';
+    }
+    if (kind === 'up') {
+      if (!confirmPwd) {
+        nextConfirmErr = 'Hãy nhập lại mật khẩu để xác nhận.';
+      } else if (password !== confirmPwd) {
+        nextConfirmErr = 'Mật khẩu nhập lại chưa khớp.';
+      }
+    }
+    setEmailErr(nextEmailErr);
+    setPwdErr(nextPwdErr);
+    setConfirmErr(nextConfirmErr);
+    if (nextEmailErr || nextPwdErr || nextConfirmErr) {
+      setMsg('');
+      const firstId = nextEmailErr
+        ? 'auth-email'
+        : nextPwdErr
+          ? 'auth-pwd'
+          : 'auth-pwd-confirm';
+      focusElement(document.getElementById(firstId));
       return;
     }
     const cleanName = name.trim().slice(0, 50) || null;
@@ -623,9 +709,12 @@ function Login() {
     setMsg('');
     const { data, error } =
       kind === 'in'
-        ? await supabase.auth.signInWithPassword({ email, password })
+        ? await supabase.auth.signInWithPassword({
+            email: trimmedEmail,
+            password,
+          })
         : await supabase.auth.signUp({
-            email,
+            email: trimmedEmail,
             password,
             options: {
               data: { app: APP, ...(cleanName ? { name: cleanName } : {}) },
@@ -647,13 +736,24 @@ function Login() {
       );
   }
   async function reset() {
-    if (!email.trim()) {
-      setMsg('Hãy nhập email trước, rồi bấm Quên mật khẩu.');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      const m = 'Hãy nhập email trước, rồi bấm Quên mật khẩu.';
+      setEmailErr(m);
+      setMsg('');
+      focusElement(document.getElementById('auth-email'));
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setEmailErr('Email chưa đúng định dạng (vd: ten@gmail.com).');
+      setMsg('');
+      focusElement(document.getElementById('auth-email'));
+      return;
+    }
+    setEmailErr('');
     setBusy(true);
     setMsg('');
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
       redirectTo:
         typeof location !== 'undefined'
           ? `${location.origin}${location.pathname}`
@@ -667,12 +767,14 @@ function Login() {
   return (
     <form
       className="auth"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         run(mode);
       }}
     >
       <h1>{mode === 'in' ? 'Đăng nhập' : 'Tạo tài khoản'}</h1>
+      {reason && <p className="meta auth__reason">{reason}</p>}
       <div
         className="seg auth__tabs"
         role="tablist"
@@ -687,6 +789,9 @@ function Login() {
           e.preventDefault();
           setMode(next);
           setMsg('');
+          setEmailErr('');
+          setPwdErr('');
+          setConfirmErr('');
           document.getElementById(`auth-tab-${next}`)?.focus();
         }}
       >
@@ -700,6 +805,9 @@ function Login() {
           onClick={() => {
             setMode('in');
             setMsg('');
+            setEmailErr('');
+            setPwdErr('');
+            setConfirmErr('');
           }}
         >
           Đăng nhập
@@ -714,6 +822,9 @@ function Login() {
           onClick={() => {
             setMode('up');
             setMsg('');
+            setEmailErr('');
+            setPwdErr('');
+            setConfirmErr('');
           }}
         >
           Tạo tài khoản
@@ -753,17 +864,28 @@ function Login() {
             />
           </label>
         )}
-        <label className="field">
-          <span>Email</span>
+        <div className="field">
+          <label htmlFor="auth-email">Email</label>
           <input
+            id="auth-email"
             className="input"
             type="email"
             autoComplete="email"
             required
+            aria-invalid={emailErr ? true : undefined}
+            aria-describedby={emailErr ? 'auth-email-err' : undefined}
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailErr) setEmailErr('');
+            }}
           />
-        </label>
+          {emailErr && (
+            <p id="auth-email-err" className="field__err" role="alert">
+              {emailErr}
+            </p>
+          )}
+        </div>
         <div className="field">
           <div className="field__row">
             <label htmlFor="auth-pwd">Mật khẩu</label>
@@ -787,8 +909,13 @@ function Login() {
               placeholder={mode === 'up' ? 'Ít nhất 6 ký tự' : undefined}
               required
               minLength={6}
+              aria-invalid={pwdErr ? true : undefined}
+              aria-describedby={pwdErr ? 'auth-pwd-err' : undefined}
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (pwdErr) setPwdErr('');
+              }}
             />
             <button
               className="iconbtn sm pwd-toggle"
@@ -800,6 +927,11 @@ function Login() {
               <Icon name={showPwd ? 'eyeOff' : 'eye'} />
             </button>
           </div>
+          {pwdErr && (
+            <p id="auth-pwd-err" className="field__err" role="alert">
+              {pwdErr}
+            </p>
+          )}
         </div>
         {mode === 'up' && (
           <div className="field">
@@ -811,13 +943,26 @@ function Login() {
               autoComplete="new-password"
               required
               minLength={6}
+              aria-invalid={confirmErr ? true : undefined}
+              aria-describedby={confirmErr ? 'auth-pwd-confirm-err' : undefined}
               value={confirmPwd}
-              onChange={(e) => setConfirmPwd(e.target.value)}
+              onChange={(e) => {
+                setConfirmPwd(e.target.value);
+                if (confirmErr) setConfirmErr('');
+              }}
             />
+            {confirmErr && (
+              <p id="auth-pwd-confirm-err" className="field__err" role="alert">
+                {confirmErr}
+              </p>
+            )}
           </div>
         )}
         {msg && (
-          <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
+          <p
+            className={bad ? 'notice is-error' : 'notice is-ok'}
+            role={bad ? 'alert' : 'status'}
+          >
             <Icon name={bad ? 'alert' : 'check'} />
             <span>{msg}</span>
           </p>
@@ -841,9 +986,21 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [msg, setMsg] = useState('');
+  const [pwdErr, setPwdErr] = useState('');
   const [busy, setBusy] = useState(false);
   async function update(e: React.FormEvent) {
     e.preventDefault();
+    if (!password) {
+      setPwdErr('Hãy nhập mật khẩu mới.');
+      focusElement(document.getElementById('recovery-pwd'));
+      return;
+    }
+    if (password.length < 6) {
+      setPwdErr('Mật khẩu cần ít nhất 6 ký tự.');
+      focusElement(document.getElementById('recovery-pwd'));
+      return;
+    }
+    setPwdErr('');
     setBusy(true);
     setMsg('');
     const { error } = await supabase.auth.updateUser({ password });
@@ -856,7 +1013,7 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
   }
   const bad = !!msg && !msg.startsWith('Đã');
   return (
-    <form className="auth" onSubmit={update}>
+    <form className="auth" noValidate onSubmit={update}>
       <h1>Đặt lại mật khẩu</h1>
       <div className="field">
         <label htmlFor="recovery-pwd">Mật khẩu mới</label>
@@ -869,8 +1026,13 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
             placeholder="Ít nhất 6 ký tự"
             required
             minLength={6}
+            aria-invalid={pwdErr ? true : undefined}
+            aria-describedby={pwdErr ? 'recovery-pwd-err' : undefined}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (pwdErr) setPwdErr('');
+            }}
           />
           <button
             className="iconbtn sm pwd-toggle"
@@ -882,9 +1044,17 @@ function UpdatePassword({ onDone }: { onDone: () => void }) {
             <Icon name={showPwd ? 'eyeOff' : 'eye'} />
           </button>
         </div>
+        {pwdErr && (
+          <p id="recovery-pwd-err" className="field__err" role="alert">
+            {pwdErr}
+          </p>
+        )}
       </div>
       {msg && (
-        <p className={bad ? 'notice is-error' : 'notice is-ok'} role="status">
+        <p
+          className={bad ? 'notice is-error' : 'notice is-ok'}
+          role={bad ? 'alert' : 'status'}
+        >
           <Icon name={bad ? 'alert' : 'check'} />
           <span>{msg}</span>
         </p>

@@ -196,13 +196,31 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   return { ctx, err, reload, isSyncing, isWatchingDraw };
 }
 
-/** Opens the sign-in modal (app/shell.tsx) from anywhere. */
-export const openAuth = (trigger?: unknown) =>
-  window.dispatchEvent(
-    trigger instanceof HTMLElement
-      ? new CustomEvent('vf-auth', { detail: { trigger } })
-      : new Event('vf-auth'),
-  );
+/** Opens the sign-in modal (app/shell.tsx) from anywhere, optionally passing trigger element or context reason. */
+export const openAuth = (triggerOrOpts?: unknown) => {
+  if (triggerOrOpts instanceof HTMLElement) {
+    window.dispatchEvent(
+      new CustomEvent('vf-auth', { detail: { trigger: triggerOrOpts } }),
+    );
+    return;
+  }
+  if (
+    triggerOrOpts &&
+    typeof triggerOrOpts === 'object' &&
+    ('trigger' in triggerOrOpts || 'reason' in triggerOrOpts)
+  ) {
+    window.dispatchEvent(
+      new CustomEvent('vf-auth', {
+        detail: triggerOrOpts as {
+          trigger?: HTMLElement | null;
+          reason?: string;
+        },
+      }),
+    );
+    return;
+  }
+  window.dispatchEvent(new Event('vf-auth'));
+};
 
 export function useNow(interval = 60_000) {
   const [now, setNow] = useState(() => Date.now());

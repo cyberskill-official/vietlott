@@ -829,8 +829,13 @@ export function SystemPrizeCalculator({
             <label className="system-prize-calc__toggle">
               <input
                 type="checkbox"
-                checked={matchedBonus || (baoSize === 5 && matchedMain === 5)}
-                disabled={baoSize === 5 && matchedMain === 5}
+                checked={
+                  matchedMain >= 5 &&
+                  (matchedBonus || (baoSize === 5 && matchedMain === 5))
+                }
+                disabled={
+                  matchedMain < 5 || (baoSize === 5 && matchedMain === 5)
+                }
                 onChange={(e) => setMatchedBonus(e.target.checked)}
               />
               <span>
@@ -840,6 +845,11 @@ export function SystemPrizeCalculator({
                   ' (tự động có trong 50 bộ của Bao 5)'}
               </span>
             </label>
+            {matchedMain < 5 && (
+              <p className="meta">
+                Số phụ chỉ tính thêm Jackpot 2 khi trùng từ 5 số chính trở lên.
+              </p>
+            )}
           </div>
         )}
 
@@ -908,12 +918,12 @@ export function SystemPrizeCalculator({
       {/* Stacking Breakdown Table */}
       {settlement.tiers.length > 0 ? (
         <section
-          className="scroll"
+          className="scroll fold"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable prize breakdown
           tabIndex={0}
           aria-label="Bảng chi tiết giải thưởng ăn chồng"
         >
-          <table className="system-prize-calc__table">
+          <table className="system-prize-calc__table fold">
             <thead>
               <tr>
                 <th scope="col">Hạng giải</th>
@@ -932,14 +942,18 @@ export function SystemPrizeCalculator({
                       : undefined
                   }
                 >
-                  <th scope="row">{t.label}</th>
-                  <td>{t.count.toLocaleString('vi-VN')} giải</td>
-                  <td className="num">
+                  <th scope="row" className="full">
+                    {t.label}
+                  </th>
+                  <td data-l="Số giải trúng">
+                    {t.count.toLocaleString('vi-VN')} giải
+                  </td>
+                  <td className="num" data-l="Đơn giá / giải">
                     {t.unitAmount != null
                       ? fmtMoney(t.unitAmount)
                       : 'Tích lũy (Jackpot)'}
                   </td>
-                  <td className="num">
+                  <td className="num" data-l="Thành tiền">
                     {t.subtotal != null ? fmtMoney(t.subtotal) : 'Chưa chốt JP'}
                   </td>
                 </tr>
@@ -1017,63 +1031,81 @@ export function SystemPrizeCalculator({
 export function PrizeGuide({
   game,
   jackpot = null,
+  standalone = false,
+  open,
 }: {
   game: DataGame;
   jackpot?: number | null;
+  standalone?: boolean;
+  open?: boolean;
 }) {
   const rows = guideRowsFor(game);
+  const body = (
+    <div className="prize-guide__body">
+      <p className="meta">
+        {GAMES[game].name}
+        {game === 'max3d' ? ' và Max 3D+' : ''}, vé 10.000 đ.
+      </p>
+      <div className="fold">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Hạng giải</th>
+              <th scope="col">Điều kiện trúng</th>
+              <th scope="col">Tiền thưởng</th>
+              <th scope="col">Thuế</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.tier}>
+                <th scope="row" className="full">
+                  {r.tier}
+                </th>
+                <td data-l="Điều kiện trúng">{r.rule}</td>
+                <td className="num" data-l="Tiền thưởng">
+                  {r.value}
+                </td>
+                <td data-l="Thuế">{r.taxNote}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Feature 11: Interactive TNCN Tax Calculator */}
+      <PrizeTaxCalculator jackpot={jackpot} />
+
+      {/* Feature 12: Interactive Bao Stacked Prize Calculator */}
+      <SystemPrizeCalculator initialGame={game} />
+
+      <p className="meta prize-guide__tax">
+        Theo Luật 109/2025/QH15, từ 01/07/2026 mỗi vé trúng được miễn thuế{' '}
+        <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> đầu, phần vượt nộp
+        10%. Các kỳ trước đó miễn 10.000.000 đ đầu. Ví dụ giải{' '}
+        <b className="num">40.000.000 đ</b> vượt 20.000.000 đ nên nộp{' '}
+        <b className="num">2.000.000 đ</b>, thực nhận{' '}
+        <b className="num">38.000.000 đ</b>.
+      </p>
+    </div>
+  );
+  if (standalone) {
+    return (
+      <section
+        className="section prize-guide prize-guide--standalone"
+        aria-labelledby="prize-guide-h"
+      >
+        <h2 id="prize-guide-h">Giải thưởng và thuế</h2>
+        {body}
+      </section>
+    );
+  }
   return (
-    <details className="more fold-sec prize-guide">
+    <details className="more fold-sec prize-guide" open={open}>
       <summary>
         <h2>Giải thưởng và thuế</h2>
       </summary>
-      <div className="prize-guide__body">
-        <p className="meta">
-          {GAMES[game].name}
-          {game === 'max3d' ? ' và Max 3D+' : ''}, vé 10.000 đ.
-        </p>
-        <div className="fold">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Hạng giải</th>
-                <th scope="col">Điều kiện trúng</th>
-                <th scope="col">Tiền thưởng</th>
-                <th scope="col">Thuế</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.tier}>
-                  <th scope="row" className="full">
-                    {r.tier}
-                  </th>
-                  <td data-l="Điều kiện trúng">{r.rule}</td>
-                  <td className="num" data-l="Tiền thưởng">
-                    {r.value}
-                  </td>
-                  <td data-l="Thuế">{r.taxNote}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Feature 11: Interactive TNCN Tax Calculator */}
-        <PrizeTaxCalculator jackpot={jackpot} />
-
-        {/* Feature 12: Interactive Bao Stacked Prize Calculator */}
-        <SystemPrizeCalculator initialGame={game} />
-
-        <p className="meta prize-guide__tax">
-          Theo Luật 109/2025/QH15, từ 01/07/2026 mỗi vé trúng được miễn thuế{' '}
-          <b className="num">{fmtMoney(TAX_FREE_THRESHOLD)}</b> đầu, phần vượt
-          nộp 10%. Các kỳ trước đó miễn 10.000.000 đ đầu. Ví dụ giải{' '}
-          <b className="num">40.000.000 đ</b> vượt 20.000.000 đ nên nộp{' '}
-          <b className="num">2.000.000 đ</b>, thực nhận{' '}
-          <b className="num">38.000.000 đ</b>.
-        </p>
-      </div>
+      {body}
     </details>
   );
 }

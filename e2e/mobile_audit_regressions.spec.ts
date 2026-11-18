@@ -471,7 +471,7 @@ test.describe('F-05: 44×44px touch targets', () => {
           pick: { nums: [i, 10 + i, 20 + i, 30 + i, 40 + i, 50 + i] },
         })),
       });
-      await page.goto('/ket-qua');
+      await page.goto('/ket-qua?view=check');
       const chips = page.locator(
         '#check-h ~ * .fav-picks .chips button, .fav-picks .chips button',
       );
@@ -597,12 +597,11 @@ test.describe('F-07, D-01, D-02: labels and chips', () => {
     await expect(
       page.locator('fieldset.chips[aria-label="Trò chơi"]'),
     ).toHaveCount(0);
+    await expect(page.locator('.kq-mode-switch button')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
     await expect(
       page.getByRole('combobox', { name: 'Trò chơi' }).first(),
-    ).toBeAttached();
-    await expect(page.locator('a[href="#check-h"]').first()).toHaveClass(
-      /\bjump-check\b/,
-    );
+    ).toBeVisible();
   });
 
   test('Sổ vé: "+ Ghi vé" is a ghost button and status chips show counts', async ({
@@ -1114,6 +1113,20 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
       document.documentElement.dataset.text = 'lg';
     });
     await page.goto('/thiet-lap');
+    await expect(
+      page.locator('.wizard-card, .plan-rows').first(),
+    ).toBeVisible();
+    await page.evaluate(() => {
+      for (const a of document.getAnimations()) {
+        if (
+          a.effect?.getComputedTiming().iterations === Number.POSITIVE_INFINITY
+        ) {
+          a.pause();
+        } else {
+          a.finish();
+        }
+      }
+    });
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     );

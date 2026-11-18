@@ -940,7 +940,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       ['/so-ve', 'Sổ vé'],
       ['/ket-qua', 'Các kỳ quay'],
       ['/phuong-phap', 'Tiền nhận lại'],
-      ['/thiet-lap', 'Đăng nhập hoặc tạo tài khoản'],
+      ['/thiet-lap', 'Lưu kế hoạch'],
       ['/ung-ho', 'Ủng hộ tác giả'],
       ['/chinh-sach-rieng-tu', 'Chính sách quyền riêng tư'],
     ] as const) {
@@ -968,7 +968,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(authDlg).toHaveCount(0);
 
     // Verify Dò vé on /ket-qua with Power 6/55 5-number hit (Giải Nhất = 40.000.000 đ -> 38.000.000 đ sau thuế)
-    await page.goto('/ket-qua');
+    await page.goto('/ket-qua?view=check');
     await page.locator('.check__nums input').fill('03 14 22 35 44 01');
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
     await expect(page.locator('.check__verdict')).toContainText('38.000.000');
@@ -1142,7 +1142,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(sheetDlg).toHaveCount(0);
 
-    // 4. /ket-qua top mode switch visually elevates Dò vé above Các kỳ quay & exposes 6 modes (All + 6 = 7 chips)
+    // 4. /ket-qua 3-tab switch switches cleanly between Mở thưởng, Dò vé, and Giải & Thuế
     await page.goto('/ket-qua');
     await expect(page.locator('#draws-h')).toBeVisible();
     await expect(
@@ -1150,10 +1150,12 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
         .locator('fieldset[aria-label="Lọc kết quả theo trò chơi"]')
         .locator('button'),
     ).toHaveCount(6);
-    await page.getByRole('button', { name: 'Dò vé nhanh' }).click();
-    const checkBox = await page.locator('#check-h').boundingBox();
-    const drawsBox = await page.locator('#draws-h').boundingBox();
-    expect(checkBox && drawsBox && checkBox.y < drawsBox.y).toBe(true);
+    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    await expect(page.locator('#check-h')).toBeVisible();
+    await page
+      .getByRole('button', { name: 'Giải & Thuế', exact: true })
+      .click();
+    await expect(page.locator('.prize-guide').first()).toBeVisible();
     await auditDomAndIcons(
       page,
       `/ket-qua check-first (${testInfo.project.name})`,

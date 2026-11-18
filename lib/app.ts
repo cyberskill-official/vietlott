@@ -76,6 +76,9 @@ import {
   vnParts,
 } from './schedule.ts';
 
+export const PLAN_DRAFT_STORAGE_KEY = 'vf_plan_draft_v1';
+export const CHECK_DRAFT_STORAGE_KEY = 'vf_check_draft_v1';
+
 export {
   BINGO_SAFE_LEAD_MS,
   type BingoBet,
@@ -3922,6 +3925,100 @@ export function parseSystemPick(
     ok: true,
     pick: { game: 'lotto535', nums: asc(mainNums), specials: [spNum] },
   };
+}
+
+function firstDuplicate(nums: number[]): number | undefined {
+  const seen = new Set<number>();
+  for (const n of nums) {
+    if (seen.has(n)) return n;
+    seen.add(n);
+  }
+  return undefined;
+}
+
+function diagnoseSegmentError(g: GameCode, seg: string): string {
+  if (g === 'bingo18') {
+    return 'Bingo18 chưa đúng cú pháp. Nhập 1 số (01–06), Lớn/Hòa/Nhỏ, Tổng 03–18, Trùng (11/111) hoặc 3 số bất kỳ (123).';
+  }
+  const body = seg.replace(/^\s*[A-F]\s*[:.-]\s*/i, '');
+  const rawTokens = body.match(/\d+/g) ?? [];
+  if (rawTokens.length === 0) {
+    return `Chưa thấy chữ số hợp lệ cho ${GAMES[g].name}. ${PICK_HINT[g]}`;
+  }
+  if (g === 'max3d' || g === 'max3dplus' || g === 'max3dpro') {
+    const need = g === 'max3d' ? 1 : 2;
+    const badTok = rawTokens.find((x) => !/^\d{3}$/.test(x));
+    if (badTok !== undefined) {
+      return `Số “${badTok}” phải có đúng 3 chữ số (000–999) cho ${GAMES[g].name}.`;
+    }
+    if (rawTokens.length < need) {
+      return `${GAMES[g].name} cần ${need} bộ 3 chữ số (đang có ${rawTokens.length}).`;
+    }
+    if (rawTokens.length > need) {
+      return `${GAMES[g].name} mỗi dãy chỉ gồm ${need} bộ 3 chữ số (đang có ${rawTokens.length} — dùng “;” để tách nhiều dãy).`;
+    }
+    return PICK_HINT[g];
+  }
+  const nums = rawTokens.map(Number);
+  if (g === 'lotto535') {
+    const mainSlice = nums.slice(0, Math.min(nums.length, 5));
+    const badMain = mainSlice.find(
+      (n) => !Number.isInteger(n) || n < 1 || n > 35,
+    );
+    if (badMain !== undefined) {
+      return `Số chính “${pad(badMain)}” ngoài khoảng 01–35 của Lotto 5/35.`;
+    }
+    const dup = firstDuplicate(mainSlice);
+    if (dup !== undefined) {
+      return `Số chính ${pad(dup)} bị trùng — 5 số chính Lotto 5/35 phải khác nhau.`;
+    }
+    if (nums.length < 6) {
+      return `Lotto 5/35 cần 5 số chính (01–35) và 1 số ĐB (01–12), đang có ${nums.length}/6 số.`;
+    }
+    if (nums[5] < 1 || nums[5] > 12) {
+      return `Số đặc biệt “${pad(nums[5])}” ngoài khoảng 01–12 của Lotto 5/35.`;
+    }
+    if (nums.length > 6) {
+      return `Lotto 5/35 đang có ${nums.length} số (chuẩn là 5 số chính + 1 số ĐB — dùng “;” để tách nhiều dãy hoặc thêm “ĐB” cho vé Bao).`;
+    }
+    return PICK_HINT[g];
+  }
+  const max = g === 'power655' ? 55 : 45;
+  const bad = nums.find((n) => !Number.isInteger(n) || n < 1 || n > max);
+  if (bad !== undefined) {
+    return `Số “${pad(bad)}” ngoài khoảng 01–${max} của ${GAMES[g].name}.`;
+  }
+  const dup = firstDuplicate(nums);
+  if (dup !== undefined) {
+    return `Số ${pad(dup)} bị trùng — mỗi số trong một dãy phải khác nhau.`;
+  }
+  if (nums.length < 6) {
+    return `${GAMES[g].name} cần 6 số (01–${max}), mới có ${nums.length}/6 số (thiếu ${6 - nums.length}).`;
+  }
+  if (nums.length > 6) {
+    return `${GAMES[g].name} đang có ${nums.length} số (mỗi dãy chuẩn gồm 6 số — dùng “;” để tách nhiều dãy hoặc kiểm tra vé Bao).`;
+  }
+  return PICK_HINT[g];
+}
+
+/** Return an actionable Vietnamese diagnostic explaining why raw pick text is invalid for a game. */
+export function diagnosePickError(g: GameCode, rawText: string): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return 'Chưa có số nào — hãy nhập hoặc chọn trên bảng số.';
+  const cleaned = stripSmsCarrierNoise(trimmed);
+  const parts = cleaned
+    .split(/[\r\n;|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (parts.length > 1) {
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i].replace(/^\s*[A-F]\s*[:.-]\s*/i, '').trim();
+      if (!parsePick(g, seg)) {
+        return `Dãy ${i + 1}: ${diagnoseSegmentError(g, parts[i])}`;
+      }
+    }
+  }
+  return diagnoseSegmentError(g, parts[0] ?? trimmed);
 }
 export const PICK_HINT: Record<GameCode, string> = {
   power655: '6 số từ 01 đến 55, ví dụ 05 14 27 28 33 36',

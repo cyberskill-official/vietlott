@@ -151,7 +151,9 @@ test('UX v6 static contracts: PullToRefresh, Web Push actions, mode switch, and 
     'utf8',
   );
   assert.ok(ketQua.includes('kq-mode-switch'));
-  assert.ok(ketQua.includes('Dò vé nhanh'));
+  assert.ok(ketQua.includes('Mở thưởng'));
+  assert.ok(ketQua.includes('Dò vé'));
+  assert.ok(ketQua.includes('Giải & Thuế'));
   assert.ok(ketQua.includes('live-pill'));
 
   const shell = readFileSync(

@@ -4385,6 +4385,35 @@ function GuestRow({ r, now }: { r: Row; now: number }) {
 
 function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
   const [budget, setBudget] = useState(500_000);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('vf_plan_draft_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { budget?: unknown };
+      if (
+        typeof parsed?.budget === 'number' &&
+        Number.isFinite(parsed.budget) &&
+        parsed.budget >= 10_000
+      ) {
+        setBudget(parsed.budget);
+      }
+    } catch {}
+  }, []);
+  const pickBudget = (b: number) => {
+    setBudget(b);
+    try {
+      const raw = localStorage.getItem('vf_plan_draft_v1');
+      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      localStorage.setItem(
+        'vf_plan_draft_v1',
+        JSON.stringify({
+          ...prev,
+          budget: b,
+          plan: suggestPlan('return', b),
+        }),
+      );
+    } catch {}
+  };
   const p = vnParts(now);
   const sampleCtx = useMemo<Ctx>(
     () => ({
@@ -4422,13 +4451,16 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
             ? ' hôm nay'
             : ' sắp tới'}
       </h2>
-      <fieldset className="chips plain" aria-label="Mức chi mỗi tháng">
+      <fieldset
+        className="chips plain guest-preview__chips"
+        aria-label="Mức chi mỗi tháng"
+      >
         {[300_000, 500_000, 1_000_000].map((b) => (
           <button
             key={b}
             type="button"
             aria-pressed={budget === b}
-            onClick={() => setBudget(b)}
+            onClick={() => pickBudget(b)}
           >
             {fmtMoney(b)}
           </button>
