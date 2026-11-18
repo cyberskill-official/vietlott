@@ -41,7 +41,6 @@ import {
   resolveTargetDraw,
   supabase,
   systemBetMeta,
-  systemPickToPick,
   type User,
   uiGameOptionLabel,
 } from '@/lib/app';
@@ -293,7 +292,6 @@ function CheckInner({
   const [cropOpen, setCropOpen] = useState(false);
   const [liveCamOpen, setLiveCamOpen] = useState(false);
   const [fwKey, setFwKey] = useState(0);
-  const [shareMsg, setShareMsg] = useState('');
 
   const [dateFilter, setDateFilter] = useState('');
   const [drawIdInput, setDrawIdInput] = useState('');
@@ -385,7 +383,6 @@ function CheckInner({
     setRes(null);
     setSysRes(null);
     setHist(null);
-    setShareMsg('');
     setBusy(true);
     try {
       const g = dataGameOf(gTarget);
@@ -409,7 +406,6 @@ function CheckInner({
     setErr('');
     setRes(null);
     setSysRes(null);
-    setShareMsg('');
     setSaveSuccessMsg('');
     const recentLimit = targetGame === 'bingo18' ? 180 : 30;
     const { data, error } = await supabase
@@ -450,7 +446,6 @@ function CheckInner({
     setBaoMode('single');
     setErr('');
     setHist(null);
-    setShareMsg('');
     setSaveSuccessMsg('');
     const recentLimit = game === 'bingo18' ? 180 : 30;
     supabase
@@ -513,7 +508,6 @@ function CheckInner({
     setRes(null);
     setSysRes(null);
     setErr('');
-    setShareMsg('');
     setSaveSuccessMsg('');
 
     requestAnimationFrame(() => {
@@ -559,7 +553,6 @@ function CheckInner({
     setRes(null);
     setSysRes(null);
     setErr('');
-    setShareMsg('');
     setSaveSuccessMsg('');
     if (!val) {
       loadRecentDraws(game);
@@ -625,7 +618,6 @@ function CheckInner({
       const d = queryRes.draw;
       setErr('');
       setRes(null);
-      setShareMsg('');
       setSaveSuccessMsg('');
       setCustomDrawId(d.draw_id);
       setId(d.draw_id);
@@ -645,7 +637,6 @@ function CheckInner({
     setRes(null);
     setSysRes(null);
     setHist(null);
-    setShareMsg('');
     setSaveSuccessMsg('');
     const range = parseSmsDrawRange(next);
     if (range && range.count > 1) {
@@ -683,7 +674,6 @@ function CheckInner({
     setSysRes(null);
     setHist(null);
     setErr('');
-    setShareMsg('');
     setSaveSuccessMsg('');
     try {
       sessionStorage.setItem('vf_last_game', nextGame);
@@ -828,7 +818,6 @@ function CheckInner({
 
     if (id !== d.draw_id) setId(d.draw_id);
     setErr('');
-    setShareMsg('');
     setFwKey((k) => k + 1);
     if (picks) {
       const stake = parseSmsStake(checkText) ?? GAMES[gTarget].stake;
@@ -960,11 +949,6 @@ function CheckInner({
     0,
   );
   const hasJackpotSplit = wonPicks.some((p) => p.prize.amount == null);
-  const bestWon = wonPicks.reduce<(typeof wonPicks)[number] | null>(
-    (b, p) =>
-      !b || (p.prize.amount ?? Infinity) > (b.prize.amount ?? Infinity) ? p : b,
-    null,
-  );
   const sysDrawDay =
     sysRes?.d.draw_date ??
     (sysRes?.d.draw_at ? vnDate(Date.parse(sysRes.d.draw_at)) : undefined);
@@ -1067,7 +1051,6 @@ function CheckInner({
     setRes(null);
     setSysRes(null);
     setHist(null);
-    setShareMsg('');
     const rotNote = effectiveRot ? `, xoay ${effectiveRot}°` : '';
     const metaParts = [
       GAMES[nextGame].name,
@@ -1778,7 +1761,6 @@ function CheckInner({
               onChange={(e) => {
                 setId(Number(e.target.value));
                 setRes(null);
-                setShareMsg('');
                 setSaveSuccessMsg('');
               }}
             >
@@ -2129,88 +2111,12 @@ function CheckInner({
                         ? `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}). Tiền thưởng chia đều cho những người cùng trúng.`
                         : `Trúng ${wonPicks.length}/${res.picks.length} dãy (${wonPicks.map((p) => p.prize.label.replace(/^Trúng /, '')).join(', ')}): tổng ${fmtMoney(totalRule)}${got < totalRule ? `, sau thuế còn khoảng ${fmtMoney(got)}` : ''}.`}
               </p>
-              <details className="more check__res-more">
-                <summary>
-                  {won ? 'Chia sẻ kết quả hoặc bắn pháo hoa' : 'Chia sẻ kết quả'}
-                </summary>
-                <div className="check__tools">
               {won && (
-                <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}>
-                  <Icon name="sparkles" />Bắn lại pháo hoa
-                </button>
-              )}
-              {won && bestWon && (
-                <button
-                  className="linkish tk__share"
-                  type="button"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    setShareMsg('');
-                    const { shareWinCard } = await import('../share-cards');
-                    const msg = await shareWinCard({
-                      id: `${game}-${bestWon.draw.draw_id}`,
-                      game,
-                      drawId: bestWon.draw.draw_id,
-                      at: Date.parse(bestWon.draw.draw_at),
-                      pick: bestWon.pick,
-                      label:
-                        wonPicks.length > 1
-                          ? `${wonPicks.length} lượt trúng (${bestWon.prize.label.replace(/^Trúng /, '')})`
-                          : bestWon.prize.label,
-                      got,
-                    });
-                    if (msg) setShareMsg(msg);
-                  }}
-                >
-                  <Icon name="upload" />
-                  Khoe vé trúng
-                </button>
-              )}
-              <button
-                className="linkish tk__share"
-                type="button"
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  setShareMsg('');
-                  const { shareCheckCard } = await import('../share-cards');
-                  const lastSettled = res.perDraw[res.perDraw.length - 1]?.d ?? res.d;
-                  const drawLabel =
-                    res.span > 1
-                      ? `Kỳ ${fmtId(g, res.d.draw_id)}–${fmtId(g, res.d.draw_id + res.span - 1)}`
-                      : `Kỳ ${fmtId(g, res.d.draw_id)}`;
-                  const verdictText = !won
-                    ? `Không trúng (${res.perDraw.length} kỳ đã quay)`
-                    : hasJackpotSplit
-                      ? `Trúng giải lớn (chia theo kỳ quay)`
-                      : `Trúng ${fmtMoney(got > 0 ? got : totalRule)}`;
-                  const subVerdict =
-                    res.pendingIds.length > 0
-                      ? `Còn ${res.pendingIds.length} kỳ chưa quay`
-                      : got < totalRule && got > 0
-                        ? `Tổng trước thuế ${fmtMoney(totalRule)}`
-                        : undefined;
-                  const msg = await shareCheckCard({
-                    id: `${game}-${res.d.draw_id}-${res.span}`,
-                    game,
-                    drawLabel,
-                    drawDateLabel: fmtVN(Date.parse(lastSettled.draw_at)).slice(0, 10),
-                    ticketLines: res.picks.map((p) => pickText(p.pick)),
-                    drawnText:
-                      res.perDraw.length === 1
-                        ? res.d.numbers.join(' - ')
-                        : undefined,
-                    verdict: verdictText,
-                    subVerdict,
-                    won,
-                  });
-                  if (msg) setShareMsg(msg);
-                }}
-              >
-                <Icon name="image" />
-                Gửi ảnh kết quả
-              </button>
+                <div className="check__tools">
+                  {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
+                  <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}><Icon name="sparkles" />Bắn lại pháo hoa</button>
                 </div>
-              </details>
+              )}
             </div>
             {res.picks.length === 1 &&
               (game === 'power655' ||
@@ -2240,11 +2146,6 @@ function CheckInner({
                   </span>
                 </p>
               )}
-            {shareMsg && (
-              <p className="meta tk__note" role="status">
-                {shareMsg}
-              </p>
-            )}
           </div>
         )}
         {sysRes && (
@@ -2338,70 +2239,12 @@ function CheckInner({
                       ? `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ (có giải Jackpot chia theo kỳ quay${sysRes.settlement.knownGross > 0 ? ` + ${fmtMoney(sysRes.settlement.knownGross)} giải cố định` : ''}).`
                       : `Trúng ${sysRes.settlement.wonCombinations.toLocaleString('vi-VN')}/${sysRes.settlement.combinations.toLocaleString('vi-VN')} bộ: tổng ${fmtMoney(sysRes.settlement.knownGross)}${sysGot < sysRes.settlement.knownGross ? `, sau thuế còn khoảng ${fmtMoney(sysGot)}` : ''}.`}
               </p>
-              <details className="more check__res-more">
-                <summary>
-                  {sysWon
-                    ? 'Chia sẻ kết quả hoặc bắn pháo hoa'
-                    : 'Chia sẻ kết quả'}
-                </summary>
+              {sysWon && (
                 <div className="check__tools">
-                  {sysWon && (
-                    <button
-                      className="linkish tk__replay"
-                      type="button"
-                      onClick={() => setFwKey((k) => k + 1)}
-                    >
-                      <Icon name="sparkles" />
-                      Bắn lại pháo hoa
-                    </button>
-                  )}
-                  <button
-                    className="linkish tk__share"
-                    type="button"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      setShareMsg('');
-                      const { shareCheckCard } = await import('../share-cards');
-                      const lastSettled =
-                        sysRes.perDraw[sysRes.perDraw.length - 1]?.d ??
-                        sysRes.d;
-                      const drawLabel =
-                        sysRes.span > 1
-                          ? `Kỳ ${fmtId(g, sysRes.d.draw_id)}–${fmtId(g, sysRes.d.draw_id + sysRes.span - 1)}`
-                          : `Kỳ ${fmtId(g, sysRes.d.draw_id)}`;
-                      const msg = await shareCheckCard({
-                        id: `${game}-${sysRes.d.draw_id}-bao-${sysRes.span}`,
-                        game,
-                        drawLabel,
-                        drawDateLabel: fmtVN(
-                          Date.parse(lastSettled.draw_at),
-                        ).slice(0, 10),
-                        ticketLines: [pickText(systemPickToPick(sysRes.pick))],
-                        drawnText:
-                          sysRes.perDraw.length === 1
-                            ? sysRes.d.numbers.join(' - ')
-                            : undefined,
-                        verdict: !sysWon
-                          ? `${sysRes.settlement.label}: Không trúng`
-                          : sysHasUnresolvedJackpot
-                            ? `Trúng ${sysTotalWonCombs} bộ (có giải Jackpot)`
-                            : `Trúng ${sysTotalWonCombs} bộ · ${fmtMoney(sysGot > 0 ? sysGot : sysTotalKnownGross)}`,
-                        subVerdict:
-                          sysRes.pendingIds.length > 0
-                            ? `Còn ${sysRes.pendingIds.length} kỳ chưa quay`
-                            : sysGot < sysTotalKnownGross && sysGot > 0
-                              ? `Tổng trước thuế ${fmtMoney(sysTotalKnownGross)}`
-                              : undefined,
-                        won: sysWon,
-                      });
-                      if (msg) setShareMsg(msg);
-                    }}
-                  >
-                    <Icon name="image" />
-                    Gửi ảnh kết quả
-                  </button>
+                  {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
+                  <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}><Icon name="sparkles" />Bắn lại pháo hoa</button>
                 </div>
-              </details>
+              )}
             </div>
             {(game === 'power655' ||
               game === 'mega645' ||
@@ -2429,11 +2272,6 @@ function CheckInner({
                   </span>
                 </p>
               )}
-            {shareMsg && (
-              <p className="meta tk__note" role="status">
-                {shareMsg}
-              </p>
-            )}
           </div>
         )}
       </div>
@@ -2531,7 +2369,6 @@ function CheckInner({
                 setDrawCount(Number(e.target.value));
                 setRes(null);
                 setSysRes(null);
-                setShareMsg('');
                 setSaveSuccessMsg('');
               }}
             >

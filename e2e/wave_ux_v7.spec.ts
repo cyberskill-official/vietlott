@@ -2743,24 +2743,22 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
       )
       .not.toBe('303');
 
-    // 3. Verify Sổ vé group-share link encodes HH:mm ("13:00") rather than DD/MM ("16/11") and renders cleanly on /nhom
+    // 3. Verify Sổ vé hides group-share controls & /nhom renders 404
     await page.goto('/so-ve');
     await page.locator('[data-status="open"]').click();
     const tkCard = page
       .locator('section[aria-labelledby="mine-h"] > ul.tks > li.tk')
       .first();
     await tkCard.locator('details > summary').click();
-    await tkCard
-      .getByRole('button', { name: 'Link dò chung chia sẻ nhóm' })
-      .click();
-    const shareUrl = await page
-      .getByRole('textbox', { name: 'Link dò chung nhóm' })
-      .inputValue();
-    expect(shareUrl).toContain('/nhom?v=');
+    await expect(
+      tkCard.getByRole('button', {
+        name: /Link dò chung|Chia sẻ phiếu nhóm|Chia nhóm/i,
+      }),
+    ).toHaveCount(0);
 
-    await page.goto(new URL(shareUrl).pathname + new URL(shareUrl).search);
-    await expect(page.locator('main')).toContainText('13:00');
-    await expect(page.locator('main')).toContainText('16/11/2026');
-    await expect(page.locator('main')).not.toContainText('quay 16/11 ngày');
+    await page.goto('/nhom?v=hidden');
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
+    ).toBeVisible();
   });
 });

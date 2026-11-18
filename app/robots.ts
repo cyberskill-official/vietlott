@@ -6,7 +6,14 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/nhom', '/so-ve', '/lich/', '/api/', '/share-target'],
+        disallow: [
+          '/nhom',
+          '/thong-ke',
+          '/so-ve',
+          '/lich/',
+          '/api/',
+          '/share-target',
+        ],
       },
     ],
     sitemap: 'https://vietlott.cyberskill.world/sitemap.xml',

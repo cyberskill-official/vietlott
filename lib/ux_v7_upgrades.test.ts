@@ -484,8 +484,8 @@ test('Usability audit static contracts: plain Vietnamese, co-located budget over
   assert.doesNotMatch(guide, /\(Gross\)|\(Net\)|ROI:|C\(m,\s*j\)/);
   assert.doesNotMatch(guide, /--color-danger/);
 
-  // Group share role & Split Day source-of-funds transparency
-  assert.match(nhom, /chế độ chỉ xem/);
+  // Group share route hidden behind 404 & Split Day source-of-funds transparency
+  assert.match(nhom, /notFound/);
   assert.match(page, /phần tiền vượt 12 tỷ được chia cộng/);
   assert.match(page, /Bấm nhầm\?/);
 

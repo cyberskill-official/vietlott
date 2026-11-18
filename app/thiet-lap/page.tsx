@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import {
-  copyText,
   deleteFavorite,
   type FavoritePick,
   fmtId,
@@ -25,7 +24,6 @@ import {
   parseSystemPick,
   pickText,
   pickToInputText,
-  planLink,
   type QuickPickHistorySummary,
   quickCheckPickHistory,
   readPlanLink,
@@ -735,29 +733,6 @@ export default function SettingsPage() {
         <span>{msg.text}</span>
       </p>
     );
-
-  async function share() {
-    if (!d) return;
-    const url = `${location.origin}/thiet-lap?ke-hoach=${planLink({ budget: d.budget, buyTime: d.buyTime, plan: d.plan, feePct: d.feePct }, st)}`;
-    const stName = st ? STRATEGIES.find((x) => x.st === st)?.name : undefined;
-    const text = freeMode
-      ? 'Kế hoạch chơi Vietlott của mình, kiểu Tự do theo trò. Mở link để dùng thử trên Vietlott Fortune:'
-      : `Kế hoạch chơi Vietlott của mình: tối đa ${fmtMoney(d.budget)} mỗi tháng${stName ? `, kiểu “${stName}”` : ''}. Mở link để dùng thử trên Vietlott Fortune:`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Vietlott Fortune', text, url });
-      } catch {
-        /* dismissed */
-      }
-      return;
-    }
-    const ok = await copyText(`${text} ${url}`);
-    say(
-      'plan',
-      ok ? 'Đã chép link kế hoạch: dán vào Zalo hoặc tin nhắn để gửi.' : url,
-      !ok,
-    );
-  }
 
   async function applyPlanAndNotify(extraSettings?: Partial<Settings>) {
     if (!d) return;
@@ -1507,9 +1482,6 @@ export default function SettingsPage() {
           </p>
           {yearSim}
           <div className="done">
-            <button className="linkish" type="button" onClick={share}>
-              Chia sẻ kế hoạch
-            </button>
             <Link className="linkish" href="/phuong-phap">
               Xem phương pháp
             </Link>
@@ -1636,9 +1608,6 @@ export default function SettingsPage() {
                   Bỏ thay đổi
                 </button>
               )}
-              <button className="linkish" type="button" onClick={share}>
-                Chia sẻ kế hoạch
-              </button>
             </div>
           )}
         </div>

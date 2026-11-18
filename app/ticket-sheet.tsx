@@ -12,17 +12,16 @@ import {
   describeBaoMode,
   detectSmsSlotMismatch,
   expectedBaoStake,
-  FAMILY_TAGS,
   findFavorite,
   fmtId,
   fmtMoney,
   fmtTime,
   formatGridSelection,
-  hasFamilyTag,
   isMatrixGame,
   isSystemBetGame,
   lastPaidByMomo,
   MAX_FAVORITES_PER_GAME,
+  MAX_TICKET_NOTE_LEN,
   momoFee,
   nextAvailableSlotKey,
   PICK_HINT,
@@ -48,7 +47,6 @@ import {
   systemBetMeta,
   type Ticket,
   ticketsForSlot,
-  toggleFamilyTag,
   toggleFavoritePick,
   toSystemPick,
   uiGameOptionLabel,
@@ -59,12 +57,7 @@ import {
   type FocusSource,
   focusElement,
 } from '@/lib/focus';
-import {
-  clampGroupMembers,
-  formatGroupNote,
-  parseGroupNote,
-  splitGroupMoney,
-} from '@/lib/group';
+import { parseGroupNote } from '@/lib/group';
 import {
   canvasToOcrFile,
   type OcrRotation,
@@ -213,9 +206,6 @@ export function TicketSheet({
   const [momo, setMomo] = useState(() => lastPaidByMomo(ctx));
   const [fee, setFee] = useState('0');
   const [note, setNote] = useState('');
-  const [groupOn, setGroupOn] = useState(false);
-  const [groupMembers, setGroupMembers] = useState(4);
-  const [groupName, setGroupName] = useState('');
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
   const [lastOcrFile, setLastOcrFile] = useState<File | null>(null);
@@ -301,18 +291,12 @@ export function TicketSheet({
       setMomo(paidMomo);
       setFee(String(t.fee ?? 0));
       const parsedNote = parseGroupNote(t.note);
-      setGroupOn(Boolean(parsedNote.group));
-      setGroupMembers(parsedNote.group?.members ?? 4);
-      setGroupName(parsedNote.group?.name ?? '');
       setNote(parsedNote.cleanNote);
     } else if (target.kind === 'slot') {
       setK(1);
       setMomo(lastPaidByMomo(latestCtx));
       setFee('0');
       setNote('');
-      setGroupOn(false);
-      setGroupMembers(4);
-      setGroupName('');
       setGame(target.row.game);
       setDrawDate(target.row.slot.date);
       setTi(target.row.slot.ti);
@@ -362,9 +346,6 @@ export function TicketSheet({
       setFee('0');
       setOwn('');
       setNote('');
-      setGroupOn(false);
-      setGroupMembers(4);
-      setGroupName('');
       const savedLastGame = (() => {
         try {
           const g = sessionStorage.getItem('vf_last_game');
@@ -1303,12 +1284,7 @@ export function TicketSheet({
         : old.draw_key;
       setBusy(true);
       setBad('');
-      const finalNote = formatGroupNote(
-        groupOn
-          ? { members: clampGroupMembers(groupMembers), name: groupName }
-          : null,
-        note,
-      );
+      const finalNote = note.trim().slice(0, MAX_TICKET_NOTE_LEN) || null;
       try {
         await updateTicket(old.id, {
           pick: parsed,
@@ -1387,12 +1363,7 @@ export function TicketSheet({
       stake: number;
       note?: string;
     }[] = [];
-    const finalNote = formatGroupNote(
-      groupOn
-        ? { members: clampGroupMembers(groupMembers), name: groupName }
-        : null,
-      note,
-    );
+    const finalNote = note.trim().slice(0, MAX_TICKET_NOTE_LEN) || null;
     for (const sl of targetSlots) {
       for (const item of basePicks) {
         const key = nextAvailableSlotKey(workingTickets, activeGame, sl.key);
@@ -2459,14 +2430,10 @@ export function TicketSheet({
 
             <details
               className="more ticket-sheet__more"
-              open={
-                moreOpen || effectiveDrawCount > 1 || groupOn || Boolean(note)
-              }
+              open={moreOpen || effectiveDrawCount > 1 || Boolean(note)}
               onToggle={(e) => setMoreOpen(e.currentTarget.open)}
             >
-              <summary>
-                Tùy chọn vé: nhiều kỳ, trả tiền, mua hộ, mua chung
-              </summary>
+              <summary>Tùy chọn vé: nhiều kỳ, trả tiền, ghi chú</summary>
               <div className="ticket-sheet__opts">
                 {target.kind !== 'edit' && (
                   <div className="field ticket-sheet__draws">
@@ -2524,62 +2491,6 @@ export function TicketSheet({
                     )}
                   </div>
                 </div>
-                <div className="group-box">
-                  <button
-                    type="button"
-                    className="linkish"
-                    aria-pressed={groupOn}
-                    onClick={() => setGroupOn((v) => !v)}
-                  >
-                    {groupOn ? 'Bỏ mua chung' : 'Mua chung nhóm bạn'}
-                  </button>
-                  {groupOn && (
-                    <span className="meta">
-                      Mỗi người góp{' '}
-                      <b className="num">
-                        {fmtMoney(
-                          splitGroupMoney(totalCost, 0, groupMembers).costEach,
-                        )}
-                      </b>
-                    </span>
-                  )}
-                  {groupOn && (
-                    <div className="group-pool__fields">
-                      <label className="buy__k">
-                        <span className="meta">Số người</span>
-                        <input
-                          className="input num w-s"
-                          type="number"
-                          inputMode="numeric"
-                          min={2}
-                          max={20}
-                          value={groupMembers}
-                          onChange={(e) =>
-                            setGroupMembers(
-                              clampGroupMembers(Number(e.target.value) || 2),
-                            )
-                          }
-                          aria-label="Số người góp mua chung"
-                        />
-                      </label>
-                      <input
-                        className="input sm"
-                        type="text"
-                        maxLength={30}
-                        placeholder="Tên nhóm"
-                        value={groupName}
-                        onChange={(e) => setGroupName(e.target.value)}
-                        aria-label="Tên nhóm mua chung"
-                      />
-                    </div>
-                  )}
-                  {groupOn && (
-                    <p className="meta group-box__hint">
-                      Bạn giữ vé gốc để đi lĩnh thưởng nếu trúng. Lưu xong mở Sổ
-                      vé để gửi ảnh phiếu hoặc liên kết dò chung cho nhóm.
-                    </p>
-                  )}
-                </div>
                 <label className="field">
                   <span>Ghi chú</span>
                   <input
@@ -2589,29 +2500,6 @@ export function TicketSheet({
                     onChange={(e) => setNote(e.target.value)}
                   />
                 </label>
-                <div className="field ticket-sheet__family-tags">
-                  <span>Mua cho ai</span>
-                  <fieldset
-                    className="chips plain family-chips"
-                    aria-label="Nhãn người thân"
-                  >
-                    {FAMILY_TAGS.map((tag) => {
-                      const active = hasFamilyTag(note, tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            setNote((prev) => toggleFamilyTag(prev, tag))
-                          }
-                        >
-                          {tag}
-                        </button>
-                      );
-                    })}
-                  </fieldset>
-                </div>
                 {effectiveSinglePick && !matchedFav ? (
                   <div className="fav-save">
                     <input

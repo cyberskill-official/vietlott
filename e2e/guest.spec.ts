@@ -229,9 +229,12 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
   await expect(page.locator('.check__verdict')).toBeInViewport();
   await expect(page.locator('.check > .check__res')).toBeFocused();
   await expect(page.locator('.check__res.is-win .fw')).toBeAttached();
-  await openMore(page, '.check__res-more');
-  await page.getByRole('button', { name: 'Khoe vé trúng' }).click();
-  await expect(page.getByText(/Đã tải ảnh vé trúng về máy/)).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Bắn lại pháo hoa' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Khoe vé trúng' })).toHaveCount(
+    0,
+  );
 
   // Multi-line SMS format: Dãy A matches first 3 numbers (50.000 đ), Dãy B matches all 6
   const misses: string[] = [];

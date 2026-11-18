@@ -63,12 +63,6 @@ import {
   resolveFocusTarget,
 } from '@/lib/focus';
 import {
-  buildGroupShareUrl,
-  clampGroupMembers,
-  formatGroupNote,
-  splitGroupMoney,
-} from '@/lib/group';
-import {
   enqueueOutbox,
   getOutbox,
   getOutboxTickets,
@@ -1136,7 +1130,6 @@ export default function Plan() {
     null,
   );
   const [handoffReturned, setHandoffReturned] = useState(false);
-  const [dayShareMsg, setDayShareMsg] = useState('');
   const [deletedLateTicket, setDeletedLateTicket] = useState<Ticket | null>(
     null,
   );
@@ -1574,49 +1567,6 @@ export default function Plan() {
           <Icon name="plus" />
           Ghi vé
         </button>
-        <details className="more home-more">
-          <summary aria-label="Gửi ảnh lịch hôm nay">Gửi ảnh lịch</summary>
-          <div>
-            <button
-              className="linkish"
-              type="button"
-              disabled={all.filter((r) => r.slot.date === sel).length === 0}
-              onClick={async () => {
-                setDayShareMsg('');
-                const dayRows = all.filter((r) => r.slot.date === sel);
-                const { shareTodayPicksCard } = await import('./share-cards');
-                const msg = await shareTodayPicksCard({
-                  dateLabel: sel.split('-').reverse().join('/'),
-                  items: dayRows.map((r) => {
-                    const slotDid = slotDrawId(r);
-                    const rowKey = `${r.game}_${r.slot.key}`;
-                    const chosenPick =
-                      r.ticket?.pick ??
-                      r.candidates?.[selCand[rowKey] ?? 0]?.pick ??
-                      r.pick;
-                    return {
-                      game: r.game,
-                      drawInfo:
-                        slotDid != null
-                          ? `${fmtTime(r.slot.drawAt)} · Kỳ ${fmtId(r.game, slotDid)}`
-                          : fmtTime(r.slot.drawAt),
-                      numbers: pickText(chosenPick),
-                      status: r.ticket ? 'Đã mua' : 'Dự kiến',
-                    };
-                  }),
-                });
-                if (msg) setDayShareMsg(msg);
-              }}
-            >
-              Gửi ảnh bộ số
-            </button>
-            {dayShareMsg && (
-              <span className="meta" role="status">
-                {dayShareMsg}
-              </span>
-            )}
-          </div>
-        </details>
       </div>
 
       <BudgetStatusBar
@@ -2910,7 +2860,6 @@ function Day({
     : allRegular;
 
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
-  const [shareMsg, setShareMsg] = useState<Record<string, string>>({});
 
   const pendingAll = allRegular
     .filter(
@@ -3116,36 +3065,6 @@ function Day({
                         </span>
                         {slotCount > 1 && slotIdx > 0 && (
                           <span className="meta">{`vé ${slotIdx}/${slotCount}`}</span>
-                        )}
-                        <button
-                          className="linkish tk__share"
-                          type="button"
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            setShareMsg((m) => ({ ...m, [t.id]: '' }));
-                            const { shareWinCard } = await import(
-                              './share-cards'
-                            );
-                            const msg = await shareWinCard({
-                              id: t.id,
-                              game: r.game,
-                              drawId: t.draw_id,
-                              at: r.slot.drawAt,
-                              pick: t.pick,
-                              label: s?.prize_label ?? null,
-                              got,
-                            });
-                            if (msg)
-                              setShareMsg((m) => ({ ...m, [t.id]: msg }));
-                          }}
-                        >
-                          <Icon name="upload" />
-                          Khoe vé trúng
-                        </button>
-                        {shareMsg[t.id] && (
-                          <span className="meta" role="status">
-                            {shareMsg[t.id]}
-                          </span>
                         )}
                       </>
                     ) : (
@@ -3706,11 +3625,6 @@ function SplitCard({
   const [groupIdx, setGroupIdx] = useState(() =>
     Math.max(0, Math.floor(rows.findIndex((r) => !r.ticket) / 6)),
   );
-  const [groupOn, setGroupOn] = useState(false);
-  const [groupMembers, setGroupMembers] = useState(4);
-  const [groupName, setGroupName] = useState('');
-  const [shareMsg, setShareMsg] = useState('');
-  const [copiedGroupLink, setCopiedGroupLink] = useState(false);
   const [desktopGuide, setDesktopGuide] = useState(false);
   const each = momo ? momoFee(GAMES.lotto535.stake) : Number(fee) || 0;
   const handoff = getAppHandoff('lotto535', momo);
@@ -3741,12 +3655,6 @@ function SplitCard({
   const budgetMsg = budgetExceeded
     ? `Vượt ngân sách tháng: còn ${fmtMoney(remaining)}, cần ${fmtMoney(totalCost)}.`
     : '';
-  const groupNote = groupOn
-    ? formatGroupNote({
-        members: clampGroupMembers(groupMembers),
-        name: groupName,
-      })
-    : null;
   function buySplit(overrideItems?: Row[]) {
     const buyItems =
       overrideItems ?? (useBatchScope ? groupTodo : todo.slice(0, k));
@@ -3781,7 +3689,7 @@ function SplitCard({
       fee: each,
       confirmed_at: new Date().toISOString(),
       actual_won: null,
-      note: groupNote,
+      note: null,
     }));
     act(
       'split',
@@ -3793,7 +3701,6 @@ function SplitCard({
             slot: r.slot,
             pick: r.pick,
             method: r.method,
-            ...(groupNote ? { note: groupNote } : {}),
           })),
           () => each,
         ),
@@ -4050,7 +3957,7 @@ function SplitCard({
         )}
       </div>
       <details className="more">
-        <summary>Đọc to, chỉnh số vé hoặc mua chung</summary>
+        <summary>Đọc to hoặc chỉnh số vé</summary>
         <div className="split__more">
           <SpeakButton
             text={() =>
@@ -4088,115 +3995,6 @@ function SplitCard({
                 />
                 <span className="meta">trên {todo.length}</span>
               </label>
-              <div className="split__group-pool">
-                <button
-                  type="button"
-                  className="linkish"
-                  aria-pressed={groupOn}
-                  onClick={() => setGroupOn((v) => !v)}
-                >
-                  {groupOn ? 'Bỏ mua chung' : 'Mua chung nhóm bạn'}
-                </button>
-                {groupOn && (
-                  <div className="group-pool__fields">
-                    <label className="buy__k">
-                      <span className="meta">Số người</span>
-                      <input
-                        className="input num w-s"
-                        type="number"
-                        inputMode="numeric"
-                        min={2}
-                        max={20}
-                        value={groupMembers}
-                        onChange={(e) =>
-                          setGroupMembers(
-                            clampGroupMembers(Number(e.target.value) || 2),
-                          )
-                        }
-                        aria-label="Số người góp mua chung"
-                      />
-                    </label>
-                    <input
-                      className="input sm"
-                      type="text"
-                      maxLength={30}
-                      placeholder="Tên nhóm"
-                      value={groupName}
-                      onChange={(e) => setGroupName(e.target.value)}
-                      aria-label="Tên nhóm mua chung"
-                    />
-                    <span className="meta">
-                      Mỗi người góp{' '}
-                      <b className="num">
-                        {fmtMoney(
-                          splitGroupMoney(totalCost, 0, groupMembers).costEach,
-                        )}
-                      </b>
-                    </span>
-                    <button
-                      type="button"
-                      className="linkish"
-                      onClick={async () => {
-                        setShareMsg('');
-                        const { shareGroupTicketCard } = await import(
-                          './share-cards'
-                        );
-                        const msg = await shareGroupTicketCard({
-                          id: `split-${s.date}`,
-                          game: 'lotto535',
-                          drawId: s.expectedId ?? null,
-                          at: s.drawAt,
-                          picks: todo.slice(0, k).map((r) => r.pick),
-                          totalCost,
-                          statusText: `Kỳ chia giải 21:00, ${k} vé`,
-                          group: {
-                            members: clampGroupMembers(groupMembers),
-                            name: groupName.trim() || null,
-                          },
-                        });
-                        if (msg) setShareMsg(msg);
-                      }}
-                    >
-                      <Icon name="upload" />
-                      Chia sẻ phiếu nhóm
-                    </button>
-                    <button
-                      type="button"
-                      className="linkish"
-                      onClick={async () => {
-                        if (typeof window === 'undefined') return;
-                        const url = buildGroupShareUrl(window.location.origin, {
-                          game: 'lotto535',
-                          drawDate: s.date,
-                          drawTime: '21:00',
-                          drawId: s.expectedId ?? null,
-                          picks: todo.slice(0, k).map((r) => r.pick),
-                          stake: GAMES.lotto535.stake,
-                          fee: each * k,
-                          members: clampGroupMembers(groupMembers),
-                          name: groupName.trim() || null,
-                        });
-                        const ok = await copyText(url);
-                        if (ok) {
-                          setCopiedGroupLink(true);
-                          setShareMsg(
-                            'Đã chép link, gửi vào nhóm để mọi người cùng dò.',
-                          );
-                          setTimeout(() => setCopiedGroupLink(false), 2000);
-                        }
-                      }}
-                    >
-                      <Icon name={copiedGroupLink ? 'check' : 'copy'} />
-                      {copiedGroupLink ? 'Đã chép link nhóm' : 'Link dò chung'}
-                    </button>
-                  </div>
-                )}
-                {shareMsg && (
-                  <span className="meta" role="status">
-                    {shareMsg}
-                  </span>
-                )}
-              </div>
             </>
           )}
         </div>
