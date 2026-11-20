@@ -1,11 +1,13 @@
 'use client';
 // Sổ vé của tôi: every ticket bought, its result and what it paid; compact budget summary, 1-row filter bar, and shared TicketSheet.
+import Link from 'next/link';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   baseSlotKey,
   type Ctx,
   canDeleteTicket,
   canEditTicketCore,
+  claims,
   type DataGame,
   exportTicketsCsv,
   filterTickets,
@@ -63,6 +65,41 @@ export const STATUS_FILTERS: {
   { id: 'open', label: 'Chờ quay', ariaLabel: 'Vé chờ quay hoặc chờ kết quả' },
   { id: 'settled', label: 'Đã có kết quả', ariaLabel: 'Vé đã có kết quả' },
 ];
+
+type TicketItem = Extract<LedgerRow, { kind: 'ticket' }>;
+type DisplayEntry =
+  | { kind: 'single'; item: TicketItem }
+  | { kind: 'group'; key: string; items: TicketItem[] };
+
+function groupTicketRows(
+  rows: TicketItem[],
+  groupEnabled: boolean,
+): DisplayEntry[] {
+  if (!groupEnabled) {
+    return rows.map((item) => ({ kind: 'single', item }));
+  }
+  const buckets = new Map<string, TicketItem[]>();
+  for (const r of rows) {
+    const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
+    const arr = buckets.get(k) ?? [];
+    arr.push(r);
+    buckets.set(k, arr);
+  }
+  const emitted = new Set<string>();
+  const out: DisplayEntry[] = [];
+  for (const r of rows) {
+    const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
+    const grp = buckets.get(k);
+    if (!grp || grp.length < 2) {
+      out.push({ kind: 'single', item: r });
+      continue;
+    }
+    if (emitted.has(k)) continue;
+    emitted.add(k);
+    out.push({ kind: 'group', key: k, items: grp });
+  }
+  return out;
+}
 
 export const MyTickets = memo(function MyTickets({
   ctx,
@@ -124,6 +161,13 @@ export const MyTickets = memo(function MyTickets({
   const [restoringDel, setRestoringDel] = useState(false);
   const [groupByDraw, setGroupByDraw] = useState(true);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>(
+    {},
+  );
+  const urgentClaims = useMemo(
+    () => claims(effectiveCtx, now).filter((c) => c.daysLeft <= 7),
+    [effectiveCtx, now],
+  );
 
   const today = vnDate(now);
   const todayWaitingTickets = useMemo(() => {
@@ -422,7 +466,31 @@ export const MyTickets = memo(function MyTickets({
                 {claimWarn.badgeText}
               </span>
             )}
-            {cleanNote && <span>{cleanNote}</span>}
+            {cleanNote &&
+              (cleanNote.length > 90 ? (
+                <>
+                  <span
+                    className={`tk__note-text${expandedNotes[r.t.id] ? '' : ' is-clamped'}`}
+                  >
+                    {cleanNote}
+                  </span>
+                  <button
+                    type="button"
+                    className="linkish tk__note-toggle"
+                    aria-expanded={Boolean(expandedNotes[r.t.id])}
+                    onClick={() =>
+                      setExpandedNotes((prev) => ({
+                        ...prev,
+                        [r.t.id]: !prev[r.t.id],
+                      }))
+                    }
+                  >
+                    {expandedNotes[r.t.id] ? 'Thu gọn' : 'Xem thêm'}
+                  </button>
+                </>
+              ) : (
+                <span>{cleanNote}</span>
+              ))}
           </p>
         )}
         {canEdit && (
@@ -529,11 +597,6 @@ export const MyTickets = memo(function MyTickets({
     );
   };
 
-  type TicketItem = Extract<LedgerRow, { kind: 'ticket' }>;
-  type DisplayEntry =
-    | { kind: 'single'; item: TicketItem }
-    | { kind: 'group'; key: string; items: TicketItem[] };
-
   const multiLineClusters = useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of shown) {
@@ -543,34 +606,21 @@ export const MyTickets = memo(function MyTickets({
     return [...counts.values()].some((c) => c >= 2);
   }, [shown]);
 
-  const displayEntries = useMemo<DisplayEntry[]>(() => {
-    if (!groupByDraw || searchQuery.trim() !== '') {
-      return shown.map((item) => ({ kind: 'single', item }));
-    }
-    const buckets = new Map<string, TicketItem[]>();
-    for (const r of shown) {
-      const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
-      const arr = buckets.get(k) ?? [];
-      arr.push(r);
-      buckets.set(k, arr);
-    }
-    const emitted = new Set<string>();
-    const out: DisplayEntry[] = [];
-    for (const r of shown) {
-      const k = `${r.t.game}|${baseSlotKey(r.t.draw_key)}`;
-      const grp = buckets.get(k);
-      if (!grp || grp.length < 2) {
-        out.push({ kind: 'single', item: r });
-        continue;
-      }
-      if (emitted.has(k)) continue;
-      emitted.add(k);
-      out.push({ kind: 'group', key: k, items: grp });
-    }
-    return out;
-  }, [shown, groupByDraw, searchQuery]);
+  const pinnedEntries = useMemo<DisplayEntry[]>(
+    () => groupTicketRows(todayWaitingTickets, groupByDraw),
+    [todayWaitingTickets, groupByDraw],
+  );
 
-  const renderGroupEntry = (gKey: string, items: TicketItem[]) => {
+  const displayEntries = useMemo<DisplayEntry[]>(
+    () => groupTicketRows(shown, groupByDraw && searchQuery.trim() === ''),
+    [shown, groupByDraw, searchQuery],
+  );
+
+  const renderGroupEntry = (
+    gKey: string,
+    items: TicketItem[],
+    opts?: { keyPrefix?: string; hideStatus?: boolean },
+  ) => {
     const first = items[0];
     const isOpen = Boolean(openGroups[gKey]);
     const totalSpent = items.reduce(
@@ -637,11 +687,13 @@ export const MyTickets = memo(function MyTickets({
             </button>
           </div>
         </li>,
-        ...items.map((it) => renderTicket(it)),
+        ...items.map((it) =>
+          renderTicket(it, opts?.keyPrefix ?? '', opts?.hideStatus ?? false),
+        ),
       ];
     }
 
-    return (
+    return [
       <li
         key={`grp-${gKey}`}
         className={`tk tk-group${wonCount > 0 ? ' is-win' : ''}${checkingCount > 0 ? ' is-checking-shimmer' : ''}`}
@@ -664,7 +716,7 @@ export const MyTickets = memo(function MyTickets({
               Đang dò {checkingCount} vé…
             </span>
           ) : waitingCount > 0 ? (
-            <span className="tag open">Chờ quay</span>
+            !opts?.hideStatus && <span className="tag open">Chờ quay</span>
           ) : (
             <span className="meta tk__status">Không trúng</span>
           )}
@@ -717,8 +769,8 @@ export const MyTickets = memo(function MyTickets({
             Xem từng vé ({items.length} dòng)
           </button>
         </div>
-      </li>
-    );
+      </li>,
+    ];
   };
 
   return (
@@ -787,6 +839,49 @@ export const MyTickets = memo(function MyTickets({
         </p>
       )}
 
+      {urgentClaims.length > 0 && (
+        <section
+          className="mine__urgent-claims notice is-error"
+          aria-labelledby="mine-urgent-claims-h"
+        >
+          <Icon name="alert" />
+          <div className="mine__urgent-claims__body">
+            <h3 id="mine-urgent-claims-h">
+              Có {urgentClaims.length} vé trúng sắp hết hạn lĩnh thưởng
+            </h3>
+            <ul className="mine__urgent-claims__list">
+              {urgentClaims.map((c) => (
+                <li key={c.t.id}>
+                  <span className="game" data-game={c.t.game}>
+                    {GAMES[c.t.game].name}
+                  </span>
+                  <span>{c.amount != null ? fmtMoney(c.amount) : c.label}</span>
+                  <span className="claim__left is-urgent">
+                    <Icon name="clock" size={14} />
+                    Gấp · còn <b className="num">{c.daysLeft}</b> ngày để lĩnh
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mine__urgent-claims__acts">
+              <Link className="btn ghost sm" href="/">
+                Hướng dẫn lĩnh thưởng
+              </Link>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => {
+                  setStatusFilter('won');
+                  setLimit(PAGE_SIZE);
+                }}
+              >
+                Lọc vé trúng
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {showPinned && (
         <section
           className="pinned-today mine__pinned"
@@ -797,7 +892,14 @@ export const MyTickets = memo(function MyTickets({
             <span className="meta">{todayWaitingTickets.length} vé</span>
           </div>
           <ul className="tks">
-            {todayWaitingTickets.map((r) => renderTicket(r, 'pinned-', true))}
+            {pinnedEntries.flatMap((entry) =>
+              entry.kind === 'group'
+                ? renderGroupEntry(`pinned-${entry.key}`, entry.items, {
+                    keyPrefix: 'pinned-',
+                    hideStatus: true,
+                  })
+                : [renderTicket(entry.item, 'pinned-', true)],
+            )}
           </ul>
         </section>
       )}
@@ -846,7 +948,7 @@ export const MyTickets = memo(function MyTickets({
               key={s.id}
               type="button"
               data-status={s.id}
-              aria-label={`${s.ariaLabel} (${statusCounts[s.id]})`}
+              aria-label={`${s.label} (${statusCounts[s.id]}) — ${s.ariaLabel}`}
               aria-pressed={statusFilter === s.id}
               onClick={() => {
                 setStatusFilter(s.id);
@@ -925,8 +1027,8 @@ export const MyTickets = memo(function MyTickets({
 
       <ul className="tks">
         {tickets.length === 0 && (
-          <li className="meta sove-empty" role="status">
-            Chưa có vé nào. Bấm “Ghi vé” để thêm vé đã mua.
+          <li className="meta sove-empty">
+            <p role="status">Chưa có vé nào. Bấm “Ghi vé” để thêm vé đã mua.</p>
           </li>
         )}
         {tickets.length > 0 && filtered.length === 0 && (
@@ -936,15 +1038,17 @@ export const MyTickets = memo(function MyTickets({
           filtered.length > 0 &&
           listed.length === 0 &&
           showPinned && (
-            <li className="meta" role="status">
-              Tất cả vé hiện có đang nằm ở mục Chờ quay hôm nay phía trên. Sau
-              giờ mở thưởng, kết quả sẽ lưu tại đây.
+            <li className="meta">
+              <p role="status">
+                Tất cả vé hiện có đang nằm ở mục Chờ quay hôm nay phía trên. Sau
+                giờ mở thưởng, kết quả sẽ lưu tại đây.
+              </p>
             </li>
           )}
-        {displayEntries.map((entry) =>
+        {displayEntries.flatMap((entry) =>
           entry.kind === 'group'
             ? renderGroupEntry(entry.key, entry.items)
-            : renderTicket(entry.item),
+            : [renderTicket(entry.item)],
         )}
       </ul>
       {shown.length < listed.length && (

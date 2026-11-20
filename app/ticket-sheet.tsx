@@ -1620,13 +1620,13 @@ export function TicketSheet({
             <div className="ticket-sheet__scan">
               <button
                 type="button"
-                className="linkish"
+                className="btn ghost sm"
                 disabled={ocrBusy}
                 onClick={() => setLiveCamOpen(true)}
               >
                 Mở máy ảnh
               </button>
-              <label className="linkish">
+              <label className="btn ghost sm">
                 <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Chọn ảnh'}</span>
                 <input
                   type="file"
@@ -1639,10 +1639,21 @@ export function TicketSheet({
               </label>
               <button
                 type="button"
-                className="linkish"
+                className="btn ghost sm"
                 aria-expanded={smsShown}
                 onClick={async () => {
-                  setSmsOpen(!smsShown);
+                  const opening = !smsShown;
+                  setSmsOpen(opening);
+                  if (opening) {
+                    requestAnimationFrame(() => {
+                      const el = document.getElementById('sheet-sms');
+                      el?.focus();
+                      el?.scrollIntoView({
+                        block: 'nearest',
+                        behavior: 'auto',
+                      });
+                    });
+                  }
                   // one tap: open the box and fill it from the clipboard when the browser allows reading it
                   if (smsShown || !navigator.clipboard?.readText) return;
                   try {
@@ -1657,7 +1668,7 @@ export function TicketSheet({
                 <>
                   <button
                     type="button"
-                    className="linkish"
+                    className="btn ghost sm"
                     disabled={ocrBusy}
                     onClick={() => setCropOpen(true)}
                   >
@@ -1665,7 +1676,7 @@ export function TicketSheet({
                   </button>
                   <button
                     type="button"
-                    className="linkish"
+                    className="btn ghost sm"
                     disabled={ocrBusy}
                     onClick={() =>
                       void runOcrFile(
@@ -2581,30 +2592,6 @@ export function TicketSheet({
               </div>
             )}
 
-            {budgetExceeded && (
-              <div
-                className={`budget-override${allowOverBudget ? ' is-allowed' : ''}`}
-              >
-                {!allowOverBudget && (
-                  <p className="notice is-error" role="alert">
-                    <Icon name="alert" />
-                    <span>{budgetMsg}</span>
-                  </p>
-                )}
-                <label className="check-line budget-override__check">
-                  <input
-                    type="checkbox"
-                    checked={allowOverBudget}
-                    onChange={(e) => {
-                      setAllowOverBudget(e.target.checked);
-                      if (e.target.checked && bad === budgetMsg) setBad('');
-                    }}
-                  />
-                  <span>Vẫn ghi vé này dù vượt mức chi tháng</span>
-                </label>
-              </div>
-            )}
-
             {target.kind !== 'edit' && (
               <p className="meta">
                 Tự mua vé trên Vietlott SMS, MoMo hoặc đại lý rồi bấm nút dưới
@@ -2612,6 +2599,29 @@ export function TicketSheet({
               </p>
             )}
             <div className="done ticket-sheet__actions">
+              {budgetExceeded && (
+                <div
+                  className={`budget-override${allowOverBudget ? ' is-allowed' : ''}`}
+                >
+                  {!allowOverBudget && (
+                    <p className="notice is-error" role="alert">
+                      <Icon name="alert" />
+                      <span>{budgetMsg}</span>
+                    </p>
+                  )}
+                  <label className="check-line budget-override__check">
+                    <input
+                      type="checkbox"
+                      checked={allowOverBudget}
+                      onChange={(e) => {
+                        setAllowOverBudget(e.target.checked);
+                        if (e.target.checked && bad === budgetMsg) setBad('');
+                      }}
+                    />
+                    <span>Vẫn ghi vé này dù vượt mức chi tháng</span>
+                  </label>
+                </div>
+              )}
               <button
                 className="btn"
                 type="submit"
@@ -2623,6 +2633,8 @@ export function TicketSheet({
               >
                 {busy ? (
                   'Đang lưu…'
+                ) : budgetExceeded && !allowOverBudget ? (
+                  'Cần xác nhận ở trên'
                 ) : (
                   <>
                     {target.kind === 'edit'

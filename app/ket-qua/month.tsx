@@ -7,6 +7,26 @@ import { isFreeMode, settingsFor } from '@/lib/planner';
 import { pad, vnParts } from '@/lib/schedule';
 import { Icon } from '../icons';
 
+function fmtKpiMoney(n: number): { text: string; full?: string } {
+  if (Math.abs(n) >= 1_000_000_000) {
+    const ty = (n / 1_000_000_000).toLocaleString('vi-VN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return { text: `${ty} tỷ đ`, full: fmtMoney(n) };
+  }
+  return { text: fmtMoney(n) };
+}
+
+function KpiMoney({ value, className }: { value: number; className?: string }) {
+  const { text, full } = fmtKpiMoney(value);
+  return (
+    <b className={className ?? 'num'} title={full}>
+      {text}
+    </b>
+  );
+}
+
 export function MonthReport({
   ctx,
   rows,
@@ -126,7 +146,7 @@ export function MonthReport({
           </li>
           <li>
             <span className="meta">Đã chi</span>
-            <b className="num">{fmtMoney(spent)}</b>
+            <KpiMoney value={spent} />
             {free ? (
               <span className="meta">tự do theo trò</span>
             ) : (
@@ -138,15 +158,16 @@ export function MonthReport({
           </li>
           <li>
             <span className="meta">Đã nhận</span>
-            <b className="num">{fmtMoney(got)}</b>
+            <KpiMoney value={got} />
           </li>
           <li>
             <span className="meta">
               {net < 0 ? 'Đang lỗ' : net > 0 ? 'Đang lãi' : 'Hòa vốn'}
             </span>
-            <b className={`num ${net < 0 ? 'neg' : net > 0 ? 'pos' : ''}`}>
-              {fmtMoney(Math.abs(net))}
-            </b>
+            <KpiMoney
+              value={Math.abs(net)}
+              className={`num ${net < 0 ? 'neg' : net > 0 ? 'pos' : ''}`}
+            />
           </li>
         </ul>
       ) : (
@@ -158,21 +179,20 @@ export function MonthReport({
             </li>
             <li>
               <span className="meta">Tổng đã chi</span>
-              <b className="num">{fmtMoney(total.cost)}</b>
+              <KpiMoney value={total.cost} />
             </li>
             <li>
               <span className="meta">Tổng đã nhận</span>
-              <b className="num">{fmtMoney(total.actual)}</b>
+              <KpiMoney value={total.actual} />
             </li>
             <li>
               <span className="meta">
                 {allNet < 0 ? 'Đang lỗ' : allNet > 0 ? 'Đang lãi' : 'Hòa vốn'}
               </span>
-              <b
+              <KpiMoney
+                value={Math.abs(allNet)}
                 className={`num ${allNet < 0 ? 'neg' : allNet > 0 ? 'pos' : ''}`}
-              >
-                {fmtMoney(Math.abs(allNet))}
-              </b>
+              />
             </li>
           </ul>
         )

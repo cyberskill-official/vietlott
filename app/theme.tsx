@@ -108,7 +108,9 @@ export function TextSize() {
       aria-label="AA, chữ to"
       title={big ? 'AA, chữ to đang bật' : 'AA, chữ to'}
     >
-      A<small>A</small>
+      <span className="textsize__lbl">
+        A<small>A</small>
+      </span>
     </button>
   );
 }

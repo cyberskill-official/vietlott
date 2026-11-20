@@ -2116,7 +2116,22 @@ export default function Plan() {
                 all={all}
                 now={now}
                 reload={reload}
-                onSelectDate={(d) => setDay(d === today ? null : d)}
+                onSelectDate={(d) => {
+                  setDay(d === today ? null : d);
+                  requestAnimationFrame(() => {
+                    const el = document.getElementById('day-h');
+                    if (!el) return;
+                    const reduced =
+                      typeof window !== 'undefined' &&
+                      window.matchMedia('(prefers-reduced-motion: reduce)')
+                        .matches;
+                    el.scrollIntoView({
+                      behavior: reduced ? 'auto' : 'smooth',
+                      block: 'start',
+                    });
+                    el.focus({ preventScroll: true });
+                  });
+                }}
               />
             )
           ))}
@@ -2451,7 +2466,11 @@ function Claims({
         Bạn có vé trúng cần lĩnh thưởng
       </h2>
       {list.map((c) => (
-        <details key={c.t.id} className="more claim__item" data-game={c.t.game}>
+        <details
+          key={c.t.id}
+          className={`more claim__item${c.daysLeft <= 7 ? ' is-urgent' : ''}`}
+          data-game={c.t.game}
+        >
           <summary>
             <Icon name="star" />
             <span className="claim__sum">
@@ -2462,11 +2481,16 @@ function Claims({
                   {c.amount != null ? fmtMoney(c.amount) : c.label}
                 </b>
               </span>
-              <span
-                className={`claim__left${c.daysLeft <= 7 ? ' is-urgent' : ''}`}
-              >
-                còn <b className="num">{c.daysLeft}</b> ngày để lĩnh
-              </span>
+              {c.daysLeft <= 7 ? (
+                <span className="claim__left is-urgent">
+                  <Icon name="alert" size={14} />
+                  Gấp · còn <b className="num">{c.daysLeft}</b> ngày để lĩnh
+                </span>
+              ) : (
+                <span className="claim__left">
+                  còn <b className="num">{c.daysLeft}</b> ngày để lĩnh
+                </span>
+              )}
             </span>
           </summary>
           <p>
@@ -3013,8 +3037,7 @@ function Day({
       )}
       {date > vnDate(now) && rows.length > 0 && (
         <p className="meta day__future-note">
-          Lịch dự kiến theo ngân sách tháng. Mức đáng mua của giải tích lũy và
-          thống kê né đám đông tự cập nhật sau mỗi kỳ quay.
+          Lịch dự kiến theo ngân sách — số gợi ý tự cập nhật sau mỗi kỳ quay.
         </p>
       )}
       {pendingAll.length >= 2 && (
@@ -3178,7 +3201,7 @@ function Day({
                           );
                           return (
                             <button
-                              className={`linkish ticket-quick__fav${favHit ? ' is-saved' : ''}`}
+                              className={`btn ghost sm ticket-quick__fav${favHit ? ' is-saved' : ''}`}
                               type="button"
                               aria-label={
                                 favHit
@@ -3235,7 +3258,7 @@ function Day({
                           </button>
                           {canEditTicketCore(t, now) && (
                             <button
-                              className="linkish"
+                              className="btn ghost sm"
                               type="button"
                               disabled={busy}
                               onClick={() =>
@@ -3246,7 +3269,7 @@ function Day({
                             </button>
                           )}
                           <button
-                            className="linkish"
+                            className="btn ghost sm"
                             type="button"
                             disabled={busy}
                             onClick={() =>
@@ -3271,7 +3294,7 @@ function Day({
                       )}
                       {closed && canDeleteTicket(t, now) && (
                         <button
-                          className="linkish dayrow__del"
+                          className="btn ghost sm btn--danger dayrow__del"
                           type="button"
                           disabled={busy}
                           onClick={() => {

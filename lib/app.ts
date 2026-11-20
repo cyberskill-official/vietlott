@@ -2954,7 +2954,7 @@ export function resultOf(
           ? 'conflict'
           : 'checking',
     provisional: false,
-    text: STATUS_WORD[status] ?? status,
+    text: STATUS_WORD[status] ?? 'đang đối soát',
   };
 }
 /** Has a result, so money received counts (won or lost, provisional or final). */
@@ -2981,6 +2981,7 @@ export const accountState = (
 export const STATUS_WORD: Record<string, string> = {
   open: 'chờ quay',
   unverified: 'đã quay, đang chờ kết quả',
+  checking: 'đang đối soát',
   provisional: 'tạm tính',
   settled: 'đã có kết quả',
   conflict: 'đang kiểm tra kết quả',

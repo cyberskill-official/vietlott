@@ -5300,3 +5300,17 @@ test('Milestone 2 (F7 Regressions): multi-line SMS vs Vé Bao and draw range pre
     assert.equal(explicitOverride.items.length, 3);
   }
 });
+
+test('UX-D-04: resultOf maps checking and unknown statuses cleanly to Vietnamese', async () => {
+  const { resultOf } = await import('./app.ts');
+  assert.deepEqual(resultOf('checking' as never, null), {
+    stage: 'checking',
+    provisional: false,
+    text: 'đang đối soát',
+  });
+  assert.deepEqual(resultOf('unexpected_status' as never, null), {
+    stage: 'checking',
+    provisional: false,
+    text: 'đang đối soát',
+  });
+});
