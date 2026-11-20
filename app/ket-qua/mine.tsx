@@ -671,9 +671,19 @@ export const MyTickets = memo(function MyTickets({
         </div>
         <div className="tk__body">
           <span className="tk__pick tk-group__picks">
-            {items.slice(0, 2).map((it) => (
-              <Balls key={it.t.id} pick={it.t.pick} game={it.t.game} mini />
-            ))}
+            {items.slice(0, 2).map((it) => {
+              const gg = dataGameOf(it.t.game);
+              const gOut = drawn[`${gg}_${it.t.draw_id}`]?.numbers ?? null;
+              return (
+                <Balls
+                  key={it.t.id}
+                  pick={it.t.pick}
+                  game={it.t.game}
+                  mini
+                  hit={gOut ? hitsOf(gg, gOut) : undefined}
+                />
+              );
+            })}
             {items.length > 2 && (
               <span className="meta">+{items.length - 2} dòng số khác</span>
             )}
@@ -888,7 +898,7 @@ export const MyTickets = memo(function MyTickets({
             <input
               type="search"
               className="input sm mine__search-input"
-              placeholder="Tìm số, kỳ, ghi chú"
+              placeholder="Tìm số, kỳ"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);

@@ -2346,7 +2346,7 @@ export function TicketSheet({
                   {target.kind !== 'edit' && (
                     <button
                       type="button"
-                      className="linkish"
+                      className="btn ghost sm"
                       onClick={rollAnotherRandom}
                     >
                       Đổi bộ số khác
@@ -2356,7 +2356,7 @@ export function TicketSheet({
                     <>
                       <button
                         type="button"
-                        className="linkish"
+                        className="btn ghost sm"
                         aria-pressed={Boolean(matchedFav)}
                         disabled={favSaving}
                         onClick={handleSaveFavorite}
@@ -2374,7 +2374,7 @@ export function TicketSheet({
                       </button>
                       <button
                         type="button"
-                        className="linkish"
+                        className="btn ghost sm"
                         disabled={pickHistBusy}
                         onClick={handleCheckPickHistory}
                       >
@@ -2634,7 +2634,7 @@ export function TicketSheet({
                         : lineCount * effectiveDrawCount > 1
                           ? `Tôi đã mua ${lineCount * effectiveDrawCount} vé`
                           : 'Tôi đã mua'}{' '}
-                    <span className="num">{fmtMoney(totalCost)}</span>
+                    · <span className="num">{fmtMoney(totalCost)}</span>
                   </>
                 )}
               </button>

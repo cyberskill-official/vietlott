@@ -592,7 +592,9 @@ export default function Results() {
               >
                 <span className="latest__head">
                   <GameLogo game={game} variant="full" height={34} />
-                  <b>Kỳ mới nhất {fmtId(game, draws[0].draw_id)}</b>
+                  <b className="num">
+                    Kỳ mới nhất {fmtId(game, draws[0].draw_id)}
+                  </b>
                   <SpeakButton
                     text={() =>
                       spokenResult(game, draws[0].draw_id, draws[0].numbers)

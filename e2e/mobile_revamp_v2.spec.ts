@@ -441,24 +441,49 @@ test.describe('Mobile Declutter v2 Contracts (PH-28..PH-36)', () => {
     test.skip(testInfo.project.name !== 'phone', 'phone layout only');
     await page.setViewportSize({ width: 375, height: 812 });
 
-    // 1. /so-ve signed-in (PH-31)
+    // 1. /so-ve signed-in (PH-31 + UX-M-01 + UX-M-05 + UI-M-03): header & filter chips wrap cleanly inside section bounds
     await installV2Mocks(page, true);
     await page.goto('/so-ve');
     await expect(page.locator('#mine-h')).toBeVisible();
 
-    const navBox = await page.locator('.month__nav').boundingBox();
+    const sectionBox = await page
+      .locator('section.section')
+      .first()
+      .boundingBox();
     const scopeBox = await page.locator('.month__scope').boundingBox();
-    expect(navBox && scopeBox).toBeTruthy();
-    if (navBox && scopeBox) {
-      expect(Math.abs(navBox.y - scopeBox.y)).toBeLessThan(16);
+    expect(sectionBox && scopeBox).toBeTruthy();
+    if (sectionBox && scopeBox) {
+      expect(scopeBox.x).toBeGreaterThanOrEqual(sectionBox.x - 1);
+      expect(scopeBox.x + scopeBox.width).toBeLessThanOrEqual(
+        sectionBox.x + sectionBox.width + 1,
+      );
     }
 
-    const chipTops = await page
+    const chipRightMax = await page
       .locator('.mine-filters > .chips button')
       .evaluateAll((els) =>
-        els.map((e) => Math.round(e.getBoundingClientRect().y)),
+        Math.max(
+          ...els.map((e) => Math.round(e.getBoundingClientRect().right)),
+        ),
       );
-    expect(new Set(chipTops).size).toBe(1);
+    if (sectionBox) {
+      expect(chipRightMax).toBeLessThanOrEqual(
+        Math.round(sectionBox.x + sectionBox.width + 1),
+      );
+    }
+
+    const selectBox = await page.locator('.mine__game-select').boundingBox();
+    const groupBtn = page.getByRole('button', {
+      name: /Bung từng vé|Gộp cùng kỳ/i,
+    });
+    if (selectBox && (await groupBtn.count()) > 0) {
+      const btnBox = await groupBtn.first().boundingBox();
+      if (btnBox) {
+        expect(Math.abs(selectBox.height - btnBox.height)).toBeLessThanOrEqual(
+          3,
+        );
+      }
+    }
 
     const drawerCount = await page.locator('.mine__more > details').count();
     expect(drawerCount).toBeLessThanOrEqual(2);
