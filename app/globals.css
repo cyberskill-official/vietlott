@@ -43,6 +43,9 @@
   --color-error-soft: light-dark(oklch(95% 0.035 27), oklch(28% 0.07 27));
   --color-success: light-dark(oklch(39% 0.14 150), oklch(78% 0.13 150));
   --color-success-soft: light-dark(oklch(94.5% 0.05 150), oklch(27% 0.06 150));
+  --color-ball-miss-bg: light-dark(oklch(91% 0.012 85), oklch(31% 0.020 268));
+  --color-ball-miss-ink: light-dark(oklch(28% 0.020 268), oklch(90% 0.008 75));
+  --color-ball-miss-border: light-dark(oklch(54% 0.016 85), oklch(58% 0.020 266));
   --shadow-card: 0 1px 2px var(--color-shade), 0 14px 32px -20px var(--color-shade);
 
   box-sizing: border-box;
@@ -116,7 +119,7 @@ svg { flex: none; } .btn svg, .linkish svg { width: 18px; height: 18px; }
   .container > .panel { order: 4; }
   .container > .app-foot { order: 5; }
 }
-.topbar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) 0; min-height: 56px; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) 0; min-height: 56px; }
 .wordmark { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; gap: var(--space-xs); font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); letter-spacing: var(--tracking-display); text-decoration: none; white-space: nowrap; flex: none; }
 .wordmark svg { width: 26px; height: 26px; color: var(--color-accent); }
 .topbar__user { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); flex-shrink: 0; }
@@ -135,7 +138,7 @@ svg { flex: none; } .btn svg, .linkish svg { width: 18px; height: 18px; }
 .tabs a::after { content: ""; position: absolute; inset: auto var(--space-xs) -1px; height: 2px; border-radius: 2px; background: var(--color-accent); transform: scaleX(0); transition: transform var(--dur-short) var(--ease-out); }
 .tabs a[aria-current="page"] { color: var(--color-accent); }
 .tabs a[aria-current="page"]::after { transform: scaleX(1); }
-.panel { padding-bottom: calc(var(--space-xl) + var(--tabbar) + env(safe-area-inset-bottom, 0px)); }
+.panel { padding-bottom: calc(var(--space-xl) + var(--tabbar) + var(--space-md) + env(safe-area-inset-bottom, 0px)); }
 
 /* ---- text blocks */
 .meta { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.45; }
@@ -172,6 +175,15 @@ ul.plain { padding-left: 1.1em; margin: 0; } ul.plain li { margin: var(--space-2
 .next__ok svg { width: 32px; height: 32px; color: var(--color-success); }
 .next.is-clear .next__summary { display: grid; grid-template-columns: auto 1fr; gap: var(--space-md); align-items: center; }
 .next.is-clear .next__upcoming { display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); background: var(--color-paper-2); border-radius: var(--radius-inner); border: 1px solid var(--color-rule); }
+button.next__upcoming.is-action {
+  width: 100%;
+  text-align: left;
+  border: 1.5px solid var(--color-ctrl-border);
+  min-height: 44px;
+  transition: border-color var(--dur-micro), background-color var(--dur-micro);
+}
+button.next__upcoming.is-action:hover { border-color: var(--color-accent); background: var(--color-card); }
+.next__upcoming-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); }
 .next.is-clear .next__upcoming .next__l { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-muted); }
 .next.is-clear .next__upcoming-body { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; font-weight: 500; font-size: var(--text-sm); }
 /* my month: three numbers and a progress rule (the rule grows with transform, not width) */
@@ -586,8 +598,8 @@ footer { color: var(--color-muted); font-size: var(--text-sm); padding: var(--sp
     font-size: 1rem !important;
   }
 
-  .tabs { position: fixed; inset: auto 0 0 0; z-index: 10; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin: 0; padding: var(--space-2xs) var(--space-2xs) env(safe-area-inset-bottom, 0px); border-bottom: 0; border-top: 1px solid var(--color-rule); background: var(--color-card); box-shadow: 0 -8px 24px -16px var(--color-shade); }
-  .tabs a { flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding: 0; margin: 0; border: 0; border-radius: var(--radius-inner); font-size: var(--text-xs); font-weight: 600; }
+  .tabs { position: fixed; inset: auto 0 0 0; z-index: 10; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin: 0; padding: var(--space-2xs) var(--space-2xs) env(safe-area-inset-bottom, 0px); border-bottom: 0; border-top: 1px solid var(--color-rule); background: var(--color-card); box-shadow: 0 -8px 24px -16px var(--color-shade); }
+  .tabs a { flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; min-width: 0; padding: 0 2px; margin: 0; border: 0; border-radius: var(--radius-inner); font-size: var(--text-xs); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .tabs a svg { width: 22px; height: 22px; }
   .tabs a::after { content: none; }
   .tabs a { transition: background-color var(--dur-short) var(--ease-out), color var(--dur-micro); }
@@ -657,6 +669,7 @@ details.method > summary .game { flex: none; }
 .buy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .buy__k { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .buy__k .input { width: auto; }
+.buy__k .input[type="time"] { height: 44px; min-height: 44px; padding-block: var(--space-2xs); }
 /* ---- split draw: all its tickets on one card, lines grouped by 6 (one Vietlott order each) */
 
 .split__group ol { list-style: none; margin: var(--space-2xs) 0 0; padding: 0; display: grid; gap: 4px; }
@@ -667,7 +680,7 @@ details.method > summary .game { flex: none; }
 /* ---- Kế hoạch: one card, ruled blocks, strategy rows, live plan */
 .chips.plain button::before { content: none; }
 .chips.plain { align-items: center; }
-.wizard .chips.plain button, .step .chips.plain button { min-height: 44px; padding-inline: var(--space-sm); }
+.wizard .chips.plain button, .step .chips.plain button, .plan-row__edit .chips.plain button, .ticket-sheet .chips.plain button { min-height: 44px; padding-inline: var(--space-sm); }
 .step { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding-block: var(--space-md); border-top: 1px solid var(--color-rule); } /* minmax(0): one long unbreakable child must not widen every step past the screen */
 .step:first-child { padding-top: 0; border-top: 0; }
 .step > .linkish { justify-self: start; }
@@ -846,8 +859,15 @@ details.method > summary .game { flex: none; }
   .next .count.is-big { font-size: 1.9rem; }
   .topbar__user .linkish { display: none; } /* Đăng xuất lives at the end of Thiết lập on phones */
 }
-/* Vé của tôi: the ticket's numbers that did not come out fade; the draw's numbers below */
-.ball.is-miss, .stub.is-miss { opacity: .3; }
+/* Vé của tôi: numbers that did not come out use an accessible neutral chip instead of opacity: 0.3 */
+.ball.is-miss, .stub.is-miss {
+  opacity: 1;
+  background: var(--color-ball-miss-bg);
+  color: var(--color-ball-miss-ink);
+  border: 1.5px solid var(--color-ball-miss-border);
+  box-shadow: none;
+}
+.stub.is-miss { background-image: none; }
 .tk__pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); }
 .tk__res { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-xs); font-size: var(--text-sm); }
 /* Thiết lập: 3 step cards + compact fixed bottom dock when unapplied/guest changes exist */
@@ -1181,7 +1201,7 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .month__nav { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .month__scope { margin-left: auto; }
 @media (max-width: 48rem) {
-  .month__head { flex-wrap: nowrap; gap: var(--space-2xs); }
+  .month__head { flex-wrap: wrap; gap: var(--space-xs); }
   .month__nav h3 { font-size: var(--text-md); white-space: nowrap; }
   .month__scope button { padding-inline: var(--space-xs); font-size: var(--text-xs); white-space: nowrap; }
 }
@@ -1279,13 +1299,14 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .budget-pill.has-bar {
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
-  padding-bottom: 5px;
+  gap: 6px;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-inner);
 }
 .budget-pill__bar {
   display: flex;
   width: 100%;
-  height: 3px;
+  height: 6px;
   border-radius: var(--radius-pill);
   background: var(--color-paper-3);
   overflow: hidden;
@@ -1316,8 +1337,11 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .date-bar__quick .seg { flex-wrap: nowrap; }
 .date-bar__quick .seg button { padding-inline: 10px; font-size: var(--text-sm); white-space: nowrap; }
 .date-bar__cal { width: auto; }
-@media (max-width: 26rem) { /* small phones: one compact row (calendar becomes an icon unless it names a picked day) so the ticket to buy stays in the first screen */
-  .date-bar { flex-wrap: nowrap; margin: var(--space-2xs) 0 var(--space-xs); } .date-bar__quick { flex: 1; min-width: 0; justify-content: space-between; gap: var(--space-xs); } .date-bar__quick .seg { flex: 1; justify-content: center; } .date-bar__quick .seg button { flex: 1; padding-inline: 4px; font-size: var(--text-xs); }
+@media (max-width: 26rem) { /* small phones: allow clean wrapping under 200% text scaling while keeping 100% scale on one row */
+  .date-bar { flex-wrap: wrap; margin: var(--space-2xs) 0 var(--space-xs); }
+  .date-bar__quick { flex: 1 1 13rem; min-width: 0; max-width: 100%; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs); }
+  .date-bar__quick .seg { flex: 1 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap; justify-content: center; }
+  .date-bar__quick .seg button { flex: 1 1 auto; padding-inline: 4px; font-size: var(--text-xs); }
   .date-bar__cal.is-default { flex: none; width: 44px; padding: 0; } .date-bar__cal.is-default span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 }
@@ -1341,9 +1365,9 @@ details.claim__item > summary::after { flex: none; margin-inline: var(--space-2x
 .mine-filters__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); min-width: 0; max-width: 100%; }
 @media (max-width: 48rem) {
   .mine-filters { flex-direction: column; align-items: stretch; gap: var(--space-xs); }
-  .mine-filters > .chips { flex: 0 0 auto; width: 100%; min-width: 0; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  .mine-filters > .chips::-webkit-scrollbar { display: none; }
+  .mine-filters > .chips { flex: 0 0 auto; width: 100%; min-width: 0; max-width: 100%; flex-wrap: wrap; gap: var(--space-xs); overflow-x: visible; }
   .mine-filters > .chips > button { flex: 0 0 auto; white-space: nowrap; }
+  .mine-filters__row .btn.sm { min-height: 44px; }
 }
 .mine__game-select { width: auto; min-width: 9.5rem; max-width: 100%; }
 .mine__search-bar { display: grid; gap: var(--space-xs); }
@@ -2118,9 +2142,13 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 @media (max-width: 48rem) {
   .check__bao-modes {
     flex-wrap: nowrap;
+    gap: var(--space-xs);
     overflow-x: auto;
     scrollbar-width: none;
     padding-bottom: 2px;
+    padding-inline-end: 24px;
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent);
   }
   .check__bao-modes::-webkit-scrollbar {
     display: none;
@@ -2611,7 +2639,7 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   min-width: 0;
   min-height: 44px;
   padding: 8px 10px;
-  border: 1px solid var(--color-rule);
+  border: 1.5px solid var(--color-ctrl-border);
   border-radius: var(--radius-inner);
   background: var(--color-card);
   color: var(--color-ink);
@@ -2658,10 +2686,11 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   background: var(--game-fill, var(--color-accent));
 }
 @media (max-width: 34rem) {
-  .jp-strip { gap: 6px; }
-  .jp-strip__item { padding: 7px 7px; gap: 3px; }
-  .jp-strip__val { font-size: var(--text-sm); }
-  .jp-strip__tag { font-size: 0.66rem; padding: 1px 5px; }
+  .jp-strip { grid-template-columns: 1fr; gap: var(--space-xs); }
+  .jp-strip__item { padding: var(--space-sm); gap: var(--space-2xs); }
+  .jp-strip__sched, .jp-strip__tag { font-size: var(--text-xs); }
+  .jp-strip__val { font-size: var(--text-md); }
+  .fav-add-form .number-grid__balls { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
 }
 
 /* Surfaced Ticket Quick Actions & Favorite star */
@@ -2845,8 +2874,41 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-md);
+  gap: var(--space-xs);
   margin-top: var(--space-2xs);
+}
+.ticket-sheet__pick-tools > .btn.sm {
+  min-height: 44px;
+  padding-inline: var(--space-sm);
+  gap: 6px;
+}
+.dayrow.day-group {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border-radius: var(--radius-inner);
+  background: color-mix(in oklab, var(--color-paper-2) 65%, var(--color-card));
+}
+.dayrow.day-group.is-open {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.day-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-xs);
+}
+.day-group__picks {
+  display: grid;
+  gap: 4px;
+}
+.day-group__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
 }
 .fav-manager__top {
   display: flex;

@@ -1604,8 +1604,8 @@ function CheckInner({
                       <optgroup key={label} label={label}>
                         {list.map((d) => (
                           <option key={d.draw_id} value={d.draw_id}>
-                            {fmtId(g, d.draw_id)},{' '}
-                            {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
+                            {fmtId(g, d.draw_id)} ·{' '}
+                            {fmtVN(Date.parse(d.draw_at)).slice(0, 5)}
                             {d.draw_id === newestId ? ' (mới nhất)' : ''}
                           </option>
                         ))}
@@ -1614,8 +1614,8 @@ function CheckInner({
                 })()
               : draws.map((d, i) => (
                   <option key={d.draw_id} value={d.draw_id}>
-                    {fmtId(g, d.draw_id)},{' '}
-                    {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
+                    {fmtId(g, d.draw_id)} ·{' '}
+                    {fmtVN(Date.parse(d.draw_at)).slice(0, 5)}
                     {i === 0 && !isFiltered ? ' (mới nhất)' : ''}
                   </option>
                 ))}

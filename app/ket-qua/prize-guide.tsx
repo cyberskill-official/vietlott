@@ -411,11 +411,14 @@ export function PrizeTaxCalculator({
               className="input prize-tax-calc__input num"
               value={inputValue}
               onChange={handleGrossChange}
-              placeholder="Nhập số tiền trúng thưởng..."
+              placeholder="40.000.000"
               aria-label="Tiền trúng thưởng"
             />
             <span className="prize-tax-calc__unit">đ</span>
           </div>
+          <span className="meta">
+            Gõ trực tiếp số tiền đồng hoặc chọn mức giải nhanh.
+          </span>
         </label>
 
         <div className="prize-tax-calc__presets">
