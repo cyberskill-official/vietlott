@@ -813,13 +813,15 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
 
   test('TC-F06-05: Cross-game prefill switches game code and draw list', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await installV7Mocks(page);
     await page.goto('/ket-qua');
     const megaTab = page.getByRole('button', { name: 'Mega 6/45' }).first();
     await expect(megaTab).toBeVisible();
     await megaTab.click();
-    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    if (testInfo.project.name === 'phone') {
+      await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    }
     await expect(page.locator('.kq-check-wrap')).toBeVisible();
   });
 

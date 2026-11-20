@@ -81,6 +81,11 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
     return p;
   }, [fetchCtx]);
 
+  const retry = useCallback(() => {
+    if (mountedRef.current) setErr('');
+    return reload();
+  }, [reload]);
+
   useEffect(() => {
     mountedRef.current = true;
     lastTriggerRef.current = Date.now();
@@ -193,7 +198,7 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   }, [reload, fetchCtx]);
 
   const isWatchingDraw = isPostDrawWatchWindow(ctx, Date.now());
-  return { ctx, err, reload, isSyncing, isWatchingDraw };
+  return { ctx, err, reload, retry, isSyncing, isWatchingDraw };
 }
 
 /** Opens the sign-in modal (app/shell.tsx) from anywhere, optionally passing trigger element or context reason. */
@@ -224,6 +229,7 @@ export const openAuth = (triggerOrOpts?: unknown) => {
 
 export function useNow(interval = 60_000) {
   const [now, setNow] = useState(() => Date.now());
+
   useEffect(() => {
     let id: ReturnType<typeof setInterval>;
     const rem = Date.now() % interval;

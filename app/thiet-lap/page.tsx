@@ -120,8 +120,13 @@ type Msg = {
 type EditingRow = 'budget' | 'time' | 'games' | 'pause' | null;
 
 export default function SettingsPage() {
-  const { ctx, err, reload } = useCtx();
-  const [d, setD] = useState<Settings | null>(null);
+  const { ctx, err, reload, retry } = useCtx();
+  const [guestTouched, setGuestTouched] = useState(false);
+  const [d, setRawD] = useState<Settings | null>(null);
+  const setD = (next: Settings) => {
+    setGuestTouched(true);
+    setRawD(next);
+  };
   const [st, setSt] = useState<Strategy | null>(null);
   const [base, setBase] = useState<Strategy>('return');
   const [msg, setMsg] = useState<Msg>(null);
@@ -226,12 +231,15 @@ export default function SettingsPage() {
         });
       }
     }
+    let hasRestoredDraft = false;
     if (shared.current) {
       s = { ...s, ...shared.current };
+      hasRestoredDraft = true;
     } else if (!ctx.user && typeof window !== 'undefined') {
       try {
         const rawDraft = localStorage.getItem(PLAN_DRAFT_STORAGE_KEY);
         if (rawDraft) {
+          hasRestoredDraft = true;
           const draft = JSON.parse(rawDraft) as Partial<Settings>;
           if (
             typeof draft.budget === 'number' &&
@@ -295,14 +303,22 @@ export default function SettingsPage() {
       !free0 &&
       s.plan.lotto535?.splitTickets != null &&
       s.plan.lotto535.splitTickets !== splitFor(s.budget);
-    setD(s);
+    setRawD(s);
+    setGuestTouched(hasRestoredDraft);
     setPauseDraft(s.pauseUntil ?? null);
     setSt(found);
     setBase(found ?? 'return');
   }, [ctx]);
 
   useEffect(() => {
-    if (!ctx || ctx.user || !d || typeof window === 'undefined') return;
+    if (
+      !ctx ||
+      ctx.user ||
+      !d ||
+      !guestTouched ||
+      typeof window === 'undefined'
+    )
+      return;
     try {
       localStorage.setItem(
         PLAN_DRAFT_STORAGE_KEY,
@@ -316,16 +332,24 @@ export default function SettingsPage() {
         }),
       );
     } catch {}
-  }, [ctx, d]);
+  }, [ctx, d, guestTouched]);
 
   if (err) {
     return (
       <>
         <h1>Kế hoạch</h1>
-        <p className="notice is-error" role="alert">
+        <div className="notice is-error err-box" role="alert">
           <Icon name="alert" />
-          <span>Không tải được dữ liệu: {err}</span>
-        </p>
+          <div className="err-box__body">
+            <span>Không kết nối được máy chủ kết quả lúc này.</span>
+            <p className="meta">Chi tiết: {err}</p>
+            <div className="done">
+              <button className="btn sm" type="button" onClick={retry}>
+                Thử lại
+              </button>
+            </div>
+          </div>
+        </div>
       </>
     );
   }
@@ -552,7 +576,8 @@ export default function SettingsPage() {
     pinnedTargets.current = {};
     pinnedSplit.current = false;
     const f = strategyOf(saved.plan, saved.budget);
-    setD(structuredClone(saved));
+    setRawD(structuredClone(saved));
+    setGuestTouched(false);
     setPauseDraft(saved.pauseUntil ?? null);
     setSt(f);
     setBase(f ?? 'return');
@@ -1589,7 +1614,9 @@ export default function SettingsPage() {
           </section>
 
           {isGuest ? (
-            <div className="done apply is-dirty is-guest">
+            <div
+              className={`done apply is-guest${guestTouched || dirty ? ' is-dirty' : ''}`}
+            >
               <span className="apply__sum num">
                 <span>{sched.length} vé</span>
                 <span>{fmtMoney(schedCost)}</span>

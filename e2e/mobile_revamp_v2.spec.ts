@@ -409,9 +409,10 @@ test.describe('Mobile Declutter v2 Contracts (PH-28..PH-36)', () => {
       .boundingBox();
     expect(taxCellBox?.height ?? 99).toBeLessThanOrEqual(44);
 
-    // 3. /thiet-lap guest (PH-33)
+    // 3. /thiet-lap guest (PH-33 & UX-05: untouched load stays in-flow; pins after edit)
     await page.evaluate(() => {
       delete document.documentElement.dataset.theme;
+      localStorage.removeItem('vf_plan_draft_v1');
     });
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto('/thiet-lap');
@@ -422,12 +423,15 @@ test.describe('Mobile Declutter v2 Contracts (PH-28..PH-36)', () => {
       page.getByText('Phần ngân sách đầu tháng đã qua'),
     ).toBeVisible();
 
-    const savePlanBtn = page.locator('.apply.is-dirty.is-guest .btn');
+    const savePlanBtn = page.locator('.apply.is-guest .btn');
     const saveBox = await savePlanBtn.boundingBox();
     expect(saveBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-    const dockBox = await page
-      .locator('.apply.is-dirty.is-guest')
-      .boundingBox();
+    await expect(page.locator('.apply.is-dirty.is-guest')).toHaveCount(0);
+
+    await page.getByRole('button', { name: '500.000 đ' }).click();
+    const dock = page.locator('.apply.is-dirty.is-guest');
+    await expect(dock).toBeVisible();
+    const dockBox = await dock.boundingBox();
     expect(dockBox?.height ?? 99).toBeLessThanOrEqual(56);
   });
 
@@ -564,5 +568,87 @@ test.describe('Mobile Declutter v2 Contracts (PH-28..PH-36)', () => {
       .withTags(['wcag2a', 'wcag2aa', 'wcag22aa'])
       .analyze();
     expect(axe.violations).toEqual([]);
+  });
+
+  test('UX-01, UX-03, UX-06, UX-07, UI-05: 503 retry recovery, check order above grid, non-red 0 đ tax, wordmark at 360px/375px & 1-row 7 Power balls', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'phone', 'phone layout only');
+    await installV2Mocks(page, false);
+
+    // 1. UX-01: 503 failure surfaces localized retry UI & recovers immediately when unblocked
+    let fail503 = true;
+    await page.route('**/rest/v1/**', async (route) => {
+      if (fail503) {
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Service unavailable' }),
+        });
+      }
+      return route.fallback();
+    });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+    const retryBtn = page.getByRole('button', { name: 'Thử lại' });
+    await expect(retryBtn).toBeVisible({ timeout: 5_000 });
+    await expect(
+      page.getByText('Không kết nối được máy chủ kết quả lúc này.'),
+    ).toBeVisible();
+    fail503 = false;
+    await retryBtn.click();
+    await expect(page.getByRole('heading', { name: /Gợi ý vé/ })).toBeVisible({
+      timeout: 5_000,
+    });
+
+    // 2. UX-07: Wordmark remains visible at 375x812 and 360x800 with 0 horizontal overflow
+    for (const vp of [
+      { width: 375, height: 812 },
+      { width: 360, height: 800 },
+    ]) {
+      await page.setViewportSize(vp);
+      const wm = page.locator('.wordmark__t');
+      await expect(wm).toBeVisible();
+      const wmBox = await wm.boundingBox();
+      expect(wmBox?.width ?? 0).toBeGreaterThan(60);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1,
+      );
+      expect(overflow).toBe(false);
+    }
+
+    // 3. UI-05: Power 6/55 7 balls sit cleanly on 1 horizontal row at 375x812
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/ket-qua');
+    await expect(page.locator('.latest .ball').nth(6)).toBeVisible();
+    const ballYs = await page
+      .locator('.latest .ball')
+      .evaluateAll((els) =>
+        els.map((el) => Math.round(el.getBoundingClientRect().top / 6)),
+      );
+    expect(ballYs).toHaveLength(7);
+    expect(new Set(ballYs).size).toBe(1);
+
+    // 4. UX-03: Selecting "Chọn trên bảng số" keeps Trò chơi & Kỳ quay above the number grid
+    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    await page.getByRole('button', { name: 'Chọn trên bảng số' }).click();
+    const metaBox = await page.locator('.check__meta-fields').boundingBox();
+    const gridBox = await page
+      .locator('.check__grid-wrap .number-grid')
+      .boundingBox();
+    expect(metaBox && gridBox).toBeTruthy();
+    if (metaBox && gridBox) {
+      expect(metaBox.y + metaBox.height).toBeLessThanOrEqual(gridBox.y);
+    }
+
+    // 5. UX-06: 0 đ (Miễn thuế) uses non-error tax-free styling
+    await page
+      .getByRole('button', { name: 'Giải & Thuế', exact: true })
+      .click();
+    await expect(page.locator('.prize-tax-calc__tax-free')).toContainText(
+      '0 đ (Miễn thuế)',
+    );
+    await expect(page.locator('.prize-tax-calc__tax-amt')).toHaveCount(0);
   });
 });

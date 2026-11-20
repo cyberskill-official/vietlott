@@ -279,7 +279,10 @@ test.describe('Mobile revamp (PH-01..PH-27)', () => {
     // PH-10: + Thêm dãy (;) and Bingo18 inputMode="text" + sessionStorage draft persistence
     await page.getByRole('button', { name: '+ Thêm dãy (;)' }).click();
     await expect(input).toHaveValue(/;\s*$/);
-    await page.locator('.check select').first().selectOption('bingo18');
+    await page
+      .locator('.check__meta-fields select')
+      .first()
+      .selectOption('bingo18');
     await expect(input).toHaveAttribute('inputMode', 'text');
     await input.fill('lon');
     await page.reload();

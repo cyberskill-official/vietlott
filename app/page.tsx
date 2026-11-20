@@ -1106,7 +1106,7 @@ function SmartClearHero({
 }
 
 export default function Plan() {
-  const { ctx, err, reload } = useCtx();
+  const { ctx, err, reload, retry } = useCtx();
   const now = useNow();
   const today = vnDate(now);
   const yesterday = addDays(today, -1);
@@ -1358,10 +1358,21 @@ export default function Plan() {
     return (
       <>
         <h1>Chơi Vietlott có kế hoạch</h1>
-        <p className="notice is-error" role="alert">
+        <div className="notice is-error err-box" role="alert">
           <Icon name="alert" />
-          <span>Không tải được dữ liệu: {err}</span>
-        </p>
+          <div className="err-box__body">
+            <span>Không kết nối được máy chủ kết quả lúc này.</span>
+            <p className="meta">Chi tiết: {err}</p>
+            <div className="done">
+              <button className="btn sm" type="button" onClick={retry}>
+                Thử lại
+              </button>
+              <Link className="btn ghost sm" href="/ket-qua?view=check">
+                Dò vé thủ công
+              </Link>
+            </div>
+          </div>
+        </div>
       </>
     );
   if (!effectiveCtx || !ctx)
@@ -4266,8 +4277,8 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
         ))}
       </fieldset>
       <p className="meta">
-        Chi <b className="num">{fmtMoney(budget)}</b> mỗi tháng thì tháng {p.m}{' '}
-        còn mua <b className="num">{month.length} vé</b>.
+        Ngân sách <b className="num">{fmtMoney(budget)}</b>/tháng: còn{' '}
+        <b className="num">{month.length} vé</b> trong tháng {p.m}.
       </p>
       {sample.length > 0 ? (
         <ul className="guest-preview__list">

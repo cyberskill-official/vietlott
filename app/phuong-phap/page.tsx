@@ -225,25 +225,42 @@ type Methods = Record<string, Result> & {
 };
 
 export default function MethodsPage() {
-  const { ctx, err: cerr } = useCtx();
+  const { ctx, err: cerr, retry } = useCtx();
   const [m, setM] = useState<Methods | null | undefined>(undefined);
   const [err, setErr] = useState('');
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshNonce explicitly triggers re-fetch on retry
   useEffect(() => {
-    supabase
-      .from('vietlott_sync_runs')
-      .select('methods:summary->methods')
-      .not('summary->methods', 'is', null)
-      .order('id', { ascending: false })
-      .limit(1)
-      .then(({ data, error }) =>
-        error
-          ? setErr(error.message)
-          : setM(
-              (data?.[0] as { methods?: Methods | null } | undefined)
-                ?.methods ?? null,
-            ),
-      );
-  }, []);
+    let live = true;
+    setErr('');
+    Promise.resolve(
+      supabase
+        .from('vietlott_sync_runs')
+        .select('methods:summary->methods')
+        .not('summary->methods', 'is', null)
+        .order('id', { ascending: false })
+        .limit(1),
+    ).then(
+      ({ data, error }) => {
+        if (!live) return;
+        if (error) setErr(error.message);
+        else
+          setM(
+            ((data?.[0] as { methods?: Methods | null } | undefined)?.methods as
+              | Methods
+              | null
+              | undefined) ?? null,
+          );
+      },
+      (e: unknown) => {
+        if (!live) return;
+        setErr(e instanceof Error ? e.message : String(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [refreshNonce]);
   // "Nếu 2 năm qua chơi theo từng kiểu": the newest weekly backtest (scripts/backtest.ts)
   const [bt, setBt] = useState<BacktestData | null>(null);
   useEffect(() => {
@@ -289,10 +306,25 @@ export default function MethodsPage() {
       <>
         <BackLink />
         <h1>Phương pháp chọn vé</h1>
-        <p className="notice is-error" role="alert">
+        <div className="notice is-error err-box" role="alert">
           <Icon name="alert" />
-          <span>Không tải được dữ liệu: {err || cerr}</span>
-        </p>
+          <div className="err-box__body">
+            <span>Không kết nối được máy chủ kết quả lúc này.</span>
+            <p className="meta">Chi tiết: {err || cerr}</p>
+            <div className="done">
+              <button
+                className="btn sm"
+                type="button"
+                onClick={() => {
+                  retry();
+                  setRefreshNonce((n) => n + 1);
+                }}
+              >
+                Thử lại
+              </button>
+            </div>
+          </div>
+        </div>
       </>
     );
   if (m === undefined || !ctx)

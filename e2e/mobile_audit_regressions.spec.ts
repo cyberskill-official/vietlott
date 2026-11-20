@@ -587,7 +587,7 @@ test.describe('F-06: sign-in modal and ticket sheet ARIA', () => {
 test.describe('F-07, D-01, D-02: labels and chips', () => {
   test('Kết quả: game chips fieldset is distinct from the "Trò chơi" select; Dò vé jump is tinted', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await installMocks(page);
     await page.goto('/ket-qua');
     const chips = page.locator(
@@ -597,8 +597,14 @@ test.describe('F-07, D-01, D-02: labels and chips', () => {
     await expect(
       page.locator('fieldset.chips[aria-label="Trò chơi"]'),
     ).toHaveCount(0);
-    await expect(page.locator('.kq-mode-switch button')).toHaveCount(3);
-    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    if (testInfo.project.name === 'phone') {
+      await expect(page.locator('.kq-mode-switch button')).toHaveCount(3);
+      await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    } else {
+      await expect(page.locator('.kq-mode-switch button:visible')).toHaveCount(
+        2,
+      );
+    }
     await expect(
       page.getByRole('combobox', { name: 'Trò chơi' }).first(),
     ).toBeVisible();
@@ -1093,7 +1099,7 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
     await page.goto('/ket-qua?view=check');
     const checkInput = page.locator('#check-nums-input');
     await expect(checkInput).toBeVisible();
-    const checkGameSel = page.locator('.check select').first();
+    const checkGameSel = page.locator('.check__meta-fields select').first();
     await checkGameSel.selectOption('power655');
     await checkInput.fill('03 14 22 35 44 53');
     await checkGameSel.selectOption('mega645');

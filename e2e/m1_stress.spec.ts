@@ -502,7 +502,9 @@ test.describe('Adversarial Stress: Full Phone axe-core WCAG Audits', () => {
   test('Axe audit on Dò vé nhanh (/ket-qua)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/ket-qua?view=check');
-    await expect(page.locator('.check select').first()).toBeVisible();
+    await expect(
+      page.locator('.check__meta-fields select').first(),
+    ).toBeVisible();
 
     const results = await new AxeBuilder({ page })
       .include('.check-sec')

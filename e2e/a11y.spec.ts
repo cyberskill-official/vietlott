@@ -62,7 +62,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     const ticketNums = [...winningNums, missingNum].join(' ');
 
     await page.getByRole('button', { name: 'Dò kỳ này' }).first().click();
-    await expect(page.locator('.check select').first()).toBeVisible();
+    await expect(
+      page.locator('.check__meta-fields select').first(),
+    ).toBeVisible();
     await page.locator('.check input').fill(ticketNums);
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
@@ -160,7 +162,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     page,
   }) => {
     await page.goto('/ket-qua?view=check');
-    await expect(page.locator('.check select').first()).toBeVisible();
+    await expect(
+      page.locator('.check__meta-fields select').first(),
+    ).toBeVisible();
 
     const backtestBtn = page.getByRole('button', { name: /Dò với mọi kỳ/ });
     // Empty input: button is natively disabled
@@ -256,7 +260,9 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     const nums = balls.join(' ');
 
     await page.getByRole('button', { name: 'Dò kỳ này' }).first().click();
-    await expect(page.locator('.check select').first()).toBeVisible();
+    await expect(
+      page.locator('.check__meta-fields select').first(),
+    ).toBeVisible();
     await page.locator('.check input').fill(nums);
     await page.getByRole('button', { name: 'Dò', exact: true }).click();
 
