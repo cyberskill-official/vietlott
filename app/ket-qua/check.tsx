@@ -1968,6 +1968,29 @@ function CheckInner({
             })()}
           </p>
         )}
+        {!res &&
+          !sysRes &&
+          text.trim() &&
+          (game === 'power655' || game === 'mega645' || game === 'lotto535') &&
+          (() => {
+            const candidateNums = sysPreview?.ok
+              ? sysPreview.pick.nums
+              : (() => {
+                  const ps = parsePicks(game, text);
+                  return ps?.[0] && 'nums' in ps[0] ? ps[0].nums : null;
+                })();
+            if (!candidateNums || candidateNums.length < 5) return null;
+            const risk = describeCrowdRisk(game, candidateNums);
+            if (!risk.isPopular) return null;
+            return (
+              <p className="notice check__crowd-preview" role="status">
+                <Icon name="alert" />
+                <span>
+                  {risk.summary} {risk.recommendation}
+                </span>
+              </p>
+            );
+          })()}
         {err && (
           <p id="check-err-msg" className="notice is-error" role="alert">
             <Icon name="alert" />

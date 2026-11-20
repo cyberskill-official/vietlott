@@ -213,6 +213,11 @@ function pickToInputText(p) {
   if (b.type === 'sum') return `Tổng ${b.total}`;
   return b.size === 'small' ? 'Nhỏ' : b.size === 'draw' ? 'Hòa' : 'Lớn';
 }
+const THEME_SCRIPT = `<script>try{var t=localStorage.getItem('theme')||localStorage.getItem('vf_theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}}catch(e){}</script>`;
+function offlineNav(activeHref) {
+  const link = (href, label) => `<a href="${href}"${activeHref === href ? ' aria-current="page"' : ''}>${label}</a>`;
+  return `<nav class="off-tabs" aria-label="Khu vực ngoại tuyến">${link('/', 'Hôm nay')}${link('/so-ve', 'Sổ vé')}${link('/ket-qua', 'Kết quả')}<button type="button" onclick="location.reload()">Thử lại</button></nav>`;
+}
 function offlineSovePage(sove) {
   const at = sove.cachedAt ? new Date(sove.cachedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
   const items = sove.tickets.slice(0, 50).map((t) => {
@@ -223,10 +228,10 @@ function offlineSovePage(sove) {
     return `<li class="tk" data-game="${esc(t?.game)}"><div class="top"><b>${esc(GAME_NAMES[t?.game] || t?.game)}</b><span>${esc(when)}</span></div><div class="row"><div class="num">${esc(numbers)}</div><button type="button" class="cp" data-copy="${esc(raw)}">Chép số</button></div>${t?.note ? `<p class="note">${esc(t.note)}</p>` : ''}</li>`;
   }).join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sổ vé (ngoại tuyến)</title>
-<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.style.colorScheme=t}catch(e){}</script>
-<style>${OFFLINE_CSS}.offline-banner{margin:8px 0 12px;padding:10px 12px;border-radius:12px;font-weight:600;background:light-dark(oklch(94% 0.06 85),oklch(30% 0.05 85))}.note{margin-top:4px}</style></head>
-<body><h1>Sổ vé</h1><div class="offline-banner" role="alert">Đang ngoại tuyến — hiển thị vé lưu gần nhất trên máy</div>${at ? `<p>Lưu trên máy lúc ${esc(at)}.</p>` : ''}<ul class="tks">${items}</ul><button class="retry" onclick="location.reload()">Thử lại</button>
-${COPY_SCRIPT}</body></html>`;
+${THEME_SCRIPT}
+<style>${OFFLINE_CSS}.offline-banner{margin:8px 0 12px;padding:10px 12px;border-radius:12px;font-weight:600;background:light-dark(#fff2dd,#34210b);border:1.5px solid light-dark(#9a4d00,#ffb347)}.note{margin-top:4px}</style></head>
+<body><header class="off-top"><a class="off-brand" href="/">Vietlott Fortune</a><span class="off-pill">Ngoại tuyến</span></header><h1>Sổ vé</h1><div class="offline-banner" role="alert">Đang ngoại tuyến — hiển thị vé lưu gần nhất trên máy</div>${at ? `<p>Lưu trên máy lúc ${esc(at)}.</p>` : ''}<ul class="tks">${items}</ul><button class="retry" onclick="location.reload()">Thử lại</button>
+${offlineNav('/so-ve')}${COPY_SCRIPT}</body></html>`;
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -247,18 +252,21 @@ function offlinePage(s, hasSove) {
     `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ', kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="row"><div class="num">${esc(i.numbers)}</div><button type="button" class="cp" data-copy="${esc(i.raw || i.numbers)}">Chép số</button></div></li>`).join('')
     + renderSplitBlock(d) + '</ul>' : '<p>Không có vé nào.</p>')).join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Không có mạng</title>
-<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.style.colorScheme=t}catch(e){}</script>
-<style>${OFFLINE_CSS}.acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}.acts .retry{margin-top:0}.sove-link{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:600;text-underline-offset:.16em}</style></head>
-<body><h1>Không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
+${THEME_SCRIPT}
+<style>${OFFLINE_CSS}.acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}.acts .retry{margin-top:0}.sove-link{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid light-dark(#6b665d,#838b9e);background:light-dark(#f1ece3,#242937);color:inherit;font-weight:600;text-decoration:none}</style></head>
+<body><header class="off-top"><a class="off-brand" href="/">Vietlott Fortune</a><span class="off-pill">Ngoại tuyến</span></header><h1>Không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
     : '<p>Hãy kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại.</p>'}<div class="acts"><button class="retry" onclick="location.reload()">Thử lại</button>${hasSove ? '<a class="sove-link" href="/so-ve">Mở Sổ vé đã lưu</a>' : ''}</div>
-${COPY_SCRIPT}</body></html>`;
+${offlineNav('/')}${COPY_SCRIPT}</body></html>`;
 }
 
-const OFFLINE_CSS = `:root{color-scheme:light dark}body{margin:0;padding:16px;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:light-dark(oklch(97.5% 0.010 85),oklch(17.5% 0.014 268));color:light-dark(oklch(22% 0.020 268),oklch(96% 0.006 75))}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:20px 0 8px}p{margin:4px 0;opacity:.8}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-li{background:light-dark(oklch(100% 0 0),oklch(22% 0.016 268));border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
-.top span{opacity:.75}em{margin-left:auto;font-style:normal;font-weight:600}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}
+const OFFLINE_CSS = `:root{color-scheme:light dark}:root[data-theme="light"]{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}body{margin:0;padding:0 16px calc(84px + env(safe-area-inset-bottom,0px));font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:light-dark(oklch(97.5% 0.010 85),oklch(17.5% 0.014 268));color:light-dark(oklch(22% 0.020 268),oklch(96% 0.006 75))}
+.off-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;margin-bottom:8px;border-bottom:1.5px solid light-dark(#6b665d,#838b9e)}.off-brand{font-weight:700;font-size:18px;text-decoration:none;color:inherit;min-height:44px;display:inline-flex;align-items:center}.off-pill{padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:light-dark(#fff2dd,#34210b);color:light-dark(#763a00,#ffc166);border:1.5px solid light-dark(#9a4d00,#ffb347)}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:20px 0 8px}p{margin:4px 0}ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{background:light-dark(oklch(100% 0 0),oklch(23.5% 0.020 268));border:1.5px solid light-dark(#6b665d,#838b9e);border-radius:12px;padding:10px 12px}.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.top span{color:light-dark(#4e4a44,#bcc3d4)}em{margin-left:auto;font-style:normal;font-weight:600}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:4px}
 .num{font-size:22px;font-weight:700;letter-spacing:.04em}.slines{display:grid;gap:4px;margin-top:8px}.sline{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .snum{font-size:18px}button{font:inherit;min-height:44px;border:0;background:none;color:inherit;cursor:pointer}
-.cp{font-size:14px;padding:0 4px;margin-left:auto;text-decoration:underline;text-underline-offset:.16em}.retry{margin-top:16px;padding:10px 22px;border-radius:999px;font-weight:600;background:light-dark(oklch(45% 0.17 274),oklch(78% 0.10 274));color:light-dark(oklch(100% 0 0),oklch(19% 0.035 274))}`;
+.cp{font-size:14px;padding:0 12px;margin-left:auto;border-radius:999px;border:1.5px solid light-dark(#6b665d,#838b9e);background:light-dark(#f1ece3,#242937);font-weight:600;text-decoration:none}.retry{margin-top:16px;padding:10px 22px;border-radius:999px;font-weight:600;background:light-dark(oklch(45% 0.17 274),oklch(78% 0.10 274));color:light-dark(oklch(100% 0 0),oklch(19% 0.035 274))}
+.off-tabs{position:fixed;inset:auto 0 0 0;z-index:20;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));background:light-dark(#ffffff,#1a1e28);border-top:1.5px solid light-dark(#6b665d,#838b9e)}
+.off-tabs a,.off-tabs button{display:flex;align-items:center;justify-content:center;min-height:48px;padding:4px;border-radius:10px;font-size:12px;font-weight:600;text-align:center;text-decoration:none;color:light-dark(#3b3f4c,#cfd5e3)}.off-tabs a[aria-current="page"]{background:light-dark(#eceeff,#2b3148);color:light-dark(#3b44a8,#a8b5ff)}`;
 const COPY_SCRIPT = `<script>document.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b)return;var t=b.getAttribute('data-copy')||'',old=b.textContent;function done(){b.textContent='Đã chép';setTimeout(function(){b.textContent=old},1500)}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(fb)}else{fb()}function fb(){var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(_){}a.remove()}});</script>`;

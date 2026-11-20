@@ -2419,7 +2419,7 @@ function FavoritePicksManager({
               className="input sm"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Tên gợi nhớ, để trống cũng được"
+              placeholder="Tên gợi nhớ (tùy chọn)"
               maxLength={30}
               aria-label="Tên gợi nhớ bộ số mới"
             />
@@ -2515,6 +2515,7 @@ function FavoriteItem({
   setMsg: (m: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [label, setLabel] = useState(fav.label ?? '');
   const [busy, setBusy] = useState(false);
   const [histBusy, setHistBusy] = useState(false);
@@ -2550,6 +2551,7 @@ function FavoriteItem({
         await onToggleDefaultPick(fav.game, null);
       }
       await deleteFavorite(fav.id);
+      setConfirmDelete(false);
       setMsg(`Đã xóa bộ số ${pickText(fav.pick)} khỏi danh sách yêu thích.`);
       setTimeout(() => setMsg(''), 3000);
       onReload();
@@ -2646,42 +2648,68 @@ function FavoriteItem({
             </div>
           </div>
           <div className="fav-item__actions">
-            <button
-              type="button"
-              className="linkish"
-              aria-pressed={isDefault}
-              disabled={busy}
-              onClick={handlePinDefault}
-            >
-              {isDefault ? 'Bỏ nuôi' : 'Nuôi mỗi kỳ'}
-            </button>
-            <button
-              type="button"
-              className="linkish"
-              disabled={histBusy}
-              onClick={handleCheckHistory}
-            >
-              {histBusy ? 'Đang tra…' : hist ? 'Ẩn lịch sử' : 'Từng về chưa?'}
-            </button>
-            <button
-              type="button"
-              className="linkish"
-              disabled={busy}
-              onClick={() => {
-                setLabel(fav.label ?? '');
-                setEditing(true);
-              }}
-            >
-              Đổi tên
-            </button>
-            <button
-              type="button"
-              className="linkish"
-              disabled={busy}
-              onClick={handleDelete}
-            >
-              Xóa
-            </button>
+            <div className="fav-item__acts-main">
+              <button
+                type="button"
+                className="btn ghost sm"
+                aria-pressed={isDefault}
+                disabled={busy}
+                onClick={handlePinDefault}
+              >
+                {isDefault ? 'Bỏ nuôi' : 'Nuôi mỗi kỳ'}
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={histBusy}
+                onClick={handleCheckHistory}
+              >
+                {histBusy ? 'Đang tra…' : hist ? 'Ẩn lịch sử' : 'Từng về chưa?'}
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setLabel(fav.label ?? '');
+                  setEditing(true);
+                }}
+              >
+                Đổi tên
+              </button>
+            </div>
+            <div className="fav-item__acts-danger">
+              {confirmDelete ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn ghost sm btn--danger"
+                    disabled={busy}
+                    onClick={handleDelete}
+                  >
+                    Xác nhận xóa?
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Hủy
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn ghost sm btn--danger"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Xóa
+                </button>
+              )}
+            </div>
           </div>
           {hist && (
             <p className="meta fav-item__hist" role="status">

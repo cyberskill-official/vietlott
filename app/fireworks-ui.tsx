@@ -1,9 +1,9 @@
 'use client';
 
 const BURSTS = [
-  { x: '18%', y: '38%', delay: '0ms', scale: 1 },
-  { x: '78%', y: '32%', delay: '180ms', scale: 1.15 },
-  { x: '52%', y: '24%', delay: '360ms', scale: 0.9 },
+  { x: '88%', y: '18%', delay: '0ms', scale: 0.72 },
+  { x: '94%', y: '44%', delay: '160ms', scale: 0.56 },
+  { x: '78%', y: '14%', delay: '320ms', scale: 0.52 },
 ] as const;
 
 const RAYS = Array.from({ length: 12 }, (_, i) => i * 30);

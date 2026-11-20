@@ -366,7 +366,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <header className="topbar">
         <Link className="wordmark" href="/">
           <Logo size={26} />
-          <span className="wordmark__t">Vietlott Fortune</span>
+          <span className="wordmark__t">
+            Vietlott<span className="wordmark__ext"> Fortune</span>
+          </span>
           {liveWatch && (
             <span
               className="live-dot"

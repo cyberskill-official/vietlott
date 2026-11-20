@@ -1134,3 +1134,199 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
     expect(axe.violations).toEqual([]);
   });
 });
+
+test.describe('Deep Mobile Audit Regressions (UX-D & UI-D)', () => {
+  test('UX-D-01, UI-D-04, UX-D-06: sticky over-budget override, label-in-name, and 320px compact wordmark', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await installMocks(page, {
+      nowIso: '2026-11-12T15:00:00+07:00',
+      tickets: [
+        {
+          ...powerTicket('p_over_budget_1', '2026-11-10', [1, 2, 3, 4, 5, 6], {
+            draw_date: '2026-11-10',
+            draw_id: 1423,
+            draw_at: '2026-11-10T11:00:00.000Z',
+          }),
+          stake: 1_550_000,
+        } as Ticket,
+      ],
+    });
+    await page.goto('/');
+
+    // UX-D-06: Topbar AA toggle visible text matches accessible name
+    const textSizeBtn = page.locator('button.textsize');
+    await expect(textSizeBtn).toBeVisible();
+    const aaNames = await textSizeBtn.evaluate((el) => ({
+      vis: (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      aria: el.getAttribute('aria-label') ?? '',
+    }));
+    expect(aaNames.aria.toLowerCase()).toContain(aaNames.vis.toLowerCase());
+
+    // Open TicketSheet via "+ Ghi vé" while already over budget
+    await page.getByRole('button', { name: 'Ghi vé', exact: true }).click();
+    const dlg = page.locator('dialog.ticket-sheet[open]');
+    await expect(dlg).toBeVisible();
+
+    const actions = dlg.locator('.ticket-sheet__actions');
+    const overrideBox = actions.locator('.budget-override');
+    await expect(overrideBox).toBeInViewport();
+    const submitBtn = actions.locator('button[type="submit"]');
+    await expect(submitBtn).toBeDisabled();
+    await expect(submitBtn).toHaveText('Cần xác nhận ở trên');
+
+    await overrideBox.locator('input[type="checkbox"]').check();
+    await expect(submitBtn).toBeEnabled();
+    await expect(submitBtn).toContainText('Lưu vé');
+    await dlg.getByRole('button', { name: 'Đóng' }).click();
+
+    // UX-D-13: 320px keeps "Vietlott" wordmark visible instead of hiding the brand text completely
+    await page.setViewportSize({ width: 320, height: 568 });
+    const brandVisible = await page.locator('.wordmark').evaluate((el) => {
+      const ext = el.querySelector('.wordmark__ext');
+      const extStyle = ext ? getComputedStyle(ext) : null;
+      return {
+        text: (el.textContent ?? '').trim(),
+        extHidden: extStyle?.width === '1px',
+      };
+    });
+    expect(brandVisible.extHidden).toBe(true);
+    expect(brandVisible.text).toContain('Vietlott');
+  });
+
+  test('UX-D-02, UX-D-04, UX-D-05, UX-D-06, UI-D-10: empty Sổ vé axe list, grouped pending split, checking status, urgent claims, and compact billion KPI', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    // 1. Empty Sổ vé: zero axe violations (especially list role)
+    await installMocks(page, {
+      nowIso: '2026-11-12T15:00:00+07:00',
+      tickets: [],
+    });
+    await page.goto('/so-ve');
+    await expect(page.locator('.sove-empty')).toBeVisible();
+    const emptyAxe = await new AxeBuilder({ page }).analyze();
+    expect(emptyAxe.violations).toEqual([]);
+
+    // 2. Populated Sổ vé: urgent claim (<= 7d), checking status translated, multi-ticket today waiting collapsed, >= 1B KPI compact
+    await installMocks(page, {
+      nowIso: '2026-11-20T15:00:00+07:00',
+      tickets: [
+        // Older won unclaimed ticket expiring in 3 days (draw_date 2026-09-24 -> 60d = 2026-11-23)
+        powerTicket('p_urgent_win', '2026-09-24', [5, 14, 22, 33, 41, 52], {
+          draw_date: '2026-09-24',
+          draw_id: 1400,
+          draw_at: '2026-09-24T11:00:00.000Z',
+        }),
+        // Status 'checking'
+        powerTicket('p_checking_row', '2026-11-19', [1, 7, 13, 21, 35, 48], {
+          draw_date: '2026-11-19',
+          draw_id: 1425,
+          draw_at: '2026-11-19T11:00:00.000Z',
+        }),
+        // Two today waiting tickets grouped in pinned section
+        powerTicket('p_today_wait_1', '2026-11-20', [2, 11, 19, 27, 36, 44], {
+          draw_date: '2026-11-20',
+          draw_id: 1426,
+          draw_at: '2026-11-20T11:00:00.000Z',
+        }),
+        powerTicket('p_today_wait_2', '2026-11-20#2', [3, 12, 20, 28, 37, 45], {
+          draw_date: '2026-11-20',
+          draw_id: 1426,
+          draw_at: '2026-11-20T11:00:00.000Z',
+        }),
+      ],
+      settlements: [
+        {
+          ticket_id: 'p_urgent_win',
+          status: 'settled',
+          prize_label: 'Trúng Jackpot 1',
+          prize_rule: 108_000_000_000,
+          prize_after_tax: 97_201_000_000,
+        },
+        {
+          ticket_id: 'p_checking_row',
+          status: 'checking',
+          prize_label: null,
+          prize_rule: null,
+          prize_after_tax: null,
+        },
+      ],
+    });
+    await page.goto('/so-ve');
+
+    // Urgent claims banner surfaced at top above MonthReport & pinned section
+    const urgentBanner = page.locator('.mine__urgent-claims');
+    await expect(urgentBanner).toBeVisible();
+    await expect(urgentBanner).toContainText('Gấp');
+    await expect(urgentBanner).toContainText('3 ngày');
+
+    // Pinned today waiting multi-ticket draw collapses into 1 grouped card
+    const pinned = page.locator('section.pinned-today');
+    await expect(pinned).toBeVisible();
+    await expect(pinned.locator('.tk-group')).toHaveCount(1);
+    await expect(pinned.locator('.tk-group')).toContainText('2 vé cùng kỳ');
+
+    // Status 'checking' renders Vietnamese, never raw "Checking"
+    await expect(
+      page.locator('section[aria-labelledby="mine-h"]'),
+    ).toContainText('Đang đối soát');
+    await expect(
+      page.locator('section[aria-labelledby="mine-h"]'),
+    ).not.toContainText('Checking');
+
+    // MonthReport 'Tất cả' KPI renders compact 'tỷ đ' when >= 1 tỷ
+    await page
+      .locator('fieldset.month__scope')
+      .getByRole('button', { name: 'Tất cả' })
+      .click();
+    await expect(page.locator('.month__facts')).toContainText('tỷ đ');
+
+    // UX-D-06: Status filter chips satisfy Label in Name
+    const filterMismatches = await page
+      .locator('.mine-filters fieldset.chips button')
+      .evaluateAll((btns) =>
+        btns
+          .map((b) => {
+            const vis = (b.textContent ?? '').replace(/\s+/g, ' ').trim();
+            const aria = b.getAttribute('aria-label') ?? '';
+            return aria.toLowerCase().includes(vis.toLowerCase())
+              ? null
+              : { vis, aria };
+          })
+          .filter(Boolean),
+      );
+    expect(filterMismatches).toEqual([]);
+  });
+
+  test('UX-D-03: Offline Dark Mode fallback preserves dark theme and bottom navigation', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await installMocks(page, { signedIn: true });
+    await page.goto('/so-ve');
+    await swReady(page);
+    await expect
+      .poll(() =>
+        page.evaluate(async () => Boolean(await caches.match('/__vf-sove'))),
+      )
+      .toBe(true);
+
+    // Enable Dark Mode and clear SW shell caches so offline hits SW HTML fallback
+    await page.evaluate(async () => {
+      localStorage.setItem('theme', 'dark');
+      const shell = await caches.open('vf-shell-v1');
+      await shell.delete('/');
+      await shell.delete('/so-ve');
+    });
+
+    await page.context().setOffline(true);
+    await page.goto('/');
+    await expect(page.locator('h1')).toHaveText('Không có mạng');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('nav.off-tabs a[href="/so-ve"]')).toBeVisible();
+    await expect(page.locator('nav.off-tabs a[href="/ket-qua"]')).toBeVisible();
+    await page.context().setOffline(false);
+  });
+});
