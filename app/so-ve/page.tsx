@@ -34,7 +34,7 @@ function documentStaticAssets(): Set<string> {
 }
 
 export default function TicketsLedgerPage() {
-  const { ctx, err, reload } = useCtx();
+  const { ctx, err, reload, retry } = useCtx();
   const now = useNow();
   const [isOffline, setIsOffline] = useState(false);
 
@@ -140,10 +140,18 @@ export default function TicketsLedgerPage() {
     return (
       <>
         <h1>Sổ vé</h1>
-        <p className="notice is-error" role="alert">
+        <div className="notice is-error err-box" role="alert">
           <Icon name="alert" />
-          <span>Không tải được dữ liệu: {err}</span>
-        </p>
+          <div className="err-box__body">
+            <span>Không kết nối được máy chủ kết quả lúc này.</span>
+            <p className="meta">Chi tiết: {err}</p>
+            <div className="done">
+              <button className="btn sm" type="button" onClick={retry}>
+                Thử lại
+              </button>
+            </div>
+          </div>
+        </div>
       </>
     );
   }
@@ -223,7 +231,7 @@ export default function TicketsLedgerPage() {
               <div className="tk__head">
                 <span className="game">Lotto 5/35</span>
                 <span className="meta num">21:00, kỳ #01004</span>
-                <span className="tag open">Chờ quay</span>
+                <span className="tag wait">Chờ quay</span>
               </div>
               <div className="tk__body">
                 <span className="tk__pick">

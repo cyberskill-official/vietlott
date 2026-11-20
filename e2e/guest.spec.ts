@@ -191,7 +191,9 @@ test('home: next draws and money back per game', async ({ page }) => {
   await expect(page.locator('.up li').first()).toBeVisible();
 });
 
-test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => {
+test('Kết quả: draws, another game, Xem thêm adds 30', async ({
+  page,
+}, testInfo) => {
   await page.goto('/ket-qua');
   const rows = page.locator('.draws > li');
   await expect(rows.nth(5)).toBeVisible();
@@ -201,7 +203,9 @@ test('Kết quả: draws, another game, Xem thêm adds 30', async ({ page }) => 
   await expect(rows).toHaveCount(n + 30);
   await page.getByRole('button', { name: /^Mega 6\/45/ }).click();
   await expect(page.getByText(/Kỳ mới nhất #/)).toBeVisible();
-  await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+  if (testInfo.project.name === 'phone') {
+    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+  }
   await expect(page.locator('#check-h')).toBeInViewport();
 });
 
@@ -221,7 +225,7 @@ test("Dò vé: the latest Power draw's own numbers win Jackpot 1, and multi-line
   );
   await page.getByRole('button', { name: 'Dò kỳ này' }).first().click();
   await expect(
-    page.locator('.check select').nth(1).locator('option'),
+    page.locator('.check__meta-fields select').nth(1).locator('option'),
   ).not.toHaveCount(0);
   await page.locator('.check input').fill(nums);
   await page.getByRole('button', { name: 'Dò', exact: true }).click();

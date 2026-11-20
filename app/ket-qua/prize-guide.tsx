@@ -152,6 +152,7 @@ type GuideRow = {
 };
 
 function guideRowsFor(game: DataGame): GuideRow[] {
+  const taxOf = (gross: number) => gross - afterTax(gross, true, '2026-07-02');
   if (game === 'power655') {
     return [
       {
@@ -170,7 +171,7 @@ function guideRowsFor(game: DataGame): GuideRow[] {
         tier: 'Giải Nhất',
         rule: 'Trùng 5/6 số chính',
         value: fmtMoney(PRIZES.power655[5]),
-        taxNote: `Thực nhận ${fmtMoney(afterTax(PRIZES.power655[5], true, '2026-07-02'))}`,
+        taxNote: `${fmtMoney(taxOf(PRIZES.power655[5]))} (10% phần vượt 20 tr)`,
       },
       {
         tier: 'Giải Nhì',
@@ -266,7 +267,7 @@ function guideRowsFor(game: DataGame): GuideRow[] {
         tier: 'Max 3D+ · Đặc biệt',
         rule: '2 bộ 3 số trùng cả 2 giải ĐB',
         value: fmtMoney(PRIZES.max3dplus.DB),
-        taxNote: `Thực nhận ${fmtMoney(afterTax(PRIZES.max3dplus.DB, true, '2026-07-02'))}`,
+        taxNote: `${fmtMoney(taxOf(PRIZES.max3dplus.DB))} (10% phần vượt 20 tr)`,
       },
       {
         tier: 'Max 3D+ · G1 – G6',
@@ -282,19 +283,19 @@ function guideRowsFor(game: DataGame): GuideRow[] {
         tier: 'Giải Đặc biệt',
         rule: 'Trùng 2 bộ 3 số đúng thứ tự giải ĐB',
         value: fmtMoney(PRIZES.max3dpro.DB),
-        taxNote: `Thực nhận ${fmtMoney(afterTax(PRIZES.max3dpro.DB, true, '2026-07-02'))}`,
+        taxNote: `${fmtMoney(taxOf(PRIZES.max3dpro.DB))} (10% phần vượt 20 tr)`,
       },
       {
         tier: 'Phụ Đặc biệt',
         rule: 'Trùng 2 bộ 3 số ngược thứ tự giải ĐB',
         value: fmtMoney(PRIZES.max3dpro.PDB),
-        taxNote: `Thực nhận ${fmtMoney(afterTax(PRIZES.max3dpro.PDB, true, '2026-07-02'))}`,
+        taxNote: `${fmtMoney(taxOf(PRIZES.max3dpro.PDB))} (10% phần vượt 20 tr)`,
       },
       {
         tier: 'G1 / G2 / G3 / G4',
         rule: '2 bộ trùng cùng hạng giải',
         value: `${fmtMoney(PRIZES.max3dpro.G1)} / ${fmtMoney(PRIZES.max3dpro.G2)} / ${fmtMoney(PRIZES.max3dpro.G3)} / ${fmtMoney(PRIZES.max3dpro.G4)}`,
-        taxNote: 'G1 thực nhận 29.000.000 đ',
+        taxNote: `G1 nộp ${fmtMoney(taxOf(PRIZES.max3dpro.G1))} (10% phần vượt 20 tr)`,
       },
       {
         tier: 'Giải Năm / Sáu',
@@ -488,7 +489,11 @@ export function PrizeTaxCalculator({
         </div>
         <div className="prize-tax-calc__row prize-tax-calc__tax-row">
           <span className="prize-tax-calc__label">Khấu trừ thuế (10%):</span>
-          <b className="num prize-tax-calc__val prize-tax-calc__tax-amt">
+          <b
+            className={`num prize-tax-calc__val ${
+              tax > 0 ? 'prize-tax-calc__tax-amt' : 'prize-tax-calc__tax-free'
+            }`}
+          >
             {tax > 0 ? `− ${fmtMoney(tax)}` : '0 đ (Miễn thuế)'}
           </b>
         </div>

@@ -113,6 +113,7 @@ export {
 export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL ?? '',
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
+  { db: { retry: false } },
 );
 
 export type Settings = PlanSettings & {
@@ -285,6 +286,27 @@ export function cachedTicketsFor(
   });
 }
 
+/** Races a promise against a clear timeout so slow or hung network responses fail cleanly with a retry option. */
+export function withTimeout<T>(
+  promise: PromiseLike<T>,
+  ms = 6_000,
+  label = 'Hết thời gian kết nối máy chủ.',
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(label)), ms);
+    Promise.resolve(promise).then(
+      (v) => {
+        clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(id);
+        reject(e);
+      },
+    );
+  });
+}
+
 let inflightLoadCtx: Promise<Ctx> | null = null;
 
 /** Everything a page needs, in one round of parallel requests. Guests (or accounts not registered here) get only the public part.
@@ -428,11 +450,10 @@ export function loadCtx(): Promise<Ctx> {
     let mineData: [unknown, unknown, unknown, unknown, unknown];
     let srowData: unknown;
     try {
-      [pubData, mineData, srowData] = (await Promise.all([
-        pub,
-        mine,
-        settingsPromise,
-      ])) as [
+      [pubData, mineData, srowData] = (await withTimeout(
+        Promise.all([pub, mine, settingsPromise]),
+        6_000,
+      )) as [
         [unknown, unknown, unknown, unknown],
         [unknown, unknown, unknown, unknown, unknown],
         unknown,
@@ -442,7 +463,11 @@ export function loadCtx(): Promise<Ctx> {
       const isOfflineError =
         (typeof navigator !== 'undefined' && navigator.onLine === false) ||
         /failed to fetch|fetch failed|networkerror|load failed/i.test(errMsg);
-      if (isOfflineError) {
+      if (
+        isOfflineError &&
+        (me != null ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false))
+      ) {
         isOffline = true;
         const cached = loadOfflineCache();
         const cachedTickets = cachedTicketsFor(cached?.tickets, me?.id);
@@ -466,7 +491,12 @@ export function loadCtx(): Promise<Ctx> {
         const cached = loadOfflineCache();
         const cachedTickets = cachedTicketsFor(cached?.tickets, me?.id);
         const cachedSettlements = cached?.settlements ?? {};
-        pubData = (await pub) as [unknown, unknown, unknown, unknown];
+        pubData = (await withTimeout(pub, 6_000)) as [
+          unknown,
+          unknown,
+          unknown,
+          unknown,
+        ];
         mineData = [
           cachedTickets,
           Object.values(cachedSettlements),
@@ -4029,6 +4059,26 @@ export const PICK_HINT: Record<GameCode, string> = {
   max3dpro: 'hai số 3 chữ số, ví dụ 156 036',
   bingo18:
     '1–6 (1 số), 44 (2 số trùng), 444 (3 số trùng), 3 số bất kỳ, Tổng 3–18, hoặc Nhỏ/Hòa/Lớn',
+};
+/** Compact specification placed next to input labels so mobile placeholders stay short and unclipped. */
+export const PICK_SPEC: Record<GameCode, string> = {
+  power655: '6 số từ 01 đến 55',
+  mega645: '6 số từ 01 đến 45',
+  lotto535: '5 số 01–35 + ĐB 01–12',
+  max3d: '1 số 3 chữ số',
+  max3dplus: '2 số 3 chữ số',
+  max3dpro: '2 số 3 chữ số',
+  bingo18: '1–6, 44, 444, Tổng hoặc Lớn/Hòa/Nhỏ',
+};
+/** Short example placeholders that fit cleanly on 360px–375px phone inputs without mid-character truncation. */
+export const PICK_PLACEHOLDER: Record<GameCode, string> = {
+  power655: 'VD: 05 14 27 28 33 36',
+  mega645: 'VD: 03 11 19 27 38 44',
+  lotto535: 'VD: 03 21 27 29 30 08',
+  max3d: 'VD: 516',
+  max3dplus: 'VD: 156 036',
+  max3dpro: 'VD: 156 036',
+  bingo18: 'VD: 6, 44, Tổng 10 hoặc Lớn',
 };
 export const MANUAL_SOURCES = [
   'official:vietlott.vn',

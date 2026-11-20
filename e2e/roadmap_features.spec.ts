@@ -993,7 +993,7 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
       await page.goto('/ket-qua#check-h');
 
       const selectFontSize = await page
-        .locator('.check select')
+        .locator('.check__meta-fields select')
         .first()
         .evaluate((el) => {
           return parseFloat(window.getComputedStyle(el).fontSize);
@@ -1540,7 +1540,10 @@ test.describe('Tier 1: Feature Coverage (F1 to F15)', () => {
     }) => {
       await installRoadmapMocks(page, true);
       await page.goto('/ket-qua#check-h');
-      await page.locator('.check select').first().selectOption('mega645');
+      await page
+        .locator('.check__meta-fields select')
+        .first()
+        .selectOption('mega645');
 
       await openMore(page, '.check__more');
       const drawCount = page.locator('.check__draw-count select');
@@ -2785,7 +2788,10 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
-      await page.locator('.check select').first().selectOption('power655');
+      await page
+        .locator('.check__meta-fields select')
+        .first()
+        .selectOption('power655');
       await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
@@ -2798,7 +2804,10 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
-      await page.locator('.check select').first().selectOption('lotto535');
+      await page
+        .locator('.check__meta-fields select')
+        .first()
+        .selectOption('lotto535');
       await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
@@ -2811,7 +2820,10 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
     }) => {
       await installRoadmapMocks(page, false);
       await page.goto('/ket-qua#check-h');
-      await page.locator('.check select').first().selectOption('mega645');
+      await page
+        .locator('.check__meta-fields select')
+        .first()
+        .selectOption('mega645');
       await openMore(page, '.check__more');
       await page.getByRole('button', { name: /Chọn trên bảng số/i }).click();
 
@@ -4479,7 +4491,7 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
 
   test('1.1, 2.1, 3.2, 4.2, 4.3 — /ket-qua grid picker, favorite chips, OCR, single sync button, DrawPrizes & PrizeGuide', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await installRoadmapMocks(page, true);
     await page.goto('/ket-qua');
 
@@ -4488,7 +4500,9 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
       page.getByRole('button', { name: 'Kiểm tra kết quả mới' }),
     ).toHaveCount(1);
 
-    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    if (testInfo.project.name === 'phone') {
+      await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    }
     await expect(page.locator('.check input')).toHaveCount(1);
     const favBtn = page.getByRole('button', { name: /Số ruột Power/ });
     await expect(favBtn).toBeVisible();
@@ -4523,7 +4537,15 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
     await expect(page.locator('.check__ocr-msg')).toBeVisible();
     await expect(page.locator('.check input')).toHaveValue('05 12 23 34 45 54');
 
-    await page.getByRole('button', { name: 'Mở thưởng', exact: true }).click();
+    if (testInfo.project.name === 'phone') {
+      await page
+        .getByRole('button', { name: 'Mở thưởng', exact: true })
+        .click();
+    } else {
+      await page
+        .getByRole('button', { name: 'Mở thưởng & Dò vé', exact: true })
+        .click();
+    }
     const drawPrizes = page.locator('.draw-prizes').first();
     await expect(drawPrizes).toBeVisible();
     await page.locator('.draw-prizes > summary').first().click();
@@ -4668,8 +4690,11 @@ test.describe('Pre-Upgrade Milestone Baseline Verification', () => {
 
     await page.goto('/ket-qua#check-h');
     await expect(page.locator('.check input')).toHaveCount(1);
-    await expect(page.locator('.check select')).toHaveCount(2);
-    await page.locator('.check select').nth(1).selectOption('1423');
+    await expect(page.locator('.check__meta-fields select')).toHaveCount(2);
+    await page
+      .locator('.check__meta-fields select')
+      .nth(1)
+      .selectOption('1423');
 
     await page.locator('.check input').fill('03 14 22 35 44 50 51');
     await expect(page.locator('.check__bao-preview')).toContainText('Bao 7');

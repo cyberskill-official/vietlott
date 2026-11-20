@@ -1143,7 +1143,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await sheetDlg.getByRole('button', { name: 'Đóng' }).click();
     await expect(sheetDlg).toHaveCount(0);
 
-    // 4. /ket-qua 3-tab switch switches cleanly between Mở thưởng, Dò vé, and Giải & Thuế
+    // 4. /ket-qua tab switch: phone uses 3 tabs (Mở thưởng, Dò vé, Giải & Thuế); desktop shows 2 tabs (Mở thưởng & Dò vé | Giải & Thuế)
     await page.goto('/ket-qua');
     await expect(page.locator('#draws-h')).toBeVisible();
     await expect(
@@ -1151,7 +1151,9 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
         .locator('fieldset[aria-label="Lọc kết quả theo trò chơi"]')
         .locator('button'),
     ).toHaveCount(6);
-    await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    if (testInfo.project.name === 'phone') {
+      await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    }
     await expect(page.locator('#check-h')).toBeVisible();
     await page
       .getByRole('button', { name: 'Giải & Thuế', exact: true })

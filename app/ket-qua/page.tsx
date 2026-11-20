@@ -10,6 +10,7 @@ import {
   missingDraws,
   spokenResult,
   supabase,
+  withTimeout,
 } from '@/lib/app';
 import type { GameCode } from '@/lib/picks';
 import { mainJackpot } from '@/lib/planner';
@@ -39,7 +40,7 @@ const PAGE = 30;
 const FIRST = 10;
 
 export default function Results() {
-  const { ctx, err, reload, isSyncing, isWatchingDraw } = useCtx();
+  const { ctx, err, reload, retry, isSyncing, isWatchingDraw } = useCtx();
   const now = useNow();
   const [activeTab, setActiveTab] = useState<'draws' | 'check' | 'guide'>(
     'draws',
@@ -210,13 +211,16 @@ export default function Results() {
             setSearchErr('Mã kỳ quay không hợp lệ.');
             return;
           }
-          const { data, error } = await supabase
-            .from('vietlott_draws')
-            .select(
-              'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
-            )
-            .eq('game', game)
-            .eq('draw_id', targetId);
+          const { data, error } = await withTimeout(
+            supabase
+              .from('vietlott_draws')
+              .select(
+                'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+              )
+              .eq('game', game)
+              .eq('draw_id', targetId),
+            6_000,
+          );
           if (!live) return;
           if (error) throw new Error(error.message);
           const rows = data ?? [];
@@ -228,15 +232,18 @@ export default function Results() {
             );
           }
         } else if (debouncedDate) {
-          const { data, error } = await supabase
-            .from('vietlott_draws')
-            .select(
-              'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
-            )
-            .eq('game', game)
-            .eq('draw_date', debouncedDate)
-            .order('draw_time', { ascending: false })
-            .limit(200);
+          const { data, error } = await withTimeout(
+            supabase
+              .from('vietlott_draws')
+              .select(
+                'draw_id,draw_date,draw_at,draw_time,numbers,status,prizes,jackpot',
+              )
+              .eq('game', game)
+              .eq('draw_date', debouncedDate)
+              .order('draw_time', { ascending: false })
+              .limit(200),
+            6_000,
+          );
           if (!live) return;
           if (error) throw new Error(error.message);
           const rows = data ?? [];
@@ -257,7 +264,7 @@ export default function Results() {
             .eq('game', game)
             .order('draw_id', { ascending: false })
             .limit(FIRST);
-          const { data, error } = await q;
+          const { data, error } = await withTimeout(q, 6_000);
           if (!live) return;
           if (error) throw new Error(error.message);
           const rows = data ?? [];
@@ -267,6 +274,7 @@ export default function Results() {
       } catch (e) {
         if (!live) return;
         setSearchErr((e as Error).message);
+        setDraws((prev) => prev ?? []);
       } finally {
         if (live) setBusy(false);
       }
@@ -400,12 +408,27 @@ export default function Results() {
 
   if (err) {
     return (
-      <div data-game={game}>
+      <div>
         <h1>Kết quả</h1>
-        <p className="notice is-error" role="alert">
+        <div className="notice is-error err-box" role="alert">
           <Icon name="alert" />
-          <span>Không tải được dữ liệu: {err}</span>
-        </p>
+          <div className="err-box__body">
+            <span>Không kết nối được máy chủ kết quả lúc này.</span>
+            <p className="meta">Chi tiết: {err}</p>
+            <div className="done">
+              <button
+                className="btn sm"
+                type="button"
+                onClick={() => {
+                  retry();
+                  setRefreshNonce((n) => n + 1);
+                }}
+              >
+                Thử lại
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -418,7 +441,7 @@ export default function Results() {
       : null;
 
   return (
-    <div data-game={game} className={`kq-page is-tab-${activeTab}`}>
+    <div className={`kq-page is-tab-${activeTab}`}>
       <div className="start-head">
         <h1>Kết quả</h1>
       </div>
@@ -426,13 +449,17 @@ export default function Results() {
       <fieldset className="seg kq-mode-switch" aria-label="Chế độ xem Kết quả">
         <button
           type="button"
-          aria-pressed={activeTab === 'draws'}
+          aria-pressed={
+            isNarrow ? activeTab === 'draws' : activeTab !== 'guide'
+          }
           onClick={() => selectTab('draws')}
         >
           Mở thưởng
+          <span className="kq-tab-desktop-ext"> &amp; Dò vé</span>
         </button>
         <button
           type="button"
+          className="kq-tab-mobile-only"
           aria-pressed={activeTab === 'check'}
           onClick={() => selectTab('check', true)}
         >
@@ -537,15 +564,29 @@ export default function Results() {
 
           <div ref={drawsOutRef} className="draws__out">
             {searchErr && (
-              <p className="notice is-error" role="alert">
+              <div className="notice is-error err-box" role="alert">
                 <Icon name="alert" />
-                <span>{searchErr}</span>
-              </p>
+                <div className="err-box__body">
+                  <span>{searchErr}</span>
+                  {!isFiltered && (
+                    <div className="done">
+                      <button
+                        className="btn ghost sm"
+                        type="button"
+                        onClick={() => setRefreshNonce((n) => n + 1)}
+                      >
+                        Thử lại
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
             {!isFiltered && draws?.[0] && (
               <section
                 className="latest"
+                data-game={game}
                 key={`${game}_${draws[0].draw_id}`}
                 aria-label="Kỳ mới nhất"
               >
@@ -590,6 +631,7 @@ export default function Results() {
             )}
             <ol
               className="draws"
+              data-game={game}
               aria-label={
                 isFiltered
                   ? `Kết quả tìm kiếm ${GAMES[game].name}`
@@ -649,7 +691,7 @@ export default function Results() {
                       )}
                       <button
                         type="button"
-                        className="linkish do-ky-nay"
+                        className="btn ghost sm do-ky-nay"
                         onClick={() => handleDoKyNay(game, d.draw_id)}
                       >
                         <Icon name="check" />
@@ -705,7 +747,7 @@ export default function Results() {
           <PrizeGuide
             game={game}
             jackpot={jp}
-            standalone={isNarrow}
+            standalone={isNarrow || activeTab === 'guide'}
             open={!isNarrow && activeTab === 'guide' ? true : undefined}
           />
         </div>

@@ -24,7 +24,8 @@ import {
   lastPaidByMomo,
   loadCtx,
   momoFee,
-  PICK_HINT,
+  PICK_PLACEHOLDER,
+  PICK_SPEC,
   paidPrize,
   paidSystemPrize,
   parseGridSelection,
@@ -1526,6 +1527,143 @@ function CheckInner({
           </a>
         </p>
       )}
+      <div className="check__meta-fields">
+        <label className="field">
+          <span className="field__head">Trò chơi</span>
+          <select
+            className="input"
+            value={game === 'max3dplus' ? 'max3d' : game}
+            onChange={(e) => switchCheckGame(e.target.value as GameCode)}
+          >
+            {UI_GAMES.map((x) => (
+              <option key={x} value={x}>
+                {uiGameOptionLabel(x)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="field">
+          <div className="field__head">
+            <label htmlFor="check-draw-select">Kỳ quay</label>
+            <button
+              type="button"
+              className="linkish"
+              onClick={() => {
+                setMoreOpen(true);
+                requestAnimationFrame(() => {
+                  drawIdInputRef.current?.focus();
+                });
+              }}
+            >
+              Tìm mã kỳ cũ
+            </button>
+          </div>
+          <select
+            id="check-draw-select"
+            className="input"
+            value={id ?? ''}
+            onChange={(e) => {
+              setId(Number(e.target.value));
+              setRes(null);
+              setSaveSuccessMsg('');
+            }}
+          >
+            {game === 'bingo18' && !isFiltered && draws.length > 30
+              ? (() => {
+                  const buckets: Record<
+                    'evening' | 'afternoon' | 'morning' | 'older',
+                    Draw[]
+                  > = {
+                    evening: [],
+                    afternoon: [],
+                    morning: [],
+                    older: [],
+                  };
+                  for (const d of draws) {
+                    const dDate = d.draw_date ?? vnDate(Date.parse(d.draw_at));
+                    const vnStr = fmtVN(Date.parse(d.draw_at)); // HH:mm DD/MM/YYYY
+                    const hr = Number.parseInt(vnStr.slice(0, 2), 10);
+                    if (dDate === today) {
+                      if (hr >= 18) buckets.evening.push(d);
+                      else if (hr >= 12) buckets.afternoon.push(d);
+                      else buckets.morning.push(d);
+                    } else {
+                      buckets.older.push(d);
+                    }
+                  }
+                  const groups: [string, Draw[]][] = [
+                    ['Hôm nay · Tối (18:00–22:00)', buckets.evening],
+                    ['Hôm nay · Chiều (12:00–18:00)', buckets.afternoon],
+                    ['Hôm nay · Sáng (06:00–12:00)', buckets.morning],
+                    ['Kỳ ngày trước', buckets.older],
+                  ];
+                  const newestId = draws[0]?.draw_id;
+                  return groups
+                    .filter(([, list]) => list.length > 0)
+                    .map(([label, list]) => (
+                      <optgroup key={label} label={label}>
+                        {list.map((d) => (
+                          <option key={d.draw_id} value={d.draw_id}>
+                            {fmtId(g, d.draw_id)},{' '}
+                            {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
+                            {d.draw_id === newestId ? ' (mới nhất)' : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ));
+                })()
+              : draws.map((d, i) => (
+                  <option key={d.draw_id} value={d.draw_id}>
+                    {fmtId(g, d.draw_id)},{' '}
+                    {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
+                    {i === 0 && !isFiltered ? ' (mới nhất)' : ''}
+                  </option>
+                ))}
+          </select>
+          {drawCount === 1 && selectedDraw && (
+            <p className="meta check__draw-peek">
+              Đang dò kỳ {fmtId(g, selectedDraw.draw_id)} (
+              {fmtVN(Date.parse(selectedDraw.draw_at)).slice(0, 10)})
+              {Array.isArray(selectedDraw.numbers) &&
+              selectedDraw.numbers.length > 0 &&
+              game !== 'max3d' &&
+              game !== 'max3dplus' &&
+              game !== 'max3dpro'
+                ? `: ${selectedDraw.numbers.slice(0, 7).join(' · ')}`
+                : ''}
+            </p>
+          )}
+        </div>
+        {(game === 'max3d' || game === 'max3dplus') && (
+          <div className="field check__meta-span">
+            <span>Kiểu Max 3D</span>
+            <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
+              <button
+                type="button"
+                data-subgame="max3d"
+                aria-pressed={game === 'max3d'}
+                onClick={() => switchCheckGame('max3d')}
+              >
+                3D Cơ bản
+              </button>
+              <button
+                type="button"
+                data-subgame="max3dplus"
+                aria-pressed={game === 'max3dplus'}
+                onClick={() => switchCheckGame('max3dplus')}
+              >
+                3D+ (2 bộ)
+              </button>
+            </fieldset>
+            <span className="meta">
+              {game === 'max3dplus'
+                ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ.'
+                : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ.'}
+            </span>
+          </div>
+        )}
+      </div>
+
       <div className="check__assist">
         <div className="check__tools check__fast-tools">
           <label className="linkish">
@@ -1697,144 +1835,11 @@ function CheckInner({
             check();
           }}
         >
-          <label className="field">
-            <span>Trò chơi</span>
-            <select
-              className="input"
-              value={game === 'max3dplus' ? 'max3d' : game}
-              onChange={(e) => switchCheckGame(e.target.value as GameCode)}
-            >
-              {UI_GAMES.map((x) => (
-                <option key={x} value={x}>
-                  {uiGameOptionLabel(x)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {(game === 'max3d' || game === 'max3dplus') && (
-            <div className="field">
-              <span>Kiểu Max 3D</span>
-              <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
-                <button
-                  type="button"
-                  data-subgame="max3d"
-                  aria-pressed={game === 'max3d'}
-                  onClick={() => switchCheckGame('max3d')}
-                >
-                  3D Cơ bản
-                </button>
-                <button
-                  type="button"
-                  data-subgame="max3dplus"
-                  aria-pressed={game === 'max3dplus'}
-                  onClick={() => switchCheckGame('max3dplus')}
-                >
-                  3D+ (2 bộ)
-                </button>
-              </fieldset>
-              <span className="meta">
-                {game === 'max3dplus'
-                  ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ.'
-                  : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ.'}
-              </span>
-            </div>
-          )}
-          <div className="field">
-            <div className="start-head">
-              <label htmlFor="check-draw-select">Kỳ quay</label>
-              <button
-                type="button"
-                className="linkish"
-                onClick={() => {
-                  setMoreOpen(true);
-                  requestAnimationFrame(() => {
-                    drawIdInputRef.current?.focus();
-                  });
-                }}
-              >
-                Tìm mã kỳ cũ
-              </button>
-            </div>
-            <select
-              id="check-draw-select"
-              className="input"
-              value={id ?? ''}
-              onChange={(e) => {
-                setId(Number(e.target.value));
-                setRes(null);
-                setSaveSuccessMsg('');
-              }}
-            >
-              {game === 'bingo18' && !isFiltered && draws.length > 30
-                ? (() => {
-                    const buckets: Record<
-                      'evening' | 'afternoon' | 'morning' | 'older',
-                      Draw[]
-                    > = {
-                      evening: [],
-                      afternoon: [],
-                      morning: [],
-                      older: [],
-                    };
-                    for (const d of draws) {
-                      const dDate =
-                        d.draw_date ?? vnDate(Date.parse(d.draw_at));
-                      const vnStr = fmtVN(Date.parse(d.draw_at)); // HH:mm DD/MM/YYYY
-                      const hr = Number.parseInt(vnStr.slice(0, 2), 10);
-                      if (dDate === today) {
-                        if (hr >= 18) buckets.evening.push(d);
-                        else if (hr >= 12) buckets.afternoon.push(d);
-                        else buckets.morning.push(d);
-                      } else {
-                        buckets.older.push(d);
-                      }
-                    }
-                    const groups: [string, Draw[]][] = [
-                      ['Hôm nay · Tối (18:00–22:00)', buckets.evening],
-                      ['Hôm nay · Chiều (12:00–18:00)', buckets.afternoon],
-                      ['Hôm nay · Sáng (06:00–12:00)', buckets.morning],
-                      ['Kỳ ngày trước', buckets.older],
-                    ];
-                    const newestId = draws[0]?.draw_id;
-                    return groups
-                      .filter(([, list]) => list.length > 0)
-                      .map(([label, list]) => (
-                        <optgroup key={label} label={label}>
-                          {list.map((d) => (
-                            <option key={d.draw_id} value={d.draw_id}>
-                              {fmtId(g, d.draw_id)},{' '}
-                              {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
-                              {d.draw_id === newestId ? ' (mới nhất)' : ''}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ));
-                  })()
-                : draws.map((d, i) => (
-                    <option key={d.draw_id} value={d.draw_id}>
-                      {fmtId(g, d.draw_id)},{' '}
-                      {fmtVN(Date.parse(d.draw_at)).slice(0, 16)}
-                      {i === 0 && !isFiltered ? ' (mới nhất)' : ''}
-                    </option>
-                  ))}
-            </select>
-            {drawCount === 1 && selectedDraw && (
-              <p className="meta check__draw-peek">
-                Đang dò kỳ {fmtId(g, selectedDraw.draw_id)} (
-                {fmtVN(Date.parse(selectedDraw.draw_at)).slice(0, 10)})
-                {Array.isArray(selectedDraw.numbers) &&
-                selectedDraw.numbers.length > 0 &&
-                game !== 'max3d' &&
-                game !== 'max3dplus' &&
-                game !== 'max3dpro'
-                  ? `: ${selectedDraw.numbers.slice(0, 7).join(' · ')}`
-                  : ''}
-              </p>
-            )}
-          </div>
           <div className="field check__nums">
             <div className="field__row">
-              <label htmlFor="check-nums-input">Số trên vé</label>
+              <label htmlFor="check-nums-input">
+                Số trên vé <span className="meta">({PICK_SPEC[game]})</span>
+              </label>
               <button
                 type="button"
                 className="linkish"
@@ -1855,7 +1860,7 @@ function CheckInner({
               className="input num"
               inputMode={game === 'bingo18' ? 'text' : 'numeric'}
               value={text}
-              placeholder={PICK_HINT[game]}
+              placeholder={PICK_PLACEHOLDER[game]}
               aria-invalid={err ? true : undefined}
               aria-describedby={
                 [
