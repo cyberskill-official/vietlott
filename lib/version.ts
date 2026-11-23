@@ -1,4 +1,4 @@
-export const APP_VERSION = '7.4.0';
+export const APP_VERSION = '7.5.0';
 export const APP_NAME = 'Vietlott Fortune';
 export const WAVE_NAME = 'Wave UX v7';
 export const APP_BUILD_SHA: string | null =

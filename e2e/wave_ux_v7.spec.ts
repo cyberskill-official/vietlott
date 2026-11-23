@@ -372,18 +372,18 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/json');
     const body = await res.json();
-    expect(body.version).toBe('7.4.0');
+    expect(body.version).toBe('7.5.0');
     expect(body.name).toBe('Vietlott Fortune');
     expect(body.wave).toBe('Wave UX v7');
     expect(body).toHaveProperty('commit');
   });
 
-  test('TC-F01-02: package.json version matches 7.4.0 parity', async () => {
+  test('TC-F01-02: package.json version matches 7.5.0 parity', async () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     );
-    expect(pkg.version).toBe('7.4.0');
-    expect(APP_VERSION).toBe('7.4.0');
+    expect(pkg.version).toBe('7.5.0');
+    expect(APP_VERSION).toBe('7.5.0');
     expect(APP_NAME).toBe('Vietlott Fortune');
     expect(WAVE_NAME).toBe('Wave UX v7');
   });
@@ -416,7 +416,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const res = await page.goto('/version');
     expect(res?.status()).toBe(200);
     const content = await page.content();
-    expect(content).toContain('"version":"7.4.0"');
+    expect(content).toContain('"version":"7.5.0"');
     expect(content).toContain('"wave":"Wave UX v7"');
   });
 
@@ -1403,7 +1403,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     const res = await request.get('/version?probe=adversarial&v=999');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.4.0');
+    expect(body.version).toBe('7.5.0');
   });
 
   test('TC-F01-B04: Trailing slash URL on /version', async ({ request }) => {
@@ -1412,7 +1412,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
   });
 
   test('TC-F01-B05: Version string matches semver pattern strictly', async () => {
-    expect(APP_VERSION).toMatch(/^7\.4\.0$/);
+    expect(APP_VERSION).toMatch(/^7\.5\.0$/);
   });
 
   // Feature 2 Boundaries
@@ -2382,7 +2382,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const res = await request.get('/version');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.4.0');
+    expect(body.version).toBe('7.5.0');
     expect(body.wave).toBe('Wave UX v7');
     expect(body.name).toBe('Vietlott Fortune');
 
@@ -2724,8 +2724,9 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
       String(patchedSalt),
     );
 
-    // 2. Verify #account-fold displays the new per-user seed and "Đổi mã sinh số mới"
-    await page.locator('#account-fold > summary').click();
+    // 2. Verify Tài khoản tab auto-opens #account-fold displaying the new per-user seed and "Đổi mã sinh số mới"
+    await page.getByRole('tab', { name: 'Tài khoản' }).click();
+    await expect(page.locator('#account-fold')).toHaveAttribute('open', '');
     await expect(page.locator('#account-fold')).toContainText(
       String(patchedSalt),
     );
@@ -2762,5 +2763,114 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: /Không tìm thấy/i }),
     ).toBeVisible();
+  });
+
+  test('TC-SC09: v7.5.0 Track A/B contracts — Dò counter, 40M tax default, /so-ve bulk toggle & mistake delete undo, and /thiet-lap 1-tap Tài khoản', async ({
+    page,
+  }, testInfo) => {
+    const settledTicket = {
+      id: 't_v75_settled_1',
+      owner: DEFAULT_USER.id,
+      game: 'power655',
+      draw_key: '2026-11-10#0',
+      draw_date: '2026-11-10',
+      draw_time: '18:00',
+      draw_at: '2026-11-10T11:00:00.000Z',
+      draw_ti: 0,
+      draw_id: 1150,
+      pick: { game: 'power655', nums: [4, 11, 19, 25, 33, 41] },
+      numbers: [4, 11, 19, 25, 33, 41],
+      stake: 10_000,
+      fee: 0,
+      source: 'plan',
+      note: 'v75 test',
+      bought_at: '2026-11-10T09:00:00Z',
+    };
+    const ticketsStore = [settledTicket];
+    await installV7Mocks(page, { signedIn: true, tickets: ticketsStore });
+    await page.route('**/rest/v1/vietlott_tickets*', async (route) => {
+      const m = route.request().method();
+      if (m === 'DELETE') {
+        ticketsStore.length = 0;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-expose-headers': 'content-range',
+            'content-range': '0-0/1',
+          },
+          body: '[]',
+        });
+      }
+      if (m === 'POST') {
+        ticketsStore.push(settledTicket);
+        return route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify([settledTicket]),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(ticketsStore),
+      });
+    });
+
+    // 1. /ket-qua live missing counter + 40M tax default
+    await page.goto('/ket-qua');
+    if (testInfo.project.name === 'phone') {
+      await page.getByRole('button', { name: 'Dò vé', exact: true }).click();
+    }
+    const doInput = page.locator('#check-nums-input');
+    await doInput.fill('03 13');
+    await expect(page.locator('.check-sec')).toContainText(
+      '2/6 số — cần thêm 4 số',
+    );
+    await expect(
+      page.locator('button[type="submit"].btn', { hasText: /^Dò$/ }),
+    ).toBeDisabled();
+
+    await page
+      .getByRole('button', { name: 'Giải & Thuế', exact: true })
+      .click();
+    await expect(page.locator('.prize-tax-calc__net-val')).toContainText(
+      '38.000.000 đ',
+    );
+
+    // 2. /so-ve: bulk checkboxes hidden until "Chọn nhiều"; post-cutoff mistake delete uses alertdialog + Hoàn tác undo toast
+    await page.goto('/so-ve');
+    await expect(page.locator('.tk__chk')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Chọn nhiều' }).click();
+    await expect(page.locator('.tk__chk')).toHaveCount(1);
+    await expect(page.locator('.mine-bulk-bar')).toBeVisible();
+    await page.getByRole('button', { name: 'Xong chọn' }).click();
+    await expect(page.locator('.tk__chk')).toHaveCount(0);
+
+    const tkCard = page.locator('ul.tks > li.tk').first();
+    await tkCard.locator('details > summary').click();
+    await tkCard.getByRole('button', { name: 'Xóa vé ghi nhầm' }).click();
+    const confirmDlg = page.getByRole('alertdialog');
+    await expect(confirmDlg).toBeVisible();
+    await confirmDlg
+      .getByRole('button', { name: 'Xóa vé ghi nhầm', exact: true })
+      .click();
+    await expect(page.locator('.undo-toast')).toContainText('Hoàn tác');
+    await page
+      .locator('.undo-toast')
+      .getByRole('button', { name: 'Hoàn tác' })
+      .click();
+    await expect(page.locator('ul.tks > li.tk')).toHaveCount(1);
+
+    // 3. /thiet-lap sub-tabs: Tài khoản in 1 tap + Bộ số ruột empty stub
+    await page.goto('/thiet-lap');
+    await page.getByRole('tab', { name: 'Tài khoản' }).click();
+    await expect(page.locator('#account-fold')).toHaveAttribute('open', '');
+    await expect(page.locator('#account-fold')).toContainText(
+      'Mã tạo bộ số ngẫu nhiên riêng',
+    );
+    await page.getByRole('tab', { name: 'Bộ số ruột' }).click();
+    await expect(page.locator('.empty-favs-stub')).toBeVisible();
   });
 });

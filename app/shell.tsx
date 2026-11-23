@@ -88,9 +88,14 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [recovering, setRecovering] = useState(false);
   const [authReason, setAuthReason] = useState('');
   const [snoozeMsg, setSnoozeMsg] = useState('');
+  const [acctOpen, setAcctOpen] = useState(false);
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
   const acctMenuRef = useRef<HTMLDetailsElement>(null);
+  const acctSummaryRef = useRef<HTMLElement>(null);
+  const acctPopRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLElement>(null);
+  const footRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const isRestoringRef = useRef(false);
   const downOnBackdrop = useRef(false);
@@ -104,19 +109,47 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void path;
     acctMenuRef.current?.removeAttribute('open');
+    setAcctOpen(false);
   }, [path]);
+
+  useEffect(() => {
+    const isMobile =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 48rem)').matches;
+    const targets = [
+      typeof document !== 'undefined'
+        ? document.getElementById('main-content')
+        : null,
+      tabsRef.current,
+      footRef.current,
+    ];
+    if (acctOpen && isMobile) {
+      for (const node of targets) node?.setAttribute('inert', '');
+    } else {
+      for (const node of targets) node?.removeAttribute('inert');
+    }
+    return () => {
+      for (const node of targets) node?.removeAttribute('inert');
+    };
+  }, [acctOpen]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
       const el = acctMenuRef.current;
       if (!el?.hasAttribute('open')) return;
-      if (e.target instanceof Node && !el.contains(e.target)) {
-        el.removeAttribute('open');
+      if (e.target instanceof Node) {
+        const insidePop = acctPopRef.current?.contains(e.target);
+        const insideSummary = acctSummaryRef.current?.contains(e.target);
+        if (!insidePop && !insideSummary) {
+          el.removeAttribute('open');
+          setAcctOpen(false);
+        }
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && acctMenuRef.current?.hasAttribute('open')) {
         acctMenuRef.current.removeAttribute('open');
+        setAcctOpen(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -379,8 +412,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </Link>
         <div className="topbar__user">
           {session ? (
-            <details className="acct-menu" ref={acctMenuRef}>
+            <details
+              className="acct-menu"
+              ref={acctMenuRef}
+              onToggle={(e) => setAcctOpen(e.currentTarget.open)}
+            >
               <summary
+                ref={acctSummaryRef}
                 className="iconbtn sm acct-menu__btn"
                 aria-label={
                   displayLabel ? `Tài khoản ${displayLabel}` : 'Tài khoản'
@@ -390,14 +428,20 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 <Icon name="user" />
                 <span className="acct-menu__name">{displayLabel}</span>
               </summary>
-              <div className="acct-menu__pop">
+              {acctOpen && (
+                <div className="acct-menu__backdrop" aria-hidden="true" />
+              )}
+              <div className="acct-menu__pop" ref={acctPopRef}>
                 <div className="acct-menu__label meta" title={displayLabel}>
                   {displayLabel}
                 </div>
                 <Link
                   className="acct-menu__item topbar__acct"
                   href="/thiet-lap#account-h"
-                  onClick={() => acctMenuRef.current?.removeAttribute('open')}
+                  onClick={() => {
+                    acctMenuRef.current?.removeAttribute('open');
+                    setAcctOpen(false);
+                  }}
                 >
                   <Icon name="user" size={16} />
                   <span>Tài khoản</span>
@@ -405,7 +449,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   className="acct-menu__item"
                   href="/thiet-lap#favs-h"
-                  onClick={() => acctMenuRef.current?.removeAttribute('open')}
+                  onClick={() => {
+                    acctMenuRef.current?.removeAttribute('open');
+                    setAcctOpen(false);
+                  }}
                 >
                   <Icon name="star" size={16} />
                   <span>Bộ số yêu thích</span>
@@ -415,6 +462,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => {
                     acctMenuRef.current?.removeAttribute('open');
+                    setAcctOpen(false);
                     void supabase.auth.signOut({ scope: 'local' });
                   }}
                 >
@@ -452,7 +500,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <main id="main-content" tabIndex={-1} className="panel">
         {children}
       </main>
-      <nav className="tabs" aria-label="Khu vực">
+      <nav className="tabs" ref={tabsRef} aria-label="Khu vực">
         {TABS.map(([href, label, icon]) => {
           const hasBadge =
             href === '/so-ve' ? soVeBadge : href === '/' ? todayBadge : false;
@@ -483,7 +531,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
       {(registered || path !== '/') && (
-        <footer className="meta fine links app-foot">
+        <footer ref={footRef} className="meta fine links app-foot">
           <Link href="/phuong-phap">Phương pháp</Link>
           <Link href="/ung-ho">Ủng hộ</Link>
           <Link href="/chinh-sach-rieng-tu">Quyền riêng tư</Link>

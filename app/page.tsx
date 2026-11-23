@@ -51,6 +51,7 @@ import {
   ticketsForSlot,
   todayRows,
   toggleFavoritePick,
+  translateApiError,
   undo,
   undoMany,
   validatePurchase,
@@ -1168,6 +1169,7 @@ function SmartClearHero({
 export default function Plan() {
   const { ctx, err, reload, retry } = useCtx();
   const now = useNow();
+  const [dismissedExpiredBanner, setDismissedExpiredBanner] = useState(false);
   const today = vnDate(now);
   const yesterday = addDays(today, -1);
   const tomorrow = addDays(today, 1);
@@ -1444,14 +1446,72 @@ export default function Plan() {
         </p>
       </>
     );
-  if (!ctx.user) return <Guest ctx={effectiveCtx} now={now} />;
+  if (!ctx.user) {
+    if (ctx.sessionExpired && !dismissedExpiredBanner) {
+      return (
+        <>
+          <h1>Hôm nay</h1>
+          <section
+            className="session-recovery"
+            role="alert"
+            aria-label="Phiên đăng nhập đã hết hạn"
+          >
+            <div className="session-recovery__head">
+              <Icon name="alert" />
+              <span>
+                Phiên đăng nhập
+                {ctx.sessionEmail ? ` (${ctx.sessionEmail})` : ''} đã hết hạn
+              </span>
+            </div>
+            <p className="meta">
+              Đăng nhập lại để giữ nguyên kế hoạch và sổ vé cá nhân của bạn mà
+              không mất dữ liệu đã lưu trên tài khoản.
+            </p>
+            <div className="session-recovery__acts">
+              <button
+                className="btn sm"
+                type="button"
+                onClick={(e) =>
+                  openAuth({
+                    trigger: e.currentTarget,
+                    reason:
+                      'Phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu và đồng bộ tiếp mà không mất dữ liệu.',
+                  })
+                }
+              >
+                Đăng nhập lại
+              </button>
+              <button
+                className="btn ghost sm"
+                type="button"
+                onClick={() => {
+                  setDismissedExpiredBanner(true);
+                  void supabase.auth.signOut({ scope: 'local' });
+                }}
+              >
+                Dùng tạm trên máy
+              </button>
+            </div>
+          </section>
+          <Guest ctx={effectiveCtx} now={now} />
+        </>
+      );
+    }
+    return <Guest ctx={effectiveCtx} now={now} />;
+  }
 
   const open = rows.filter(
     (r) =>
       r.slot.date === today &&
       slotState(r, now, effectiveCtx.settings.pauseUntil) === 'open',
   );
-  const next = open.find((r) => !r.slot.split);
+  // Track B Hero Priority (F-04 / VIS-05): prioritize primary 18:00 draw (Max 3D Pro / Power 6/55 / Lotto 5/35 / Mega 6/45 / Max 3D)
+  // over high-frequency 6-min Bingo18; Bingo18 collapses into a 1-line quick-buy strip below the Hero.
+  const primaryHero = open.find((r) => !r.slot.split && r.game !== 'bingo18');
+  const bingoQuick = primaryHero
+    ? open.find((r) => !r.slot.split && r.game === 'bingo18')
+    : undefined;
+  const next = primaryHero ?? open.find((r) => !r.slot.split);
   const pausedUntil = effectiveCtx.settings.pauseUntil,
     paused = isPaused(pausedUntil, today);
   const split = rows.filter((r) => r.slot.date === today && r.slot.split);
@@ -1531,11 +1591,12 @@ export default function Plan() {
         // In offline mode: preserve optimistic mutation in state
         setActErr('');
       } else {
+        const friendly = translateApiError(e);
         setOptimisticTickets(null);
         setBought(null);
-        setActErr((e as Error).message);
+        setActErr(friendly);
         if (opt) {
-          setLiveAnnouncement(`Lỗi: ${(e as Error).message}`);
+          setLiveAnnouncement(`Lỗi: ${friendly}`);
           pendingFocusRef.current = {
             slotId: opt.slotId,
             source: opt.source,
@@ -1552,6 +1613,10 @@ export default function Plan() {
   const heroSlotId =
     sel === today && next && !paused
       ? `${next.game}_${next.slot.key}`
+      : undefined;
+  const bingoQuickSlotId =
+    sel === today && bingoQuick && !paused
+      ? `${bingoQuick.game}_${bingoQuick.slot.key}`
       : undefined;
   const handoffRow =
     pendingHandoff &&
@@ -1643,6 +1708,54 @@ export default function Plan() {
         m={p.m}
         ym={`${p.y}-${pad(p.m)}`}
       />
+
+      {effectiveCtx.sessionExpired && !dismissedExpiredBanner && (
+        <section
+          className="session-recovery"
+          role="alert"
+          aria-label="Phiên đăng nhập đã hết hạn"
+        >
+          <div className="session-recovery__head">
+            <Icon name="alert" />
+            <span>
+              Phiên đăng nhập
+              {effectiveCtx.sessionEmail
+                ? ` (${effectiveCtx.sessionEmail})`
+                : ''}{' '}
+              đã hết hạn
+            </span>
+          </div>
+          <p className="meta">
+            Đang hiển thị dữ liệu đã lưu trên máy. Đăng nhập lại để lưu vé mới
+            và đồng bộ sổ vé mà không mất dữ liệu.
+          </p>
+          <div className="session-recovery__acts">
+            <button
+              className="btn sm"
+              type="button"
+              onClick={(e) =>
+                openAuth({
+                  trigger: e.currentTarget,
+                  reason:
+                    'Phiên đăng nhập đã hết hạn. Đăng nhập lại để lưu và đồng bộ tiếp mà không mất dữ liệu.',
+                })
+              }
+            >
+              Đăng nhập lại
+            </button>
+            <button
+              className="btn ghost sm"
+              type="button"
+              onClick={() => {
+                setDismissedExpiredBanner(true);
+                void supabase.auth.signOut({ scope: 'local' });
+              }}
+            >
+              Dùng tạm trên máy
+            </button>
+          </div>
+        </section>
+      )}
 
       {bingoHandoffActive &&
       pendingHandoff &&
@@ -2002,9 +2115,12 @@ export default function Plan() {
                     }
                   : next;
               const nextDrawId = slotDrawId(next);
+              const heroMomo = lastPaidByMomo(effectiveCtx);
+              const heroStake = GAMES[next.game].stake;
+              const heroCost = heroStake + (heroMomo ? momoFee(heroStake) : 0);
               return (
                 <section
-                  className="next"
+                  className="next latest"
                   key={nextSlotId}
                   data-game={next.game}
                   aria-label="Vé cần mua tiếp theo"
@@ -2056,23 +2172,19 @@ export default function Plan() {
                           now,
                         );
                         return timingMsg ? (
-                          <p className="notice" role="status">
-                            <Icon name="clock" />
+                          <p
+                            className={
+                              next.game === 'bingo18'
+                                ? 'bingo-soft-warn'
+                                : 'notice'
+                            }
+                            role="status"
+                          >
+                            {next.game !== 'bingo18' && <Icon name="clock" />}
                             <span>{timingMsg}</span>
                           </p>
                         ) : null;
                       })()}
-                    <QuickBuyBar
-                      ctx={effectiveCtx}
-                      row={activeNext}
-                      now={now}
-                      act={act}
-                      busy={!!busy}
-                      disabled={nextBlocked}
-                      primary
-                      setActiveSlot={setActiveSlot}
-                      onStartHandoff={startHandoff}
-                    />
                     <div className="ticket-sub-bar">
                       <TicketQuickActions
                         row={activeNext}
@@ -2105,6 +2217,29 @@ export default function Plan() {
                     </span>
                     <Clock target={next.slot.closeAt} big onExpire={reload} />
                   </div>
+                  <div className="vf-stub-divider">
+                    <div className="vf-stub-price">
+                      <span className="vf-stub-price__amt">
+                        {fmtMoney(heroCost)}
+                      </span>
+                      <span className="meta">
+                        {heroMomo
+                          ? 'Đã tính phí MoMo +3% · nơi này không bán vé'
+                          : 'Giá ghi sổ · nơi này không bán vé'}
+                      </span>
+                    </div>
+                    <QuickBuyBar
+                      ctx={effectiveCtx}
+                      row={activeNext}
+                      now={now}
+                      act={act}
+                      busy={!!busy}
+                      disabled={nextBlocked}
+                      primary
+                      setActiveSlot={setActiveSlot}
+                      onStartHandoff={startHandoff}
+                    />
+                  </div>
                 </section>
               );
             })()
@@ -2135,6 +2270,115 @@ export default function Plan() {
               />
             )
           ))}
+
+        {sel === today &&
+          !paused &&
+          bingoQuick &&
+          (() => {
+            const bSlotId = `${bingoQuick.game}_${bingoQuick.slot.key}`;
+            const bMomo = lastPaidByMomo(effectiveCtx);
+            const bStake = GAMES.bingo18.stake;
+            const bFee = bMomo ? momoFee(bStake) : 0;
+            const bTotal = bStake + bFee;
+            const bBudgetExceeded =
+              bTotal > remainingBudget(effectiveCtx, today.slice(0, 7));
+            const bDrawId = slotDrawId(bingoQuick);
+            const bTiming = slotTimingNotice('bingo18', bingoQuick.slot, now);
+            return (
+              <div className="bingo-quick-wrap" data-game="bingo18">
+                <section
+                  className="bingo-quick-strip"
+                  data-game="bingo18"
+                  aria-label="Mua nhanh Bingo18 trong ngày"
+                >
+                  <div className="bingo-quick-strip__info">
+                    <span className="game is-with-logo">
+                      <GameLogo game="bingo18" variant="badge" size={18} />
+                      <span>Bingo18</span>
+                    </span>
+                    <span className="meta vf-num">
+                      {fmtTime(bingoQuick.slot.drawAt)}
+                      {bDrawId != null
+                        ? ` · kỳ ${fmtId('bingo18', bDrawId)}`
+                        : ''}{' '}
+                      · hạn {fmtTime(bingoQuick.slot.closeAt)} ·{' '}
+                      <b>{fmtMoney(bTotal)}</b>
+                    </span>
+                    <Balls pick={bingoQuick.pick} mini />
+                  </div>
+                  <div className="bingo-quick-strip__acts">
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={Boolean(busy) || bBudgetExceeded}
+                      onClick={() => {
+                        const uid = effectiveCtx.user?.id;
+                        if (!uid) return;
+                        setActiveSlot(bSlotId);
+                        const newTicket: Ticket = {
+                          id: `${bSlotId}_${uid}`,
+                          game: 'bingo18',
+                          draw_key: bingoQuick.slot.key,
+                          draw_date: bingoQuick.slot.date,
+                          draw_ti: bingoQuick.slot.ti,
+                          draw_id: bingoQuick.slot.expectedId ?? null,
+                          draw_at: new Date(
+                            bingoQuick.slot.drawAt,
+                          ).toISOString(),
+                          pick: bingoQuick.pick,
+                          method: bingoQuick.method,
+                          stake: bStake,
+                          fee: bFee,
+                          confirmed_at: new Date().toISOString(),
+                          actual_won: null,
+                          note: null,
+                        };
+                        act(
+                          bSlotId,
+                          () =>
+                            buy(
+                              uid,
+                              {
+                                game: 'bingo18',
+                                slot: bingoQuick.slot,
+                                pick: bingoQuick.pick,
+                                method: bingoQuick.method,
+                                stake: bStake,
+                              },
+                              () => bFee,
+                            ),
+                          {
+                            apply: (tickets) => [newTicket, ...tickets],
+                            slotId: bSlotId,
+                            source: 'row',
+                            action: 'buy',
+                            announcement: 'Đã ghi nhận mua vé Bingo18',
+                          },
+                        );
+                      }}
+                    >
+                      Tôi đã mua
+                    </button>
+                    <button
+                      type="button"
+                      className="linkish"
+                      disabled={Boolean(busy)}
+                      onClick={() =>
+                        setSheetTarget({ kind: 'slot', row: bingoQuick })
+                      }
+                    >
+                      Đổi số
+                    </button>
+                  </div>
+                </section>
+                {bTiming && (
+                  <p className="bingo-soft-warn" role="status">
+                    {bTiming}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
         {effectiveCtx.tickets.length === 0 && !hideSteps && (
           <section className="section" aria-labelledby="start-h">
@@ -2186,6 +2430,7 @@ export default function Plan() {
           busy={!!busy}
           act={act}
           heroSlotId={heroSlotId}
+          bingoQuickSlotId={bingoQuickSlotId}
           nextBlocked={nextBlocked}
           pausedUntil={paused ? pausedUntil : null}
           selCand={selCand}
@@ -2401,15 +2646,18 @@ function Dots({
           : 'is-missed';
   };
   const games = [...new Set(rows.map((r) => r.game))];
+  const visibleGames = games.slice(0, 3);
+  const overflowCount = Math.max(0, games.length - visibleGames.length);
   return (
     <span className="cal__dots">
-      {games.map((g) => (
+      {visibleGames.map((g) => (
         <i
           key={g}
           data-game={g}
           className={`dot ${state(rows.filter((r) => r.game === g))}`}
         />
       ))}
+      {overflowCount > 0 && <span className="cal__more">+{overflowCount}</span>}
       {rows.some((r) => r.slot.split) && (
         <span className="cal__star">
           <Icon name="star" />
@@ -2881,9 +3129,12 @@ function DayBulkBar({
             type="checkbox"
             checked={momo}
             onChange={(e) => setMomo(e.target.checked)}
-            aria-label="Trả qua MoMo, thêm 3% phí"
+            aria-label="Tính thêm phí mua hộ qua MoMo (+3%, chỉ để ghi sổ — ứng dụng không bán vé)"
           />
-          <span>Trả qua MoMo</span>
+          <span>
+            Tính thêm phí mua hộ qua MoMo (+3%, chỉ để ghi sổ — ứng dụng không
+            bán vé)
+          </span>
         </label>
       </div>
       {(bad || budgetMsg) && (
@@ -2906,6 +3157,7 @@ function Day({
   busy,
   act,
   heroSlotId,
+  bingoQuickSlotId,
   nextBlocked,
   pausedUntil,
   selCand,
@@ -2923,6 +3175,7 @@ function Day({
   busy: boolean;
   act: Act;
   heroSlotId?: string;
+  bingoQuickSlotId?: string;
   nextBlocked?: boolean;
   pausedUntil: string | null;
   selCand: Record<string, number>;
@@ -2946,9 +3199,10 @@ function Day({
   const allRegular = rows.filter(
     (r) => !(r.slot.released && !r.ticket) && !isSplitMember(r),
   );
-  const list = heroSlotId
-    ? allRegular.filter((r) => `${r.game}_${r.slot.key}` !== heroSlotId)
-    : allRegular;
+  const list = allRegular.filter((r) => {
+    const sid = `${r.game}_${r.slot.key}`;
+    return sid !== heroSlotId && sid !== bingoQuickSlotId;
+  });
 
   const [fwKey, setFwKey] = useState<Record<string, number>>({});
   const [openDayGroups, setOpenDayGroups] = useState<Record<string, boolean>>(
@@ -4313,49 +4567,128 @@ function SplitCard({
   );
 }
 
-/** Public landing for guests: what the app does and one action, a sample of today's suggestions, the next draws, the return bars. */
+/** Public landing for guests: Ticket Stub Hero with inline budget choices, sample suggestions, next draws, and return bars. */
 function Guest({ ctx, now }: { ctx: Ctx; now: number }) {
   const draws = upcoming(ctx, now);
   const first = draws[0];
+  const [budget, setBudget] = useState(500_000);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('vf_plan_draft_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { budget?: unknown };
+      if (
+        typeof parsed?.budget === 'number' &&
+        Number.isFinite(parsed.budget) &&
+        parsed.budget >= 10_000
+      ) {
+        setBudget(parsed.budget);
+      }
+    } catch {}
+  }, []);
+  const pickBudget = (b: number) => {
+    setBudget(b);
+    try {
+      const raw = localStorage.getItem('vf_plan_draft_v1');
+      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      localStorage.setItem(
+        'vf_plan_draft_v1',
+        JSON.stringify({
+          ...prev,
+          budget: b,
+          plan: suggestPlan('return', b),
+        }),
+      );
+    } catch {}
+  };
+  const p = vnParts(now);
+  const sampleCtx = useMemo<Ctx>(
+    () => ({
+      ...ctx,
+      history: [],
+      tickets: [],
+      settings: {
+        ...ctx.settings,
+        budget,
+        plan: suggestPlan('return', budget),
+      },
+    }),
+    [ctx, budget],
+  );
+  const month = useMemo(
+    () => monthRows(sampleCtx, p.y, p.m).filter((r) => !r.slot.released),
+    [sampleCtx, p.y, p.m],
+  );
   return (
     <>
-      <div className="hero">
-        <div className="hero__text">
-          <h1>Chơi Vietlott có kế hoạch</h1>
-          <p className="lede">
-            Đặt mức chi mỗi tháng, ứng dụng chọn số và tự dò kết quả. Bạn tự mua
-            vé trên ứng dụng Vietlott, MoMo hoặc đại lý, nơi này không bán vé.
-          </p>
-          <div className="done">
-            <Link className="btn" href="/thiet-lap">
-              Lập kế hoạch
-            </Link>
-            <Link className="btn ghost" href="/ket-qua#check-h">
-              Dò hoặc quét vé
-            </Link>
-            <button className="linkish" type="button" onClick={openAuth}>
-              Tạo tài khoản
-            </button>
-          </div>
-        </div>
-        {first && (
-          <div className="next hero__draw" data-game={first.g}>
-            <div className="next__clock">
-              <span className="game lg is-with-logo">
-                <GameLogo game={first.g} variant="full" height={34} />
-                <span className="visually-hidden">{GAMES[first.g].name}</span>
-              </span>
-              <span className="next__l">
-                Kỳ {fmtId(first.g, first.id)} quay {fmtTime(first.slot.drawAt)},
-                còn
-              </span>
-              <Clock target={first.slot.drawAt} big />
-              {first.jt && <span className="next__s">{first.jt}</span>}
+      <section className="guest-hero-card" data-game={first?.g ?? 'lotto535'}>
+        <div className="hero">
+          <div className="hero__text">
+            <h1>Chơi Vietlott có kế hoạch</h1>
+            <p className="lede vf-prose">
+              Đặt mức chi mỗi tháng, ứng dụng chọn số và tự dò kết quả. Bạn tự
+              mua vé trên ứng dụng Vietlott, MoMo hoặc đại lý, nơi này không bán
+              vé.
+            </p>
+            <div className="done">
+              <Link className="btn" href="/thiet-lap">
+                Lập kế hoạch
+              </Link>
+              <Link className="btn ghost" href="/ket-qua#check-h">
+                Dò hoặc quét vé
+              </Link>
+              <button className="linkish" type="button" onClick={openAuth}>
+                Tạo tài khoản
+              </button>
             </div>
           </div>
-        )}
-      </div>
-      <GuestPreview ctx={ctx} now={now} />
+          {first && (
+            <div className="next latest hero__draw" data-game={first.g}>
+              <div className="next__clock">
+                <span className="game lg is-with-logo">
+                  <GameLogo game={first.g} variant="full" height={34} />
+                  <span className="visually-hidden">{GAMES[first.g].name}</span>
+                </span>
+                <span className="next__l">
+                  Kỳ {fmtId(first.g, first.id)} quay{' '}
+                  {fmtTime(first.slot.drawAt)}, còn
+                </span>
+                <Clock target={first.slot.drawAt} big />
+                {first.jt && <span className="next__s">{first.jt}</span>}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="guest-hero-card__budget">
+          <span className="meta">
+            Thử mức ngân sách mỗi tháng (
+            <b className="num">{fmtMoney(budget)}</b> · còn{' '}
+            <b className="num">{month.length} vé</b> trong tháng {p.m})
+          </span>
+          <fieldset
+            className="chips plain guest-preview__chips"
+            aria-label="Mức chi mỗi tháng"
+          >
+            {[300_000, 500_000, 1_000_000].map((b) => (
+              <button
+                key={b}
+                type="button"
+                aria-pressed={budget === b}
+                onClick={() => pickBudget(b)}
+              >
+                {fmtMoney(b)}
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      </section>
+      <GuestPreview
+        sampleCtx={sampleCtx}
+        budget={budget}
+        monthCount={month.length}
+        monthNum={p.m}
+        now={now}
+      />
       <section className="section" aria-labelledby="back-h">
         <div className="start-head">
           <h2 id="back-h">Nhận lại bao nhiêu</h2>
@@ -4436,55 +4769,19 @@ function GuestRow({ r, now }: { r: Row; now: number }) {
   );
 }
 
-function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
-  const [budget, setBudget] = useState(500_000);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem('vf_plan_draft_v1');
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as { budget?: unknown };
-      if (
-        typeof parsed?.budget === 'number' &&
-        Number.isFinite(parsed.budget) &&
-        parsed.budget >= 10_000
-      ) {
-        setBudget(parsed.budget);
-      }
-    } catch {}
-  }, []);
-  const pickBudget = (b: number) => {
-    setBudget(b);
-    try {
-      const raw = localStorage.getItem('vf_plan_draft_v1');
-      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-      localStorage.setItem(
-        'vf_plan_draft_v1',
-        JSON.stringify({
-          ...prev,
-          budget: b,
-          plan: suggestPlan('return', b),
-        }),
-      );
-    } catch {}
-  };
-  const p = vnParts(now);
-  const sampleCtx = useMemo<Ctx>(
-    () => ({
-      ...ctx,
-      history: [],
-      tickets: [],
-      settings: {
-        ...ctx.settings,
-        budget,
-        plan: suggestPlan('return', budget),
-      },
-    }),
-    [ctx, budget],
-  );
-  const month = useMemo(
-    () => monthRows(sampleCtx, p.y, p.m).filter((r) => !r.slot.released),
-    [sampleCtx, p.y, p.m],
-  );
+function GuestPreview({
+  sampleCtx,
+  budget,
+  monthCount,
+  monthNum,
+  now,
+}: {
+  sampleCtx: Ctx;
+  budget: number;
+  monthCount: number;
+  monthNum: number;
+  now: number;
+}) {
   // todayRows looks 45 days ahead: keep this month only, and today's draws alone when there are any.
   const today = vnDate(now);
   const sample = useMemo(() => {
@@ -4504,24 +4801,9 @@ function GuestPreview({ ctx, now }: { ctx: Ctx; now: number }) {
             ? ' hôm nay'
             : ' sắp tới'}
       </h2>
-      <fieldset
-        className="chips plain guest-preview__chips"
-        aria-label="Mức chi mỗi tháng"
-      >
-        {[300_000, 500_000, 1_000_000].map((b) => (
-          <button
-            key={b}
-            type="button"
-            aria-pressed={budget === b}
-            onClick={() => pickBudget(b)}
-          >
-            {fmtMoney(b)}
-          </button>
-        ))}
-      </fieldset>
       <p className="meta">
         Ngân sách <b className="num">{fmtMoney(budget)}</b>/tháng: còn{' '}
-        <b className="num">{month.length} vé</b> trong tháng {p.m}.
+        <b className="num">{monthCount} vé</b> trong tháng {monthNum}.
       </p>
       {sample.length > 0 ? (
         <ul className="guest-preview__list">

@@ -201,6 +201,8 @@ export type Ctx = {
   signal: Signal;
   jackpotRuns: JackpotRun[];
   isOffline?: boolean;
+  sessionExpired?: boolean;
+  sessionEmail?: string | null;
 };
 /** summary.jackpots of a crawl (see planner.ts Jackpots), ascending by time; empty until the crawler publishes them. */
 export type JackpotRun = {
@@ -231,11 +233,124 @@ export type Signal = Record<
   crowdWeights?: Partial<CrowdWeights> | null;
 }; // least-picked Lotto 5/35 special numbers & empirically calibrated anti-crowding multipliers
 
+type RawApiError = {
+  message?: unknown;
+  status?: unknown;
+  code?: unknown;
+  details?: unknown;
+  hint?: unknown;
+};
+
+function apiErrorParts(raw: unknown): {
+  msg: string;
+  status: number | null;
+  code: string;
+} {
+  if (raw instanceof Error) {
+    const extra = raw as Error & RawApiError;
+    return {
+      msg: raw.message || '',
+      status: typeof extra.status === 'number' ? extra.status : null,
+      code: typeof extra.code === 'string' ? extra.code : '',
+    };
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as RawApiError;
+    const msg = [obj.message, obj.details, obj.hint]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .join(' ');
+    return {
+      msg,
+      status: typeof obj.status === 'number' ? obj.status : null,
+      code: typeof obj.code === 'string' ? obj.code : '',
+    };
+  }
+  return {
+    msg: typeof raw === 'string' ? raw : raw == null ? '' : String(raw),
+    status: null,
+    code: '',
+  };
+}
+
+/** True when an error or HTTP/Supabase response indicates an expired or invalid 401 session. */
+export function isAuthExpiredError(raw: unknown): boolean {
+  const { msg, status, code } = apiErrorParts(raw);
+  return (
+    status === 401 ||
+    code === 'PGRST301' ||
+    /\b401\b|jwt\s*expired|invalid\s*jwt|invalid.*token|unauthorized|session[_\s]*(not[_\s]*found|expired)|refresh_token_not_found|user\s+from\s+sub\s+claim.*does\s+not\s+exist/i.test(
+      msg,
+    )
+  );
+}
+
+/** Maps Supabase/PostgREST/HTTP technical error codes (401, 422, 500, 42501, network) to plain Vietnamese user guidance. */
+export function translateApiError(
+  raw: unknown,
+  fallback = 'Không thực hiện được lúc này. Vui lòng thử lại.',
+): string {
+  const { msg, status, code } = apiErrorParts(raw);
+  if (isAuthExpiredError(raw)) {
+    return 'Phiên đăng nhập đã hết hạn. Bấm Đăng nhập lại để lưu và đồng bộ tiếp mà không mất dữ liệu.';
+  }
+  if (
+    status === 422 ||
+    code === '23514' ||
+    code === '23505' ||
+    code === '22P02' ||
+    code === '23502' ||
+    /\b422\b|check constraint|violates.*constraint|new row violates|unprocessable/i.test(
+      msg,
+    )
+  ) {
+    return 'Dữ liệu vé chưa khớp kỳ quay hoặc mệnh giá. Hãy kiểm tra lại rồi bấm Thử lại.';
+  }
+  if (
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    /\b50[0234]\b|internal server error|bad gateway|service unavailable/i.test(
+      msg,
+    )
+  ) {
+    return 'Máy chủ kết quả đang bận. Dữ liệu của bạn vẫn được giữ — vui lòng thử lại sau vài giây.';
+  }
+  if (code === '42501' || /row-level security|permission denied/i.test(msg)) {
+    return 'Không lưu được vé (quá hạn 30 ngày hoặc phiên không đủ quyền thao tác).';
+  }
+  if (/failed to fetch|fetch failed|networkerror|load failed/i.test(msg)) {
+    return 'Không kết nối được máy chủ lúc này. Dữ liệu đã nhập vẫn được giữ trên máy.';
+  }
+  return msg.trim() || fallback;
+}
+
+class ApiError extends Error {
+  status?: number;
+  code?: string;
+  constructor(
+    message: string,
+    meta?: { status?: number | null; code?: string },
+  ) {
+    super(message);
+    if (meta?.status != null) this.status = meta.status;
+    if (meta?.code) this.code = meta.code;
+  }
+}
+
 async function q<T>(
-  p: PromiseLike<{ data: T | null; error: { message: string } | null }>,
+  p: PromiseLike<{
+    data: T | null;
+    error: { message: string; status?: number; code?: string } | null;
+  }>,
 ): Promise<T> {
   const { data, error } = await p;
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new ApiError(error.message, {
+      status: error.status ?? null,
+      code: error.code,
+    });
+  }
   return data as T;
 }
 
@@ -317,17 +432,22 @@ export function loadCtx(): Promise<Ctx> {
     const {
       data: { session },
     } = await supabase.auth.getSession();
+    let sessionExpired = false;
+    let sessionEmail: string | null = null;
     let user = null as null | {
       id: string;
       email?: string;
       user_metadata?: Record<string, unknown>;
     };
     if (session) {
+      let authErr: unknown = null;
       try {
         const userRes = await supabase.auth.getUser();
         user = userRes.data?.user ?? null;
-      } catch {
+        if (userRes.error) authErr = userRes.error;
+      } catch (e) {
         user = null;
+        authErr = e;
       }
       if (!user) {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -338,7 +458,14 @@ export function loadCtx(): Promise<Ctx> {
             user_metadata?: Record<string, unknown>;
           };
         } else {
-          await supabase.auth.signOut(); // cached session of a deleted/revoked account: continue as a guest
+          // Session existed locally for this app, but server rejected/expired it (401/JWT expired): surface explicit recovery rather than silently dropping to Guest
+          const hadRegisteredSession = session.user?.user_metadata?.app === APP;
+          if (hadRegisteredSession || isAuthExpiredError(authErr)) {
+            sessionExpired = true;
+            sessionEmail = session.user?.email ?? null;
+          } else {
+            await supabase.auth.signOut();
+          }
         }
       }
     }
@@ -481,13 +608,9 @@ export function loadCtx(): Promise<Ctx> {
           [],
         ];
         srowData = null;
-      } else if (
-        errMsg.includes('JWT') ||
-        errMsg.includes('token') ||
-        errMsg.includes('401') ||
-        errMsg.includes('PGRST301') ||
-        errMsg.includes('unauthorized')
-      ) {
+      } else if (isAuthExpiredError(e)) {
+        sessionExpired = true;
+        sessionEmail = me?.email ?? session?.user?.email ?? null;
         const cached = loadOfflineCache();
         const cachedTickets = cachedTicketsFor(cached?.tickets, me?.id);
         const cachedSettlements = cached?.settlements ?? {};
@@ -712,6 +835,7 @@ export function loadCtx(): Promise<Ctx> {
         }))
         .reverse(),
       isOffline,
+      ...(sessionExpired ? { sessionExpired: true, sessionEmail } : {}),
     };
     // Signed in and online: always refresh, so deleting every ticket (or switching account) clears the old cache.
     if (!isOffline && me) {
@@ -1368,13 +1492,18 @@ export const isLateRecordedTicket = (
   t: Pick_<Ticket, 'game' | 'draw_at' | 'confirmed_at'>,
 ) => Date.parse(t.confirmed_at) >= closeAtOf(t);
 
-/** Pre-cutoff tickets may be undone/edited before close_at; late-recorded tickets may always be edited/deleted by their owner. */
-export const canDeleteTicket = (
+/** Pre-cutoff tickets stay locked for core pick/stake/draw edits after close_at; late-recorded tickets may still be edited. */
+export const canEditTicketCore = (
   t: Pick_<Ticket, 'game' | 'draw_at' | 'confirmed_at'>,
   now: number,
 ) => now < closeAtOf(t) || isLateRecordedTicket(t);
 
-export const canEditTicketCore = canDeleteTicket;
+/** Allows "Xóa vé ghi nhầm" on the ledger even after draw cutoff (with alertdialog confirmation + 10s undo), while keeping edits locked unless allowMistakeDelete=false. */
+export const canDeleteTicket = (
+  t: Pick_<Ticket, 'game' | 'draw_at' | 'confirmed_at'>,
+  now: number,
+  allowMistakeDelete = true,
+) => allowMistakeDelete || now < closeAtOf(t) || isLateRecordedTicket(t);
 
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
 /** Paying through MoMo adds 3% to the ticket price; other ways to pay are taken as free. Chosen per purchase. */
@@ -1854,14 +1983,7 @@ export async function buyMany(
     ),
   );
   if (error) {
-    if (
-      error.code === '42501' ||
-      /row-level security/i.test(error.message ?? '')
-    )
-      throw new Error(
-        'Không lưu được vé (quá hạn 30 ngày hoặc cơ sở dữ liệu chưa cập nhật quyền ghi bù vé trong supabase/schema.sql).',
-      );
-    throw new Error(error.message);
+    throw new Error(translateApiError(error, 'Không lưu được vé.'));
   }
   await autoResumeIfPaused(owner);
 }
@@ -1896,7 +2018,7 @@ export async function updateTicket(
       throw new Error(
         'Chưa cập nhật được vé (cần chạy file supabase/migrations/20261111_late_edit_and_realtime.sql trên Supabase).',
       );
-    throw new Error(error.message);
+    throw new Error(translateApiError(error, 'Không cập nhật được vé.'));
   }
 }
 export async function undoMany(ids: string[]) {
@@ -1904,7 +2026,7 @@ export async function undoMany(ids: string[]) {
     .from('vietlott_tickets')
     .delete({ count: 'exact' })
     .in('id', ids);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(translateApiError(error, 'Không xóa được vé.'));
   if (!count) throw new Error('Đã qua giờ khóa, không hoàn tác được.');
 }
 export async function undo(id: string) {
@@ -1912,7 +2034,7 @@ export async function undo(id: string) {
     .from('vietlott_tickets')
     .delete({ count: 'exact' })
     .eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(translateApiError(error, 'Không xóa được vé.'));
   if (!count)
     throw new Error(
       'Không xóa được vé (vé xác nhận trước giờ khóa đã đóng sổ hoặc chưa chạy migration mới).',
@@ -1938,7 +2060,10 @@ export async function restoreDeletedTicket(owner: string, t: Ticket) {
     actual_won: t.actual_won ?? null,
     note: t.note ?? null,
   });
-  if (error) throw new Error(error.message);
+  if (error)
+    throw new Error(
+      translateApiError(error, 'Không khôi phục được vé vừa xóa.'),
+    );
 }
 
 export const MAX_FAVORITES_PER_GAME = 20;

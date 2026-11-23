@@ -899,6 +899,7 @@ test.describe('Round 2: signing out wipes cached tickets', () => {
 
     // Thiết lập → Tài khoản → Đăng xuất works on every viewport (the header link is hidden on phones)
     await page.goto('/thiet-lap');
+    await page.getByRole('tab', { name: 'Tài khoản' }).click();
     const fold = page.locator('details#account-fold');
     await expect(fold).toBeVisible();
     if ((await fold.getAttribute('open')) === null)
@@ -1010,7 +1011,7 @@ test.describe('2026-11-16 Usability Persona Audit Upgrades', () => {
 
     // Open TicketSheet to verify Max 3D+ & Bingo 18 hints
     await page.goto('/so-ve');
-    await page.getByRole('button', { name: 'Ghi vé' }).click();
+    await page.getByRole('button', { name: 'Ghi vé', exact: true }).click();
     const dlg = page.locator('dialog.ticket-sheet[open]');
     const gameSelect = dlg.locator('select').first();
 

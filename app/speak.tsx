@@ -341,25 +341,35 @@ export function SpeakButton({
   const baseCls = className ?? (children ? 'linkish' : 'iconbtn sm');
   const fullCls = `${baseCls}${speaking ? ' is-speaking' : ''}`;
   return (
-    <button
-      className={fullCls}
-      type="button"
-      onClick={() => say(text(), id)}
-      aria-label={children ? undefined : label}
-      aria-pressed={speaking}
-      title={speaking ? 'Đang đọc — chạm để dừng' : label}
-    >
-      {children ? (
-        speaking ? (
-          <>
-            <Icon name="speak" size={16} /> Đang đọc…
-          </>
+    <span className="speak-wrap">
+      <button
+        className={fullCls}
+        type="button"
+        onClick={() => say(text(), id)}
+        aria-label={children ? undefined : label}
+        aria-pressed={speaking}
+        title={speaking ? 'Đang đọc — chạm để dừng' : label}
+      >
+        {children ? (
+          speaking ? (
+            <>
+              <Icon name="speak" size={16} /> Đang đọc…
+            </>
+          ) : (
+            children
+          )
         ) : (
-          children
-        )
-      ) : (
-        <Icon name="speak" />
+          <Icon name="speak" />
+        )}
+      </button>
+      {speaking && !children && (
+        <span className="speak-status" aria-hidden="true">
+          Đang đọc…
+        </span>
       )}
-    </button>
+      <span className="sr-only" aria-live="polite">
+        {speaking ? 'Đang đọc' : ''}
+      </span>
+    </span>
   );
 }

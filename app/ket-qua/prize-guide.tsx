@@ -98,7 +98,7 @@ export function DrawPrizes({
         </p>
       )}
       <section
-        className="scroll"
+        className="scroll vf-table-scroll"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for scrollable prize table
         tabIndex={0}
         aria-label={`Bảng giải thưởng ${GAMES[game].name}`}
@@ -350,7 +350,7 @@ export const TAX_PRESETS = [
 
 /** Interactive personal income tax (TNCN) calculator under Law 109/2025/QH15. */
 export function PrizeTaxCalculator({
-  defaultGross = 0,
+  defaultGross = 40_000_000,
   jackpot = null,
 }: {
   defaultGross?: number;
@@ -512,7 +512,9 @@ export function PrizeTaxCalculator({
                 : 'Nhận trọn tiền thưởng, không phải nộp thuế'}
             </p>
           </div>
-          <b className="num prize-tax-calc__net-val">{fmtMoney(net)}</b>
+          <b className="num prize-tax-calc__net-val">
+            {inputValue.trim() ? fmtMoney(net) : 'Nhập số tiền để tính'}
+          </b>
         </div>
       </div>
     </section>
@@ -620,9 +622,11 @@ export function createSyntheticSystemScenario(
 export function SystemPrizeCalculator({
   initialGame,
   className,
+  showHeading = true,
 }: {
   initialGame?: DataGame;
   className?: string;
+  showHeading?: boolean;
 }) {
   const defaultSysGame: SystemGame =
     initialGame && isSystemBetGame(initialGame) ? initialGame : 'power655';
@@ -702,10 +706,12 @@ export function SystemPrizeCalculator({
     >
       <div className="system-prize-calc__head">
         <div>
-          <h3 className="system-prize-calc__title">
-            Máy tính thưởng ăn chồng Vé Bao
-          </h3>
-          <p className="meta" style={{ margin: '2px 0 0' }}>
+          {showHeading && (
+            <h3 className="system-prize-calc__title">
+              Máy tính thưởng ăn chồng Vé Bao
+            </h3>
+          )}
+          <p className="meta" style={{ margin: showHeading ? '2px 0 0' : 0 }}>
             Mô phỏng cơ cấu trả thưởng nhiều tầng khi chơi Vé Bao theo chuẩn
             Vietlott
           </p>
@@ -926,12 +932,12 @@ export function SystemPrizeCalculator({
       {/* Stacking Breakdown Table */}
       {settlement.tiers.length > 0 ? (
         <section
-          className="scroll fold"
+          className="vf-table-scroll"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable prize breakdown
           tabIndex={0}
           aria-label="Bảng chi tiết giải thưởng ăn chồng"
         >
-          <table className="system-prize-calc__table fold">
+          <table className="system-prize-calc__table">
             <thead>
               <tr>
                 <th scope="col">Hạng giải</th>
@@ -1057,7 +1063,12 @@ export function PrizeGuide({
         {GAMES[game].name}
         {game === 'max3d' ? ' và Max 3D+' : ''}, vé 10.000 đ.
       </p>
-      <div className="fold">
+      <section
+        className="vf-table-scroll"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard access for scrollable prize table
+        tabIndex={0}
+        aria-label="Bảng cơ cấu giải thưởng"
+      >
         <table>
           <thead>
             <tr>
@@ -1082,7 +1093,7 @@ export function PrizeGuide({
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
 
       {/* Feature 11: Interactive TNCN Tax Calculator */}
       <PrizeTaxCalculator jackpot={jackpot} />
@@ -1093,7 +1104,7 @@ export function PrizeGuide({
           <h3>Máy tính thưởng ăn chồng Vé Bao</h3>
           <span className="meta">Bao 5–18</span>
         </summary>
-        <SystemPrizeCalculator initialGame={game} />
+        <SystemPrizeCalculator initialGame={game} showHeading={false} />
       </details>
 
       <p className="meta prize-guide__tax">

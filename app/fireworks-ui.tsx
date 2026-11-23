@@ -11,7 +11,12 @@ const RAYS = Array.from({ length: 12 }, (_, i) => i * 30);
 /** Celebratory fireworks burst rendered inside a winning ticket card; replays when `replayKey` increments. */
 export function Fireworks({ replayKey = 0 }: { replayKey?: number }) {
   return (
-    <span key={replayKey} className="fw" aria-hidden="true">
+    <span
+      key={replayKey}
+      className="fw"
+      aria-hidden="true"
+      style={{ pointerEvents: 'none', zIndex: 0 }}
+    >
       {BURSTS.map((b) => (
         <span
           key={b.delay}

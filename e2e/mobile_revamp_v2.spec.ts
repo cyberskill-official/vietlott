@@ -667,10 +667,14 @@ test.describe('Mobile Declutter v2 Contracts (PH-28..PH-36)', () => {
       expect(metaBox.y + metaBox.height).toBeLessThanOrEqual(gridBox.y);
     }
 
-    // 5. UX-06: 0 đ (Miễn thuế) uses non-error tax-free styling
+    // 5. UX-06: Pre-filled 40M shows live 38M net immediately; 20M uses non-error tax-free styling
     await page
       .getByRole('button', { name: 'Giải & Thuế', exact: true })
       .click();
+    await expect(page.locator('.prize-tax-calc__net-val')).toContainText(
+      '38.000.000 đ',
+    );
+    await page.locator('.prize-tax-calc__input').fill('20000000');
     await expect(page.locator('.prize-tax-calc__tax-free')).toContainText(
       '0 đ (Miễn thuế)',
     );

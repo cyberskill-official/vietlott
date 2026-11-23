@@ -49,6 +49,7 @@ import {
   ticketsForSlot,
   toggleFavoritePick,
   toSystemPick,
+  translateApiError,
   uiGameOptionLabel,
   updateTicket,
 } from '@/lib/app';
@@ -192,6 +193,7 @@ export function TicketSheet({
   const [smsText, setSmsText] = useState('');
   const [smsOpen, setSmsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [sheetStep, setSheetStep] = useState<1 | 2>(1);
   // The pasted text that could not be read (message shows only while it is still in the box), and whether the
   // numbers now in the form came from a paste (so a later unreadable paste clears them, but never typed ones).
   const [smsBadText, setSmsBadText] = useState('');
@@ -236,6 +238,7 @@ export function TicketSheet({
       if (dlg.open) dlg.close();
       // the form unmounts now: a fold left open must not come back open on the next ticket
       setMoreOpen(false);
+      setSheetStep(1);
       return;
     }
     const active = document.activeElement as HTMLElement | null;
@@ -247,6 +250,7 @@ export function TicketSheet({
       target.kind === 'slot' && Boolean(target.late || target.openSms),
     );
     setMoreOpen(false);
+    setSheetStep(1);
     smsFilledRef.current = false;
     setMultiPicks(null);
     setCheckedCands([]);
@@ -1142,7 +1146,7 @@ export function TicketSheet({
       setFavLabel('');
       onSaved();
     } catch (e: unknown) {
-      setBad(e instanceof Error ? e.message : 'Không thể lưu bộ số yêu thích.');
+      setBad(translateApiError(e, 'Không thể lưu bộ số yêu thích.'));
     } finally {
       setFavSaving(false);
     }
@@ -1301,7 +1305,7 @@ export function TicketSheet({
         onSaved();
         closeAndRestore();
       } catch (err: unknown) {
-        setBad(err instanceof Error ? err.message : 'Không cập nhật được vé.');
+        setBad(translateApiError(err, 'Không cập nhật được vé.'));
       } finally {
         setBusy(false);
       }
@@ -1547,7 +1551,7 @@ export function TicketSheet({
         closeAndRestore();
         return;
       }
-      setBad(err instanceof Error ? err.message : 'Không lưu được vé.');
+      setBad(translateApiError(err, 'Không lưu được vé.'));
     } finally {
       setBusy(false);
     }
@@ -1595,6 +1599,7 @@ export function TicketSheet({
       <dialog
         ref={dlgRef}
         className="modal ticket-sheet"
+        aria-modal="true"
         aria-labelledby={target ? 'ticket-sheet-h' : undefined}
         aria-label={target ? undefined : 'Ghi vé'}
         onClose={() => onClose()}
@@ -1617,834 +1622,884 @@ export function TicketSheet({
           >
             <h2 id="ticket-sheet-h">{title}</h2>
 
-            <div className="ticket-sheet__scan">
+            <div
+              className="ticket-sheet__steps"
+              role="tablist"
+              aria-label="Các bước ghi vé"
+            >
               <button
                 type="button"
-                className="btn ghost sm"
-                disabled={ocrBusy}
-                onClick={() => setLiveCamOpen(true)}
+                role="tab"
+                aria-selected={sheetStep === 1}
+                onClick={() => setSheetStep(1)}
               >
-                Mở máy ảnh
+                1. Trò &amp; bộ số
               </button>
-              <label className="btn ghost sm">
-                <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Chọn ảnh'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="visually-hidden"
-                  disabled={ocrBusy}
-                  onChange={handleOcrFile}
-                  aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
-                />
-              </label>
               <button
                 type="button"
-                className="btn ghost sm"
-                aria-expanded={smsShown}
-                onClick={async () => {
-                  const opening = !smsShown;
-                  setSmsOpen(opening);
-                  if (opening) {
-                    requestAnimationFrame(() => {
-                      const el = document.getElementById('sheet-sms');
-                      el?.focus();
-                      el?.scrollIntoView({
-                        block: 'nearest',
-                        behavior: 'auto',
-                      });
-                    });
-                  }
-                  // one tap: open the box and fill it from the clipboard when the browser allows reading it
-                  if (smsShown || !navigator.clipboard?.readText) return;
-                  try {
-                    const text = await navigator.clipboard.readText();
-                    if (text?.trim()) handleSmsPasteBox(text.trim());
-                  } catch {}
+                role="tab"
+                aria-selected={sheetStep === 2}
+                onClick={() => {
+                  setSheetStep(2);
+                  setMoreOpen(true);
                 }}
               >
-                Dán tin nhắn
+                2. Tùy chọn thêm
               </button>
-              {!hasOcrError && lastOcrFile && (
-                <>
-                  <button
-                    type="button"
-                    className="btn ghost sm"
-                    disabled={ocrBusy}
-                    onClick={() => setCropOpen(true)}
-                  >
-                    Cắt vùng số
-                  </button>
-                  <button
-                    type="button"
-                    className="btn ghost sm"
-                    disabled={ocrBusy}
-                    onClick={() =>
-                      void runOcrFile(
-                        lastOcrFile,
-                        ((ocrRotation + 90) % 360) as OcrRotation,
-                      )
-                    }
-                  >
-                    Xoay ảnh
-                  </button>
-                </>
-              )}
-              {ocrMsg && (
-                <span className="meta ok" role="status">
-                  <Icon name="check" />
-                  <span>{ocrMsg}</span>
-                </span>
-              )}
             </div>
 
-            {smsShown && (
-              <div className="field">
-                <div className="field__row">
-                  <label htmlFor="sheet-sms">Tin nhắn Vietlott</label>
-                  {smsText && (
-                    <button
-                      type="button"
-                      className="linkish"
-                      onClick={() => {
-                        setSmsText('');
-                        setSmsBadText('');
-                      }}
-                    >
-                      Xóa tin nhắn
-                    </button>
-                  )}
-                </div>
-                <textarea
-                  id="sheet-sms"
-                  className="input num ticket-sheet__sms"
-                  rows={2}
-                  value={smsText}
-                  placeholder="Dán tin nhắn mua vé vào đây, ứng dụng tự điền bộ số và kỳ quay"
-                  onChange={(e) => handleSmsPasteBox(e.target.value)}
-                />
-                {smsBadText.trim().length >= 6 && smsBadText === smsText && (
-                  <p className="notice is-error" role="alert">
-                    <Icon name="alert" />
-                    <span>
-                      Không đọc được tin nhắn này. Hãy dán đúng phần tin nhắn từ
-                      tổng đài Vietlott 9969 hoặc MoMo, hoặc tự chọn số bên
-                      dưới.
-                    </span>
-                  </p>
-                )}
-              </div>
-            )}
-
-            {target.kind === 'free' ? (
-              <div className="ticket-sheet__row">
-                <label className="field">
-                  <span>Trò chơi</span>
-                  <select
-                    className="input"
-                    value={game === 'max3dplus' ? 'max3d' : game}
-                    onChange={(e) =>
-                      switchSheetGame(e.target.value as GameCode)
-                    }
-                  >
-                    {TICKET_GAMES.map((g) => (
-                      <option key={g} value={g}>
-                        {uiGameOptionLabel(g)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {(activeGame === 'max3d' || activeGame === 'max3dplus') && (
-                  <div className="field">
-                    <span>Kiểu chơi Max 3D</span>
-                    <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
-                      <button
-                        type="button"
-                        data-subgame="max3d"
-                        aria-pressed={activeGame === 'max3d'}
-                        onClick={() => switchSheetGame('max3d')}
-                      >
-                        3D Cơ bản (1 bộ)
-                      </button>
-                      <button
-                        type="button"
-                        data-subgame="max3dplus"
-                        aria-pressed={activeGame === 'max3dplus'}
-                        onClick={() => switchSheetGame('max3dplus')}
-                      >
-                        3D+ (2 bộ)
-                      </button>
-                    </fieldset>
-                    <span className="meta">
-                      {activeGame === 'max3dplus'
-                        ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ mỗi vé 10.000 đ.'
-                        : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ mỗi vé 10.000 đ.'}
-                    </span>
-                  </div>
-                )}
-                {activeGame === 'bingo18' ? (
-                  <label className="field">
-                    <span>Mã kỳ trên vé</span>
-                    <input
-                      className="input num"
-                      inputMode="numeric"
-                      value={bingoId}
-                      placeholder="195376"
-                      onChange={(e) => {
-                        setBingoId(e.target.value.replace(/\D/g, ''));
-                        setBad('');
-                      }}
-                    />
-                  </label>
-                ) : (
-                  <label className="field">
-                    <span>Ngày quay trên vé</span>
-                    <input
-                      className="input"
-                      type="date"
-                      min={minDate}
-                      max={maxDate}
-                      value={drawDate}
-                      onChange={(e) => {
-                        setDrawDate(e.target.value);
-                        setBad('');
-                      }}
-                    />
-                    {guessedDate && guessedDate === drawDate && (
-                      <span className="meta" role="status">
-                        Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott có
-                        nghỉ quay, ví dụ dịp Tết.
-                      </span>
-                    )}
-                  </label>
-                )}
-                {activeGame === 'lotto535' && (
-                  <div className="field">
-                    <span>Giờ quay</span>
-                    <fieldset className="seg" aria-label="Giờ quay Lotto 5/35">
-                      <button
-                        type="button"
-                        aria-pressed={ti === 0}
-                        onClick={() => setTi(0)}
-                      >
-                        13:00
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={ti === 1}
-                        onClick={() => setTi(1)}
-                      >
-                        21:00
-                      </button>
-                    </fieldset>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="ticket-sheet__slot">
-                <span className="game" data-game={activeGame}>
-                  {GAMES[activeGame].name}
-                </span>
-                {resolvedSlot && (
-                  <span className="meta num">
-                    quay {fmtTime(resolvedSlot.drawAt)} ngày{' '}
-                    {resolvedSlot.date.split('-').reverse().join('/')}
-                    {resolvedSlot.expectedId != null
-                      ? `, kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}`
-                      : ''}
-                  </span>
-                )}
-                {slotOverride && (
-                  <span className="meta ok">
-                    <Icon name="check" />
-                    Đã chuyển sang đúng kỳ trên tin nhắn
-                  </span>
-                )}
-                {target.kind === 'edit' ? (
-                  <div className="ticket-sheet__row">
-                    {activeGame === 'bingo18' ? (
-                      <label className="field">
-                        <span>Mã kỳ trên vé</span>
-                        <input
-                          className="input num"
-                          inputMode="numeric"
-                          value={bingoId}
-                          onChange={(e) => {
-                            setBingoId(e.target.value.replace(/\D/g, ''));
-                            setBad('');
-                          }}
-                        />
-                      </label>
-                    ) : (
-                      <label className="field">
-                        <span>Ngày quay trên vé</span>
-                        <input
-                          className="input"
-                          type="date"
-                          value={drawDate}
-                          onChange={(e) => {
-                            setDrawDate(e.target.value);
-                            setBad('');
-                          }}
-                        />
-                        {guessedDate && guessedDate === drawDate && (
-                          <span className="meta" role="status">
-                            Ngày này được tính từ số kỳ. Hãy xem lại nếu
-                            Vietlott có nghỉ quay, ví dụ dịp Tết.
-                          </span>
-                        )}
-                      </label>
-                    )}
-                    {activeGame === 'lotto535' && (
-                      <div className="field">
-                        <span>Giờ quay</span>
-                        <fieldset
-                          className="seg"
-                          aria-label="Giờ quay Lotto 5/35"
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={ti === 0}
-                            onClick={() => setTi(0)}
-                          >
-                            13:00
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={ti === 1}
-                            onClick={() => setTi(1)}
-                          >
-                            21:00
-                          </button>
-                        </fieldset>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  activeGame === 'bingo18' && (
-                    <label className="field">
-                      <span>Mã kỳ trên vé</span>
-                      <input
-                        className="input num w-s"
-                        inputMode="numeric"
-                        value={bingoId}
-                        placeholder={
-                          target.row.slot.expectedId
-                            ? String(target.row.slot.expectedId)
-                            : '195377'
-                        }
-                        onChange={(e) =>
-                          setBingoId(e.target.value.replace(/\D/g, ''))
-                        }
-                      />
-                    </label>
-                  )
-                )}
-              </div>
-            )}
-
-            {smsMismatch && (
-              <p className="notice is-error" role="alert">
-                <Icon name="alert" />
-                <span>
-                  Tin nhắn SMS là của {smsMismatch.label}, khác kỳ đang chọn
-                  {resolvedSlot
-                    ? `, ${GAMES[activeGame].name}${resolvedSlot.expectedId != null ? ` kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}` : ''} quay ${fmtTime(resolvedSlot.drawAt)} ngày ${resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')}`
-                    : ''}
-                  .{' '}
-                  <button
-                    className="linkish"
-                    type="button"
-                    onClick={applySmsSlotSwitch}
-                  >
-                    Chuyển sang lưu đúng {smsMismatch.label}
-                  </button>
-                </span>
-              </p>
-            )}
-
-            {target.kind === 'slot' &&
-              !slotOverride &&
-              target.row.slot.released &&
-              !target.late && (
-                <p className="notice" role="status">
-                  <Icon name="clock" />
-                  <span>
-                    {activeGame === 'lotto535'
-                      ? 'Kỳ này chưa đáng mua, nên chờ ngày chia giải. Nếu vẫn muốn chơi, chọn bộ số bên dưới.'
-                      : 'Kỳ này chưa đáng mua vì jackpot còn nhỏ. Nếu vẫn muốn chơi, chọn bộ số bên dưới.'}
-                  </span>
-                </p>
-              )}
-
-            {(() => {
-              const timingMsg =
-                resolvedSlot &&
-                resolvedSlot.closeAt > now &&
-                target.kind !== 'edit' &&
-                !(target.kind === 'slot' && target.late)
-                  ? slotTimingNotice(activeGame, resolvedSlot, now)
-                  : null;
-              return timingMsg ? (
-                <p className="notice" role="status">
-                  <Icon name="clock" />
-                  <span>{timingMsg}</span>
-                </p>
-              ) : null;
-            })()}
-
-            {resolvedSlot && target.kind === 'free' && (
-              <p className="meta ticket-sheet__slot-hint">
-                Kỳ {fmtId(activeGame, resolvedSlot.expectedId)} ·{' '}
-                {fmtTime(resolvedSlot.drawAt)}{' '}
-                {resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')}
-                {suggested && !own.trim() ? (
-                  <>
-                    {' '}
-                    · Mặc định <b className="num">{pickText(suggested.pick)}</b>
-                  </>
-                ) : null}
-              </p>
-            )}
-
-            {existingSlotCount > 0 && (
-              <p className="meta ok" role="status">
-                <Icon name="check" /> Kỳ này đã có {existingSlotCount} vé, vé
-                mới sẽ được lưu thêm.
-              </p>
-            )}
-
-            {slotCandidates.length > 1 && (
-              <fieldset
-                className="cand-sheet"
-                aria-label="Gợi ý bộ số cho kỳ này"
-              >
-                <span className="meta">
-                  Chọn một bộ số, hoặc tích nhiều ô để mua cùng lúc.
-                </span>
-                <ul className="plain cand-list">
-                  {slotCandidates.map((c, idx) => {
-                    const candInput = pickToInputText(c.pick);
-                    const currentInput = effectiveSinglePick
-                      ? pickToInputText(effectiveSinglePick)
-                      : '';
-                    const isSingleActive =
-                      checkedCands.length < 2 &&
-                      !multiPicks &&
-                      currentInput === candInput;
-                    const isChecked = checkedCands.includes(idx);
-                    const alreadyBought = existingPickedKeys.has(candInput);
-                    return (
-                      <li
-                        key={candInput}
-                        className={`cand-item${isSingleActive || isChecked ? ' is-sel' : ''}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => toggleCandidateCheck(idx)}
-                          aria-label={`Chọn mua bộ số gợi ý ${idx + 1}`}
-                        />
-                        <button
-                          type="button"
-                          className="cand-item__btn"
-                          aria-pressed={isSingleActive}
-                          onClick={() => selectSingleCandidate(idx)}
-                        >
-                          <Balls pick={c.pick} mini />
-                          <span className="meta cand-item__note">{c.note}</span>
-                          {alreadyBought && <span className="tag">Đã mua</span>}
-                          {(activeGame === 'power655' ||
-                            activeGame === 'mega645' ||
-                            activeGame === 'lotto535') && (
-                            <span
-                              className="cand-item__dilution-chip tag ok"
-                              title="Bộ số tránh các mẫu đám đông để giảm rủi ro chia giải Độc đắc"
-                            >
-                              Ít trùng đám đông
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {checkedCands.length >= 2 && (
-                  <div className="cand-sheet__foot">
-                    <span className="meta">
-                      Đang chọn {checkedCands.length} bộ số
-                    </span>
-                    <button
-                      className="linkish"
-                      type="button"
-                      onClick={() =>
-                        selectSingleCandidate(checkedCands[0] ?? 0)
-                      }
-                    >
-                      Chỉ mua một bộ
-                    </button>
-                  </div>
-                )}
-              </fieldset>
-            )}
-
-            {checkedCands.length >= 2 ? null : multiPicks &&
-              multiPicks.length > 1 ? (
-              <div className="ticket-sheet__multi">
-                <span className="meta">
-                  {smsText.trim()
-                    ? `Đã đọc ${multiPicks.length} bộ số từ tin nhắn`
-                    : `Đang chọn ${multiPicks.length} bộ số`}
-                </span>
-                <ul className="plain ticket-sheet__lines">
-                  {multiPicks.map((p, i) => (
-                    <li key={`${'ABCDEF'[i] ?? i + 1}-${pickToInputText(p)}`}>
-                      <span className="meta">{'ABCDEF'[i] ?? i + 1}</span>
-                      <Balls pick={p} mini />
-                    </li>
-                  ))}
-                </ul>
+            <div className="ticket-sheet__step1" hidden={sheetStep !== 1}>
+              <div className="ticket-sheet__scan">
                 <button
-                  className="linkish"
                   type="button"
-                  onClick={() => {
-                    setMultiPicks(null);
-                    setCheckedCands([]);
+                  className="btn ghost sm"
+                  disabled={ocrBusy}
+                  onClick={() => setLiveCamOpen(true)}
+                >
+                  Mở máy ảnh
+                </button>
+                <label className="btn ghost sm">
+                  <span>{ocrBusy ? 'Đang đọc ảnh…' : 'Chọn ảnh'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="visually-hidden"
+                    disabled={ocrBusy}
+                    onChange={handleOcrFile}
+                    aria-label="Quét ảnh vé hoặc ảnh chụp màn hình"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  aria-expanded={smsShown}
+                  onClick={async () => {
+                    const opening = !smsShown;
+                    setSmsOpen(opening);
+                    if (opening) {
+                      requestAnimationFrame(() => {
+                        const el = document.getElementById('sheet-sms');
+                        el?.focus();
+                        el?.scrollIntoView({
+                          block: 'nearest',
+                          behavior: 'auto',
+                        });
+                      });
+                    }
+                    // one tap: open the box and fill it from the clipboard when the browser allows reading it
+                    if (smsShown || !navigator.clipboard?.readText) return;
+                    try {
+                      const text = await navigator.clipboard.readText();
+                      if (text?.trim()) handleSmsPasteBox(text.trim());
+                    } catch {}
                   }}
                 >
-                  Chỉ lưu bộ đầu
+                  Dán tin nhắn
                 </button>
-              </div>
-            ) : (
-              <>
-                {gameFavorites.length > 0 && (
-                  <fieldset className="fav-picks" aria-label="Bộ số yêu thích">
-                    <span className="meta">Số ruột đã lưu:</span>
-                    <div className="chips plain">
-                      {gameFavorites.map((f) => {
-                        const inputVal = pickToInputText(f.pick);
-                        const isSelected = own.trim() === inputVal.trim();
-                        return (
-                          <button
-                            key={f.id}
-                            type="button"
-                            aria-pressed={isSelected}
-                            onClick={() => {
-                              const anyF = parseAnyPick(activeGame, inputVal);
-                              if (anyF && 'pick' in anyF) {
-                                setCheckedCands([]);
-                                syncBaoModeFromPick(activeGame, anyF.pick);
-                                setOwn(inputVal);
-                                setBad('');
-                                setFavSavedMsg('');
-                              }
-                            }}
-                          >
-                            {f.label ? <strong>{f.label}: </strong> : null}
-                            <span>{pickText(f.pick)}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-                )}
-
-                {isMatrixGame(activeGame) ? (
+                {!hasOcrError && lastOcrFile && (
                   <>
-                    {isSystemBetGame(activeGame) &&
-                      !(multiPicks && multiPicks.length > 1) && (
-                        <div className="field">
-                          <span>Loại vé</span>
-                          <fieldset
-                            className="chips plain check__bao-modes"
-                            aria-label="Chọn loại vé đơn hoặc vé Bao"
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={baoMode === 'single'}
-                              onClick={() => handleSelectBaoMode('single')}
-                            >
-                              {activeGame === 'lotto535'
-                                ? 'Vé đơn 5+1'
-                                : 'Vé đơn 6 số'}
-                            </button>
-                            {activeGame === 'lotto535' ? (
-                              <>
-                                <button
-                                  type="button"
-                                  aria-pressed={baoMode === 'db'}
-                                  onClick={() => handleSelectBaoMode('db')}
-                                >
-                                  Bao ĐB
-                                </button>
-                                {[6, 7, 8, 9, 10, 12, 15].map((n) => (
-                                  <button
-                                    key={n}
-                                    type="button"
-                                    aria-pressed={baoMode === n}
-                                    onClick={() => handleSelectBaoMode(n)}
-                                  >
-                                    {`Bao ${n}`}
-                                  </button>
-                                ))}
-                              </>
-                            ) : (
-                              [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map(
-                                (n) => (
-                                  <button
-                                    key={n}
-                                    type="button"
-                                    aria-pressed={baoMode === n}
-                                    onClick={() => handleSelectBaoMode(n)}
-                                  >
-                                    {`Bao ${n}`}
-                                  </button>
-                                ),
-                              )
-                            )}
-                          </fieldset>
-                        </div>
-                      )}
-                    {(activeSysPick ||
-                      (baoMode !== 'single' &&
-                        isSystemBetGame(activeGame))) && (
-                      <p className="meta bao-explain" role="status">
-                        {activeSysPick
-                          ? (() => {
-                              const meta = systemBetMeta(activeSysPick);
-                              return `${describeBaoMode(activeGame, baoMode === 'single' ? (activeSysPick.game === 'lotto535' ? (activeSysPick.nums.length === 5 ? 'db' : activeSysPick.nums.length) : activeSysPick.bao) : baoMode, activeSysPick.game === 'lotto535' ? activeSysPick.specials.length : 1)} Đang chọn đủ ${meta.label} (${meta.combinations.toLocaleString('vi-VN')} bộ số, ${fmtMoney(meta.stake)} mỗi kỳ).`;
-                            })()
-                          : describeBaoMode(
-                              activeGame,
-                              baoMode,
-                              gridSpecialCount,
-                            )}
-                      </p>
-                    )}
-                    <NumberGrid
-                      game={activeGame}
-                      value={own}
-                      onChange={applyOwnInput}
-                      collapsibleInput
-                      placeholder={
-                        baoMode === 'single' && fallbackSingle
-                          ? pickToInputText(fallbackSingle.pick)
-                          : ''
-                      }
-                      hintId="sheet_pick_hint"
-                      primaryLimit={
-                        baoMode === 'single'
-                          ? undefined
-                          : baoMode === 'db'
-                            ? 5
-                            : baoMode
-                      }
-                      specialLimit={
-                        activeGame === 'lotto535' && baoMode !== 'single'
-                          ? 12
-                          : undefined
-                      }
-                    />
-                    {ownRangeHint && (
-                      <p className="meta" role="status">
-                        {ownRangeHint}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <label className="field">
-                      <span>
-                        {fallbackSingle
-                          ? `Bộ số, để trống là dùng ${pickText(fallbackSingle.pick)}`
-                          : 'Bộ số trên vé'}
-                      </span>
-                      <input
-                        className="input num"
-                        inputMode="numeric"
-                        value={own}
-                        placeholder={
-                          fallbackSingle
-                            ? pickToInputText(fallbackSingle.pick)
-                            : PICK_HINT[activeGame]
-                        }
-                        onChange={(e) => applyOwnInput(e.target.value)}
-                        aria-describedby="sheet_pick_hint"
-                      />
-                      <span className="meta" id="sheet_pick_hint">
-                        {PICK_HINT[activeGame]}
-                      </span>
-                    </label>
-                    {ownRangeHint && (
-                      <p className="meta" role="status">
-                        {ownRangeHint}
-                      </p>
-                    )}
-                  </>
-                )}
-                {multi && (
-                  <div className="field">
-                    <span>Mệnh giá mỗi vé</span>
-                    <fieldset className="chips plain" aria-label="Mệnh giá">
-                      {[1, 2, 5, 10].map((x) => (
-                        <button
-                          key={x}
-                          type="button"
-                          aria-pressed={k === x}
-                          onClick={() => setK(x)}
-                        >
-                          {fmtMoney(x * 10_000)}
-                        </button>
-                      ))}
-                    </fieldset>
-                  </div>
-                )}
-
-                {/* --- Crowd Risk Warning Alert & Reassurance UI --- */}
-                {crowdRisk &&
-                  (crowdRisk.level === 'low' ? (
-                    <div className="crowd-reassurance-chip" role="status">
-                      <Icon name="check" size={14} />
-                      <span>Bộ số phân tán tốt, ít trùng đám đông</span>
-                    </div>
-                  ) : (
-                    <div
-                      className={`crowd-risk-alert is-${crowdRisk.level === 'extreme' ? 'danger' : 'warning'}`}
-                      role="alert"
-                      aria-live="polite"
-                    >
-                      <div className="crowd-risk-alert__badge">
-                        <Icon name="alert" size={14} />
-                        <span>
-                          {crowdRisk.level === 'extreme'
-                            ? 'Nguy cơ đụng hàng cực cao'
-                            : 'Nguy cơ đụng hàng cao'}
-                        </span>
-                      </div>
-                      <p className="crowd-risk-alert__summary">
-                        {crowdRisk.summary} Xác suất trúng vẫn bằng mọi bộ số
-                        khác.
-                      </p>
-                      {crowdRisk.warnings.length > 0 && (
-                        <ul className="crowd-risk-alert__warnings plain">
-                          {crowdRisk.warnings.map((w) => (
-                            <li
-                              key={w.code}
-                              className={`crowd-risk-alert__item is-${w.severity}`}
-                            >
-                              <strong>{w.label}: </strong>
-                              <span>{w.detail}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="crowd-risk-alert__rec">
-                        <Icon name="sparkles" size={14} />
-                        <span>{crowdRisk.recommendation}</span>
-                        {target.kind !== 'edit' && (
-                          <button
-                            type="button"
-                            className="linkish crowd-risk-alert__reroll"
-                            onClick={rollAntiCrowdPick}
-                          >
-                            Đổi bộ ít trùng
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-
-                <div className="ticket-sheet__pick-tools">
-                  {target.kind !== 'edit' && (
                     <button
                       type="button"
                       className="btn ghost sm"
-                      onClick={rollAnotherRandom}
+                      disabled={ocrBusy}
+                      onClick={() => setCropOpen(true)}
                     >
-                      Đổi bộ số khác
+                      Cắt vùng số
                     </button>
-                  )}
-                  {effectiveSinglePick && (
-                    <>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={ocrBusy}
+                      onClick={() =>
+                        void runOcrFile(
+                          lastOcrFile,
+                          ((ocrRotation + 90) % 360) as OcrRotation,
+                        )
+                      }
+                    >
+                      Xoay ảnh
+                    </button>
+                  </>
+                )}
+                {ocrMsg && (
+                  <span className="meta ok" role="status">
+                    <Icon name="check" />
+                    <span>{ocrMsg}</span>
+                  </span>
+                )}
+              </div>
+
+              {smsShown && (
+                <div className="field">
+                  <div className="field__row">
+                    <label htmlFor="sheet-sms">Tin nhắn Vietlott</label>
+                    {smsText && (
                       <button
                         type="button"
-                        className="btn ghost sm"
-                        aria-pressed={Boolean(matchedFav)}
-                        disabled={favSaving}
-                        onClick={handleSaveFavorite}
+                        className="linkish"
+                        onClick={() => {
+                          setSmsText('');
+                          setSmsBadText('');
+                        }}
                       >
-                        <Icon
-                          name="star"
-                          size={15}
-                          filled={Boolean(matchedFav)}
-                        />{' '}
-                        {favSaving
-                          ? 'Đang lưu…'
-                          : matchedFav
-                            ? 'Đã lưu yêu thích'
-                            : 'Lưu số yêu thích'}
+                        Xóa tin nhắn
                       </button>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        disabled={pickHistBusy}
-                        onClick={handleCheckPickHistory}
-                      >
-                        {pickHistBusy
-                          ? 'Đang tra…'
-                          : visiblePickHist
-                            ? 'Ẩn lịch sử'
-                            : 'Từng về chưa?'}
-                      </button>
-                    </>
+                    )}
+                  </div>
+                  <textarea
+                    id="sheet-sms"
+                    className="input num ticket-sheet__sms"
+                    rows={2}
+                    value={smsText}
+                    placeholder="Dán tin nhắn mua vé vào đây, ứng dụng tự điền bộ số và kỳ quay"
+                    onChange={(e) => handleSmsPasteBox(e.target.value)}
+                  />
+                  {smsBadText.trim().length >= 6 && smsBadText === smsText && (
+                    <p className="notice is-error" role="alert">
+                      <Icon name="alert" />
+                      <span>
+                        Không đọc được tin nhắn này. Hãy dán đúng phần tin nhắn
+                        từ tổng đài Vietlott 9969 hoặc MoMo, hoặc tự chọn số bên
+                        dưới.
+                      </span>
+                    </p>
                   )}
                 </div>
-                {favSavedMsg && (
-                  <p className="meta ok" role="status">
-                    <Icon name="check" /> {favSavedMsg}
+              )}
+
+              {target.kind === 'free' ? (
+                <div className="ticket-sheet__row">
+                  <label className="field">
+                    <span>Trò chơi</span>
+                    <select
+                      className="input"
+                      value={game === 'max3dplus' ? 'max3d' : game}
+                      onChange={(e) =>
+                        switchSheetGame(e.target.value as GameCode)
+                      }
+                    >
+                      {TICKET_GAMES.map((g) => (
+                        <option key={g} value={g}>
+                          {uiGameOptionLabel(g)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {(activeGame === 'max3d' || activeGame === 'max3dplus') && (
+                    <div className="field">
+                      <span>Kiểu chơi Max 3D</span>
+                      <fieldset className="seg" aria-label="Kiểu chơi Max 3D">
+                        <button
+                          type="button"
+                          data-subgame="max3d"
+                          aria-pressed={activeGame === 'max3d'}
+                          onClick={() => switchSheetGame('max3d')}
+                        >
+                          3D Cơ bản (1 bộ)
+                        </button>
+                        <button
+                          type="button"
+                          data-subgame="max3dplus"
+                          aria-pressed={activeGame === 'max3dplus'}
+                          onClick={() => switchSheetGame('max3dplus')}
+                        >
+                          3D+ (2 bộ)
+                        </button>
+                      </fieldset>
+                      <span className="meta">
+                        {activeGame === 'max3dplus'
+                          ? 'Chọn 2 bộ 3 chữ số, giải Đặc biệt 1 tỷ đ mỗi vé 10.000 đ.'
+                          : 'Chọn 1 bộ 3 chữ số, giải Đặc biệt 1 triệu đ mỗi vé 10.000 đ.'}
+                      </span>
+                    </div>
+                  )}
+                  {activeGame === 'bingo18' ? (
+                    <label className="field">
+                      <span>Mã kỳ trên vé</span>
+                      <input
+                        className="input num"
+                        inputMode="numeric"
+                        value={bingoId}
+                        placeholder="195376"
+                        onChange={(e) => {
+                          setBingoId(e.target.value.replace(/\D/g, ''));
+                          setBad('');
+                        }}
+                      />
+                    </label>
+                  ) : (
+                    <label className="field">
+                      <span>Ngày quay trên vé</span>
+                      <input
+                        className="input"
+                        type="date"
+                        min={minDate}
+                        max={maxDate}
+                        value={drawDate}
+                        onChange={(e) => {
+                          setDrawDate(e.target.value);
+                          setBad('');
+                        }}
+                      />
+                      {guessedDate && guessedDate === drawDate && (
+                        <span className="meta" role="status">
+                          Ngày này được tính từ số kỳ. Hãy xem lại nếu Vietlott
+                          có nghỉ quay, ví dụ dịp Tết.
+                        </span>
+                      )}
+                    </label>
+                  )}
+                  {activeGame === 'lotto535' && (
+                    <div className="field">
+                      <span>Giờ quay</span>
+                      <fieldset
+                        className="seg"
+                        aria-label="Giờ quay Lotto 5/35"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={ti === 0}
+                          onClick={() => setTi(0)}
+                        >
+                          13:00
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={ti === 1}
+                          onClick={() => setTi(1)}
+                        >
+                          21:00
+                        </button>
+                      </fieldset>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="ticket-sheet__slot">
+                  <span className="game" data-game={activeGame}>
+                    {GAMES[activeGame].name}
+                  </span>
+                  {resolvedSlot && (
+                    <span className="meta num">
+                      quay {fmtTime(resolvedSlot.drawAt)} ngày{' '}
+                      {resolvedSlot.date.split('-').reverse().join('/')}
+                      {resolvedSlot.expectedId != null
+                        ? `, kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}`
+                        : ''}
+                    </span>
+                  )}
+                  {slotOverride && (
+                    <span className="meta ok">
+                      <Icon name="check" />
+                      Đã chuyển sang đúng kỳ trên tin nhắn
+                    </span>
+                  )}
+                  {target.kind === 'edit' ? (
+                    <div className="ticket-sheet__row">
+                      {activeGame === 'bingo18' ? (
+                        <label className="field">
+                          <span>Mã kỳ trên vé</span>
+                          <input
+                            className="input num"
+                            inputMode="numeric"
+                            value={bingoId}
+                            onChange={(e) => {
+                              setBingoId(e.target.value.replace(/\D/g, ''));
+                              setBad('');
+                            }}
+                          />
+                        </label>
+                      ) : (
+                        <label className="field">
+                          <span>Ngày quay trên vé</span>
+                          <input
+                            className="input"
+                            type="date"
+                            value={drawDate}
+                            onChange={(e) => {
+                              setDrawDate(e.target.value);
+                              setBad('');
+                            }}
+                          />
+                          {guessedDate && guessedDate === drawDate && (
+                            <span className="meta" role="status">
+                              Ngày này được tính từ số kỳ. Hãy xem lại nếu
+                              Vietlott có nghỉ quay, ví dụ dịp Tết.
+                            </span>
+                          )}
+                        </label>
+                      )}
+                      {activeGame === 'lotto535' && (
+                        <div className="field">
+                          <span>Giờ quay</span>
+                          <fieldset
+                            className="seg"
+                            aria-label="Giờ quay Lotto 5/35"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={ti === 0}
+                              onClick={() => setTi(0)}
+                            >
+                              13:00
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={ti === 1}
+                              onClick={() => setTi(1)}
+                            >
+                              21:00
+                            </button>
+                          </fieldset>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    activeGame === 'bingo18' && (
+                      <label className="field">
+                        <span>Mã kỳ trên vé</span>
+                        <input
+                          className="input num w-s"
+                          inputMode="numeric"
+                          value={bingoId}
+                          placeholder={
+                            target.row.slot.expectedId
+                              ? String(target.row.slot.expectedId)
+                              : '195377'
+                          }
+                          onChange={(e) =>
+                            setBingoId(e.target.value.replace(/\D/g, ''))
+                          }
+                        />
+                      </label>
+                    )
+                  )}
+                </div>
+              )}
+
+              {smsMismatch && (
+                <p className="notice is-error" role="alert">
+                  <Icon name="alert" />
+                  <span>
+                    Tin nhắn SMS là của {smsMismatch.label}, khác kỳ đang chọn
+                    {resolvedSlot
+                      ? `, ${GAMES[activeGame].name}${resolvedSlot.expectedId != null ? ` kỳ ${fmtId(activeGame, resolvedSlot.expectedId)}` : ''} quay ${fmtTime(resolvedSlot.drawAt)} ngày ${resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')}`
+                      : ''}
+                    .{' '}
+                    <button
+                      className="linkish"
+                      type="button"
+                      onClick={applySmsSlotSwitch}
+                    >
+                      Chuyển sang lưu đúng {smsMismatch.label}
+                    </button>
+                  </span>
+                </p>
+              )}
+
+              {target.kind === 'slot' &&
+                !slotOverride &&
+                target.row.slot.released &&
+                !target.late && (
+                  <p className="notice" role="status">
+                    <Icon name="clock" />
+                    <span>
+                      {activeGame === 'lotto535'
+                        ? 'Kỳ này chưa đáng mua, nên chờ ngày chia giải. Nếu vẫn muốn chơi, chọn bộ số bên dưới.'
+                        : 'Kỳ này chưa đáng mua vì jackpot còn nhỏ. Nếu vẫn muốn chơi, chọn bộ số bên dưới.'}
+                    </span>
                   </p>
                 )}
-                {visiblePickHist && (
-                  <p className="meta fav-item__hist" role="status">
-                    {visiblePickHist.totalDraws === 0 ? (
-                      'Chưa có dữ liệu kỳ quay để đối chiếu.'
-                    ) : visiblePickHist.winCount === 0 ? (
-                      <>
-                        Trong{' '}
-                        <b className="num">
-                          {visiblePickHist.totalDraws.toLocaleString('vi-VN')}
-                        </b>{' '}
-                        kỳ đã qua: chưa trúng giải lần nào.
-                      </>
+
+              {(() => {
+                const timingMsg =
+                  resolvedSlot &&
+                  resolvedSlot.closeAt > now &&
+                  target.kind !== 'edit' &&
+                  !(target.kind === 'slot' && target.late)
+                    ? slotTimingNotice(activeGame, resolvedSlot, now)
+                    : null;
+                return timingMsg ? (
+                  <p className="notice" role="status">
+                    <Icon name="clock" />
+                    <span>{timingMsg}</span>
+                  </p>
+                ) : null;
+              })()}
+
+              {resolvedSlot && target.kind === 'free' && (
+                <p className="meta ticket-sheet__slot-hint">
+                  Kỳ {fmtId(activeGame, resolvedSlot.expectedId)} ·{' '}
+                  {fmtTime(resolvedSlot.drawAt)}{' '}
+                  {resolvedSlot.date.split('-').reverse().slice(0, 2).join('/')}
+                  {suggested && !own.trim() ? (
+                    <>
+                      {' '}
+                      · Mặc định{' '}
+                      <b className="num">{pickText(suggested.pick)}</b>
+                    </>
+                  ) : null}
+                </p>
+              )}
+
+              {existingSlotCount > 0 && (
+                <p className="meta ok" role="status">
+                  <Icon name="check" /> Kỳ này đã có {existingSlotCount} vé, vé
+                  mới sẽ được lưu thêm.
+                </p>
+              )}
+
+              {slotCandidates.length > 1 && (
+                <fieldset
+                  className="cand-sheet"
+                  aria-label="Gợi ý bộ số cho kỳ này"
+                >
+                  <span className="meta">
+                    Chọn một bộ số, hoặc tích nhiều ô để mua cùng lúc.
+                  </span>
+                  <ul className="plain cand-list">
+                    {slotCandidates.map((c, idx) => {
+                      const candInput = pickToInputText(c.pick);
+                      const currentInput = effectiveSinglePick
+                        ? pickToInputText(effectiveSinglePick)
+                        : '';
+                      const isSingleActive =
+                        checkedCands.length < 2 &&
+                        !multiPicks &&
+                        currentInput === candInput;
+                      const isChecked = checkedCands.includes(idx);
+                      const alreadyBought = existingPickedKeys.has(candInput);
+                      return (
+                        <li
+                          key={candInput}
+                          className={`cand-item${isSingleActive || isChecked ? ' is-sel' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleCandidateCheck(idx)}
+                            aria-label={`Chọn mua bộ số gợi ý ${idx + 1}`}
+                          />
+                          <button
+                            type="button"
+                            className="cand-item__btn"
+                            aria-pressed={isSingleActive}
+                            onClick={() => selectSingleCandidate(idx)}
+                          >
+                            <Balls pick={c.pick} mini />
+                            <span className="meta cand-item__note">
+                              {c.note}
+                            </span>
+                            {alreadyBought && (
+                              <span className="tag">Đã mua</span>
+                            )}
+                            {(activeGame === 'power655' ||
+                              activeGame === 'mega645' ||
+                              activeGame === 'lotto535') && (
+                              <span
+                                className="cand-item__dilution-chip tag ok"
+                                title="Bộ số tránh các mẫu đám đông để giảm rủi ro chia giải Độc đắc"
+                              >
+                                Ít trùng đám đông
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {checkedCands.length >= 2 && (
+                    <div className="cand-sheet__foot">
+                      <span className="meta">
+                        Đang chọn {checkedCands.length} bộ số
+                      </span>
+                      <button
+                        className="linkish"
+                        type="button"
+                        onClick={() =>
+                          selectSingleCandidate(checkedCands[0] ?? 0)
+                        }
+                      >
+                        Chỉ mua một bộ
+                      </button>
+                    </div>
+                  )}
+                </fieldset>
+              )}
+
+              {checkedCands.length >= 2 ? null : multiPicks &&
+                multiPicks.length > 1 ? (
+                <div className="ticket-sheet__multi">
+                  <span className="meta">
+                    {smsText.trim()
+                      ? `Đã đọc ${multiPicks.length} bộ số từ tin nhắn`
+                      : `Đang chọn ${multiPicks.length} bộ số`}
+                  </span>
+                  <ul className="plain ticket-sheet__lines">
+                    {multiPicks.map((p, i) => (
+                      <li key={`${'ABCDEF'[i] ?? i + 1}-${pickToInputText(p)}`}>
+                        <span className="meta">{'ABCDEF'[i] ?? i + 1}</span>
+                        <Balls pick={p} mini />
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    className="linkish"
+                    type="button"
+                    onClick={() => {
+                      setMultiPicks(null);
+                      setCheckedCands([]);
+                    }}
+                  >
+                    Chỉ lưu bộ đầu
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {gameFavorites.length > 0 && (
+                    <fieldset
+                      className="fav-picks"
+                      aria-label="Bộ số yêu thích"
+                    >
+                      <span className="meta">Số ruột đã lưu:</span>
+                      <div className="chips plain">
+                        {gameFavorites.map((f) => {
+                          const inputVal = pickToInputText(f.pick);
+                          const isSelected = own.trim() === inputVal.trim();
+                          return (
+                            <button
+                              key={f.id}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                const anyF = parseAnyPick(activeGame, inputVal);
+                                if (anyF && 'pick' in anyF) {
+                                  setCheckedCands([]);
+                                  syncBaoModeFromPick(activeGame, anyF.pick);
+                                  setOwn(inputVal);
+                                  setBad('');
+                                  setFavSavedMsg('');
+                                }
+                              }}
+                            >
+                              {f.label ? <strong>{f.label}: </strong> : null}
+                              <span>{pickText(f.pick)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+
+                  {isMatrixGame(activeGame) ? (
+                    <>
+                      {isSystemBetGame(activeGame) &&
+                        !(multiPicks && multiPicks.length > 1) && (
+                          <div className="field">
+                            <span>Loại vé</span>
+                            <fieldset
+                              className="chips plain check__bao-modes"
+                              aria-label="Chọn loại vé đơn hoặc vé Bao"
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={baoMode === 'single'}
+                                onClick={() => handleSelectBaoMode('single')}
+                              >
+                                {activeGame === 'lotto535'
+                                  ? 'Vé đơn 5+1'
+                                  : 'Vé đơn 6 số'}
+                              </button>
+                              {activeGame === 'lotto535' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    aria-pressed={baoMode === 'db'}
+                                    onClick={() => handleSelectBaoMode('db')}
+                                  >
+                                    Bao ĐB
+                                  </button>
+                                  {[6, 7, 8, 9, 10, 12, 15].map((n) => (
+                                    <button
+                                      key={n}
+                                      type="button"
+                                      aria-pressed={baoMode === n}
+                                      onClick={() => handleSelectBaoMode(n)}
+                                    >
+                                      {`Bao ${n}`}
+                                    </button>
+                                  ))}
+                                </>
+                              ) : (
+                                [5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 18].map(
+                                  (n) => (
+                                    <button
+                                      key={n}
+                                      type="button"
+                                      aria-pressed={baoMode === n}
+                                      onClick={() => handleSelectBaoMode(n)}
+                                    >
+                                      {`Bao ${n}`}
+                                    </button>
+                                  ),
+                                )
+                              )}
+                            </fieldset>
+                          </div>
+                        )}
+                      {(activeSysPick ||
+                        (baoMode !== 'single' &&
+                          isSystemBetGame(activeGame))) && (
+                        <p className="meta bao-explain" role="status">
+                          {activeSysPick
+                            ? (() => {
+                                const meta = systemBetMeta(activeSysPick);
+                                return `${describeBaoMode(activeGame, baoMode === 'single' ? (activeSysPick.game === 'lotto535' ? (activeSysPick.nums.length === 5 ? 'db' : activeSysPick.nums.length) : activeSysPick.bao) : baoMode, activeSysPick.game === 'lotto535' ? activeSysPick.specials.length : 1)} Đang chọn đủ ${meta.label} (${meta.combinations.toLocaleString('vi-VN')} bộ số, ${fmtMoney(meta.stake)} mỗi kỳ).`;
+                              })()
+                            : describeBaoMode(
+                                activeGame,
+                                baoMode,
+                                gridSpecialCount,
+                              )}
+                        </p>
+                      )}
+                      <NumberGrid
+                        game={activeGame}
+                        value={own}
+                        onChange={applyOwnInput}
+                        collapsibleInput
+                        placeholder={
+                          baoMode === 'single' && fallbackSingle
+                            ? pickToInputText(fallbackSingle.pick)
+                            : ''
+                        }
+                        hintId="sheet_pick_hint"
+                        primaryLimit={
+                          baoMode === 'single'
+                            ? undefined
+                            : baoMode === 'db'
+                              ? 5
+                              : baoMode
+                        }
+                        specialLimit={
+                          activeGame === 'lotto535' && baoMode !== 'single'
+                            ? 12
+                            : undefined
+                        }
+                      />
+                      {ownRangeHint && (
+                        <p className="meta" role="status">
+                          {ownRangeHint}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <label className="field">
+                        <span>
+                          {fallbackSingle
+                            ? `Bộ số, để trống là dùng ${pickText(fallbackSingle.pick)}`
+                            : 'Bộ số trên vé'}
+                        </span>
+                        <input
+                          className="input num"
+                          inputMode="numeric"
+                          value={own}
+                          placeholder={
+                            fallbackSingle
+                              ? pickToInputText(fallbackSingle.pick)
+                              : PICK_HINT[activeGame]
+                          }
+                          onChange={(e) => applyOwnInput(e.target.value)}
+                          aria-describedby="sheet_pick_hint"
+                        />
+                        <span className="meta" id="sheet_pick_hint">
+                          {PICK_HINT[activeGame]}
+                        </span>
+                      </label>
+                      {ownRangeHint && (
+                        <p className="meta" role="status">
+                          {ownRangeHint}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {multi && (
+                    <div className="field">
+                      <span>Mệnh giá mỗi vé</span>
+                      <fieldset className="chips plain" aria-label="Mệnh giá">
+                        {[1, 2, 5, 10].map((x) => (
+                          <button
+                            key={x}
+                            type="button"
+                            aria-pressed={k === x}
+                            onClick={() => setK(x)}
+                          >
+                            {fmtMoney(x * 10_000)}
+                          </button>
+                        ))}
+                      </fieldset>
+                    </div>
+                  )}
+
+                  {/* --- Crowd Risk Warning Alert & Reassurance UI --- */}
+                  {crowdRisk &&
+                    (crowdRisk.level === 'low' ? (
+                      <div className="crowd-reassurance-chip" role="status">
+                        <Icon name="check" size={14} />
+                        <span>Bộ số phân tán tốt, ít trùng đám đông</span>
+                      </div>
                     ) : (
+                      <div
+                        className={`crowd-risk-alert is-${crowdRisk.level === 'extreme' ? 'danger' : 'warning'}`}
+                        role="alert"
+                        aria-live="polite"
+                      >
+                        <div className="crowd-risk-alert__badge">
+                          <Icon name="alert" size={14} />
+                          <span>
+                            {crowdRisk.level === 'extreme'
+                              ? 'Nguy cơ đụng hàng cực cao'
+                              : 'Nguy cơ đụng hàng cao'}
+                          </span>
+                        </div>
+                        <p className="crowd-risk-alert__summary">
+                          {crowdRisk.summary} Xác suất trúng vẫn bằng mọi bộ số
+                          khác.
+                        </p>
+                        {crowdRisk.warnings.length > 0 && (
+                          <ul className="crowd-risk-alert__warnings plain">
+                            {crowdRisk.warnings.map((w) => (
+                              <li
+                                key={w.code}
+                                className={`crowd-risk-alert__item is-${w.severity}`}
+                              >
+                                <strong>{w.label}: </strong>
+                                <span>{w.detail}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="crowd-risk-alert__rec">
+                          <Icon name="sparkles" size={14} />
+                          <span>{crowdRisk.recommendation}</span>
+                          {target.kind !== 'edit' && (
+                            <button
+                              type="button"
+                              className="linkish crowd-risk-alert__reroll"
+                              onClick={rollAntiCrowdPick}
+                            >
+                              Đổi bộ ít trùng
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+
+                  <div className="ticket-sheet__pick-tools">
+                    {target.kind !== 'edit' && (
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={rollAnotherRandom}
+                      >
+                        Đổi bộ số khác
+                      </button>
+                    )}
+                    {effectiveSinglePick && (
                       <>
-                        Trong{' '}
-                        <b className="num">
-                          {visiblePickHist.totalDraws.toLocaleString('vi-VN')}
-                        </b>{' '}
-                        kỳ đã qua: trúng{' '}
-                        <b className="num">{visiblePickHist.winCount}</b> lần
-                        {visiblePickHist.best ? (
-                          <>
-                            , cao nhất <b>{visiblePickHist.best.label}</b>
-                            {visiblePickHist.best.amount != null
-                              ? ` (${fmtMoney(visiblePickHist.best.amount)}, kỳ ${fmtId(activeGame, visiblePickHist.best.drawId)})`
-                              : ` (kỳ ${fmtId(activeGame, visiblePickHist.best.drawId)})`}
-                          </>
-                        ) : null}
-                        .
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          aria-pressed={Boolean(matchedFav)}
+                          disabled={favSaving}
+                          onClick={handleSaveFavorite}
+                        >
+                          <Icon
+                            name="star"
+                            size={15}
+                            filled={Boolean(matchedFav)}
+                          />{' '}
+                          {favSaving
+                            ? 'Đang lưu…'
+                            : matchedFav
+                              ? 'Đã lưu yêu thích'
+                              : 'Lưu số yêu thích'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={pickHistBusy}
+                          onClick={handleCheckPickHistory}
+                        >
+                          {pickHistBusy
+                            ? 'Đang tra…'
+                            : visiblePickHist
+                              ? 'Ẩn lịch sử'
+                              : 'Từng về chưa?'}
+                        </button>
                       </>
                     )}
-                  </p>
-                )}
-              </>
-            )}
+                  </div>
+                  {favSavedMsg && (
+                    <p className="meta ok" role="status">
+                      <Icon name="check" /> {favSavedMsg}
+                    </p>
+                  )}
+                  {visiblePickHist && (
+                    <p className="meta fav-item__hist" role="status">
+                      {visiblePickHist.totalDraws === 0 ? (
+                        'Chưa có dữ liệu kỳ quay để đối chiếu.'
+                      ) : visiblePickHist.winCount === 0 ? (
+                        <>
+                          Trong{' '}
+                          <b className="num">
+                            {visiblePickHist.totalDraws.toLocaleString('vi-VN')}
+                          </b>{' '}
+                          kỳ đã qua: chưa trúng giải lần nào.
+                        </>
+                      ) : (
+                        <>
+                          Trong{' '}
+                          <b className="num">
+                            {visiblePickHist.totalDraws.toLocaleString('vi-VN')}
+                          </b>{' '}
+                          kỳ đã qua: trúng{' '}
+                          <b className="num">{visiblePickHist.winCount}</b> lần
+                          {visiblePickHist.best ? (
+                            <>
+                              , cao nhất <b>{visiblePickHist.best.label}</b>
+                              {visiblePickHist.best.amount != null
+                                ? ` (${fmtMoney(visiblePickHist.best.amount)}, kỳ ${fmtId(activeGame, visiblePickHist.best.drawId)})`
+                                : ` (kỳ ${fmtId(activeGame, visiblePickHist.best.drawId)})`}
+                            </>
+                          ) : null}
+                          .
+                        </>
+                      )}
+                    </p>
+                  )}
+                </>
+              )}
+
+              <label className="field ticket-sheet__note-inline">
+                <span>Ghi chú ngắn (tùy chọn)</span>
+                <input
+                  className="input"
+                  maxLength={200}
+                  placeholder="VD: Mua ở đại lý Quận 1"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+            </div>
 
             <details
               className="more ticket-sheet__more"
-              open={moreOpen || effectiveDrawCount > 1 || Boolean(note)}
+              open={moreOpen || effectiveDrawCount > 1 || sheetStep === 2}
               onToggle={(e) => setMoreOpen(e.currentTarget.open)}
             >
-              <summary>Tùy chọn vé: nhiều kỳ, trả tiền, ghi chú</summary>
+              <summary>Tùy chọn vé: nhiều kỳ, trả tiền</summary>
               <div className="ticket-sheet__opts">
                 {target.kind !== 'edit' && (
                   <div className="field ticket-sheet__draws">
@@ -2502,15 +2557,6 @@ export function TicketSheet({
                     )}
                   </div>
                 </div>
-                <label className="field">
-                  <span>Ghi chú</span>
-                  <input
-                    className="input"
-                    maxLength={200}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                </label>
                 {effectiveSinglePick && !matchedFav ? (
                   <div className="fav-save">
                     <input
@@ -2535,70 +2581,69 @@ export function TicketSheet({
               </div>
             </details>
 
-            {bad && bad !== budgetMsg && (
-              <div className="sheet-alert-stack">
-                <p className="notice is-error" role="alert">
-                  <Icon name="alert" />
-                  <span>{bad}</span>
-                </p>
-                {isAccidentalBao5InSingle && (
-                  <div className="ocr-recovery-actions">
-                    <button
-                      type="button"
-                      className="linkish"
-                      onClick={() => {
-                        setBaoMode(5);
-                        setBad('');
-                      }}
-                    >
-                      Chuyển sang Bao 5 (
-                      {fmtMoney(expectedBaoStake(activeGame, 5) ?? 500_000)})
-                    </button>
-                  </div>
-                )}
-                {hasOcrError && lastOcrFile && (
-                  <div className="ocr-recovery-actions">
-                    <button
-                      type="button"
-                      className="linkish"
-                      disabled={ocrBusy}
-                      onClick={() => setCropOpen(true)}
-                    >
-                      Cắt vùng số
-                    </button>
-                    <button
-                      type="button"
-                      className="linkish"
-                      disabled={ocrBusy}
-                      onClick={() =>
-                        void runOcrFile(
-                          lastOcrFile,
-                          ((ocrRotation + 90) % 360) as OcrRotation,
-                        )
-                      }
-                    >
-                      Xoay ảnh 90°
-                    </button>
-                    <button
-                      type="button"
-                      className="linkish"
-                      disabled={ocrBusy}
-                      onClick={() => setLiveCamOpen(true)}
-                    >
-                      Chụp lại
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
             {target.kind !== 'edit' && (
               <p className="meta">
                 Tự mua vé trên Vietlott SMS, MoMo hoặc đại lý rồi bấm nút dưới
-                đây để lưu vào sổ.
+                đây để lưu vào sổ (nơi này không bán vé).
               </p>
             )}
             <div className="done ticket-sheet__actions">
+              {bad && bad !== budgetMsg && (
+                <div className="sheet-alert-stack">
+                  <p className="notice is-error" role="alert">
+                    <Icon name="alert" />
+                    <span>{bad}</span>
+                  </p>
+                  {isAccidentalBao5InSingle && (
+                    <div className="ocr-recovery-actions">
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => {
+                          setBaoMode(5);
+                          setBad('');
+                        }}
+                      >
+                        Chuyển sang Bao 5 (
+                        {fmtMoney(expectedBaoStake(activeGame, 5) ?? 500_000)})
+                      </button>
+                    </div>
+                  )}
+                  {hasOcrError && lastOcrFile && (
+                    <div className="ocr-recovery-actions">
+                      <button
+                        type="button"
+                        className="linkish"
+                        disabled={ocrBusy}
+                        onClick={() => setCropOpen(true)}
+                      >
+                        Cắt vùng số
+                      </button>
+                      <button
+                        type="button"
+                        className="linkish"
+                        disabled={ocrBusy}
+                        onClick={() =>
+                          void runOcrFile(
+                            lastOcrFile,
+                            ((ocrRotation + 90) % 360) as OcrRotation,
+                          )
+                        }
+                      >
+                        Xoay ảnh 90°
+                      </button>
+                      <button
+                        type="button"
+                        className="linkish"
+                        disabled={ocrBusy}
+                        onClick={() => setLiveCamOpen(true)}
+                      >
+                        Chụp lại
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               {budgetExceeded && (
                 <div
                   className={`budget-override${allowOverBudget ? ' is-allowed' : ''}`}
@@ -2672,6 +2717,10 @@ export function TicketSheet({
         <LiveCameraGuide
           open={liveCamOpen}
           onClose={() => setLiveCamOpen(false)}
+          onSelectFile={(file) => {
+            setLiveCamOpen(false);
+            void runOcrFile(file);
+          }}
           onCapture={async (c) => {
             setLiveCamOpen(false);
             const capturedFile = await canvasToOcrFile(c);

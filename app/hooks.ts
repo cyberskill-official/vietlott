@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type Ctx, loadCtx, supabase } from '../lib/app.ts';
+import { type Ctx, loadCtx, supabase, translateApiError } from '../lib/app.ts';
 import { vnParts } from '../lib/schedule.ts';
 
 export const EVENT_COOLDOWN_MS = 2_000;
@@ -70,7 +70,7 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
         },
         (e) => {
           if (mountedRef.current) {
-            setErr(String(e.message ?? e));
+            setErr(translateApiError(e));
           }
         },
       )
