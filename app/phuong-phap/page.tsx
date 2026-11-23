@@ -353,7 +353,7 @@ export default function MethodsPage() {
     <>
       <BackLink />
       <h1>Phương pháp chọn vé</h1>
-      <p className="lede">
+      <p className="lede vf-prose">
         Xổ số là may rủi, không cách chọn số nào giúp trúng nhiều hơn. Ứng dụng
         không đoán số. Nó chỉ chọn trò và ngày mua để bạn mất ít tiền nhất.
       </p>
@@ -372,7 +372,7 @@ export default function MethodsPage() {
           <li>Mua nhiều hơn vào ngày Lotto 5/35 chia giải.</li>
           <li>Tránh bộ số nhiều người hay chọn, để trúng thì ít phải chia.</li>
         </ul>
-        <p className="meta">
+        <p className="meta vf-prose">
           Số nóng, số lạnh, soi cầu hay máy tính dự đoán đều không giúp trúng
           nhiều hơn chọn bừa.
         </p>
@@ -383,7 +383,7 @@ export default function MethodsPage() {
           <h2>Số liệu chi tiết</h2>
         </summary>
         <div className="method-detail">
-          <p className="meta">
+          <p className="meta vf-prose">
             Số tiền ở biểu đồ trên là kỳ vọng toán học lý thuyết, tính từ xác
             suất và cơ cấu giải thưởng, đã trừ thuế. Trung vị nhận lại sau 1 năm
             chơi đều:{' '}
@@ -486,7 +486,7 @@ export default function MethodsPage() {
               </p>
             </li>
           </ul>
-          <p className="meta">
+          <p className="meta vf-prose">
             Còn với các trò giải thưởng cố định (Max 3D, Max 3D+, Max 3D Pro,
             Bingo18), tiền thưởng không phải chia cho người cùng trúng và mọi bộ
             số đều có xác suất ngang nhau nên ứng dụng chọn hoàn toàn ngẫu
@@ -511,7 +511,7 @@ export default function MethodsPage() {
                 </li>
               ))}
             </ul>
-            <p className="meta">
+            <p className="meta vf-prose">
               Nhiều người chọn số theo các cách trên. Ứng dụng đã thử từng cách
               trên{' '}
               {tested
@@ -523,12 +523,12 @@ export default function MethodsPage() {
           {m && (
             <div>
               <h3>Kết quả thử từng cách chọn số</h3>
-              <p className="meta">
+              <p className="meta vf-prose">
                 Cập nhật lần gần nhất {fmtVN(Date.parse(m.computedAt))}. Bảng
                 chỉ để kiểm chứng thống kê lịch sử. Mỗi kỳ quay độc lập và ngẫu
                 nhiên nên ứng dụng luôn chọn số ngẫu nhiên.
               </p>
-              <p className="method-guide meta">
+              <p className="method-guide meta vf-prose">
                 Cách đọc bảng: độ lệch z từ -2,0 đến +2,0 là chênh lệch bình
                 thường do may rủi. Cột nửa đầu, nửa sau chia đôi lịch sử: nửa
                 đầu dương mà nửa sau âm hoặc sát 0 thì chỉ là trùng hợp.

@@ -131,6 +131,7 @@ export default function SettingsPage() {
   const [base, setBase] = useState<Strategy>('return');
   const [msg, setMsg] = useState<Msg>(null);
   const [editingRow, setEditingRow] = useState<EditingRow>(null);
+  const [secTab, setSecTab] = useState<'plan' | 'favs' | 'account'>('plan');
   const [acctOpen, setAcctOpen] = useState(false);
   const [pauseDraft, setPauseDraft] = useState<string | null>(null);
   const [savingRow, setSavingRow] = useState(false);
@@ -180,15 +181,19 @@ export default function SettingsPage() {
         }),
       );
     const go = (hash: string) => {
-      if (hash === '#account-h') {
+      if (hash === '#account-h' || hash === '#account-fold') {
+        setSecTab('account');
         setAcctOpen(true);
         scrollTo('account-h', 'start');
       } else if (hash === '#pause-h') {
+        setSecTab('plan');
         setEditingRow('pause');
         scrollTo('pause-h', 'center');
       } else if (hash === '#notify-h') {
+        setSecTab('plan');
         setEditingRow('time');
       } else if (hash === '#favs-h') {
+        setSecTab('favs');
         scrollTo('favs-h', 'start');
       }
     };
@@ -1280,9 +1285,8 @@ export default function SettingsPage() {
       </button>
     );
 
-  return (
+  const planBody = (
     <>
-      <h1>Kế hoạch</h1>
       {note('plan')}
       {!isGuest && isLegacySharedSalt(d.salt) && (
         <p className="notice" role="status">
@@ -1659,105 +1663,182 @@ export default function SettingsPage() {
           )}
         </div>
       )}
+    </>
+  );
+
+  return (
+    <>
+      <h1>Kế hoạch</h1>
+      {!isGuest && (
+        <div className="vf-subtabs" role="tablist" aria-label="Mục thiết lập">
+          <button
+            id="tab-plan"
+            type="button"
+            role="tab"
+            aria-selected={secTab === 'plan'}
+            aria-controls="panel-plan"
+            onClick={() => setSecTab('plan')}
+          >
+            Kế hoạch
+          </button>
+          <button
+            id="tab-favs"
+            type="button"
+            role="tab"
+            aria-selected={secTab === 'favs'}
+            aria-controls="panel-favs"
+            onClick={() => setSecTab('favs')}
+          >
+            Bộ số ruột
+          </button>
+          <button
+            id="tab-account"
+            type="button"
+            role="tab"
+            aria-selected={secTab === 'account'}
+            aria-controls="panel-account"
+            onClick={() => {
+              setSecTab('account');
+              setAcctOpen(true);
+            }}
+          >
+            Tài khoản
+          </button>
+        </div>
+      )}
+      {isGuest ? (
+        planBody
+      ) : (
+        <div
+          id="panel-plan"
+          role="tabpanel"
+          aria-labelledby="tab-plan"
+          hidden={secTab !== 'plan'}
+        >
+          {planBody}
+        </div>
+      )}
 
       {!isGuest && (
         <>
-          <section className="section" aria-labelledby="favs-h">
-            <h2 id="favs-h">Bộ số yêu thích</h2>
-            <FavoritePicksManager
-              userId={ctx.user?.id ?? ''}
-              favorites={ctx.favorites ?? []}
-              plan={d.plan}
-              onToggleDefaultPick={toggleDefaultPick}
-              onReload={reload}
-            />
-          </section>
-
-          <details
-            className="more fold-sec account-sec"
-            id="account-fold"
-            open={acctOpen}
-            onToggle={(e) =>
-              setAcctOpen((e.currentTarget as HTMLDetailsElement).open)
-            }
+          <div
+            id="panel-favs"
+            role="tabpanel"
+            aria-labelledby="tab-favs"
+            hidden={secTab !== 'favs'}
           >
-            <summary>
-              <h2 id="account-h" style={{ scrollMarginTop: 'var(--space-lg)' }}>
-                Tài khoản
-              </h2>
-            </summary>
-            <div className="account-sec__body">
-              <div className="done signout">
-                <span className="meta">{ctx.user?.email ?? ''}</span>
-                {prov && <GoogleLink linked={prov.includes('google')} />}
-                <button
-                  className="btn ghost sm"
-                  type="button"
-                  onClick={() => supabase.auth.signOut({ scope: 'local' })}
+            <section className="section" aria-labelledby="favs-h">
+              <h2 id="favs-h">Bộ số ruột</h2>
+              <FavoritePicksManager
+                userId={ctx.user?.id ?? ''}
+                favorites={ctx.favorites ?? []}
+                plan={d.plan}
+                onToggleDefaultPick={toggleDefaultPick}
+                onReload={reload}
+              />
+            </section>
+          </div>
+
+          <div
+            id="panel-account"
+            role="tabpanel"
+            aria-labelledby="tab-account"
+            hidden={secTab !== 'account'}
+          >
+            <details
+              className="more fold-sec account-sec"
+              id="account-fold"
+              open={acctOpen}
+              onToggle={(e) =>
+                setAcctOpen((e.currentTarget as HTMLDetailsElement).open)
+              }
+            >
+              <summary>
+                <h2
+                  id="account-h"
+                  style={{ scrollMarginTop: 'var(--space-lg)' }}
                 >
-                  Đăng xuất
-                </button>
-              </div>
-
-              <div className="account-block">
-                <h3>Thông tin cá nhân</h3>
-                <ProfileName profile={ctx.profile} onSaved={reload} />
-              </div>
-
-              <div className="account-block">
-                <h3>Mã sinh số riêng</h3>
-                <p className="meta">
-                  Mã hiện tại: <code className="num">{d.salt}</code>. Mỗi tài
-                  khoản có mã riêng để dãy số gợi ý độc lập với người chơi khác,
-                  nhưng vẫn đồng nhất giữa ứng dụng và lịch tự cập nhật của bạn.
-                  Đổi mã mới không làm thay đổi các vé đã mua trong Sổ vé.
-                </p>
-                <div className="done">
+                  Tài khoản
+                </h2>
+              </summary>
+              <div className="account-sec__body">
+                <div className="done signout">
+                  <span className="meta">{ctx.user?.email ?? ''}</span>
+                  {prov && <GoogleLink linked={prov.includes('google')} />}
                   <button
                     className="btn ghost sm"
                     type="button"
-                    disabled={rotatingSalt}
-                    onClick={() => rotateSalt('account')}
+                    onClick={() => supabase.auth.signOut({ scope: 'local' })}
                   >
-                    {rotatingSalt
-                      ? 'Đang đổi…'
-                      : isLegacySharedSalt(d.salt)
-                        ? 'Tạo mã sinh số riêng'
-                        : 'Đổi mã sinh số mới'}
+                    Đăng xuất
                   </button>
                 </div>
+
+                <div className="account-block">
+                  <h3>Thông tin cá nhân</h3>
+                  <ProfileName profile={ctx.profile} onSaved={reload} />
+                </div>
+
+                <div className="account-block">
+                  <h3>Mã tạo bộ số ngẫu nhiên riêng</h3>
+                  <p className="meta vf-prose">
+                    Giúp bộ số gợi ý cho tài khoản của bạn tách biệt với người
+                    chơi khác (không làm thay đổi vé đã lưu).
+                  </p>
+                  <p className="meta">
+                    Mã hiện tại: <code className="num">{d.salt}</code>. Mã vẫn
+                    đồng nhất giữa ứng dụng và lịch tự cập nhật của bạn.
+                  </p>
+                  <div className="done">
+                    <button
+                      className="btn ghost sm"
+                      type="button"
+                      disabled={rotatingSalt}
+                      onClick={() => rotateSalt('account')}
+                    >
+                      {rotatingSalt
+                        ? 'Đang đổi…'
+                        : isLegacySharedSalt(d.salt)
+                          ? 'Tạo mã sinh số riêng'
+                          : 'Đổi mã sinh số mới'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="account-block">
+                  <h3>Đồng bộ dữ liệu</h3>
+                  <p className="meta">
+                    Kế hoạch, sổ vé và bộ số yêu thích được lưu và đồng bộ tự
+                    động theo tài khoản trên mọi thiết bị. Bạn vẫn có thể xuất
+                    bảng tính CSV ở mục{' '}
+                    <Link href="/so-ve#sove-export">Sổ vé</Link>.
+                  </p>
+                  {note('account')}
+                </div>
+
+                <details className="more">
+                  <summary>
+                    {prov && !prov.includes('email')
+                      ? 'Đặt mật khẩu'
+                      : 'Đổi mật khẩu'}
+                  </summary>
+                  <ChangePassword
+                    hasPassword={!prov || prov.includes('email')}
+                  />
+                </details>
+
+                <details className="more">
+                  <summary>Đổi email đăng nhập</summary>
+                  <ChangeLoginEmail />
+                </details>
+
+                <details className="more">
+                  <summary>Xóa tài khoản</summary>
+                  <DeleteAccount email={ctx.user?.email ?? ''} />
+                </details>
               </div>
-
-              <div className="account-block">
-                <h3>Đồng bộ dữ liệu</h3>
-                <p className="meta">
-                  Kế hoạch, sổ vé và bộ số yêu thích được lưu và đồng bộ tự động
-                  theo tài khoản trên mọi thiết bị. Bạn vẫn có thể xuất bảng
-                  tính CSV ở mục <Link href="/so-ve#sove-export">Sổ vé</Link>.
-                </p>
-                {note('account')}
-              </div>
-
-              <details className="more">
-                <summary>
-                  {prov && !prov.includes('email')
-                    ? 'Đặt mật khẩu'
-                    : 'Đổi mật khẩu'}
-                </summary>
-                <ChangePassword hasPassword={!prov || prov.includes('email')} />
-              </details>
-
-              <details className="more">
-                <summary>Đổi email đăng nhập</summary>
-                <ChangeLoginEmail />
-              </details>
-
-              <details className="more">
-                <summary>Xóa tài khoản</summary>
-                <DeleteAccount email={ctx.user?.email ?? ''} />
-              </details>
-            </div>
-          </details>
+            </details>
+          </div>
         </>
       )}
     </>
@@ -2025,7 +2106,7 @@ function YearSim({
         <div className="sim__body">
           <p className="meta">
             Kế hoạch tháng này lặp lại 12 tháng: {r.tickets} vé, tiền vé{' '}
-            {fmtMoney(r.spent)}. Máy tính chơi thử 400 lần.
+            {fmtMoney(r.spent)}. Giả lập 1 năm (400 kịch bản ngẫu nhiên).
           </p>
           <p className="sim__big">
             Thường gặp nhất: nhận lại khoảng{' '}
@@ -2454,10 +2535,26 @@ function FavoritePicksManager({
         </p>
       )}
       {gamesWithFavs.length === 0 ? (
-        <p className="meta empty-favs">
-          Chưa có bộ số nào. Bấm <b>Thêm bộ số mới</b> ở trên hoặc bấm biểu
-          tượng ngôi sao trên vé để lưu bộ số của bạn.
-        </p>
+        <div className="empty-favs empty-favs-stub">
+          <h3>Chưa lưu bộ số ruột nào</h3>
+          <p className="meta vf-prose">
+            Lưu sẵn bộ số quen để chọn trong 1 chạm khi ghi vé hoặc bật{' '}
+            <b>Nuôi mỗi kỳ</b> tự ghép vào lịch chơi.
+          </p>
+          {!adding && (
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                setErr('');
+                setAdding(true);
+              }}
+            >
+              <Icon name="plus" />
+              Thêm bộ số đầu tiên
+            </button>
+          )}
+        </div>
       ) : (
         gamesWithFavs.map((g) => {
           const list = byGame[g] ?? [];
