@@ -682,10 +682,15 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(page.locator('[role="timer"]')).toHaveCount(1);
     await expect(splitSection).toContainText('hạn mua 20:30');
 
-    // Verify Hero Next card for Bingo18 shows the LIVE 6-minute draw (10:06 #195779), not 17:36, and has NO Web -> Phone sms:9969 link
+    // Verify primary 18:00 draw (Max 3D Pro) is promoted to Hero Next card while live Bingo18 is collapsed to quick-buy strip, with NO sms: link
     const nextSection = page.locator('section.next').first();
-    await expect(nextSection).toContainText('quay 10:06 hôm nay, kỳ #195779');
-    await expect(nextSection).toContainText('Hạn mua 10:05');
+    await expect(nextSection).toContainText('quay 18:00 hôm nay, kỳ #00804');
+    await expect(nextSection).toContainText('Hạn mua 17:45');
+    const bingoStrip = page.locator('.bingo-quick-strip');
+    await expect(bingoStrip).toContainText('Bingo18');
+    await expect(bingoStrip).toContainText('10:06');
+    await expect(bingoStrip).toContainText('#195779');
+    await expect(bingoStrip).toContainText('hạn 10:05');
     await expect(page.locator('a[href^="sms:"]')).toHaveCount(0);
     await expect(
       splitSection.getByRole('button', { name: 'Dán SMS đã mua' }),
@@ -852,7 +857,7 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     // Buying swaps the hero card for the next ticket: a visible confirmation with undo appears next to it.
     await buyBtn.click();
     const okNote = page.locator('.ticket-swipe-area > .notice.is-ok');
-    await expect(okNote).toContainText('Đã ghi nhận mua vé Bingo18');
+    await expect(okNote).toContainText('Đã ghi nhận mua vé Max 3D Pro');
     await expect(
       okNote.getByRole('button', { name: 'Hoàn tác' }),
     ).toBeVisible();
@@ -1171,8 +1176,9 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
     await expect(page.getByText(/Tải tệp JSON|Khôi phục từ tệp/i)).toHaveCount(
       0,
     );
-    await page.locator('#account-fold > summary').click();
+    await page.getByRole('tab', { name: 'Tài khoản' }).click();
     await expect(page.getByText('Đồng bộ dữ liệu')).toBeVisible();
+    await page.getByRole('tab', { name: 'Bộ số ruột' }).click();
     await page.getByRole('button', { name: /Thêm bộ số mới/i }).click();
     await expect(page.locator('.fav-add-form .number-grid')).toBeVisible();
     await auditDomAndIcons(

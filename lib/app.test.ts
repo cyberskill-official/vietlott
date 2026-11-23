@@ -3321,10 +3321,14 @@ test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0
   assert.equal(isLateRecordedTicket(preCutoffTicket), false);
   assert.equal(isLateRecordedTicket(lateTicket), true);
   const afterDraw = msFromVN('2026-11-10', 20, 0);
+  // Number/stake/draw editing remains locked after cutoff for pre-cutoff tickets,
+  // while "Xóa vé ghi nhầm" (canDeleteTicket default allowMistakeDelete=true) is permitted.
   assert.equal(canEditTicketCore(preCutoffTicket, afterDraw), false);
-  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw), false);
+  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw), true);
+  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw, false), false);
   assert.equal(canEditTicketCore(lateTicket, afterDraw), true);
   assert.equal(canDeleteTicket(lateTicket, afterDraw), true);
+  assert.equal(canDeleteTicket(lateTicket, afterDraw, false), true);
 
   const settled = computeInstantSettlement(lateTicket, {
     numbers: [1, 2, 3, 40, 41, 42, 50],
@@ -5313,4 +5317,98 @@ test('UX-D-04: resultOf maps checking and unknown statuses cleanly to Vietnamese
     provisional: false,
     text: 'đang đối soát',
   });
+});
+
+test('v7.5.0: translateApiError maps 401/422/500/network errors to Vietnamese and loadCtx surfaces sessionExpired on 401', async () => {
+  const { translateApiError, isAuthExpiredError } = await import('./app.ts');
+
+  assert.equal(isAuthExpiredError(new Error('JWT expired')), true);
+  assert.equal(
+    isAuthExpiredError({ status: 401, message: 'Unauthorized' }),
+    true,
+  );
+  assert.equal(
+    isAuthExpiredError({ code: 'PGRST301', message: 'JWT expired' }),
+    true,
+  );
+  assert.equal(
+    isAuthExpiredError(new Error('new row violates check constraint')),
+    false,
+  );
+
+  assert.match(
+    translateApiError(new Error('new row violates check constraint')),
+    /chưa khớp kỳ quay hoặc mệnh giá/,
+  );
+  assert.match(
+    translateApiError({ status: 422, message: 'Unprocessable Entity' }),
+    /chưa khớp/,
+  );
+  assert.match(
+    translateApiError(new Error('Internal Server Error')),
+    /Máy chủ kết quả đang bận/,
+  );
+  assert.match(
+    translateApiError({ status: 500, message: 'oops' }),
+    /Máy chủ kết quả đang bận/,
+  );
+  assert.match(
+    translateApiError(new Error('JWT expired')),
+    /Phiên đăng nhập đã hết hạn/,
+  );
+  assert.match(
+    translateApiError({ status: 401, message: 'Unauthorized' }),
+    /Phiên đăng nhập đã hết hạn/,
+  );
+
+  // loadCtx when REST returns 401/JWT expired exposes sessionExpired without erasing intent
+  const mock401 = setupMockSupabase({
+    user: {
+      id: 'u1',
+      email: 'expired@test.vn',
+      user_metadata: { app: 'vietlott' },
+    },
+    queryError: { table: 'vietlott_tickets', message: 'JWT expired' },
+  });
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.sessionExpired, true);
+    assert.equal(ctx.sessionEmail, 'expired@test.vn');
+  } finally {
+    mock401.restore();
+  }
+
+  // loadCtx when local session exists but auth.getUser returns 401 / null online surfaces sessionExpired
+  const origAuth = {
+    getSession: supabase.auth.getSession,
+    getUser: supabase.auth.getUser,
+  };
+  const mockPub = setupMockSupabase({ user: null });
+  type SupaAuth = typeof supabase.auth;
+  supabase.auth.getSession = (async () => ({
+    data: {
+      session: {
+        user: {
+          id: 'u1',
+          email: 'revoked@test.vn',
+          user_metadata: { app: 'vietlott' },
+        },
+      },
+    },
+    error: null,
+  })) as unknown as SupaAuth['getSession'];
+  supabase.auth.getUser = (async () => ({
+    data: { user: null },
+    error: { message: 'JWT expired', status: 401 },
+  })) as unknown as SupaAuth['getUser'];
+  try {
+    const ctx = await loadCtx();
+    assert.equal(ctx.sessionExpired, true);
+    assert.equal(ctx.sessionEmail, 'revoked@test.vn');
+    assert.equal(ctx.user, null);
+  } finally {
+    mockPub.restore();
+    supabase.auth.getSession = origAuth.getSession;
+    supabase.auth.getUser = origAuth.getUser;
+  }
 });
