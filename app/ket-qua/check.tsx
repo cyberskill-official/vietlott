@@ -84,6 +84,61 @@ const LiveCameraGuide = dynamic(
   { ssr: false },
 );
 
+function getCheckInputProgress(
+  game: GameCode,
+  rawText: string,
+  baoMode: 'single' | 'db' | number,
+): { incomplete: boolean; message: string } {
+  const t = rawText.trim();
+  if (!t) return { incomplete: true, message: '' };
+  const targetG = parseSmsGame(t) ?? game;
+  const isParsedOrMulti =
+    /[;\n]/.test(t) ||
+    parseSmsGame(t) != null ||
+    parsePicks(targetG, t) != null ||
+    (isSystemBetGame(targetG) && Boolean(parseSystemPick(targetG, t)?.ok));
+  if (isParsedOrMulti) return { incomplete: false, message: '' };
+
+  if (
+    targetG === 'power655' ||
+    targetG === 'mega645' ||
+    targetG === 'lotto535'
+  ) {
+    const req =
+      baoMode === 'single'
+        ? 6
+        : baoMode === 'db'
+          ? 6
+          : typeof baoMode === 'number'
+            ? baoMode + (targetG === 'lotto535' ? 1 : 0)
+            : 6;
+    const cnt = t.split(/[\s,./|+-]+/).filter((x) => /^\d+$/.test(x)).length;
+    if (cnt < req) {
+      return {
+        incomplete: true,
+        message: `${cnt}/${req} số — cần thêm ${req - cnt} số`,
+      };
+    }
+    return { incomplete: false, message: '' };
+  }
+  if (
+    targetG === 'max3d' ||
+    targetG === 'max3dplus' ||
+    targetG === 'max3dpro'
+  ) {
+    const reqG = targetG === 'max3d' ? 1 : 2;
+    const cntG = t.split(/[\s,./|+-]+/).filter((x) => /^\d{3}$/.test(x)).length;
+    if (cntG < reqG) {
+      return {
+        incomplete: true,
+        message: `${cntG}/${reqG} bộ 3 số — cần thêm ${reqG - cntG} bộ`,
+      };
+    }
+    return { incomplete: false, message: '' };
+  }
+  return { incomplete: false, message: '' };
+}
+
 type Draw = {
   draw_id: number;
   draw_date?: string;
@@ -1628,9 +1683,16 @@ function CheckInner({
               selectedDraw.numbers.length > 0 &&
               game !== 'max3d' &&
               game !== 'max3dplus' &&
-              game !== 'max3dpro'
-                ? `: ${selectedDraw.numbers.slice(0, 7).join(' · ')}`
-                : ''}
+              game !== 'max3dpro' ? (
+                <>
+                  {`: ${selectedDraw.numbers.slice(0, 6).join(' · ')}`}
+                  {selectedDraw.numbers[6] != null && (
+                    <span className="vf-nonwrap">{` · ${selectedDraw.numbers[6]}`}</span>
+                  )}
+                </>
+              ) : (
+                ''
+              )}
             </p>
           )}
         </div>
@@ -1902,6 +1964,21 @@ function CheckInner({
                 {rangeHint}
               </p>
             )}
+            {(() => {
+              const progress = getCheckInputProgress(game, text, baoMode);
+              return progress.message ? (
+                <p
+                  id="check-missing-counter"
+                  className="meta vf-err-slot"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {progress.message}
+                </p>
+              ) : (
+                <p className="meta vf-err-slot" aria-hidden="true" />
+              );
+            })()}
           </div>
           <div className="check__btns">
             <button
@@ -1910,7 +1987,7 @@ function CheckInner({
               disabled={
                 fetchingDraw ||
                 (!draws.length && parseSmsDrawId(text) == null) ||
-                !text.trim()
+                getCheckInputProgress(game, text, baoMode).incomplete
               }
               aria-busy={fetchingDraw}
             >
@@ -2469,6 +2546,10 @@ function CheckInner({
         <LiveCameraGuide
           open={liveCamOpen}
           onClose={() => setLiveCamOpen(false)}
+          onSelectFile={(file) => {
+            setLiveCamOpen(false);
+            void runOcrFile(file);
+          }}
           onCapture={async (c) => {
             if (typeof window !== 'undefined') {
               (
