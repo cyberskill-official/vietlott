@@ -20,14 +20,18 @@ import {
   ledger,
   paidPrize,
   pickText,
+  remainingBudget,
   restoreDeletedTicket,
   resultOf,
   supabase,
   type Ticket,
   type TicketStatusFilter,
   toggleFavoritePick,
+  translateApiError,
   uiGameOptionLabel,
   undo,
+  undoMany,
+  updateTicket,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
 import { parseGroupNote } from '@/lib/group';
@@ -157,8 +161,17 @@ export const MyTickets = memo(function MyTickets({
   const [syncing, setSyncing] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [actionErr, setActionErr] = useState('');
-  const [deletedTicket, setDeletedTicket] = useState<Ticket | null>(null);
+  const [deletedTickets, setDeletedTickets] = useState<Ticket[]>([]);
   const [restoringDel, setRestoringDel] = useState(false);
+  const [pendingDelTickets, setPendingDelTickets] = useState<Ticket[] | null>(
+    null,
+  );
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const delDlgRef = useRef<HTMLDialogElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const filterFoldRef = useRef<HTMLDetailsElement>(null);
   const [groupByDraw, setGroupByDraw] = useState(true);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [expandedNotes, setExpandedNotes] = useState<Record<string, boolean>>(
@@ -170,6 +183,112 @@ export const MyTickets = memo(function MyTickets({
   );
 
   const today = vnDate(now);
+  const remainingMonth = remainingBudget(effectiveCtx, today.slice(0, 7));
+
+  useEffect(() => {
+    if (deletedTickets.length === 0) return;
+    const t = setTimeout(() => setDeletedTickets([]), 10_000);
+    return () => clearTimeout(t);
+  }, [deletedTickets]);
+
+  useEffect(() => {
+    const dlg = delDlgRef.current;
+    if (!dlg) return;
+    if (pendingDelTickets && pendingDelTickets.length > 0) {
+      if (!dlg.open) dlg.showModal();
+    } else if (dlg.open) {
+      dlg.close();
+    }
+  }, [pendingDelTickets]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as Element | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          (target as HTMLElement).isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        setSearchOpen(true);
+        if (filterFoldRef.current) filterFoldRef.current.open = true;
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      } else if (e.key === 'n') {
+        e.preventDefault();
+        setSheetTarget({
+          kind: 'free',
+          defaultGame: gameFilter === 'all' ? 'bingo18' : gameFilter,
+        });
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [gameFilter]);
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  async function executePendingDelete(items: Ticket[]) {
+    if (items.length === 0) return;
+    setBusyId(items[0].id);
+    setActionErr('');
+    try {
+      if (items.length === 1) {
+        await undo(items[0].id);
+      } else {
+        await undoMany(items.map((t) => t.id));
+      }
+      setPendingDelTickets(null);
+      setDeletedTickets(items);
+      setSelectedIds((prev) =>
+        prev.filter((id) => !items.some((t) => t.id === id)),
+      );
+      reload();
+    } catch (e) {
+      setActionErr(translateApiError(e));
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function markSelectedPaid() {
+    if (selectedIds.length === 0) return;
+    const pickedSet = new Set(selectedIds);
+    const targets = tickets.filter((r) => pickedSet.has(r.t.id));
+    if (targets.length === 0) return;
+    setBusyId(targets[0].t.id);
+    setActionErr('');
+    try {
+      await Promise.all(
+        targets.map((r) =>
+          updateTicket(r.t.id, { actual_won: r.t.actual_won ?? r.got ?? 0 }),
+        ),
+      );
+      setSelectedIds([]);
+      setBulkMode(false);
+      reload();
+    } catch (e) {
+      setActionErr(translateApiError(e));
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  function resetAllFilters() {
+    setStatusFilter('all');
+    setGameFilter('all');
+    setSearchQuery('');
+    setLimit(PAGE_SIZE);
+  }
   const todayWaitingTickets = useMemo(() => {
     return L.rows.filter(
       (r): r is Extract<LedgerRow, { kind: 'ticket' }> =>
@@ -193,6 +312,20 @@ export const MyTickets = memo(function MyTickets({
         ]),
       ) as Record<TicketStatusFilter, number>,
     [L.rows, gameFilter, searchQuery],
+  );
+  const statusTotal = useMemo(
+    () => filterTickets(L.rows, 'all', statusFilter, searchQuery).length,
+    [L.rows, statusFilter, searchQuery],
+  );
+  const gameCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        TICKET_GAMES.map((g) => [
+          g,
+          filterTickets(L.rows, g, statusFilter, searchQuery).length,
+        ]),
+      ) as Record<GameCode, number>,
+    [L.rows, statusFilter, searchQuery],
   );
   // Today's waiting tickets are pinned on top in the default unfiltered view, so the list below skips them.
   const showPinned =
@@ -363,6 +496,16 @@ export const MyTickets = memo(function MyTickets({
       >
         {won && <Fireworks replayKey={fwKey[r.t.id] ?? 0} />}
         <div className="tk__head">
+          {bulkMode && (
+            <label className="tk__chk">
+              <input
+                type="checkbox"
+                checked={selectedIds.includes(r.t.id)}
+                onChange={() => toggleSelectId(r.t.id)}
+                aria-label={`Chọn vé ${GAMES[r.t.game].name} kỳ ${fmtId(r.t.game, r.t.draw_id)}`}
+              />
+            </label>
+          )}
           <span className="game">{GAMES[r.t.game].name}</span>
           <span className="meta num">
             {fmtVN(r.at).slice(0, 5)} {fmtVN(r.at).slice(11, 16)}, kỳ{' '}
@@ -569,20 +712,14 @@ export const MyTickets = memo(function MyTickets({
                 disabled={busyId === r.t.id}
                 onClick={async () => {
                   const snapshot = r.t;
-                  setBusyId(snapshot.id);
-                  setActionErr('');
-                  try {
-                    await undo(snapshot.id);
-                    setDeletedTicket(snapshot);
-                    reload();
-                  } catch (e) {
-                    setActionErr((e as Error).message);
-                  } finally {
-                    setBusyId('');
+                  if (now >= Date.parse(snapshot.draw_at)) {
+                    setPendingDelTickets([snapshot]);
+                    return;
                   }
+                  await executePendingDelete([snapshot]);
                 }}
               >
-                {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé'}
+                {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé ghi nhầm'}
               </button>
             )}
             {won && (
@@ -794,20 +931,32 @@ export const MyTickets = memo(function MyTickets({
         </div>
       </div>
 
+      <p className="mine-summary-line vf-num" aria-live="polite">
+        <span>
+          <b>{tickets.length} vé</b> · <b>{fmtMoney(remainingMonth)}</b> còn
+          tháng
+        </span>
+        {statusCounts.won > 0 && (
+          <span className="pos">Trúng {statusCounts.won} vé</span>
+        )}
+      </p>
+
       {actionErr && (
         <p className="notice is-error" role="alert">
           <Icon name="alert" />
           <span>{actionErr}</span>
         </p>
       )}
-      {deletedTicket && ctx.user && (
-        <p className="notice is-ok" role="status" aria-live="polite">
-          <Icon name="check" />
+      {deletedTickets.length > 0 && ctx.user && (
+        <div className="undo-toast" role="status" aria-live="polite">
           <span>
-            Đã xóa vé {GAMES[deletedTicket.game].name} (
-            {pickText(deletedTicket.pick)}). Bấm nhầm?{' '}
+            {deletedTickets.length === 1
+              ? `Đã xóa vé ${GAMES[deletedTickets[0].game].name} (${pickText(deletedTickets[0].pick)}).`
+              : `Đã xóa ${deletedTickets.length} vé ghi nhầm.`}
+          </span>
+          <div className="undo-toast__acts">
             <button
-              className="linkish"
+              className="btn ghost sm"
               type="button"
               disabled={restoringDel}
               onClick={async () => {
@@ -815,28 +964,31 @@ export const MyTickets = memo(function MyTickets({
                 setRestoringDel(true);
                 setActionErr('');
                 try {
-                  await restoreDeletedTicket(ctx.user.id, deletedTicket);
-                  setDeletedTicket(null);
+                  await Promise.all(
+                    deletedTickets.map((t) =>
+                      restoreDeletedTicket(ctx.user?.id ?? '', t),
+                    ),
+                  );
+                  setDeletedTickets([]);
                   reload();
                 } catch (e) {
-                  setActionErr((e as Error).message);
+                  setActionErr(translateApiError(e));
                 } finally {
                   setRestoringDel(false);
                 }
               }}
             >
               {restoringDel ? 'Đang khôi phục…' : 'Hoàn tác'}
-            </button>{' '}
-            ·{' '}
+            </button>
             <button
               className="linkish"
               type="button"
-              onClick={() => setDeletedTicket(null)}
+              onClick={() => setDeletedTickets([])}
             >
               Đóng
             </button>
-          </span>
-        </p>
+          </div>
+        </div>
       )}
 
       {urgentClaims.length > 0 && (
@@ -969,13 +1121,26 @@ export const MyTickets = memo(function MyTickets({
               setLimit(PAGE_SIZE);
             }}
           >
-            <option value="all">Tất cả trò ({tickets.length})</option>
+            <option value="all">Tất cả trò ({statusTotal})</option>
             {TICKET_GAMES.map((g) => (
               <option key={g} value={g}>
-                {uiGameOptionLabel(g)}
+                {uiGameOptionLabel(g)} ({gameCounts[g] ?? 0})
               </option>
             ))}
           </select>
+          {tickets.length > 0 && (
+            <button
+              className="btn ghost sm"
+              type="button"
+              aria-pressed={bulkMode}
+              onClick={() => {
+                setBulkMode((v) => !v);
+                setSelectedIds([]);
+              }}
+            >
+              {bulkMode ? 'Xong chọn' : 'Chọn nhiều'}
+            </button>
+          )}
           {multiLineClusters && !searchQuery.trim() && (
             <button
               className="btn ghost sm"
@@ -989,18 +1154,73 @@ export const MyTickets = memo(function MyTickets({
         </div>
       </div>
 
-      <details className="more mine__filter">
+      {bulkMode && (
+        <section className="mine-bulk-bar" aria-label="Thao tác nhiều vé">
+          <strong className="vf-num">Đã chọn {selectedIds.length} vé</strong>
+          <div className="mine-bulk-bar__acts">
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => setSelectedIds(shown.map((r) => r.t.id))}
+            >
+              Chọn trang này
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={selectedIds.length === 0}
+              onClick={() =>
+                exportTicketsCsv(
+                  filtered.filter((r) => selectedIds.includes(r.t.id)),
+                )
+              }
+            >
+              Xuất CSV
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={selectedIds.length === 0 || Boolean(busyId)}
+              onClick={() => void markSelectedPaid()}
+            >
+              Đánh dấu đã nhận
+            </button>
+            <button
+              type="button"
+              className="btn danger sm"
+              disabled={selectedIds.length === 0 || Boolean(busyId)}
+              onClick={() => {
+                const pickedSet = new Set(selectedIds);
+                const targets = tickets
+                  .filter((r) => pickedSet.has(r.t.id))
+                  .map((r) => r.t);
+                if (targets.length > 0) setPendingDelTickets(targets);
+              }}
+            >
+              Xóa ({selectedIds.length})
+            </button>
+          </div>
+        </section>
+      )}
+
+      <details
+        ref={filterFoldRef}
+        className="more mine__filter"
+        open={searchOpen || Boolean(searchQuery)}
+        onToggle={(e) => setSearchOpen(e.currentTarget.open)}
+      >
         <summary>
           {searchQuery.trim()
             ? `Đang lọc, còn ${filtered.length} vé`
-            : 'Tìm vé theo số, kỳ, ghi chú'}
+            : 'Tìm vé theo số, kỳ, ghi chú (/)'}
         </summary>
         <div className="mine__search-bar">
           <div className="mine__search">
             <input
+              ref={searchInputRef}
               type="search"
               className="input sm mine__search-input"
-              placeholder="Tìm số, kỳ"
+              placeholder="Tìm số, kỳ, ghi chú"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -1016,6 +1236,7 @@ export const MyTickets = memo(function MyTickets({
                 onClick={() => {
                   setSearchQuery('');
                   setLimit(PAGE_SIZE);
+                  searchInputRef.current?.focus();
                 }}
               >
                 <Icon name="close" size={16} />
@@ -1028,11 +1249,34 @@ export const MyTickets = memo(function MyTickets({
       <ul className="tks">
         {tickets.length === 0 && (
           <li className="meta sove-empty">
-            <p role="status">Chưa có vé nào. Bấm “Ghi vé” để thêm vé đã mua.</p>
+            <p role="status">
+              Chưa có vé nào. Ghi lại tờ vé đầu tiên để tự động dò giải và giữ
+              đúng ngân sách tháng.
+            </p>
+            <div style={{ marginTop: '8px' }}>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => setSheetTarget({ kind: 'free' })}
+              >
+                + Ghi vé đầu tiên
+              </button>
+            </div>
           </li>
         )}
         {tickets.length > 0 && filtered.length === 0 && (
-          <li className="meta">Không có vé nào phù hợp với bộ lọc.</li>
+          <li className="meta sove-empty">
+            <p role="status">Không tìm thấy vé khớp bộ lọc.</p>
+            <div style={{ marginTop: '8px' }}>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={resetAllFilters}
+              >
+                Xóa bộ lọc
+              </button>
+            </div>
+          </li>
         )}
         {tickets.length > 0 &&
           filtered.length > 0 &&
@@ -1076,7 +1320,9 @@ export const MyTickets = memo(function MyTickets({
         <details className="more" id="sove-export">
           <summary>
             Kiểm tra kết quả mới, tải CSV
-            {skipped.length > 0 ? ` & ${skipped.length} vé bỏ qua` : ''}
+            {skipped.length > 0
+              ? ` · ${skipped.length} kỳ đã mở thưởng trước đây chưa ghi vé`
+              : ''}
           </summary>
           <div className="tk__edit-act">
             <button
@@ -1109,7 +1355,7 @@ export const MyTickets = memo(function MyTickets({
           </div>
           {skipped.length > 0 && (
             <p className="meta">
-              Đã bỏ qua ({skipped.length} vé):{' '}
+              {skipped.length} kỳ đã mở thưởng trước đây chưa ghi vé:{' '}
               {skipped
                 .map((r) => `${GAMES[r.game].name} ${fmtVN(r.at).slice(0, 5)}`)
                 .join(', ')}
@@ -1124,6 +1370,54 @@ export const MyTickets = memo(function MyTickets({
           )}
         </details>
       </div>
+
+      <dialog
+        ref={delDlgRef}
+        className="modal confirm-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="sove-del-h"
+        onClose={() => setPendingDelTickets(null)}
+      >
+        {pendingDelTickets && pendingDelTickets.length > 0 && (
+          <div className="confirm-dialog__body">
+            <h2 id="sove-del-h">
+              {pendingDelTickets.length === 1
+                ? 'Xóa vé ghi nhầm?'
+                : `Xóa ${pendingDelTickets.length} vé ghi nhầm?`}
+            </h2>
+            <p className="meta">
+              {pendingDelTickets.length === 1
+                ? `Thao tác này sẽ bỏ vé ${GAMES[pendingDelTickets[0].game].name} (${pickText(pendingDelTickets[0].pick)}, ${fmtMoney(pendingDelTickets[0].stake + (pendingDelTickets[0].fee ?? 0))}) khỏi tổng chi tháng này. Bạn vẫn có 10 giây để bấm Hoàn tác sau khi xóa.`
+                : `Thao tác này sẽ bỏ ${pendingDelTickets.length} vé đã chọn khỏi tổng chi tháng này. Bạn vẫn có 10 giây để bấm Hoàn tác sau khi xóa.`}
+            </p>
+            {actionErr && (
+              <p className="notice is-error" role="alert">
+                <Icon name="alert" />
+                <span>{actionErr}</span>
+              </p>
+            )}
+            <div className="done">
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={Boolean(busyId)}
+                onClick={() => setPendingDelTickets(null)}
+              >
+                Giữ lại vé
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={Boolean(busyId)}
+                onClick={() => void executePendingDelete(pendingDelTickets)}
+              >
+                {busyId ? 'Đang xóa…' : 'Xóa vé ghi nhầm'}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
 
       <TicketSheet
         ctx={ctx}
@@ -1188,7 +1482,7 @@ function Received({
       .from('vietlott_tickets')
       .update({ actual_won: next })
       .eq('id', id);
-    if (error) setErr(error.message);
+    if (error) setErr(translateApiError(error));
     else {
       setErr('');
       setEdit(false);

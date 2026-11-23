@@ -18,12 +18,14 @@ export interface LiveCameraGuideProps {
   open: boolean;
   onClose: () => void;
   onCapture: (canvas: HTMLCanvasElement) => void;
+  onSelectFile?: (file: File) => void;
 }
 
 export function LiveCameraGuide({
   open,
   onClose,
   onCapture,
+  onSelectFile,
 }: LiveCameraGuideProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -254,6 +256,27 @@ export function LiveCameraGuide({
               <Icon name="sparkles" />
               <span>{torchOn ? 'Tắt đèn' : 'Bật đèn'}</span>
             </button>
+          )}
+
+          {onSelectFile && (
+            <label className="btn ghost sm live-camera__library">
+              <Icon name="image" />
+              <span>Chọn ảnh từ thư viện</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="visually-hidden"
+                aria-label="Chọn ảnh vé từ thư viện thiết bị"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.currentTarget.value = '';
+                  if (!file) return;
+                  stopStream();
+                  onClose();
+                  onSelectFile(file);
+                }}
+              />
+            </label>
           )}
 
           <button
