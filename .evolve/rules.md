@@ -1,0 +1,170 @@
+# Rules file
+
+Drafted by the setup agent under `.evolve/STRATEGY.md` 1.2.0, section A10 steps 0 to 4. Nothing here is in force until
+the maintainer merges the setup pull request; it then counts from the date of that merge commit on main. Every value
+marked DRAFT is the setup agent's proposal, with its question open in `.evolve/decisions.md` under the id shown. To
+change a value, edit this file in the setup pull request before merging it.
+
+Entries for steps 5 to 11 (CI, bootstrap, fuzzing, fitness, release script, digest, schedules) are added later by their
+own pull requests.
+
+## 0. Tooling and gate
+
+### Tooling (A2) and substitutes (A11.3)
+
+| A2 item | Status | Substitute |
+| --- | --- | --- |
+| (a) several agents in parallel, each in its own working copy | provided: subagents in git worktrees of one clone | none |
+| (b) a structured result from each | provided as text; the orchestrator checks each result against the fields its template lists and treats a mismatch as no result | none |
+| (c) resume after an interruption | not provided | every step is idempotent and finished steps are recorded in the handoff |
+| (d) model per agent | by alias only | aliases recorded in section 1; each handoff entry records the version an alias resolved to when the tooling reports it |
+| (e) runs on a schedule and on events | no scheduler exists (D3) | the orchestrator checks at the start of every session which scheduled jobs are due, from last-run times in the handoff's current-state block, and runs them first |
+| (f) cost of each agent and run | DRAFT: not reported (D5) | a count of agent runs per run and per week |
+
+All sessions run on one machine, as worktrees of one clone (D3).
+
+### Local gate
+
+DRAFT (D8). Run from the repository root, in this order, one after another, never side by side. The commands are the
+steps of `.github/workflows/checks.yml` plus a secret scan. The project's own wrapper `npm run ci:act` runs the same
+workflow in a local container and is what the pre-push hook calls.
+
+| # | Command | How pass, fail and skip counts are read | Allowed skips |
+| --- | --- | --- | --- |
+| 1 | `npm ci --prefer-offline --no-audit` | one check, exit code | 0 |
+| 2 | `npm run check:ts` | one check, exit code | 0 |
+| 3 | `npm test` | the runner's summary lines `ℹ tests`, `ℹ pass`, `ℹ fail`, `ℹ skipped` (`ℹ cancelled` and `ℹ todo` must be 0) | 0 |
+| 4 | `npx tsc --noEmit -p .` | one check, exit code | 0 |
+| 5 | `npm run build` with the two placeholder `NEXT_PUBLIC_SUPABASE_*` values the CI workflow sets | one check, exit code | 0 |
+| 6 | `npm run lint:py` | one check, exit code | 0 |
+| 7 | `python crawler/crawl.py --selftest` | one check, exit code | 0 |
+| 8 | `python crawler/remind.py --selftest` | one check, exit code | 0 |
+| 9 | `python crawler/maintain.py --selftest` | one check, exit code | 0 |
+| 10 | `PLAYWRIGHT_SKIP_BUILD=1 npm run e2e -- --reporter=json` | the `stats` object of the JSON report: `expected` (pass), `unexpected` (fail), `skipped`, `flaky` | not yet known (D8) |
+| 11 | `gitleaks git --log-opts="<merge base>..<head>" --redact` over the diff being merged | one check, exit code | 0 |
+
+Commands 5 and 10 write build output and use a fixed port, so they never run beside another suite (C9). Command 10
+reads the live public data, so its result can change without a code change (D8). Gate commands never need a secret and
+never read a `.env*` file.
+
+Observed at commit `4c3d37f` (main's head when setup started), on the setup machine: commands 1, 2, 4, 6, 7, 8 and 9
+exit 0; command 3 reports tests 279, pass 279, fail 0, skipped 0; command 11 found no leaks over the setup branch's
+diff. Commands 5 and 10 were not run by the setup agent. These are not the recorded counts: the run that ends bootstrap
+records the first counts (A10.0).
+
+## 1. Identity and project rules
+
+- Repository: a private GitHub repository. Version control is git; the code host and issue tracker are GitHub (pull
+  requests, issues, labels, release entries). No equivalents are needed (A11.1, A11.2).
+- Default branch (main): `main`.
+- Integration branch: DRAFT `audit-loop` (D9).
+- Who commits and pushes: every agent commits with the repository's configured git identity and pushes, opens pull
+  requests and comments through the maintainer's GitHub account, `zintaen`. No separate bot identity exists (D1).
+- Approvers: `zintaen`, the only maintainer. They approve releases and rule changes, receive the digest and answer the
+  decision queue. Team members: none besides the maintainer. Every other author is an outside contributor. Dependabot
+  is a bot identity; its pull requests are not triaged by the loop.
+- Agents act with an approver's account: yes. So the push-account and comment-account tests of A10.10 do not count for
+  `zintaen`. DRAFT (D1): an answer counts only as a commit signed with a key no agent can read and shown as verified by
+  GitHub. No such key is set up yet, and GitHub does not let an account approve its own pull request, so until D1 is
+  answered no answer line counts and agents keep to the stricter rule on every open question. Merging the setup pull
+  request is the maintainer's act (agents never merge it) and puts this file in force as written.
+- Merge rules: never rebase or force-push a shared branch. The repository setting allows merge commits on main; the
+  maintainer's own pull requests so far were squash-merged. DRAFT (D9): batch pull requests merge with a merge commit.
+- Merging to main deploys: yes. The README says every push to main deploys the live site, so A4.7 applies: the batch
+  merge is the release. Two more workflows act on a push to main: one applies SQL to the live database when files under
+  `supabase/migrations/` or `supabase/policy_test.sql` change, and one runs the crawler when `lib/methods.ts` or
+  `scripts/methods.ts` change (D7). Every push to any other branch builds a preview deployment (seen on the setup
+  branch).
+- What may never be modified by an agent outside a pull request to main that the maintainer merges (protected files,
+  A3.4):
+  - `.evolve/STRATEGY.md`, `.evolve/rules.md`, `.evolve/templates/**`, `.evolve/roadmap.md`, `.evolve/STOP`, and the
+    answer lines of `.evolve/decisions.md`;
+  - CI configuration: `.github/**`, `.actrc`, `scripts/ci-act.sh`;
+  - hook files: `.husky/**`; ignore files: `.gitignore`;
+  - configuration that gate commands read: `biome.json`, `tsconfig.json`, `next.config.ts`, `playwright.config.ts`,
+    `crawler/pyproject.toml`;
+  - in `package.json`: `scripts`, `lint-staged`, `private` and `version`;
+  - instruction files: `AGENTS.md`, `.claude/**`;
+  - DRAFT (D7): `supabase/**`, because a change there reaches the live database on merge;
+  - DRAFT (D11): `.dsaf/**`, the state of another agent loop.
+  The protected core-test list, the mutation scope and the smoke commands are set at the end of bootstrap (A10.6).
+- Dependencies (never changed without an approver's answer): `package.json` dependency fields, `package-lock.json`,
+  `crawler/requirements.txt`, `crawler/requirements-dev.txt`, and the pinned actions in `.github/workflows/**`.
+- The project's own rules:
+  - Commit messages: Conventional Commits (`feat:`, `fix:`, `chore:` and so on, with an optional scope), from
+    `AGENTS.md`.
+  - Prose: the interface is plain Vietnamese for players who are not technical; the party emoji is the only emoji in
+    the interface; the README describes the app as built (all from the README).
+  - Formatting and lint: Biome for TypeScript, JavaScript and JSON; Ruff for Python (`AGENTS.md`).
+  - `AGENTS.md` tells agents to push finished work straight to `origin main`. DRAFT (D2): agents working for this loop
+    never push to main; each pushes only the branch its role allows. `AGENTS.md` itself is left unchanged.
+  - Hooks: the pre-commit hook runs on every commit. The pre-push hook runs the whole CI in a local container. DRAFT
+    (D2): a push whose diff changes only files under `.evolve/` uses the project's documented skip, `SKIP_ACT=1`; every
+    other push lets the hook run. `--no-verify` is never used.
+- Where secrets live: GitHub Actions secrets, the hosting provider's environment variables, and a gitignored
+  `.env.local` on a developer's machine. Agents never read `.env*` files and need none of these secrets for the gate.
+- Outside services (A8.8): DRAFT (D6). The model provider behind the AI tooling the maintainer already uses on this
+  repository may receive code, issues and test data. No other outside service is approved.
+- Security findings (A8.7): DRAFT (D10). No private place is named yet. Until one is, an agent that suspects a security
+  finding writes no detail of it anywhere in the repository or on the code host, stops, and tells the maintainer in its
+  own output.
+- Models (A9.19): DRAFT (D4). The tooling offers aliases only: `sonnet`, `opus`, `haiku`, `fable`.
+  - Finders: `sonnet`; in every audit whose number is a multiple of five, `opus`.
+  - Verifiers: `opus` in odd audits, `fable` in even audits.
+  - Lanes and combine: `sonnet`. Reviewers: `opus`.
+  - Rotation set: `sonnet`, `opus`, `fable`.
+- Spending ceilings (A8.4): DRAFT (D5), counted in agent runs. Per run: 60. Per week: 250. Triage and outside pull
+  request review: 15 a week, inside the weekly ceiling. Week: ISO week, Monday to Sunday, UTC.
+- Version scheme (A11.4): semantic versions. The version is the `version` field of `package.json` (7.5.0 at setup), the
+  tag is `v<version>`, and each release has a GitHub release entry. Fix maps to patch, feature to minor, breaking to
+  major. The project has released before, so the never-released rule does not apply.
+- Public surface (A4.2): DRAFT (D12). No tool diffs it; the release agent compares this list by hand against the diff
+  since the last release tag:
+  - the pages and their URLs: `/`, `/so-ve`, `/ket-qua`, `/thiet-lap`, `/phuong-phap`, `/thong-ke`, `/lich`,
+    `/nhom?v=...`, `/ung-ho`, `/chinh-sach-rieng-tu`, `/share-target`, `/version`;
+  - the HTTP routes under `app/api/` and their responses;
+  - links people keep: the group-ticket link format (`lib/group.ts`) and the calendar feed link;
+  - stored data: the database schema (`supabase/schema.sql`, `supabase/migrations/`), what the app keeps in the
+    browser, and the service worker (`public/sw.js`);
+  - the numbers a player is shown for the same inputs: the deterministic picks (`lib/picks.ts`, checked against
+    `reference/`) and the prize rules (`lib/prizes.ts`);
+  - the installable-app manifest (`app/manifest.ts`).
+
+## 2. State and where it lives
+
+- Runtime state (handoff, decision queue, inbox, incoming results, backlog, audits, ledger, flaky list, strategy
+  feedback, digests, round scripts) is kept in the repository at the default paths of A7.5 and is read from and written
+  to the head of the integration branch. No state branch is used. No state holds personal data or secrets.
+- Lease (A9.4): DRAFT (D3). Local numbered files `lease.<n>` in the directory `evolve/` inside the clone's shared git
+  directory (`git rev-parse --git-common-dir`), which every worktree of the one clone sees and git never tracks. Merges
+  into the integration branch and main take a lock the same way (`merge-lock.<n>` in the same directory). The times of
+  A9.4 are unchanged. This holds only while every session runs on this one machine.
+- Kill switch: `.evolve/STOP` on main.
+- Repro directory: `.evolve/repro/<round>/` in the orchestrator's checkout, listed in `.gitignore`. Agents get its
+  absolute path in their prompt.
+- Keeping `.evolve/` out of what ships: the only shipped artifact is the hosted build of the Next.js app, which
+  contains only what `app/` imports and what is in `public/`; nothing under `.evolve/` is imported or served. The
+  package is `private` and is never published to a registry.
+- Scheduled jobs: none exist yet (step 11). No scheduled job reads outside input yet; the first one that does needs the
+  state branch of A7.5, by a rules-file pull request.
+
+## 4. Audit areas
+
+DRAFT (D13). Eight areas. A tracked file that matches more than one area belongs to the first one listed.
+
+| # | Area | Path globs |
+| --- | --- | --- |
+| 1 | planning | `lib/picks.ts`, `lib/planner.ts`, `lib/schedule.ts`, `lib/methods.ts`, `lib/backtest.ts`, `lib/simulate.ts`, `lib/prizes.ts`, `scripts/*.ts`, `scripts/*.mjs`, `reference/picks_reference.js` |
+| 2 | ticket-entry | `lib/ocr.ts`, `app/ticket-sheet.tsx`, `app/ocr-crop.tsx`, `app/live-camera-guide.tsx`, `app/share-cards.ts`, `app/share-target/**` |
+| 3 | unit-tests | `lib/*.test.ts` |
+| 4 | app-data-and-server | `lib/*.ts`, `app/api/**`, `app/version/**`, `app/manifest.ts`, `app/robots.ts`, `app/sitemap.ts`, `public/sw.js`, `next.config.ts` |
+| 5 | pages | `app/ket-qua/**`, `app/thiet-lap/**`, `app/so-ve/**`, `app/phuong-phap/**`, `app/thong-ke/**`, `app/nhom/**`, `app/lich/**`, `app/ung-ho/**`, `app/chinh-sach-rieng-tu/**` |
+| 6 | home-and-shell | `app/*`, `app/icons/**` |
+| 7 | e2e-tests | `e2e/**`, `playwright.config.ts` |
+| 8 | crawler-database-and-ops | `crawler/*`, `supabase/**`, `data/**`, `.github/**`, `.husky/**`, `scripts/*.sh`, `README.md`, `AGENTS.md`, `design/notes.md`, `.actrc`, `.gitignore`, `biome.json`, `tsconfig.json`, `package.json`, `.claude/**` |
+
+Skip list (audits do not read these): `.evolve/**`, `.dsaf/**`, `package-lock.json`, `lib/prize_vectors.json`,
+`reference/test_vectors.json`, `crawler/fixtures/**`, `design/audits/**`, `public/momo-qr.jpg`, `public/logo.svg`,
+`usability_report.md`, `usability_report_mobile.md`, `usability_report_mobile_v2.md`.
+
+Most areas an area split may reach: 10. Once there, the coverage window of A3.1 widens from three audits to four.
