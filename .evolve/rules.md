@@ -60,6 +60,8 @@ records the first counts (A10.0).
 - Integration branch: DRAFT `audit-loop` (D9).
 - Who commits and pushes: every agent commits with the repository's configured git identity and pushes, opens pull
   requests and comments through the maintainer's GitHub account, `zintaen`. No separate bot identity exists (D1).
+  Agent commits are unsigned; the organisation's `commit-identity` check on pull requests requires signed commits and
+  fails on them (D14). Agents never rewrite pushed commits to sign them.
 - Approvers: `zintaen`, the only maintainer. They approve releases and rule changes, receive the digest and answer the
   decision queue. Team members: none besides the maintainer. Every other author is an outside contributor. Dependabot
   is a bot identity; its pull requests are not triaged by the loop.

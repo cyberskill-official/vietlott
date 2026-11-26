@@ -231,6 +231,27 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 500 replace "`PR <link>`" with "`PR <link>` (for steps 0 to 4, `setup PR` until the link
   can be added with a later change)".
 
+### F15. A host check that wants every commit signed fails the setup pull request, and the plan has no rule for it
+
+- Date: 2026-11-26
+- Round: setup, after opening the setup pull request
+- Rule: A10.1, line 503; A8.2, line 423; A10.5, line 507
+- Kind: stuck
+- What happened: the organisation runs a check on every pull request that fails unless each commit is signed and
+  verified as an organisation member's. The setup agent's five commits are unsigned, so the setup pull request shows
+  a failed check. The check's own advice is to re-sign by rebase and force-push, which the plan forbids on a shared
+  branch and which would replace the lease branch. The plan speaks of signing only as proof of an approver's answer
+  ("a commit signed with a key no agent can read"); A10.1 never asks whether the host requires signed commits or how
+  agents sign, and the check was invisible until the pull request existed, because its workflow is not in the
+  repository. The two needs pull apart: agents must sign to pass the check, and the approver's key must be one agents
+  cannot read. I left the commits as they are, recorded the failure and parked the question.
+- Evidence: `gh pr checks <setup PR>` shows `commit-identity fail`; its log reads "not signed or signature not
+  verified (unsigned)" for each commit; `ls .github/workflows` has no such workflow.
+- Proposed change: in line 503 add to the list "whether the host or organisation requires signed commits or checks
+  commit identity on pull requests, and the key agents sign with (never an approver's key)"; and in line 502 (step 0)
+  add "Before the first push, list the checks the host ran on the last merged pull request, so that a check kept
+  outside the repository is known."
+
 ## Closed
 
 None.

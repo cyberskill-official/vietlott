@@ -202,6 +202,29 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
 - Recommendation: accept.
 - Answer:
 
+### D14. The organisation's commit check fails on this pull request: agent commits are unsigned
+
+- Status: open
+- Asked: 2026-11-26, after the setup pull request was opened
+- Why it matters: a check named `commit-identity`, run by the organisation on every pull request, fails unless each
+  commit is signed and verified as an organisation member's. The five commits of the setup pull request are unsigned,
+  because the setup agent used the repository's git configuration as it found it and that holds no signing key. Every
+  later pull request the loop opens will fail the same check. Main has no branch protection, so the failed check does
+  not block a merge. This choice is tied to D1: agents need a key to pass the check, and your answers need a key the
+  agents cannot read, so they cannot be the same key.
+- Options:
+  1. Give agents their own identity with its own signing key (D1 option 1) and add it to the organisation or to the
+     check's allowed list. The loop's commits then pass, and your own key stays yours.
+  2. Let agents sign with a key of yours kept on this machine. The check passes, but a signature then proves nothing
+     about who answered, so D1 needs option 3.
+  3. Leave agent commits unsigned and accept the failed check on the loop's pull requests. No setup; the plan's "CI
+     green" then has to leave this check out, by a rules-file change.
+- Draft in force: none. Agents do not rewrite pushed commits to sign them, and do not change git configuration.
+- For this pull request: squash-merging it puts one commit on main that the host signs itself; or re-sign the five
+  commits yourself.
+- Recommendation: option 1.
+- Answer:
+
 ## Answered
 
 None.

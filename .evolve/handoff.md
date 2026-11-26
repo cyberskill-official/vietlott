@@ -39,5 +39,6 @@
   this session could not start other agents. The author checked that every checklist string is present in the
   templates it names.
 - Cost: one agent run (this session).
-- Open choices are entries D1 to D13 in `decisions.md`.
-- Opened the setup pull request and ended the session. No step from 5 on has started.
+- Opened the setup pull request. Its `commit-identity` check, run by the organisation, fails because the setup
+  commits are unsigned; this is entry D14. Nothing was rewritten.
+- Ended the session. No step from 5 on has started. Open choices are now D1 to D14.
