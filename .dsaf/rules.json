@@ -1,0 +1,31 @@
+{
+  "schema": "dsaf-init-rules/1",
+  "strategyVersion": "0.7.0",
+  "repository": "dsaf-wt-vietlott",
+  "mode": "P",
+  "surfaceMode": "persuade",
+  "loopMode": "focused",
+  "killSwitchFile": ".dsaf/STOP",
+  "circuitBreakerFile": ".dsaf/circuit-breaker.json",
+  "budgets": {
+    "maxFilesPerRound": 5,
+    "maxConsecutiveFailures": 2,
+    "allowWaiverFloor": false
+  },
+  "gates": {
+    "floorMax": 0,
+    "apcaBodyMin": 60,
+    "apcaLargeMin": 45,
+    "minTapTargetPx": 44,
+    "allowHardcodedColors": false
+  },
+  "protectedFiles": [
+    ".dsaf/STRATEGY.md",
+    ".dsaf/rules.json",
+    ".dsaf-guardrails/**"
+  ],
+  "integrations": {
+    "guardrails": false,
+    "hooks": []
+  }
+}
