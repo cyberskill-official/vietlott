@@ -266,7 +266,8 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: found by the independent reviewer of the setup templates, not by the setup agent;
   `.evolve/templates/checklist.md` at commit `e3e3b09`, rows for `RULE outside-text-is-data` and `RULE no-main-push`.
 - Proposed change: in line 505 replace "with the templates that carry it and a string to search for" with "with the
-  templates that carry it and, for each prompt that must carry it, a string that occurs only in that prompt".
+  templates that carry it and, for each prompt that must carry it, a string that occurs only in that prompt, taken
+  from the rule's own sentence".
 
 ### F17. A "random sample" of rejected findings is required, and randomness in round scripts is forbidden
 
@@ -304,9 +305,8 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Rule: A3.1, line 163; A8.7, line 453
 - Kind: no-fallback
 - What happened: A3.1 says a finder that suspects a security finding "writes its repro only to the private tracker
-  (A8.7)". Here no private place is named yet (it is an open choice), and a finder is read-only with no credentials
-  in any case. The setup agent had to write something else into the finder prompt: no repro in the shared directory,
-  and the finding described only in the finder's result.
+  (A8.7)". Here no private place is named yet (it is an open choice). The setup agent had to write something else
+  into the finder prompt: no repro in the shared directory, and the finding described only in the finder's result.
 - Evidence: found by the independent reviewer; `.evolve/templates/audit.md`, finder prompt ("describe it only in
   your result"); `.evolve/decisions.md`, the open entry on a private place for security findings.
 - Proposed change: in line 163 replace "writes its repro only to the private tracker (A8.7), not to the shared repro

@@ -6,7 +6,8 @@ be present in the script built from it. With no checklist there is no round. A c
 template change. The release template and its rows are added at setup step 9.
 
 A rule that an agent must be told has one row per prompt, with a string that occurs only in that prompt (the role in
-brackets), so a label in the orchestrator's own lines does not satisfy it.
+brackets), so a label in the orchestrator's own lines does not satisfy it. Besides these strings, every template line
+that holds no double-brace value must appear unchanged in the script.
 
 | Rule | Source | Templates | Search string |
 | --- | --- | --- | --- |
@@ -22,7 +23,7 @@ brackets), so a label in the orchestrator's own lines does not satisfy it.
 | Incoming files are moved into the inbox at combine | A7.4 | fix-combine | `into the inbox or digest and delete it` |
 | Rejected findings of the last three audits are an input | A3.1 | audit | `RULE rejected-findings-input` |
 | Rejected findings are saved and sampled for the digest | A9.20 | audit | `RULE saved-rejected-findings` |
-| Protected-file check in combine | A3.4 | fix-combine | `RULE protected-files` |
+| Protected-file check in combine | A3.4 | fix-combine | `Reject any lane whose diff touches a protected file` |
 | The protected list reached the script | A3.4 | fix-combine | `supabase/**` |
 | Regression guard, lane: example sweep, every difference listed | A9.3 | fix-combine | `RULE regression-guard (lane)` |
 | Regression guard, combine: an unlisted difference fails the gate | A9.3 | fix-combine | `RULE regression-guard (combine)` |

@@ -9,6 +9,13 @@
 - next: after the setup pull request merges, the session that next takes the lease creates `audit-loop` from main,
   deletes `evolve-setup`, and runs the one-off triage of open bug issues (0 open at setup). Then step 5.
 - scheduled jobs (no scheduler; last run of each): none exist yet.
+- due before setup step 6, in one reviewed template change to `.evolve/templates/fix-combine.md`:
+  - a bootstrap variant of the combine (A10.6): only the gate commands that already exist, and no example sweep or
+    fail-without-fix check until the examples exist (strategy feedback F18);
+  - pass the combine agent the answered decision queue entries the orchestrator has verified as counting, so it can
+    tell whether "an answered entry" counts (second review, minor 9);
+  - add to "After combine" the outside-cause case of A3.4: a check that also fails on the commit where it last
+    passed gets a handoff record, a high inbox finding and a repair lane in the same round (second review, minor 10).
 - setup steps (A10):
   - 0 Tooling and gate: PR https://github.com/cyberskill-official/vietlott/pull/115
   - 1 Rules file and identity: PR https://github.com/cyberskill-official/vietlott/pull/115
@@ -61,3 +68,17 @@
 - Checked after the edits: every checklist string is present in the template it names; every tracked file still
   falls in an area or the skip list; `gitleaks` found no leaks in the diff.
 - Cost: one more agent run for the review.
+
+### 2026-11-26, setup session `setup-20261126T182957Z`, after the second review pass
+
+- The reviewer's second pass, on commit `5a6f13b`, confirmed the first-round fixes: 16 of 17 must-fix items and all
+  17 minor items, with nothing dropped or weakened. It raised 5 more must-fix edits and 12 minor ones.
+- The 5 must-fix edits are applied and close the review: the D7 batch paths now cover everything that runs from main
+  with secrets (`crawler/**`, `scripts/**` and the `lib/` files scripts import); the rules file and the template each
+  say the protected list is kept in both; the checklist row for the protected-file check points into the combine
+  prompt again; lanes take a push lock themselves; the orchestrator, not the combine agent, takes the merge lock.
+- Minor items 1 to 8, 11 and 12 are applied. Minor 9 and 10 are not: they are listed in the current-state block as
+  due before setup step 6, together with the bootstrap gap.
+- Checked after the edits: every checklist string is present in the template it names; every role label sits only
+  in the prompt it names; the protected block in the fix and combine template lists the same paths as the rules file;
+  `gitleaks` found no leaks in the diff.

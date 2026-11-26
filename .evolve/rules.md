@@ -79,9 +79,11 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
 - Merging to main deploys: yes. The README says every push to main deploys the live site, so A4.7 applies: the batch
   merge is the release. Two more workflows act on a push to main: one applies SQL to the live database when files under
   `supabase/migrations/` or `supabase/policy_test.sql` change, and one runs the crawler when `lib/methods.ts` or
-  `scripts/methods.ts` change (D7). That run, and every scheduled run of `crawler/*.py` from main, has the project's
-  secrets. DRAFT (D7): a batch touching `lib/methods.ts`, `scripts/methods.ts` or `crawler/**` waits for the
-  maintainer. Every push to any other branch builds a preview deployment (seen on the setup branch).
+  `scripts/methods.ts` change (D7). That run, every scheduled run of `crawler/*.py` from main, and the scheduled
+  maintenance runs of `scripts/crowd_audit.ts` and `scripts/backtest.ts` have the project's secrets. DRAFT (D7): a
+  batch touching `crawler/**`, `scripts/**`, or a `lib/` file that a script under `scripts/` imports (today:
+  `backtest`, `methods`, `picks`, `planner`, `prizes`, `schedule`) waits for the maintainer. Every push to any other
+  branch builds a preview deployment (seen on the setup branch).
 - What may never be modified by an agent outside a pull request to main that the maintainer merges (protected files,
   A3.4):
   - `.evolve/STRATEGY.md`, `.evolve/rules.md`, `.evolve/templates/**`, `.evolve/roadmap.md`, `.evolve/STOP`, and the
@@ -99,6 +101,8 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
   The protected core-test list, the mutation scope and the smoke commands are set at the end of bootstrap (A10.6).
 - Dependencies (never changed without an approver's answer): `package.json` dependency fields, `package-lock.json`,
   `crawler/requirements.txt`, `crawler/requirements-dev.txt`, and the pinned actions in `.github/workflows/**`.
+- The protected list, the dependency list and the D7 batch paths are copied into `.evolve/templates/fix-combine.md`;
+  change both in the same pull request.
 - The project's own rules:
   - Commit messages: Conventional Commits (`feat:`, `fix:`, `chore:` and so on, with an optional scope), from
     `AGENTS.md`.
@@ -148,8 +152,9 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
   to the head of the integration branch. No state branch is used. No state holds personal data or secrets.
 - Lease (A9.4): DRAFT (D3). Local numbered files `lease.<n>` in the directory `evolve/` inside the clone's shared git
   directory (`git rev-parse --git-common-dir`), which every worktree of the one clone sees and git never tracks. Merges
-  into the integration branch and main take a lock the same way (`merge-lock.<n>` in the same directory). The times of
-  A9.4 are unchanged. This holds only while every session runs on this one machine.
+  into the integration branch and main take a lock the same way (`merge-lock.<n>` in the same directory). A lane takes
+  the push lock before it pushes: the directory `push-lock` in the same place, created by the lane and removed when its
+  push ends. The times of A9.4 are unchanged. This holds only while every session runs on this one machine.
 - Kill switch: `.evolve/STOP` on main.
 - Repro directory: `.evolve/repro/<round>/` in the orchestrator's checkout, listed in `.gitignore`. Agents get its
   absolute path in their prompt.

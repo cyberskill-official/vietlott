@@ -121,17 +121,21 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
   2. Let lanes change it like any file. Faster; a wrong migration reaches the live database with a batch.
 - Draft in force: option 1. The merge of the setup pull request itself will deploy; it changes no application file.
 - Recommendation: option 1. Consider a hosting setting that skips builds when only `.evolve/` changes.
-- A second question, raised by the independent review: code in `lib/methods.ts`, `scripts/methods.ts` and
-  `crawler/**` runs from main with the project's secrets (on a push that touches the first two, and on the crawler's
-  schedules). Once the release script exists, agents could merge a patch-level batch that changes these files without
-  you. Options:
-  1. A batch touching those paths always waits for you. Safest; slows fixes to the crawler and the strategy table.
+- Answer to the first question (`supabase/**`):
+- A second question, raised by the independent review: code under `crawler/**` and `scripts/**`, and every `lib/`
+  file that a script under `scripts/` imports (today: `backtest`, `methods`, `picks`, `planner`, `prizes`,
+  `schedule`), runs from main with the project's secrets: on a push that touches `lib/methods.ts` or
+  `scripts/methods.ts`, and on the crawler's and the maintenance workflow's schedules. Once the release script exists,
+  agents could merge a patch-level batch that changes these files without you. These paths cover most of the planning
+  area, so option 1 means most planner fixes wait for you. Options:
+  1. A batch touching those paths always waits for you. Safest; slows fixes to the crawler, the planner and the
+     strategy table.
   2. Such a batch merges like any other patch-level batch (clean audit, two reviews, green CI). Faster; code you have
      not read then runs with the service key.
   3. Protect those paths like `supabase/**`, so lanes cannot change them at all. Strictest; every crawler fix becomes
      your pull request.
 - Draft in force for the second question: option 1. Recommendation: option 1.
-- Answer:
+- Answer to the second question (code that runs with secrets):
 
 ### D8. The local gate: browser tests on live data, the build, and the secret scanner
 
