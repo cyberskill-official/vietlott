@@ -42,3 +42,22 @@
 - Opened the setup pull request. Its `commit-identity` check, run by the organisation, fails because the setup
   commits are unsigned; this is entry D14. Nothing was rewritten.
 - Ended the session. No step from 5 on has started. Open choices are now D1 to D14.
+
+### 2026-11-26, setup session `setup-20261126T182957Z`, after review
+
+- The templates, the checklist and the rules file were reviewed by an independent agent at commit `e3e3b09` (A7.2,
+  A10 step 3). It raised 39 items: 17 to fix before merging, 1 question missing from the decision queue, 17 minor,
+  and 4 defects that come from the plan itself.
+- All 17 must-fix and all 17 minor items are applied. Two were applied with other wording than the reviewer gave: the
+  checklist's strings for "never main" and "outside text is data" are per-prompt labels (`RULE main (<role>)`,
+  `RULE data (<role>)`), because the reviewer's strings no longer matched after its own fix to the prompts' wording
+  and also matched the orchestrator's lines.
+- The missing question is now the second part of D7, with the stricter value drafted: a batch touching
+  `lib/methods.ts`, `scripts/methods.ts` or `crawler/**` waits for the maintainer.
+- The 4 plan defects are entries F16 to F19 in `strategy-feedback.md`. One of them is still true of the templates:
+  the fix and combine template does not carry the bootstrap rules of A10.6 (F18).
+- The gate in the rules file now has 13 commands (the two install steps of the CI workflow were added), so command
+  numbers in the first log entry's wording do not apply; that entry names commands, not numbers.
+- Checked after the edits: every checklist string is present in the template it names; every tracked file still
+  falls in an area or the skip list; `gitleaks` found no leaks in the diff.
+- Cost: one more agent run for the review.

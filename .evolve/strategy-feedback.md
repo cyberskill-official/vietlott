@@ -252,6 +252,67 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
   add "Before the first push, list the checks the host ran on the last merged pull request, so that a check kept
   outside the repository is known."
 
+### F16. The checklist's "string to search for" is satisfied by a label outside the prompts
+
+- Date: 2026-11-26
+- Round: setup, A10 step 3 (independent review of the templates)
+- Rule: A10.3, line 505; A7.2, line 363
+- Kind: guess
+- What happened: the checklist "lists each rule above with the templates that carry it and a string to search for",
+  and the orchestrator checks the script as a whole. The setup agent tagged rules with labels, and for two rules (text
+  from outside is data; never push to main) the label sat only in the orchestrator's own lines, so the check passed
+  while it proved nothing about the prompts agents receive. For three more, one hit satisfied a rule that two prompts
+  must carry. The checklist now has one row per prompt, with a string that occurs only in that prompt.
+- Evidence: found by the independent reviewer of the setup templates, not by the setup agent;
+  `.evolve/templates/checklist.md` at commit `e3e3b09`, rows for `RULE outside-text-is-data` and `RULE no-main-push`.
+- Proposed change: in line 505 replace "with the templates that carry it and a string to search for" with "with the
+  templates that carry it and, for each prompt that must carry it, a string that occurs only in that prompt".
+
+### F17. A "random sample" of rejected findings is required, and randomness in round scripts is forbidden
+
+- Date: 2026-11-26
+- Round: setup, A10 step 3 (independent review of the templates)
+- Rule: A9.20, line 486; A9.18, line 484
+- Kind: contradiction
+- What happened: A9.20 has "a random sample of three rejected findings" go to the digest each round; A9.18 has "no
+  wall-clock time or randomness inside round scripts (A7.3); seeds passed in". A10.3 names A9.20 but not A9.18, so
+  the setup agent wrote "at random" into the audit template with no seed. The template now takes a seed as a
+  per-round value recorded in the handoff.
+- Evidence: found by the independent reviewer; `.evolve/templates/audit.md` at commit `e3e3b09`, step 8.
+- Proposed change: in line 486 replace "a random sample of three rejected findings" with "a sample of three rejected
+  findings drawn with a seed recorded in the handoff".
+
+### F18. No template is asked to carry the bootstrap rules, so the fix and combine template cannot run bootstrap
+
+- Date: 2026-11-26
+- Round: setup, A10 step 3 (independent review of the templates)
+- Rule: A10.3, line 505; A10.6, line 508
+- Kind: no-fallback
+- What happened: A10.3 has the fix and combine template written from "A3.3 to A3.6". A10.6 then runs bootstrap lanes
+  and a combine under other rules ("Combine runs only the gate commands that already exist and passed at the previous
+  bootstrap combine"; the fail-without-fix rule and the example sweep "apply only once the sweep's examples exist"),
+  and names no template for them. The template written at step 3 cannot run a bootstrap combine as it stands: its
+  first step needs a sweep baseline that does not exist yet. It was left unchanged on this point.
+- Evidence: found by the independent reviewer; `.evolve/templates/fix-combine.md`, combine prompt, step 1.
+- Proposed change: in line 505, after "for fix and combine (A3.3 to A3.6)", add "(with the bootstrap variant of
+  A10.6: which gate commands run, and no sweep or fail-without-fix check until the examples exist)".
+
+### F19. A finder is told to write a security repro "to the private tracker", which may not exist and which it cannot reach
+
+- Date: 2026-11-26
+- Round: setup, A10 step 3 (independent review of the templates)
+- Rule: A3.1, line 163; A8.7, line 453
+- Kind: no-fallback
+- What happened: A3.1 says a finder that suspects a security finding "writes its repro only to the private tracker
+  (A8.7)". Here no private place is named yet (it is an open choice), and a finder is read-only with no credentials
+  in any case. The setup agent had to write something else into the finder prompt: no repro in the shared directory,
+  and the finding described only in the finder's result.
+- Evidence: found by the independent reviewer; `.evolve/templates/audit.md`, finder prompt ("describe it only in
+  your result"); `.evolve/decisions.md`, the open entry on a private place for security findings.
+- Proposed change: in line 163 replace "writes its repro only to the private tracker (A8.7), not to the shared repro
+  directory" with "writes no repro to the shared repro directory and returns it only in its result, which the
+  orchestrator files in the private tracker (A8.7)".
+
 ## Closed
 
 None.

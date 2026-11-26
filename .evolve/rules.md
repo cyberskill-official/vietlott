@@ -26,7 +26,7 @@ All sessions run on one machine, as worktrees of one clone (D3).
 ### Local gate
 
 DRAFT (D8). Run from the repository root, in this order, one after another, never side by side. The commands are the
-steps of `.github/workflows/checks.yml` plus a secret scan. The project's own wrapper `npm run ci:act` runs the same
+steps of `.github/workflows/checks.yml`, its two install steps included, plus a secret scan. The project's own wrapper `npm run ci:act` runs the same
 workflow in a local container and is what the pre-push hook calls.
 
 | # | Command | How pass, fail and skip counts are read | Allowed skips |
@@ -35,22 +35,26 @@ workflow in a local container and is what the pre-push hook calls.
 | 2 | `npm run check:ts` | one check, exit code | 0 |
 | 3 | `npm test` | the runner's summary lines `ℹ tests`, `ℹ pass`, `ℹ fail`, `ℹ skipped` (`ℹ cancelled` and `ℹ todo` must be 0) | 0 |
 | 4 | `npx tsc --noEmit -p .` | one check, exit code | 0 |
-| 5 | `npm run build` with the two placeholder `NEXT_PUBLIC_SUPABASE_*` values the CI workflow sets | one check, exit code | 0 |
-| 6 | `npm run lint:py` | one check, exit code | 0 |
-| 7 | `python crawler/crawl.py --selftest` | one check, exit code | 0 |
-| 8 | `python crawler/remind.py --selftest` | one check, exit code | 0 |
-| 9 | `python crawler/maintain.py --selftest` | one check, exit code | 0 |
-| 10 | `PLAYWRIGHT_SKIP_BUILD=1 npm run e2e -- --reporter=json` | the `stats` object of the JSON report: `expected` (pass), `unexpected` (fail), `skipped`, `flaky` | not yet known (D8) |
-| 11 | `gitleaks git --log-opts="<merge base>..<head>" --redact` over the diff being merged | one check, exit code | 0 |
+| 5 | `npm run build` with `NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321` and `NEXT_PUBLIC_SUPABASE_ANON_KEY=public-anon-placeholder`, the values the CI workflow falls back to when its secrets are not set | one check, exit code | 0 |
+| 6 | `pip install -r crawler/requirements.txt -r crawler/requirements-dev.txt`, in the Python environment the gate uses | one check, exit code | 0 |
+| 7 | `npm run lint:py` | one check, exit code | 0 |
+| 8 | `python crawler/crawl.py --selftest` | one check, exit code | 0 |
+| 9 | `python crawler/remind.py --selftest` | one check, exit code | 0 |
+| 10 | `python crawler/maintain.py --selftest` | one check, exit code | 0 |
+| 11 | `npx playwright install chromium` | one check, exit code | 0 |
+| 12 | `CI=true PLAYWRIGHT_SKIP_BUILD=1 npm run e2e -- --reporter=json` (`CI=true` is set on this command only, never exported: with it the tests start their own server and never reuse one already on the port) | the `stats` object of the JSON report: `expected` (pass), `unexpected` (fail), `skipped`, `flaky` | not yet known (D8) |
+| 13 | `gitleaks git --log-opts="<merge base>..<head>" --redact` over the diff being merged | one check, exit code | 0 |
 
-Commands 5 and 10 write build output and use a fixed port, so they never run beside another suite (C9). Command 10
-reads the live public data, so its result can change without a code change (D8). Gate commands never need a secret and
-never read a `.env*` file.
+Commands 5 and 12 write build output and use a fixed port, so they never run beside another suite (C9). In CI the
+build uses the real project's public values when its secrets are set, and one browser test file falls back to the live
+project's address, so whether command 12 reads the live public data in the local gate is not confirmed; it is settled
+at bootstrap (D8). Gate commands need no secret, and the gate runs only in a worktree that holds no `.env*` file
+(checked by name, never opened): the build and the server it starts would load one.
 
-Observed at commit `4c3d37f` (main's head when setup started), on the setup machine: commands 1, 2, 4, 6, 7, 8 and 9
-exit 0; command 3 reports tests 279, pass 279, fail 0, skipped 0; command 11 found no leaks over the setup branch's
-diff. Commands 5 and 10 were not run by the setup agent. These are not the recorded counts: the run that ends bootstrap
-records the first counts (A10.0).
+Observed at commit `4c3d37f` (main's head when setup started), on the setup machine: commands 1, 2, 4, 7, 8, 9 and 10
+exit 0; command 3 reports tests 279, pass 279, fail 0, skipped 0; command 13 found no leaks over the setup branch's
+diff. Commands 5, 6, 11 and 12 were not run by the setup agent (the Python packages were already installed). These are
+not the recorded counts: the run that ends bootstrap records the first counts (A10.0).
 
 ## 1. Identity and project rules
 
@@ -75,8 +79,9 @@ records the first counts (A10.0).
 - Merging to main deploys: yes. The README says every push to main deploys the live site, so A4.7 applies: the batch
   merge is the release. Two more workflows act on a push to main: one applies SQL to the live database when files under
   `supabase/migrations/` or `supabase/policy_test.sql` change, and one runs the crawler when `lib/methods.ts` or
-  `scripts/methods.ts` change (D7). Every push to any other branch builds a preview deployment (seen on the setup
-  branch).
+  `scripts/methods.ts` change (D7). That run, and every scheduled run of `crawler/*.py` from main, has the project's
+  secrets. DRAFT (D7): a batch touching `lib/methods.ts`, `scripts/methods.ts` or `crawler/**` waits for the
+  maintainer. Every push to any other branch builds a preview deployment (seen on the setup branch).
 - What may never be modified by an agent outside a pull request to main that the maintainer merges (protected files,
   A3.4):
   - `.evolve/STRATEGY.md`, `.evolve/rules.md`, `.evolve/templates/**`, `.evolve/roadmap.md`, `.evolve/STOP`, and the
@@ -85,6 +90,8 @@ records the first counts (A10.0).
   - hook files: `.husky/**`; ignore files: `.gitignore`;
   - configuration that gate commands read: `biome.json`, `tsconfig.json`, `next.config.ts`, `playwright.config.ts`,
     `crawler/pyproject.toml`;
+  - the secret scanner's and the deploy's configuration, should either file be added: `.gitleaks.toml`,
+    `.gitleaksignore`, `vercel.json`, `.vercelignore`;
   - in `package.json`: `scripts`, `lint-staged`, `private` and `version`;
   - instruction files: `AGENTS.md`, `.claude/**`;
   - DRAFT (D7): `supabase/**`, because a change there reaches the live database on merge;
@@ -111,7 +118,8 @@ records the first counts (A10.0).
   finding writes no detail of it anywhere in the repository or on the code host, stops, and tells the maintainer in its
   own output.
 - Models (A9.19): DRAFT (D4). The tooling offers aliases only: `sonnet`, `opus`, `haiku`, `fable`.
-  - Finders: `sonnet`; in every audit whose number is a multiple of five, `opus`.
+  - Finders: `sonnet`; in every audit whose number is a multiple of five, whichever of `opus` and `fable` the
+    verifiers are not using in that audit.
   - Verifiers: `opus` in odd audits, `fable` in even audits.
   - Lanes and combine: `sonnet`. Reviewers: `opus`.
   - Rotation set: `sonnet`, `opus`, `fable`.
@@ -122,10 +130,11 @@ records the first counts (A10.0).
   major. The project has released before, so the never-released rule does not apply.
 - Public surface (A4.2): DRAFT (D12). No tool diffs it; the release agent compares this list by hand against the diff
   since the last release tag:
-  - the pages and their URLs: `/`, `/so-ve`, `/ket-qua`, `/thiet-lap`, `/phuong-phap`, `/thong-ke`, `/lich`,
-    `/nhom?v=...`, `/ung-ho`, `/chinh-sach-rieng-tu`, `/share-target`, `/version`;
+  - the pages and their URLs: `/`, `/so-ve`, `/ket-qua`, `/thiet-lap`, `/phuong-phap`, `/thong-ke`, `/nhom?v=...`,
+    `/ung-ho`, `/chinh-sach-rieng-tu`, `/share-target`, `/version`;
   - the HTTP routes under `app/api/` and their responses;
-  - links people keep: the group-ticket link format (`lib/group.ts`) and the calendar feed link;
+  - links people keep: the group-ticket link format (`lib/group.ts`) and the calendar feed route
+    `/lich/<token>` (`app/lich/[token]/route.ts`);
   - stored data: the database schema (`supabase/schema.sql`, `supabase/migrations/`), what the app keeps in the
     browser, and the service worker (`public/sw.js`);
   - the numbers a player is shown for the same inputs: the deterministic picks (`lib/picks.ts`, checked against

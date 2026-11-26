@@ -76,8 +76,8 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
 - Why it matters: the plan wants exact model versions for finders, verifiers, lanes, combine and reviewers, with
   verifiers alternating between two models and finders changing model every fifth audit. The tooling offers aliases
   only, and the setup agent cannot see what each alias resolves to.
-- Draft in force: finders `sonnet` (`opus` every fifth audit); verifiers `opus` in odd audits and `fable` in even ones;
-  lanes and combine `sonnet`; reviewers `opus`.
+- Draft in force: finders `sonnet` (every fifth audit, whichever of `opus` and `fable` the verifiers are not using);
+  verifiers `opus` in odd audits and `fable` in even ones; lanes and combine `sonnet`; reviewers `opus`.
 - Options: accept the draft (balanced cost), or put the strongest model on finders and verifiers (more findings, higher
   cost), or name exact versions if your tooling can pin them (most reproducible).
 - Recommendation: accept the draft and revisit after the first two audits.
@@ -121,6 +121,16 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
   2. Let lanes change it like any file. Faster; a wrong migration reaches the live database with a batch.
 - Draft in force: option 1. The merge of the setup pull request itself will deploy; it changes no application file.
 - Recommendation: option 1. Consider a hosting setting that skips builds when only `.evolve/` changes.
+- A second question, raised by the independent review: code in `lib/methods.ts`, `scripts/methods.ts` and
+  `crawler/**` runs from main with the project's secrets (on a push that touches the first two, and on the crawler's
+  schedules). Once the release script exists, agents could merge a patch-level batch that changes these files without
+  you. Options:
+  1. A batch touching those paths always waits for you. Safest; slows fixes to the crawler and the strategy table.
+  2. Such a batch merges like any other patch-level batch (clean audit, two reviews, green CI). Faster; code you have
+     not read then runs with the service key.
+  3. Protect those paths like `supabase/**`, so lanes cannot change them at all. Strictest; every crawler fix becomes
+     your pull request.
+- Draft in force for the second question: option 1. Recommendation: option 1.
 - Answer:
 
 ### D8. The local gate: browser tests on live data, the build, and the secret scanner
