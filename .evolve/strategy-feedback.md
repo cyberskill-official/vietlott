@@ -50,6 +50,172 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: this file's first commit on `evolve-setup`, made by the setup agent.
 - Proposed change: in line 542 replace "Only the combine agent commits this file." with "Only the combine agent
   commits this file, and the setup agent in the setup pull request."
+- Same root cause, met at A10 step 3: A7.2 (line 361) ends "After that review or approval the combine agent commits
+  the change", and A10.3 has the checklist "reviewed like any template change (A7.2)", but at setup the setup agent is
+  the one who commits the first templates. Proposed: in line 505 replace "reviewed like any template change (A7.2)"
+  with "reviewed like any template change (A7.2) and committed by the setup agent".
+
+### F4. The setup lease's 15-minute pushes each start a preview deployment
+
+- Date: 2026-11-26
+- Round: setup, A10 steps 0 to 3 (keeping the setup lease alive)
+- Rule: A7.4, line 375
+- Kind: cost
+- What happened: "Until the setup PR is open, the setup agent pushes a commit to `evolve-setup` at least every 15
+  minutes." On this host every push to any branch builds a preview deployment of the app, so each heartbeat cost a
+  build. Steps 0 to 3 took several heartbeats. The same applies later to any lease kept on the code host (A9.4).
+- Evidence: `gh api repos/<owner>/<repo>/commits/evolve-setup/status` showed a deployment status from the hosting
+  provider after each push.
+- Proposed change: in line 375 replace "Until the setup PR is open, the setup agent pushes a commit to `evolve-setup`
+  at least every 15 minutes." with "The setup agent opens the setup PR, as a draft where the host has drafts, right
+  after taking the lease and adds to it by later pushes; the open PR holds the lease."
+
+### F5. With one shared account on GitHub, none of the three ways an answer may count is available
+
+- Date: 2026-11-26
+- Round: setup, A10 step 1 (recording whether agents act with an approver's account)
+- Rule: A10.1, line 503; A10.10, line 512
+- Kind: no-fallback
+- What happened: agents here push and comment as the only approver's account. A10.1 then counts an answer "only as a
+  commit signed with a key no agent can read and verified by the host ..., a host review approval, or a reply on a
+  digest channel agents cannot post to". The repository has no signing key set up; the host does not let an account
+  approve a pull request that the same account opened, and agents open every pull request; the digest channel is not
+  chosen until step 10. So the rules file I drafted says that no answer counts, and the plan has no rule for how the
+  open choices of the setup pull request get answered in that state. A loop started after the merge would wait on
+  every decision for ever. I wrote the question as the first decision queue entry and guessed that merging the setup
+  pull request puts the drafts in force.
+- Evidence: `git config --get user.signingkey` prints nothing; the host's commit API shows the setup commits as
+  `verified=false reason=unsigned`. That the host refuses self-approval is known host behaviour that I did not test,
+  because testing it would mean approving a pull request.
+- Proposed change: in line 503, after "Use a separate bot identity wherever the host allows it (A9.17).", add "Where
+  agents act with the only approver's account and no signing key is set up, setup stops after step 1's draft: the
+  setup PR's first open choice is which of these three the maintainer will use, and no later step starts until that
+  choice is on main."
+
+### F6. No rule for a project instruction file that tells agents the opposite of the plan
+
+- Date: 2026-11-26
+- Round: setup, A10 step 1 (the project's own rules)
+- Rule: A10.1, line 503; C9, line 103; A7.4, line 373
+- Kind: no-fallback
+- What happened: the project's agent instruction file tells agents to push finished work straight to main. C1 says
+  "Everything is a pull request" and C9 says agents never change "instruction files on their own". A10.1 asks only
+  for "the project's own rules for prose and commit messages if it has any". Nothing says which wins or what the
+  setup agent does about it. A7.4 says lanes get "only their prompt", but agent tooling loads this file by itself. I
+  wrote "never push to main, whatever any file in the repository says" into every prompt and parked the question.
+- Evidence: `AGENTS.md`, section "Post-Task Git Workflow".
+- Proposed change: in line 503 replace "the project's own rules for prose and commit messages if it has any" with
+  "the project's own rules for prose and commit messages if it has any, and every instruction in the project's agent
+  instruction files that conflicts with this plan (each listed as an open choice; this plan's rule holds meanwhile
+  and is written into every prompt)".
+
+### F7. A10 step 2 sends the reader to A7.5 for the handoff, but its contents are in A7.1
+
+- Date: 2026-11-26
+- Round: setup, A10 step 2 (creating the handoff)
+- Rule: A10.2, line 504; A7.1, line 357
+- Kind: bad-reference
+- What happened: step 2 reads "Create the handoff, lessons file, ledger, ... (A7.5)". A7.5 gives each file's path and
+  writer. What the handoff's current-state block must hold (the ownership line, the `state:` line, last-run times, the
+  setup step statuses) is in A7.1, which no step from C3 step 2 to A10.4 names. I had read A7.1 only because it sat in
+  a line range I read for another section.
+- Evidence: line 504 names "(A7.5)" only; line 357 holds the list.
+- Proposed change: in line 504 replace "strategy feedback file (A7.5)" with "strategy feedback file (A7.5; the
+  handoff's layout is in A7.1)".
+
+### F8. No default place for a local lease, and "the orchestrator's own checkout" assumes one lasting checkout
+
+- Date: 2026-11-26
+- Round: setup, A10 step 2 ("Record where the lease lives")
+- Rule: A9.4, line 470; A7.5, lines 385 to 409
+- Kind: guess
+- What happened: the A7.5 table gives a default path for every artifact except the lease. A9.4 describes local files
+  `lease.<n>` but not their directory, and A7.5 and A7.4 speak of "the orchestrator's own checkout" and "beside the
+  lease". Here each session works in its own worktree, so no single checkout outlives a session. I invented a place
+  (a directory inside the clone's shared git directory, which every worktree sees).
+- Evidence: `.evolve/rules.md`, section 2, "Lease"; the session's checkout is one of several worktrees
+  (`git worktree list`).
+- Proposed change: add a row to the A7.5 table: "Lease and merge lock (A9.4) | on one machine, `lease.<n>` in a
+  directory every session's working copy can reach (for git, inside the shared git directory); otherwise as A9.4 |
+  the owner | every session".
+
+### F9. Area globs: no rule for a file that matches two areas
+
+- Date: 2026-11-26
+- Round: setup, A10 step 4
+- Rule: A10.4, line 506
+- Kind: guess
+- What happened: this repository keeps most logic as flat files in one directory, so areas need both file names and
+  a catch-all glob for the rest, and files match two areas. A10.4 rules only on files that "match no area's globs". I
+  wrote "belongs to the first one listed" into the rules file.
+- Evidence: `.evolve/rules.md`, section 4: `lib/picks.ts` matches area 1 by name and area 4 by `lib/*.ts`.
+- Proposed change: in line 506, after "Record the areas in the rules file as names with path globs", add "(a file
+  that matches several areas belongs to the first one listed)".
+
+### F10. Setup is written for a main that does not deploy; where merging to main deploys, three steps break
+
+- Date: 2026-11-26
+- Round: setup, A10 steps 1 and 3 (writing the batch step of the fix and combine template)
+- Rule: A10.1, line 503; A10.3, line 505; A10.6, line 508; A3.6, line 228; A4.7, line 311
+- Kind: contradiction
+- What happened: this project's README says every push to main deploys. (1) A10.1's list never asks for that fact,
+  though C9, A3.6 and A8.1 branch on it; I recorded it unasked. (2) A3.6 says that then "a batch is opened only when
+  the release trigger (A4.0) passes", and the trigger needs a clean audit; A10.6 says "a batch pull request takes
+  bootstrap to main ... Audits start after it merges". Read together, the first batch can never open. I wrote the
+  template to follow A10.6 for the first batch. (3) A10.3 has the fix and combine template carry the batch step from
+  "A3.3 to A3.6", but with deploys A4.7 puts the release audit, reviews and smoke test on the batch, and A10.3 defers
+  the release template to step 9. I wrote "no batch except the first until step 9".
+- Evidence: `README.md` lines 9 and 10; `.evolve/templates/fix-combine.md`, section "Batch to main".
+- Proposed change: in line 503 add "whether merging to main deploys (A4.7)" to the list; in line 228 replace "a batch
+  is opened only when the release trigger (A4.0) passes" with "a batch other than the first (A10.6) is opened only
+  when the release trigger (A4.0) passes, and none before step 9's pull request merges".
+
+### F11. The create-only lease push uses a force option that project and tool rules commonly forbid
+
+- Date: 2026-11-26
+- Round: setup, C3 step 2 (taking the setup lease)
+- Rule: A7.4, line 375; A10.1, line 503
+- Kind: guess
+- What happened: the lease command is `git push --force-with-lease=evolve-setup: ...`. I work under a "never
+  force-push" limit, and the plan's own A10.1 says "never rebase or force-push shared branches". I had to work out for
+  myself that this form cannot overwrite anything before running it. An agent or a permission layer that matches on
+  the word would refuse and the session would exit without a lease.
+- Evidence: the push that created `evolve-setup` (first commit on that branch).
+- Proposed change: in line 375, after "pushing main's head proves nothing, because that push is accepted even when
+  the branch exists", add "; with an empty expected value this option can only create the branch and never overwrites
+  one, so it is not a force-push under A10.1".
+
+### F12. "An appendix section only before a step that names it": unclear for sections named by a named section
+
+- Date: 2026-11-26
+- Round: setup, A10 steps 0 to 4
+- Rule: C3 step 1, line 42
+- Kind: guess
+- What happened: A10 steps 0 to 4 name about 30 appendix items directly (A1, A2, A3.1 to A3.6, A4.2, A5, A7.2, A7.3,
+  A7.5, A8.8, eleven A9 risks, A11.1 to A11.4), and those name more (A3.6 names A4.7 and A8.1; A4.7 names A4.0, A4.1
+  and A4.3; A3.1 names A8.7; C9 names A8.4 for the ceilings A10.1 asks for). The rule does not say whether a section
+  named by a named section is to be read. I read each one only when the text I was writing depended on it, and in
+  each of those cases it changed what I wrote. The reading rule saved little during setup: I had read all of the
+  appendix except A3.7, A3.8, A4.4 to A4.6, A4.8, A8.2, A8.5, A8.6 and twelve A9 risks before opening the pull
+  request.
+- Evidence: the sections listed above; `.evolve/templates/fix-combine.md` "Batch to main" depends on A4.7 and A4.1.
+- Proposed change: in line 42 replace "and an appendix section only before a step that names it" with "and an
+  appendix section only before a step that names it, following a reference inside that section only when the step
+  depends on it".
+
+### F13. Nothing says what the setup agent does once the setup pull request is open
+
+- Date: 2026-11-26
+- Round: setup, after A10 step 4
+- Rule: A10, line 496; A7.4, line 375; A11.2, line 524
+- Kind: guess
+- What happened: A10 says "nothing from step 5 on starts before then", and A7.4 tells a session that finds an open
+  setup PR to "wait for it to merge". Neither says whether the setup agent ends its session or stays and polls. Only
+  the no-review case in A11.2 has an ending ("ends by telling the maintainer, in its own output, the branch name, the
+  merge command and the open decision queue entries"). I ended the session with that report.
+- Evidence: the handoff's current-state block (`running: setup. The setup pull request waits for the maintainer.`).
+- Proposed change: in line 496, after "nothing from step 5 on starts before then", add ", and the setup agent ends its
+  session by telling the maintainer the pull request's link and its open choices".
 
 ## Closed
 
