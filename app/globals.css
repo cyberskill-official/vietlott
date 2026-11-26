@@ -1050,7 +1050,8 @@ a.btn { text-decoration: none; }
 .check__verdict svg { vertical-align: -3px; margin-right: 4px; }
 /* Dò vé: the focused result clears the phone tab bar when scrolled into view */
 .check > .notice.is-error, .check > .check__res { scroll-margin-block: var(--space-md) calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + var(--space-md)); }
-.check > .notice.is-error:focus, .check > .check__res:focus { outline: none; }
+.check > .notice.is-error:focus:not(:focus-visible), .check > .check__res:focus:not(:focus-visible) { outline: none; }
+.check > .notice.is-error:focus-visible, .check > .check__res:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .check__verdict.is-win { color: var(--color-success); }
 /* Kết quả: inline search control bar for draw ID and date picker */
 .draws__search { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: end; margin-top: var(--space-sm); }
