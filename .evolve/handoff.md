@@ -5,16 +5,16 @@
 - owner: none | heartbeat: none | expires: none | integration: audit-loop
   (a copy for readers; until the rules file is on main the lease is the branch `evolve-setup`, A7.4)
 - state: running
-- running: setup. The setup pull request waits for the maintainer.
+- running: setup. The setup pull request, https://github.com/cyberskill-official/vietlott/pull/115, waits for the maintainer.
 - next: after the setup pull request merges, the session that next takes the lease creates `audit-loop` from main,
   deletes `evolve-setup`, and runs the one-off triage of open bug issues (0 open at setup). Then step 5.
 - scheduled jobs (no scheduler; last run of each): none exist yet.
 - setup steps (A10):
-  - 0 Tooling and gate: PR (link added once the pull request is open)
-  - 1 Rules file and identity: PR
-  - 2 State files: PR
-  - 3 Templates: PR
-  - 4 Audit areas: PR
+  - 0 Tooling and gate: PR https://github.com/cyberskill-official/vietlott/pull/115
+  - 1 Rules file and identity: PR https://github.com/cyberskill-official/vietlott/pull/115
+  - 2 State files: PR https://github.com/cyberskill-official/vietlott/pull/115
+  - 3 Templates: PR https://github.com/cyberskill-official/vietlott/pull/115
+  - 4 Audit areas: PR https://github.com/cyberskill-official/vietlott/pull/115
   - 5 CI as the full gate: not started
   - 6 Bootstrap: not started
   - 7 Fuzzers and corpus: not started
@@ -40,3 +40,4 @@
   templates it names.
 - Cost: one agent run (this session).
 - Open choices are entries D1 to D13 in `decisions.md`.
+- Opened the setup pull request and ended the session. No step from 5 on has started.

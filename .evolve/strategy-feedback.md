@@ -217,6 +217,20 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 496, after "nothing from step 5 on starts before then", add ", and the setup agent ends its
   session by telling the maintainer the pull request's link and its open choices".
 
+### F14. The handoff must hold the setup pull request's link, which exists only after the pull request is open
+
+- Date: 2026-11-26
+- Round: setup, after opening the setup pull request
+- Rule: A10, line 500
+- Kind: cost
+- What happened: the handoff "lists every step of this section with its status (`done <date>`, `PR <link>` or `not
+  started`)". For steps 0 to 4 the link is that of the pull request the handoff itself is part of, so it cannot be
+  written before the pull request is open. It took one more commit and push after opening, which started the full CI
+  run and a preview build a second time.
+- Evidence: the last commit on `evolve-setup`, which only adds the link.
+- Proposed change: in line 500 replace "`PR <link>`" with "`PR <link>` (for steps 0 to 4, `setup PR` until the link
+  can be added with a later change)".
+
 ## Closed
 
 None.
