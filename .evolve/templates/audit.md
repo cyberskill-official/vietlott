@@ -40,6 +40,9 @@ Per-agent values: the area's name and file list, the lists the prompts name, a s
   deployment (`gh workflow run`, the dispatch API). Finders and verifiers push nothing at all.
 - Give each agent its own port. The production build and the browser tests never run side by side on one port or in
   one worktree (A9.23).
+- The severity rubric is written out in both prompts; a change to one changes the other in the same template change.
+  Before a round the orchestrator compares the two; if they differ it starts no round and writes a decision queue
+  entry.
 - No agent reads a `.env*` file, runs the crawler against real sites, runs a database, deploy, reminder or
   notification command, or sends personal data, secrets or internal URLs anywhere (C9, A8.8).
 - Spending: add each agent run to the round's count and stop at the next step boundary when the run ceiling in the
@@ -69,6 +72,8 @@ Per-agent values: the area's name and file list, the lists the prompts name, a s
 6. Security repros. For each finding its finder marked `security: true`, take the repro from the finder's result,
    file it in the private tracker the rules file names, and give it to that finding's verifier as an input. Where the
    rules file names no private tracker, stop here and tell the maintainer; write no detail of the finding anywhere.
+   Record in the handoff only that audit `{{AUDIT_NUMBER}}` stopped at this step on a security-related finding and
+   waits on decision D10; no audit starts until D10 is answered.
 7. Verify. Start one verifier per finding on `{{VERIFIER_MODEL}}`, each in a detached worktree at `{{BASE_COMMIT}}`,
    with the verifier prompt below. A high inbox finding is verified within the hour, alone if need be.
 8. Security findings. A finding marked security-related by its finder or its verifier, confirmed or rejected, is
@@ -179,6 +184,9 @@ Per-agent values: the area's name and file list, the lists the prompts name, a s
 > Re-run the repro. Check the design notes (`design/notes.md`, `README.md`) and the known gaps (`<known gaps>`): a
 > documented behaviour or a known gap is not a defect.
 >
+> For a performance finding, check growth (a quarter-size input against the full one) with a generous ceiling, never
+> a tight wall-clock budget, and rerun a timed failure alone before you treat it as real (A9.7).
+>
 > Severity rubric (C7):
 > - High: data loss (a player's tickets, settlements, settings or account lost or deleted wrongly); a crash or hang
 >   (for example of a page, an API route, the service worker or the crawler); a security hole (one account reading or
@@ -204,5 +212,5 @@ Per-agent values: the area's name and file list, the lists the prompts name, a s
 > Return: `real` (true or false), `reason`, `cause` (`new`; or `ledger` with the matching ledger line: same area,
 > symptom and input class, from `<ledger>`; or `regression` with the commit from the previous round that introduced
 > it, found by running the repro before and after that round's merges), `severity`, `severityReason` when you changed
-> it, `security` (true or false), and `counts`: repros run. If you mark the finding security-related, return its repro
-> in your result and delete it from the shared directory.
+> it, `security` (true or false), and `counts`: repros run. Report any part of the task you skipped as skipped. If you
+> mark the finding security-related, return its repro in your result and delete it from the shared directory.

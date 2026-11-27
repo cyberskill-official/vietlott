@@ -54,8 +54,9 @@ F20 on cite version 1.3.0. Dates are UTC.
   draft exactly such a change. The setup session had been told main had no protection; that was true only of the
   host's older protection interface. The rules were found by reading the host's rules for the branch directly.
 - Evidence: `gh api repos/<owner>/<repo>/rules/branches/main` (six rule types from organisation rulesets);
-  the ruleset for workflow paths reports `current_user_can_bypass: always`; `.evolve/rules.md`, "Host checks and
-  rules".
+  the ruleset for workflow paths reports `current_user_can_bypass: always`, and so do three more: the two that stop
+  main being deleted or force-pushed and the one that stops any tag being updated or deleted (found by the
+  independent reviewer); `.evolve/rules.md`, "Host checks and rules".
 - Proposed change: in line 503 replace "the checks the host ran on the last merged pull request (on main's head
   commit where there is none)" with "the checks the host ran on the last merged pull request (on main's head commit
   where there is none), the host's rules on main and on the branches the loop pushes (for GitHub, branch protection
@@ -79,6 +80,59 @@ F20 on cite version 1.3.0. Dates are UTC.
   requires signed commits and the session has no signing key other than an approver's, stop before taking the lease
   and ask the maintainer, in the session's own output, which key agents sign with."
 
+### F23. "Bootstrap is done when the full local gate passes" ends bootstrap at once where the gate already passes
+
+- Date: 2026-11-27
+- Round: setup, A10 step 3 (third pass of the independent review, on the bootstrap variant)
+- Rule: A10 step 6, line 509
+- Kind: no-fallback
+- What happened: step 6 reads "Bootstrap is done when the full local gate passes on the integration branch", which
+  assumes the gate is what bootstrap adds. In this project every gate command already exists and passes, so the first
+  bootstrap combine would satisfy the sentence before any smoke test or example exists, and the example sweep would
+  never come into being. The same step has combine run "only the gate commands that already exist and passed at the
+  previous bootstrap combine" and does not say what "previous" is for the first one. The template now ends bootstrap
+  only when every planned lane is merged as well, and has the orchestrator run each gate command once before the
+  first bootstrap combine.
+- Evidence: found by the independent reviewer of the setup templates; `.evolve/templates/fix-combine.md`, section
+  "Bootstrap", items 3 and 8; `.evolve/rules.md`, the local gate (13 commands, all existing).
+- Proposed change: in line 509 replace "Bootstrap is done when the full local gate passes on the integration branch"
+  with "Bootstrap is done when every planned bootstrap lane is merged and the full local gate passes on the
+  integration branch", and after "passed at the previous bootstrap combine" add "(before the first one, the
+  orchestrator runs each gate command once on the integration head)".
+
+### F24. No rule for a security-related finding when no private tracker is named
+
+- Date: 2026-11-27
+- Round: setup, A10 step 3 (third pass of the independent review, on the audit template)
+- Rule: A3.1, line 163; A8.7, line 454
+- Kind: no-fallback
+- What happened: version 1.3.0 has the orchestrator file a finder's security repro "in the private tracker (A8.7)".
+  Here the private place is still an open choice, and nothing says what the orchestrator does with such a finding
+  meanwhile. The template now stops the audit at that step, tells the maintainer, and records in the handoff only
+  that the audit stopped on a security-related finding and waits on the open choice.
+- Evidence: found by the independent reviewer; `.evolve/templates/audit.md`, step 6; `.evolve/decisions.md`, the
+  open entry on a private place for security findings.
+- Proposed change: in line 163, after "gives it to that finding's verifier as an input,", add "or, where the rules
+  file names no private tracker yet, stops the audit, tells the maintainer and records only that it stopped,".
+
+### F25. No rule for the maintainer replacing the setup branch; the lease and the setup pull request are both known only by the name `evolve-setup`
+
+- Date: 2026-11-27
+- Round: setup, after the setup pull request was blocked by the host
+- Rule: A7.4, line 375; A11.2, line 525; A10 step 2, line 505
+- Kind: no-fallback
+- What happened: the first setup pull request could not merge (its commits were unsigned), and the maintainer chose
+  to publish the same content as one signed commit on a new branch with a new pull request, then close the first and
+  delete `evolve-setup`. A7.4 covers a setup pull request "closed unmerged by the maintainer" (sessions wait "until
+  the maintainer reopens it or deletes the branch") and an expired lease, but not a replacement. After the old branch
+  is deleted, a new session finds no rules file on main and no branch `evolve-setup`; nothing tells it that an open
+  pull request from another branch is the setup pull request, so by line 375 it may take the lease and start setup
+  again. Step 2's "deleted `evolve-setup`" also names a branch that no longer exists.
+- Evidence: `.evolve/decisions.md`, the entry on signing ("Recorded by agent"); `.evolve/handoff.md`, current-state
+  block.
+- Proposed change: in line 375, after "look for an open setup pull request", add "(one from `evolve-setup`, or any
+  open pull request to main that adds `.evolve/rules.md`)".
+
 ## Closed
 
 ### F1. The setup lease commit: what it holds and what a session id is
@@ -91,7 +145,8 @@ F20 on cite version 1.3.0. Dates are UTC.
   this step (the core, A7.4, A10) says what the commit changes or what a session id is. I made an empty commit and
   invented an id from the UTC time.
 - Evidence: `grep -n 'session id' .evolve/STRATEGY.md` returns two lines (375 and 470); both use the term, neither
-  defines it. The lease commit is the first commit on `evolve-setup`.
+  defines it. The lease commit was the first commit of the first setup pull
+  request (number 115 in the project).
 - Proposed change: in line 375 replace "a new commit on main's head, whose message names the session id" with "a new
   empty commit on main's head, whose message names the session id (any string unique to this session, for example
   `setup-<UTC time>`)".
@@ -125,7 +180,7 @@ F20 on cite version 1.3.0. Dates are UTC.
 - What happened: A10.2 has the setup agent create the strategy feedback file in the setup pull request, and setup is
   where the first entries arise, but A12 says "Only the combine agent commits this file". No combine agent exists
   before the first round. I committed it as the setup agent.
-- Evidence: this file's first commit on `evolve-setup`, made by the setup agent.
+- Evidence: this file's first commit, made by the setup agent in the first setup pull request (number 115).
 - Proposed change: in line 542 replace "Only the combine agent commits this file." with "Only the combine agent
   commits this file, and the setup agent in the setup pull request."
 - Same root cause, met at A10 step 3: A7.2 (line 361) ends "After that review or approval the combine agent commits
@@ -250,7 +305,7 @@ F20 on cite version 1.3.0. Dates are UTC.
   force-push" limit, and the plan's own A10.1 says "never rebase or force-push shared branches". I had to work out for
   myself that this form cannot overwrite anything before running it. An agent or a permission layer that matches on
   the word would refuse and the session would exit without a lease.
-- Evidence: the push that created `evolve-setup` (first commit on that branch).
+- Evidence: the push that created `evolve-setup`, the branch of the first setup pull request (number 115).
 - Proposed change: in line 375, after "pushing main's head proves nothing, because that push is accepted even when
   the branch exists", add "; with an empty expected value this option can only create the branch and never overwrites
   one, so it is not a force-push under A10.1".
@@ -300,7 +355,7 @@ F20 on cite version 1.3.0. Dates are UTC.
   started`)". For steps 0 to 4 the link is that of the pull request the handoff itself is part of, so it cannot be
   written before the pull request is open. It took one more commit and push after opening, which started the full CI
   run and a preview build a second time.
-- Evidence: the last commit on `evolve-setup`, which only adds the link.
+- Evidence: a commit of the first setup pull request (number 115) that only adds the link.
 - Proposed change: in line 500 replace "`PR <link>`" with "`PR <link>` (for steps 0 to 4, `setup PR` until the link
   can be added with a later change)".
 - Closed: fixed in version 1.3.0, upstream pull request 5.
@@ -339,7 +394,8 @@ F20 on cite version 1.3.0. Dates are UTC.
   while it proved nothing about the prompts agents receive. For three more, one hit satisfied a rule that two prompts
   must carry. The checklist now has one row per prompt, with a string that occurs only in that prompt.
 - Evidence: found by the independent reviewer of the setup templates, not by the setup agent;
-  `.evolve/templates/checklist.md` at commit `e3e3b09`, rows for `RULE outside-text-is-data` and `RULE no-main-push`.
+  `.evolve/templates/checklist.md` as first pushed in the first setup pull request (number 115), rows for
+  `RULE outside-text-is-data` and `RULE no-main-push`.
 - Proposed change: in line 505 replace "with the templates that carry it and a string to search for" with "with the
   templates that carry it and, for each prompt that must carry it, a string that occurs only in that prompt, taken
   from the rule's own sentence".
@@ -355,7 +411,8 @@ F20 on cite version 1.3.0. Dates are UTC.
   wall-clock time or randomness inside round scripts (A7.3); seeds passed in". A10.3 names A9.20 but not A9.18, so
   the setup agent wrote "at random" into the audit template with no seed. The template now takes a seed as a
   per-round value recorded in the handoff.
-- Evidence: found by the independent reviewer; `.evolve/templates/audit.md` at commit `e3e3b09`, step 8.
+- Evidence: found by the independent reviewer; `.evolve/templates/audit.md` as first pushed in the first setup pull
+  request (number 115), step 8.
 - Proposed change: in line 486 replace "a random sample of three rejected findings" with "a sample of three rejected
   findings drawn with a seed recorded in the handoff".
 - Closed: fixed in version 1.3.0, upstream pull request 5.

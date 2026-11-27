@@ -3,24 +3,33 @@
 ## Current state
 
 - owner: none | heartbeat: none | expires: none | integration: audit-loop
-  (a copy for readers; until the rules file is on main the lease is the branch `evolve-setup`, A7.4)
+  (a copy for readers; no lease file exists before the rules file is on main)
 - state: running
 - plan: `.evolve/STRATEGY.md`, version 1.3.0 (the first lines of the pinned copy name the version).
-- running: setup. The setup pull request, https://github.com/cyberskill-official/vietlott/pull/115, waits for the
-  maintainer. The host blocks its merge until every one of its commits is signed (decision D14), and no answer counts
-  until the rules file on main records how the maintainer answers (decision D1).
+- running: setup. Steps 0 to 4 are drafted. The maintainer has said they will publish these files as one commit they
+  sign, on a new branch from main with a new pull request, then close the first setup pull request (number 115) and
+  delete its branch `evolve-setup` (decision D14, recorded by agent). That new pull request is the setup pull request
+  and waits for the maintainer. No answer counts until the rules file on main records how the maintainer answers
+  (decision D1).
+- setup lease: it was the branch `evolve-setup`, taken by session `setup-20261126T182957Z`. When the maintainer
+  deletes that branch the lease ends and nothing replaces it. The plan knows the setup pull request only by that
+  branch name, so a session started after the deletion and before the new pull request merges may not recognise the
+  new pull request and may start setup again (strategy feedback F25). To prevent that, either the new branch takes
+  the name `evolve-setup` once the old one is deleted, or no session is started until the new pull request has
+  merged.
 - next: after the setup pull request merges, the session that next takes the lease creates `audit-loop` from main,
-  deletes `evolve-setup`, and runs the one-off triage of open bug issues (0 open at setup). Then step 5.
+  deletes the setup pull request's branch if it still exists, and runs the one-off triage of open bug issues (0 open
+  at setup). Then step 5, which is held by decision D15. Nothing meant for main starts until the first question of
+  decision D14 (how agents sign) is answered.
 - scheduled jobs (no scheduler; last run of each): none exist yet.
-- due before the first round: an independent review (A7.2) of the template and checklist changes made for version
-  1.3.0 (the bootstrap variant, the security-repro path, the first-batch rule, the reworked checklist). The setup
-  agent could not start another agent.
+- review: an independent agent reviewed the templates, the checklist and the rules file in three passes; the third
+  covered the changes made for version 1.3.0. The edits that apply the third pass have not been checked again.
 - setup steps (A10):
-  - 0 Tooling and gate: PR https://github.com/cyberskill-official/vietlott/pull/115
-  - 1 Rules file and identity: PR https://github.com/cyberskill-official/vietlott/pull/115
-  - 2 State files: PR https://github.com/cyberskill-official/vietlott/pull/115
-  - 3 Templates: PR https://github.com/cyberskill-official/vietlott/pull/115
-  - 4 Audit areas: PR https://github.com/cyberskill-official/vietlott/pull/115
+  - 0 Tooling and gate: setup PR
+  - 1 Rules file and identity: setup PR
+  - 2 State files: setup PR
+  - 3 Templates: setup PR
+  - 4 Audit areas: setup PR
   - 5 CI as the full gate: not started (an agent may not push a workflow change; decision D15)
   - 6 Bootstrap: not started
   - 7 Fuzzers and corpus: not started
@@ -116,3 +125,27 @@
   every tracked file falls in an area or the skip list; `gitleaks` found no leaks in the diff.
 - Not done: the template changes of this update have not been reviewed by an independent agent (see the
   current-state block).
+
+### 2026-11-27, setup session `setup-20261126T182957Z`, third review pass and the maintainer's instruction on publishing
+
+- The reviewer's third pass, on the update to version 1.3.0, found the rework sound and raised 6 edits to make before
+  publishing and 9 minor ones, plus 2 defects that come from the plan. All 15 are applied. The 2 plan defects are
+  strategy feedback F23 and F24.
+- Facts checked on the host for this pass: the account agents use holds a bypass on four of the organisation's
+  rulesets (workflow paths; deletion and force-push of main, twice; update and deletion of tags) and none on the
+  pull-request, identity and signature rules; the identity check fails a pull request of 250 commits or more and
+  exempts three bot logins. They are in the rules file, section 0.
+- The maintainer's instruction on the second question of decision D14 is recorded there as told to the agent: the
+  setup content is to be published as one commit the maintainer signs, on a new branch with a new pull request; the
+  first setup pull request (number 115) is then closed and `evolve-setup` deleted. It is recorded, not counted as an
+  answer; decision D1 and the first question of D14 stay open.
+- Commit ids named in earlier entries of this log (`e3e3b09`, `5a6f13b` and the other ids of that branch) belong to
+  the first setup pull request and will not exist on the new branch. `4c3d37f` is a commit of main and stays valid.
+  Where earlier entries give the status of setup steps as a link to pull request 115, the current-state block now
+  holds the status. Earlier entries are left as written.
+- What happens to the setup lease is in the current-state block; the plan has no rule for it (strategy feedback F25).
+- Checked after the edits: every checklist string is found in the section its row names; the rubric is the same in
+  both audit prompts; the protected list in the lane and combine prompts lists the same paths as the rules file; the
+  dependency list and the D7 batch paths in the template match the rules file; every tracked file falls in an area
+  or the skip list; `gitleaks` found no leaks; no personal data; no statement that a squash merge would have got the
+  first pull request through.

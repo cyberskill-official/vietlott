@@ -40,12 +40,21 @@ The rules the organisation sets, read with `gh api repos/<owner>/<repo>/rules/br
 - Main changes only by pull request. No approving review is required; merge, squash and rebase are all allowed. The
   account agents use cannot bypass this, so a direct push to main is refused.
 - A pull request to main merges only when `commit-identity` passes: every one of its commits is signed, shown as
-  verified, and an organisation member's. The account cannot bypass this.
+  verified, and an organisation member's. The check also fails any pull request with 250 or more commits. Three bot
+  logins are exempt from it (`dependabot[bot]`, `github-actions[bot]`, `renovate[bot]`). The account cannot bypass
+  this.
 - Commits on main must be signed. The account cannot bypass this.
-- Main cannot be deleted or force-pushed.
+- The pull-request, identity and signature rules also cover a branch named `staging`.
+- Main cannot be deleted or force-pushed (two rulesets, `baseline-default-branch` and `protect-long-lived-branches`;
+  the second also covers branches named `master`, `develop`, `next`, `release/**`, `backup*`, `legacy`, `legacy/**`
+  and `main-*`). The account holds a bypass for these two rulesets; the pull-request rule still refuses the push to
+  main.
+- No tag can be updated or deleted (`lock-tags`); the account holds a bypass; agents never use it.
 - On every branch, a push that changes `.github/workflows/**`, `.github/actions/**` or a CODEOWNERS file is refused,
-  except from an account with a bypass. The maintainer's account, which agents use, has that bypass. Agents never use
-  a bypass (C9, A8.2): no agent pushes a commit that changes one of those paths, on any branch (D15).
+  except from an account with a bypass (`owners-only-workflow-changes`). The maintainer's account, which agents use,
+  has that bypass. Agents never use a bypass (C9, A8.2): no agent pushes a commit that changes one of those paths, on
+  any branch (D15). Not confirmed: whether the host treats as such a push the combine agent's push of a merge of main
+  into the integration branch, after the maintainer has merged a workflow change to main.
 - The pull request rule also sets `require_extra_approval_for_unattributed_changes`; what it asks of changes made by
   agents is not confirmed.
 
@@ -92,8 +101,9 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
   requests and comments through the maintainer's GitHub account, `zintaen`. No separate bot identity exists (D1).
 - Signed commits: required by the organisation, on main and on every commit of a pull request to main (section 0).
   The key agents sign with: none yet (D14). It is never the key an approver signs answers with. No signing is set up
-  in the git configuration the setup agent found, so the commits of the setup pull request are unsigned and the host
-  blocks its merge. Earlier pull requests from the same account carry verified commits, so a signing setup exists
+  in the git configuration the setup agent found, so the commits of the first setup pull request (number 115) were
+  unsigned and the host blocked its merge; the maintainer has said they will publish the setup content as one commit
+  they sign (D14). Earlier pull requests from the same account carry verified commits, so a signing setup exists
   somewhere else. Agents do not look for a key, do not change git configuration, and never rewrite pushed commits to
   sign them.
 - Approvers: `zintaen`, the only maintainer. They approve releases and rule changes, receive the digest and answer the
@@ -151,9 +161,10 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
   a pull request against it, or starts a workflow or a deployment. `AGENTS.md` itself is left unchanged. The host
   refuses a direct push to main as well.
 - Hooks: the pre-commit hook runs `lint-staged` on every commit. The pre-push hook runs the whole CI in a local
-  container (`npm run ci:act`). The project documents a skip for it, `SKIP_ACT=1`. DRAFT (D2): a push that changes
-  only `.evolve/` files may use that skip; every other push lets the hook run. A blanket bypass such as `--no-verify`
-  is never used.
+  container (`npm run ci:act`). The project documents a skip for it, `SKIP_ACT=1`, and a second override,
+  `ACT_FAST=1`, which leaves out the browser tests; the hook also exits at once when `CI=true` is set. DRAFT (D2): a
+  push that changes only `.evolve/` files may use `SKIP_ACT=1`; every other push lets the hook run in full.
+  `ACT_FAST=1`, `CI=true` on a push, and a blanket bypass such as `--no-verify` are never used.
 - Where secrets live: GitHub Actions secrets, the hosting provider's environment variables, and a gitignored
   `.env.local` on a developer's machine. Agents never read `.env*` files and need none of these secrets for the gate.
 - Outside services (A8.8): DRAFT (D6). The model provider behind the AI tooling the maintainer already uses on this

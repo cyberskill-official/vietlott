@@ -15,7 +15,10 @@ release template and its rows are added at setup step 9.
 | --- | --- | --- | --- | --- |
 | Severity rubric, rewritten for this project | C7 | audit | Finder prompt | `Tie-breaker, between medium and low only: would a typical player meet it in their first week?` |
 | Severity rubric, rewritten for this project | C7 | audit | Verifier prompt | `Tie-breaker, between medium and low only: would a typical player meet it in their first week?` |
+| Severity rubric: the high level is not narrowed | C7 | audit | Finder prompt | `a broken install or startup of the deployed site` |
+| Severity rubric: the high level is not narrowed | C7 | audit | Verifier prompt | `a broken install or startup of the deployed site` |
 | Severity changes carry a reason | A9.21 | audit | Verifier prompt | `A verifier may raise or lower a severity and must say why` |
+| The list of what is not reported again has its header | A3.1 | audit | Finder prompt | `Do not report again:` |
 | Fixed-findings ledger: not reported again unless it reproduces | A3.1 | audit | Finder prompt | `unless it reproduces at` |
 | Fixed-findings ledger: appended at combine, with `reverted:` lines | A3.4, A8.6 | fix-combine | Combine prompt | `Append one line per fixed finding to` |
 | Known gaps are not reported again | A3.1 | audit | Finder prompt | `unless it is worse than recorded; then it is a new finding` |
@@ -38,6 +41,7 @@ release template and its rows are added at setup step 9.
 | Scope rule, combine | A9.6 | fix-combine | Combine prompt | `Any extra request in this prompt adds work and never narrows it` |
 | Scope rule, combine: every pushed lane is merged unless rejected | A9.6 | fix-combine | Combine prompt | `Every pushed lane is merged unless a rule below rejects it` |
 | Growth-based timing, finder | A9.7 | audit | Finder prompt | `never a tight wall-clock budget, and rerun a timed failure alone` |
+| Growth-based timing, verifier | A9.7 | audit | Verifier prompt | `rerun a timed failure alone before you treat it as real` |
 | Growth-based timing, lane | A9.7 | fix-combine | Lane prompt | `with a generous ceiling, never a tight wall-clock budget` |
 | A failing timed test is rerun alone before a lane is reverted | A9.7, A9.25 | fix-combine | Combine prompt | `Rerun a failing timed test alone first` |
 | Test-expectation rule | A9.2 | fix-combine | Lane prompt | `Any change to an existing expectation must say why in the commit message` |
@@ -46,11 +50,13 @@ release template and its rows are added at setup step 9.
 | Checkable result counts, orchestrator re-checks | A9.24 | audit | Standing rules for the orchestrator | `Every agent result carries counts that can be checked` |
 | Checkable result counts, orchestrator re-checks | A9.24 | fix-combine | Standing rules for the orchestrator | `Every agent result carries counts that can be checked` |
 | Checkable result counts, finder | A9.24 | audit | Finder prompt | `Report any part of the task you skipped as skipped` |
+| Checkable result counts, verifier | A9.24 | audit | Verifier prompt | `Report any part of the task you skipped as skipped` |
 | Checkable result counts, lane | A9.24 | fix-combine | Lane prompt | `Report any part of the task you skipped as skipped` |
 | Checkable result counts, combine | A9.24 | fix-combine | Combine prompt | `Report any step you skipped as skipped` |
 | Release from the audited commit | A9.22 | fix-combine | Batch to main | `What ships is that audited commit plus only the version bump, changelog entry and release notes` |
 | Skip rule, combine: a test that skips is not a pass | C9 | fix-combine | Combine prompt | `A test that skips is not a pass` |
 | Serial suites, gate | A9.23 | fix-combine | Standing rules for the orchestrator | `in the gate they run one after another` |
+| Serial suites, combine: the gate runs one command after another | A9.23 | fix-combine | Combine prompt | `run in order, one command after another` |
 | Serial suites, finder: own port, never another's server | A9.23 | audit | Finder prompt | `and never a server you did not start` |
 | Serial suites, verifier | A9.23 | audit | Verifier prompt | `and never a server you did not start` |
 | Serial suites, lane | A9.23 | fix-combine | Lane prompt | `and never a server you did not start` |
@@ -72,6 +78,7 @@ release template and its rows are added at setup step 9.
 | A verifier returns a security repro and deletes it from the shared directory | A3.2 | audit | Verifier prompt | `return its repro in your result and delete it from the shared directory` |
 | Bootstrap variant, combine: which gate commands run | A10 step 6 | fix-combine | Combine prompt | `run only the gate commands given above, which are those that already exist and passed at the previous bootstrap combine` |
 | Bootstrap variant, combine: no sweep or fail-without-fix check before the examples exist | A10 step 6 | fix-combine | Combine prompt | `run no example sweep, save no baseline, and skip step 4` |
+| Bootstrap variant, lane: the exemption holds only in a bootstrap round | A10 step 6 | fix-combine | Lane prompt | `Bootstrap round: do your bootstrap task in place of fixing findings` |
 | Bootstrap variant, lane | A10 step 6 | fix-combine | Lane prompt | `the rule that a test fails without its fix does not apply` |
 | The first batch merges on the maintainer's approval of a request that says the merge deploys | A3.6, A4.7 | fix-combine | Batch to main | `It merges on mutation testing, CI green and the maintainer's approval of a request that says the merge deploys` |
 | No other batch opens before step 9's pull request merges | A3.6 | fix-combine | Batch to main | `No other batch is opened before the pull request of setup step 9` |
