@@ -3,34 +3,38 @@
 ## Current state
 
 - owner: none | heartbeat: none | expires: none | integration: audit-loop
-  (a copy for readers; no lease file exists before the rules file is on main)
+  (a copy for readers; no session has taken the lease yet, and no lease file exists)
 - state: running
 - plan: `.evolve/STRATEGY.md`, version 1.3.0 (the first lines of the pinned copy name the version).
-- running: setup. Steps 0 to 4 are drafted. The maintainer has said they will publish these files as one commit they
-  sign, on a new branch from main with a new pull request, then close the first setup pull request (number 115) and
-  delete its branch `evolve-setup` (decision D14, recorded by agent). That new pull request is the setup pull request
-  and waits for the maintainer. No answer counts until the rules file on main records how the maintainer answers
-  (decision D1).
-- setup lease: it was the branch `evolve-setup`, taken by session `setup-20261126T182957Z`. When the maintainer
-  deletes that branch the lease ends and nothing replaces it. The plan knows the setup pull request only by that
-  branch name, so a session started after the deletion and before the new pull request merges may not recognise the
-  new pull request and may start setup again (strategy feedback F25). To prevent that, either the new branch takes
-  the name `evolve-setup` once the old one is deleted, or no session is started until the new pull request has
-  merged.
-- next: after the setup pull request merges, the session that next takes the lease creates `audit-loop` from main,
-  deletes the setup pull request's branch if it still exists, and runs the one-off triage of open bug issues (0 open
-  at setup). Then step 5, which is held by decision D15. Nothing meant for main starts until the first question of
-  decision D14 (how agents sign) is answered.
+- running: setup. The setup pull request (number 117, one commit signed by the maintainer) merged on 2026-11-27, so
+  the rules file is in force. The maintainer answered decisions D1 to D17 on 2026-11-27; the pull request that
+  carries this entry records them in the rules file, and each counts once the maintainer has merged it. No decision
+  is open.
+- waiting on the maintainer: the merge of that pull request. Signing is set up in this clone, the approver account
+  and the private repository for security findings are named in the rules file (all on 2026-11-27).
+- next: the session that next takes the lease does these first (A10 step 2): creates `audit-loop` from main; deletes
+  the setup pull request's branch `evolve-setup-signed`, which still exists on the host (the first setup branch,
+  `evolve-setup`, is already deleted); and runs the one-off triage of open bug issues (0 open on 2026-11-27). Then
+  step 5, which an agent may now draft and push on a branch for a pull request the maintainer merges (D15). Before
+  bootstrap (step 6) can push a lane: a pull request, merged by the maintainer, that makes `scripts/ci-act.sh` and
+  its test work from a git worktree (D17).
+- kill switch: a file `STOP` beside the lease, or `.evolve/STOP` on main (rules file, section 2). Neither exists.
 - scheduled jobs (no scheduler; last run of each): none exist yet.
-- review: an independent agent reviewed the templates, the checklist and the rules file in three passes; the third
-  covered the changes made for version 1.3.0. The edits that apply the third pass have not been checked again.
+- review: an independent agent reviewed the templates, the checklist and the rules file in three passes before the
+  setup pull request merged, and reviewed the changes that record the maintainer's answers before their pull request
+  was opened (see the last log entry).
+- left for the maintainer to say, none of them blocking: whether a patch-level batch that changes only
+  `supabase/policy_test.sql` may merge without them (today it may, by D7); who applies a new migration file after
+  its batch merges (no workflow does); and the two values still marked DRAFT in the rules file (the `SKIP_ACT=1`
+  skip for pushes that change only `.evolve/` files, and reviewers on `opus`).
 - setup steps (A10):
-  - 0 Tooling and gate: setup PR
-  - 1 Rules file and identity: setup PR
-  - 2 State files: setup PR
-  - 3 Templates: setup PR
-  - 4 Audit areas: setup PR
-  - 5 CI as the full gate: not started (an agent may not push a workflow change; decision D15)
+  - 0 Tooling and gate: done 2026-11-27
+  - 1 Rules file and identity: done 2026-11-27
+  - 2 State files: PR https://github.com/cyberskill-official/vietlott/pull/117 (merged; done once the three actions
+    under "next" are)
+  - 3 Templates: done 2026-11-27
+  - 4 Audit areas: done 2026-11-27
+  - 5 CI as the full gate: not started
   - 6 Bootstrap: not started
   - 7 Fuzzers and corpus: not started
   - 8 Fitness score: not started
@@ -149,3 +153,50 @@
   dependency list and the D7 batch paths in the template match the rules file; every tracked file falls in an area
   or the skip list; `gitleaks` found no leaks; no personal data; no statement that a squash merge would have got the
   first pull request through.
+
+### 2026-11-27, after the setup pull request merged: the maintainer's answers to D1 to D17
+
+- The maintainer published the setup content as one commit they signed. Its pull request (number 117) merged on
+  2026-11-27 and put the rules file in force; the first setup pull request (number 115) was closed and its branch
+  `evolve-setup` deleted. The setup lease was that branch, so it ended with it. The warning in the earlier
+  current-state block about a session started between the deletion and the merge no longer applies (strategy
+  feedback F25 stays open for the plan).
+- The maintainer then answered all fifteen decisions, directly in a session, choosing among written options that
+  stated each trade-off. They are recorded in the decision queue as recorded by agent (A8.3) and written into the
+  rules file, the templates and the checklist. They count from the merge of the pull request that carries them.
+- Where an answer loosens what the merged setup had, by the maintainer's explicit instruction: agents sign with the
+  maintainer's key and keep the maintainer's account (D14), with answers counting only from a second account (D1);
+  agents may push workflow changes on branches for pull requests the maintainer merges (D15), and combine may push
+  a merge of main that carries workflow changes the maintainer already merged (D16, asked while recording D15 and
+  answered the same day); lanes may change `supabase/**` (D7); a batch touching code that runs with the project's
+  secrets merges like any other (D7); the design files stay open to this loop while the `.dsaf/` loop exists (D11).
+  What still makes a database change wait is in the rules file, section 1, "The database files".
+- Other changes: the kill switch is a local `STOP` file beside the lease (D3); finders run on the stronger models,
+  always the one the verifiers are not using (D4); no release is cut before the public-surface script exists (D12);
+  `AGENTS.md` has one new sentence (D2), the only change outside `.evolve/`; the checklist rows that show the
+  protected list reached a prompt now look for `.dsaf/**`, and a new row covers the stored-data rule of the batch
+  step.
+- The maintainer set up signing in this clone, named the approver account and created the private repository for
+  security findings, all on 2026-11-27. Checked on the host that day: the approver account is a member of the
+  organisation with access to this repository, and the repository for security findings exists and is private.
+- An independent agent reviewed these changes at their first local commit, before anything was pushed. It raised 4
+  items to fix before pushing and 17 minor ones; all are applied. The four: the commit was unsigned and the signing
+  statements were out of date; the D15 exception named action and CODEOWNERS paths the maintainer was not asked
+  about (now workflow files only); the stricter draft of D16 was not in the template (the maintainer has since
+  answered D16, and the template stops before a merge of main that carries an action or CODEOWNERS change); and the
+  rule about unsigned commits did not reach the lane and combine prompts. What it left for the maintainer is in the
+  current-state block.
+- The push of these changes was refused twice by the pre-push hook, for reasons outside the change: from the
+  worktree one unit test could not find the repository inside the hook's container, and from a separate full clone
+  the browser tests failed for want of live data (no `.env*` file was read or copied). Decision D17 records the
+  problem and the maintainer's answer: fix the hook and its test. On the maintainer's instruction this one push,
+  Markdown only, used `SKIP_ACT=1`.
+- The maintainer also told the session to merge this pull request itself ("you merge"). An agent therefore merged
+  it, once, on that instruction; the rule that agents never merge a pull request that changes the rules file stands.
+- New strategy feedback: F26 to F29.
+- Checked after the edits: every checklist string is found in the section its row names; the rubric is the same in
+  both audit prompts; the protected list in the lane and combine prompts lists the same paths as the rules file; the
+  dependency list and the stored-data paths in the template match the rules file; every tracked file falls in an
+  area or the skip list; `gitleaks` found no leaks in the diff.
+- Cost: the edits were made by the supervising session after the setup agent's run was cut short; one more agent
+  run for the review.
