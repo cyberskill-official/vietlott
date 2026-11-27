@@ -5,24 +5,23 @@
 - owner: none | heartbeat: none | expires: none | integration: audit-loop
   (a copy for readers; until the rules file is on main the lease is the branch `evolve-setup`, A7.4)
 - state: running
-- running: setup. The setup pull request, https://github.com/cyberskill-official/vietlott/pull/115, waits for the maintainer.
+- plan: `.evolve/STRATEGY.md`, version 1.3.0 (the first lines of the pinned copy name the version).
+- running: setup. The setup pull request, https://github.com/cyberskill-official/vietlott/pull/115, waits for the
+  maintainer. The host blocks its merge until every one of its commits is signed (decision D14), and no answer counts
+  until the rules file on main records how the maintainer answers (decision D1).
 - next: after the setup pull request merges, the session that next takes the lease creates `audit-loop` from main,
   deletes `evolve-setup`, and runs the one-off triage of open bug issues (0 open at setup). Then step 5.
 - scheduled jobs (no scheduler; last run of each): none exist yet.
-- due before setup step 6, in one reviewed template change to `.evolve/templates/fix-combine.md`:
-  - a bootstrap variant of the combine (A10.6): only the gate commands that already exist, and no example sweep or
-    fail-without-fix check until the examples exist (strategy feedback F18);
-  - pass the combine agent the answered decision queue entries the orchestrator has verified as counting, so it can
-    tell whether "an answered entry" counts (second review, minor 9);
-  - add to "After combine" the outside-cause case of A3.4: a check that also fails on the commit where it last
-    passed gets a handoff record, a high inbox finding and a repair lane in the same round (second review, minor 10).
+- due before the first round: an independent review (A7.2) of the template and checklist changes made for version
+  1.3.0 (the bootstrap variant, the security-repro path, the first-batch rule, the reworked checklist). The setup
+  agent could not start another agent.
 - setup steps (A10):
   - 0 Tooling and gate: PR https://github.com/cyberskill-official/vietlott/pull/115
   - 1 Rules file and identity: PR https://github.com/cyberskill-official/vietlott/pull/115
   - 2 State files: PR https://github.com/cyberskill-official/vietlott/pull/115
   - 3 Templates: PR https://github.com/cyberskill-official/vietlott/pull/115
   - 4 Audit areas: PR https://github.com/cyberskill-official/vietlott/pull/115
-  - 5 CI as the full gate: not started
+  - 5 CI as the full gate: not started (an agent may not push a workflow change; decision D15)
   - 6 Bootstrap: not started
   - 7 Fuzzers and corpus: not started
   - 8 Fitness score: not started
@@ -82,3 +81,38 @@
 - Checked after the edits: every checklist string is present in the template it names; every role label sits only
   in the prompt it names; the protected block in the fix and combine template lists the same paths as the rules file;
   `gitleaks` found no leaks in the diff.
+
+### 2026-11-26, setup session `setup-20261126T182957Z`, update to plan version 1.3.0
+
+- The pinned copy was replaced with the tagged version 1.3.0 before the first merge (A12, Update); its first lines
+  now say 1.3.0. What changed, from the canonical changelog: new rules-file entries
+  (conflicting project instructions with the stricter rule holding meanwhile; hooks and the skip for `.evolve/`-only
+  pushes; whether merging to main deploys; whether signed commits are required and the key agents sign with; the
+  host's checks listed at step 0; no answer counting until the rules file on main records how); the first batch
+  exempt from the release trigger where main deploys, and no other batch before step 9; the bootstrap variant in the
+  fix and combine template; checklist strings taken from the rule's own sentence and found inside each prompt; a
+  security repro returned only in the finder's result; the rejected-findings sample drawn with a recorded seed; the
+  setup agent committing the feedback file, templates and checklist; and wording fixes to the setup lease, the lease's
+  default place, the handoff's setup statuses and the reading rule.
+- Templates and checklist brought to 1.3.0: labels removed; every checklist row names the prompt or section its
+  string must be found in; the severity rubric and the protected list are written out in each prompt that carries
+  them; the bootstrap variant is in the lane and combine prompts and in a "Bootstrap" section (this closes strategy
+  feedback F18); the two items deferred from the second review are applied (answered entries passed to combine; the
+  outside-cause case after a red gate); the batch step states the first-batch rule; the audit template carries the
+  new path of a security repro.
+- Two facts this session had been given were wrong and are corrected in the rules file, the decision queue and the
+  templates. First, main is not unprotected: the organisation's rules let main change only by pull request, require
+  the `commit-identity` check and signed commits, and refuse pushes that change workflow files except through a
+  bypass that the account agents use happens to hold (new decision D15). Second, a squash merge does not get the
+  setup pull request through: the host reports it as blocked, because the required check reads its own commits and
+  they are unsigned. D14 and D1 are rewritten to say so.
+- The setup lease was taken before the host's checks were listed; version 1.3.0 puts the listing first. The checks
+  and rules are now in the rules file, section 0.
+- Strategy feedback: the 18 entries fixed upstream moved to the closed list with upstream pull request 5; F4 stays
+  open; three new entries, F20 to F22, came from applying version 1.3.0.
+- Open choices are now D1 to D15.
+- Checked after the edits: every checklist string is found in the section its row names; the protected list in the
+  lane and combine prompts lists the same paths as the rules file; the rubric is the same in both audit prompts;
+  every tracked file falls in an area or the skip list; `gitleaks` found no leaks in the diff.
+- Not done: the template changes of this update have not been reviewed by an independent agent (see the
+  current-state block).

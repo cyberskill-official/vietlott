@@ -1,9 +1,85 @@
 # Strategy feedback
 
 Problems with the plan itself, not with the project (A12). Line numbers are those of the pinned copy,
-`.evolve/STRATEGY.md`, version 1.2.0. Dates are UTC.
+`.evolve/STRATEGY.md`, at the version an entry was written against: entries F1 to F19 cite version 1.2.0, entries from
+F20 on cite version 1.3.0. Dates are UTC.
 
 ## Open
+
+### F4. The setup lease's 15-minute pushes each start a preview deployment
+
+- Date: 2026-11-26
+- Round: setup, A10 steps 0 to 3 (keeping the setup lease alive)
+- Rule: A7.4, line 375
+- Kind: cost
+- What happened: "Until the setup PR is open, the setup agent pushes a commit to `evolve-setup` at least every 15
+  minutes." On this host every push to any branch builds a preview deployment of the app, so each heartbeat cost a
+  build. Steps 0 to 3 took several heartbeats. The same applies later to any lease kept on the code host (A9.4).
+- Evidence: `gh api repos/<owner>/<repo>/commits/evolve-setup/status` showed a deployment status from the hosting
+  provider after each push.
+- Proposed change: in line 375 replace "Until the setup PR is open, the setup agent pushes a commit to `evolve-setup`
+  at least every 15 minutes." with "The setup agent opens the setup PR, as a draft where the host has drafts, right
+  after taking the lease and adds to it by later pushes; the open PR holds the lease."
+- Status at version 1.3.0: not changed upstream (its changelog lists it under "Not changed"); line 375 still holds
+  the sentence.
+
+### F20. A string "found inside each prompt" forces every shared block to be written out once per prompt
+
+- Date: 2026-11-26
+- Round: setup, update of the templates to version 1.3.0 (A12, Update)
+- Rule: A10 step 3, line 506
+- Kind: cost
+- What happened: the checklist string must now "be found inside each prompt that must carry the rule". Two rules here
+  are blocks that two prompts share: the severity rubric (finder and verifier) and the protected-file list (lane and
+  combine). The templates held each once and the prompts named it as copied in whole; a string from the block is then
+  not inside the prompt. To satisfy the line as written I wrote the rubric out twice and the protected list twice, so
+  the protected list now has three copies (with the rules file) that can drift apart, and I added a check that
+  compares them.
+- Evidence: `.evolve/templates/audit.md` (the rubric in both prompts); `.evolve/templates/fix-combine.md` (the list in
+  the lane and combine prompts); the checklist rows whose string is the rubric's tie-breaker sentence.
+- Proposed change: in line 506 replace "to be found inside each prompt that must carry the rule" with "to be found
+  inside each prompt that must carry the rule, or inside a block that the prompt names as copied in whole".
+
+### F21. Step 0 lists the checks on the last merged pull request, but not the host's rules or the bypasses the agents' account holds
+
+- Date: 2026-11-26
+- Round: setup, update of the rules file to version 1.3.0 (A10 step 0)
+- Rule: A10 step 0, line 503; C9, line 102; A8.2, line 424
+- Kind: no-fallback
+- What happened: version 1.3.0 has step 0 "list in the rules file the checks the host ran on the last merged pull
+  request". That list shows the required check here, but not the rules behind it: main changes only by pull request,
+  signatures are required on main, and a push that changes a workflow file is refused on every branch except from an
+  account with a bypass. The account agents use has that bypass, so an agent's push of a workflow change would pass
+  with no sign that a bypass was used, against C9 ("Agents never use admin or bypass rights"), and step 5 has an agent
+  draft exactly such a change. The setup session had been told main had no protection; that was true only of the
+  host's older protection interface. The rules were found by reading the host's rules for the branch directly.
+- Evidence: `gh api repos/<owner>/<repo>/rules/branches/main` (six rule types from organisation rulesets);
+  the ruleset for workflow paths reports `current_user_can_bypass: always`; `.evolve/rules.md`, "Host checks and
+  rules".
+- Proposed change: in line 503 replace "the checks the host ran on the last merged pull request (on main's head
+  commit where there is none)" with "the checks the host ran on the last merged pull request (on main's head commit
+  where there is none), the host's rules on main and on the branches the loop pushes (for GitHub, branch protection
+  and rulesets, the organisation's included), and which of them the agents' account can bypass".
+
+### F22. Where the host requires signed commits, the key is an open choice of the setup pull request, which itself cannot merge unsigned
+
+- Date: 2026-11-26
+- Round: setup, update to version 1.3.0 (A10 steps 0 and 1)
+- Rule: A10 step 1, line 504; A10 step 0, line 503; A7.4, line 375
+- Kind: stuck
+- What happened: version 1.3.0 records "the key agents sign with (never the key an approver signs answers with)" as a
+  rules-file entry, which the maintainer settles through the setup pull request. But on a host that requires signed
+  commits the setup pull request's own commits must already be signed with that key, before the maintainer has chosen
+  it. Step 0 now makes the requirement known "before the first push", yet no line says what the setup agent does
+  then. Here the setup pull request is blocked by the host, and the only ways through rewrite the lease branch or
+  replace the pull request, both left to the maintainer.
+- Evidence: the setup pull request's merge state is `BLOCKED` (`gh pr view <n> --json mergeStateStatus`); its
+  `commit-identity` check fails on every commit; `.evolve/decisions.md`, the entry on signing.
+- Proposed change: in line 503, after "so that a check kept outside the repository is known.", add "Where the host
+  requires signed commits and the session has no signing key other than an approver's, stop before taking the lease
+  and ask the maintainer, in the session's own output, which key agents sign with."
+
+## Closed
 
 ### F1. The setup lease commit: what it holds and what a session id is
 
@@ -19,6 +95,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 375 replace "a new commit on main's head, whose message names the session id" with "a new
   empty commit on main's head, whose message names the session id (any string unique to this session, for example
   `setup-<UTC time>`)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F2. The plan never mentions project hooks, and the setup lease asks for a push every 15 minutes
 
@@ -37,6 +114,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: add to A10.1's list, after "the project's own rules for prose and commit messages if it has any":
   "its commit and push hooks, and for each whether a push that changes only `.evolve/` files may use the project's
   documented skip (never a blanket bypass such as `--no-verify`)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F3. "Only the combine agent commits this file" leaves nobody to commit it during setup
 
@@ -54,21 +132,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
   the change", and A10.3 has the checklist "reviewed like any template change (A7.2)", but at setup the setup agent is
   the one who commits the first templates. Proposed: in line 505 replace "reviewed like any template change (A7.2)"
   with "reviewed like any template change (A7.2) and committed by the setup agent".
-
-### F4. The setup lease's 15-minute pushes each start a preview deployment
-
-- Date: 2026-11-26
-- Round: setup, A10 steps 0 to 3 (keeping the setup lease alive)
-- Rule: A7.4, line 375
-- Kind: cost
-- What happened: "Until the setup PR is open, the setup agent pushes a commit to `evolve-setup` at least every 15
-  minutes." On this host every push to any branch builds a preview deployment of the app, so each heartbeat cost a
-  build. Steps 0 to 3 took several heartbeats. The same applies later to any lease kept on the code host (A9.4).
-- Evidence: `gh api repos/<owner>/<repo>/commits/evolve-setup/status` showed a deployment status from the hosting
-  provider after each push.
-- Proposed change: in line 375 replace "Until the setup PR is open, the setup agent pushes a commit to `evolve-setup`
-  at least every 15 minutes." with "The setup agent opens the setup PR, as a draft where the host has drafts, right
-  after taking the lease and adds to it by later pushes; the open PR holds the lease."
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F5. With one shared account on GitHub, none of the three ways an answer may count is available
 
@@ -91,6 +155,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
   agents act with the only approver's account and no signing key is set up, setup stops after step 1's draft: the
   setup PR's first open choice is which of these three the maintainer will use, and no later step starts until that
   choice is on main."
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F6. No rule for a project instruction file that tells agents the opposite of the plan
 
@@ -108,6 +173,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
   "the project's own rules for prose and commit messages if it has any, and every instruction in the project's agent
   instruction files that conflicts with this plan (each listed as an open choice; this plan's rule holds meanwhile
   and is written into every prompt)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F7. A10 step 2 sends the reader to A7.5 for the handoff, but its contents are in A7.1
 
@@ -122,6 +188,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: line 504 names "(A7.5)" only; line 357 holds the list.
 - Proposed change: in line 504 replace "strategy feedback file (A7.5)" with "strategy feedback file (A7.5; the
   handoff's layout is in A7.1)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F8. No default place for a local lease, and "the orchestrator's own checkout" assumes one lasting checkout
 
@@ -138,6 +205,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: add a row to the A7.5 table: "Lease and merge lock (A9.4) | on one machine, `lease.<n>` in a
   directory every session's working copy can reach (for git, inside the shared git directory); otherwise as A9.4 |
   the owner | every session".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F9. Area globs: no rule for a file that matches two areas
 
@@ -151,6 +219,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: `.evolve/rules.md`, section 4: `lib/picks.ts` matches area 1 by name and area 4 by `lib/*.ts`.
 - Proposed change: in line 506, after "Record the areas in the rules file as names with path globs", add "(a file
   that matches several areas belongs to the first one listed)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F10. Setup is written for a main that does not deploy; where merging to main deploys, three steps break
 
@@ -169,6 +238,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 503 add "whether merging to main deploys (A4.7)" to the list; in line 228 replace "a batch
   is opened only when the release trigger (A4.0) passes" with "a batch other than the first (A10.6) is opened only
   when the release trigger (A4.0) passes, and none before step 9's pull request merges".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F11. The create-only lease push uses a force option that project and tool rules commonly forbid
 
@@ -184,6 +254,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 375, after "pushing main's head proves nothing, because that push is accepted even when
   the branch exists", add "; with an empty expected value this option can only create the branch and never overwrites
   one, so it is not a force-push under A10.1".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F12. "An appendix section only before a step that names it": unclear for sections named by a named section
 
@@ -202,6 +273,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 42 replace "and an appendix section only before a step that names it" with "and an
   appendix section only before a step that names it, following a reference inside that section only when the step
   depends on it".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F13. Nothing says what the setup agent does once the setup pull request is open
 
@@ -216,6 +288,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: the handoff's current-state block (`running: setup. The setup pull request waits for the maintainer.`).
 - Proposed change: in line 496, after "nothing from step 5 on starts before then", add ", and the setup agent ends its
   session by telling the maintainer the pull request's link and its open choices".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F14. The handoff must hold the setup pull request's link, which exists only after the pull request is open
 
@@ -230,6 +303,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: the last commit on `evolve-setup`, which only adds the link.
 - Proposed change: in line 500 replace "`PR <link>`" with "`PR <link>` (for steps 0 to 4, `setup PR` until the link
   can be added with a later change)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F15. A host check that wants every commit signed fails the setup pull request, and the plan has no rule for it
 
@@ -251,6 +325,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
   commit identity on pull requests, and the key agents sign with (never an approver's key)"; and in line 502 (step 0)
   add "Before the first push, list the checks the host ran on the last merged pull request, so that a check kept
   outside the repository is known."
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F16. The checklist's "string to search for" is satisfied by a label outside the prompts
 
@@ -268,6 +343,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 505 replace "with the templates that carry it and a string to search for" with "with the
   templates that carry it and, for each prompt that must carry it, a string that occurs only in that prompt, taken
   from the rule's own sentence".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F17. A "random sample" of rejected findings is required, and randomness in round scripts is forbidden
 
@@ -282,6 +358,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: found by the independent reviewer; `.evolve/templates/audit.md` at commit `e3e3b09`, step 8.
 - Proposed change: in line 486 replace "a random sample of three rejected findings" with "a sample of three rejected
   findings drawn with a seed recorded in the handoff".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F18. No template is asked to carry the bootstrap rules, so the fix and combine template cannot run bootstrap
 
@@ -297,6 +374,7 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Evidence: found by the independent reviewer; `.evolve/templates/fix-combine.md`, combine prompt, step 1.
 - Proposed change: in line 505, after "for fix and combine (A3.3 to A3.6)", add "(with the bootstrap variant of
   A10.6: which gate commands run, and no sweep or fail-without-fix check until the examples exist)".
+- Closed: fixed in version 1.3.0, upstream pull request 5.
 
 ### F19. A finder is told to write a security repro "to the private tracker", which may not exist and which it cannot reach
 
@@ -312,7 +390,4 @@ Problems with the plan itself, not with the project (A12). Line numbers are thos
 - Proposed change: in line 163 replace "writes its repro only to the private tracker (A8.7), not to the shared repro
   directory" with "writes no repro to the shared repro directory and returns it only in its result, which the
   orchestrator files in the private tracker (A8.7)".
-
-## Closed
-
-None.
+- Closed: fixed in version 1.3.0, upstream pull request 5.

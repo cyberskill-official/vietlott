@@ -1,6 +1,7 @@
 # Rules file
 
-Drafted by the setup agent under `.evolve/STRATEGY.md` 1.2.0, section A10 steps 0 to 4. Nothing here is in force until
+Drafted by the setup agent under `.evolve/STRATEGY.md` 1.2.0 and brought to version 1.3.0 before the first merge
+(section A10 steps 0 to 4). Nothing here is in force until
 the maintainer merges the setup pull request; it then counts from the date of that merge commit on main. Every value
 marked DRAFT is the setup agent's proposal, with its question open in `.evolve/decisions.md` under the id shown. To
 change a value, edit this file in the setup pull request before merging it.
@@ -23,11 +24,36 @@ own pull requests.
 
 All sessions run on one machine, as worktrees of one clone (D3).
 
+### Host checks and rules
+
+The checks the host ran on the last merged pull request (number 114, merged 2026-11-26), read with `gh pr view`:
+
+| Check | Where it comes from | Must pass to merge |
+| --- | --- | --- |
+| `commit-identity` | a workflow the organisation keeps outside this repository and requires on every pull request to main | yes |
+| `checks` | this repository's `.github/workflows/checks.yml`; on a pull request it runs only when a file outside `**.md`, `design/**` and `LICENSE*` changes | no |
+| `Vercel`, `Vercel Preview Comments` | the hosting provider's app, which builds a preview deployment of every pushed branch | no |
+| `Proof` | a third-party app; it was skipped | no |
+
+The rules the organisation sets, read with `gh api repos/<owner>/<repo>/rules/branches/<branch>`:
+
+- Main changes only by pull request. No approving review is required; merge, squash and rebase are all allowed. The
+  account agents use cannot bypass this, so a direct push to main is refused.
+- A pull request to main merges only when `commit-identity` passes: every one of its commits is signed, shown as
+  verified, and an organisation member's. The account cannot bypass this.
+- Commits on main must be signed. The account cannot bypass this.
+- Main cannot be deleted or force-pushed.
+- On every branch, a push that changes `.github/workflows/**`, `.github/actions/**` or a CODEOWNERS file is refused,
+  except from an account with a bypass. The maintainer's account, which agents use, has that bypass. Agents never use
+  a bypass (C9, A8.2): no agent pushes a commit that changes one of those paths, on any branch (D15).
+- The pull request rule also sets `require_extra_approval_for_unattributed_changes`; what it asks of changes made by
+  agents is not confirmed.
+
 ### Local gate
 
 DRAFT (D8). Run from the repository root, in this order, one after another, never side by side. The commands are the
-steps of `.github/workflows/checks.yml`, its two install steps included, plus a secret scan. The project's own wrapper `npm run ci:act` runs the same
-workflow in a local container and is what the pre-push hook calls.
+steps of `.github/workflows/checks.yml`, its two install steps included, plus a secret scan. The project's own wrapper
+`npm run ci:act` runs the same workflow in a local container and is what the pre-push hook calls.
 
 | # | Command | How pass, fail and skip counts are read | Allowed skips |
 | --- | --- | --- | --- |
@@ -64,18 +90,26 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
 - Integration branch: DRAFT `audit-loop` (D9).
 - Who commits and pushes: every agent commits with the repository's configured git identity and pushes, opens pull
   requests and comments through the maintainer's GitHub account, `zintaen`. No separate bot identity exists (D1).
-  Agent commits are unsigned; the organisation's `commit-identity` check on pull requests requires signed commits and
-  fails on them (D14). Agents never rewrite pushed commits to sign them.
+- Signed commits: required by the organisation, on main and on every commit of a pull request to main (section 0).
+  The key agents sign with: none yet (D14). It is never the key an approver signs answers with. No signing is set up
+  in the git configuration the setup agent found, so the commits of the setup pull request are unsigned and the host
+  blocks its merge. Earlier pull requests from the same account carry verified commits, so a signing setup exists
+  somewhere else. Agents do not look for a key, do not change git configuration, and never rewrite pushed commits to
+  sign them.
 - Approvers: `zintaen`, the only maintainer. They approve releases and rule changes, receive the digest and answer the
   decision queue. Team members: none besides the maintainer. Every other author is an outside contributor. Dependabot
   is a bot identity; its pull requests are not triaged by the loop.
 - Agents act with an approver's account: yes. So the push-account and comment-account tests of A10.10 do not count for
-  `zintaen`. DRAFT (D1): an answer counts only as a commit signed with a key no agent can read and shown as verified by
-  GitHub. No such key is set up yet, and GitHub does not let an account approve its own pull request, so until D1 is
-  answered no answer line counts and agents keep to the stricter rule on every open question. Merging the setup pull
-  request is the maintainer's act (agents never merge it) and puts this file in force as written.
-- Merge rules: never rebase or force-push a shared branch. The repository setting allows merge commits on main; the
-  maintainer's own pull requests so far were squash-merged. DRAFT (D9): batch pull requests merge with a merge commit.
+  `zintaen`. Of the three ways an answer may then count, none is available yet: no key is set aside for answers that
+  agents cannot read, the host does not let an account approve its own pull request, and no digest channel exists
+  (step 10). Which one the maintainer will set up is the setup pull request's first open choice (D1), and no answer
+  counts until the rules file on main records it. Until then agents keep to the stricter rule on every open question.
+  Merging the setup pull request is the maintainer's act (agents never merge it) and puts this file in force as
+  written.
+- Merge rules: never rebase or force-push a shared branch (the create-only and conditional-delete pushes of the setup
+  lease are not force-pushes, A7.4). Main changes only by pull request, and the host allows merge commits, squash and
+  rebase there; the maintainer's own pull requests so far were squash-merged. DRAFT (D9): batch pull requests merge
+  with a merge commit. A merge commit puts every commit of the batch on main, so each of them must be signed (D14).
 - Merging to main deploys: yes. The README says every push to main deploys the live site, so A4.7 applies: the batch
   merge is the release. Two more workflows act on a push to main: one applies SQL to the live database when files under
   `supabase/migrations/` or `supabase/policy_test.sql` change, and one runs the crawler when `lib/methods.ts` or
@@ -88,7 +122,8 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
   A3.4):
   - `.evolve/STRATEGY.md`, `.evolve/rules.md`, `.evolve/templates/**`, `.evolve/roadmap.md`, `.evolve/STOP`, and the
     answer lines of `.evolve/decisions.md`;
-  - CI configuration: `.github/**`, `.actrc`, `scripts/ci-act.sh`;
+  - CI configuration and code-owner files: `.github/**`, `CODEOWNERS`, `docs/CODEOWNERS`, `.actrc`,
+    `scripts/ci-act.sh`;
   - hook files: `.husky/**`; ignore files: `.gitignore`;
   - configuration that gate commands read: `biome.json`, `tsconfig.json`, `next.config.ts`, `playwright.config.ts`,
     `crawler/pyproject.toml`;
@@ -109,11 +144,16 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
   - Prose: the interface is plain Vietnamese for players who are not technical; the party emoji is the only emoji in
     the interface; the README describes the app as built (all from the README).
   - Formatting and lint: Biome for TypeScript, JavaScript and JSON; Ruff for Python (`AGENTS.md`).
-  - `AGENTS.md` tells agents to push finished work straight to `origin main`. DRAFT (D2): agents working for this loop
-    never push to main; each pushes only the branch its role allows. `AGENTS.md` itself is left unchanged.
-  - Hooks: the pre-commit hook runs on every commit. The pre-push hook runs the whole CI in a local container. DRAFT
-    (D2): a push whose diff changes only files under `.evolve/` uses the project's documented skip, `SKIP_ACT=1`; every
-    other push lets the hook run. `--no-verify` is never used.
+- Project instructions that conflict with this plan: one. `AGENTS.md` ("Post-Task Git Workflow") tells agents to
+  commit finished work and push it straight to `origin main`; this plan lets main change only through the pull
+  requests it names. It is an open choice (D2). The stricter of the two holds meanwhile (C9) and is written into every
+  prompt: an agent never pushes to main, and a finder, verifier, lane or combine agent never merges into main, opens
+  a pull request against it, or starts a workflow or a deployment. `AGENTS.md` itself is left unchanged. The host
+  refuses a direct push to main as well.
+- Hooks: the pre-commit hook runs `lint-staged` on every commit. The pre-push hook runs the whole CI in a local
+  container (`npm run ci:act`). The project documents a skip for it, `SKIP_ACT=1`. DRAFT (D2): a push that changes
+  only `.evolve/` files may use that skip; every other push lets the hook run. A blanket bypass such as `--no-verify`
+  is never used.
 - Where secrets live: GitHub Actions secrets, the hosting provider's environment variables, and a gitignored
   `.env.local` on a developer's machine. Agents never read `.env*` files and need none of these secrets for the gate.
 - Outside services (A8.8): DRAFT (D6). The model provider behind the AI tooling the maintainer already uses on this
@@ -150,12 +190,15 @@ not the recorded counts: the run that ends bootstrap records the first counts (A
 - Runtime state (handoff, decision queue, inbox, incoming results, backlog, audits, ledger, flaky list, strategy
   feedback, digests, round scripts) is kept in the repository at the default paths of A7.5 and is read from and written
   to the head of the integration branch. No state branch is used. No state holds personal data or secrets.
-- Lease (A9.4): DRAFT (D3). Local numbered files `lease.<n>` in the directory `evolve/` inside the clone's shared git
+- Lease (A9.4): DRAFT (D3), the default of A7.5 for one machine. Local numbered files `lease.<n>` in the directory
+  `evolve/` inside the clone's shared git
   directory (`git rev-parse --git-common-dir`), which every worktree of the one clone sees and git never tracks. Merges
   into the integration branch and main take a lock the same way (`merge-lock.<n>` in the same directory). A lane takes
   the push lock before it pushes: the directory `push-lock` in the same place, created by the lane and removed when its
   push ends. The times of A9.4 are unchanged. This holds only while every session runs on this one machine.
-- Kill switch: `.evolve/STOP` on main.
+- Kill switch: `.evolve/STOP` on main. Main changes only by pull request, so an approver creates the file by a pull
+  request whose commit is signed (the host's web editor signs its own commits), and that merge deploys. Whether to
+  keep it beside the lease instead is part of D3.
 - Repro directory: `.evolve/repro/<round>/` in the orchestrator's checkout, listed in `.gitignore`. Agents get its
   absolute path in their prompt.
 - Keeping `.evolve/` out of what ships: the only shipped artifact is the hosted build of the Next.js app, which

@@ -7,29 +7,46 @@ How to answer the entries below: they are the open choices of the setup pull req
 `.evolve/rules.md`. To change a draft, edit `rules.md` in the setup pull request before merging it, and write the answer
 on the entry's `Answer:` line. Merging puts `rules.md` in force as written; an entry left without an answer stays open
 and its draft, which is the stricter choice wherever there is one, holds meanwhile. After the merge, an answer counts
-only in the way `rules.md` section 1 says (see D1 first: today no way exists).
+only in the way `rules.md` section 1 says. Read D1 and D14 first: today no way exists for an answer to count, and the
+host blocks this pull request until its commits are signed.
 
 ## Open
 
 ### D1. Agents and the maintainer share one GitHub account: how will your answers count?
 
 - Status: open
-- Asked: 2026-11-26, setup step 1
-- Why it matters: agents push, open pull requests and comment as the same account that approves. The plan then accepts
-  an answer only as a commit signed with a key no agent can read, a host review approval, or a reply on a channel agents
-  cannot post to. This repository has no signing key set up, and GitHub does not let an account approve its own pull
-  request. So after setup, nothing the loop can read would count as your answer, and every decision would wait forever.
+- Asked: 2026-11-26, setup step 1. Rewritten 2026-11-26 for plan version 1.3.0 and the host's rules.
+- This is the setup pull request's first open choice (plan A10 step 1): no answer to any entry counts until the rules
+  file on main records which way you chose.
+- Why it matters: agents push, open pull requests and comment as the same account that approves, so a push or a
+  comment from that account says nothing about who made it. The plan then accepts an answer in three ways only, and
+  none is available today:
+  - A commit signed with a key no agent can read, verified by the host. A signing setup exists for this account
+    (earlier pull requests carry verified commits); the setup agent did not look at where its key is kept. If agent
+    sessions can use that key, or are given it so that their commits pass the organisation's check (D14), a signed
+    commit no longer shows that an answer is yours.
+  - A review approval on the host. GitHub does not let an account approve its own pull request, and agents open every
+    pull request with your account.
+  - A reply on a digest channel agents cannot post to. No digest channel exists before setup step 10.
 - Options:
-  1. Give the agents their own identity (a machine account or a GitHub App with access to this repository only). Your
-     own pushes, comments and review approvals then count as they are. Cost: one account or app to create and a token
-     to store where agents can use it.
-  2. Keep one account and sign your answer commits with a key the agents cannot read (for example a key on a hardware
-     token, or one protected by a passphrase only you type). Cost: every answer is a signed commit made by hand.
-  3. Keep one account and answer on a channel agents cannot post to (for example replies from your mailbox to a weekly
-     digest email). Cost: needs the digest channel of step 10 before any answer counts.
-- Draft in force: option 2's rule with no key listed, which means no answer counts yet.
-- Recommendation: option 1. It also gives the least-privilege identity the plan asks for and lets host review approval
-  work.
+  1. Give agents their own identity (a machine account, or a GitHub App limited to this repository) with its own
+     signing key (D14, option 1). Your own pushes, comments and review approvals then count as they are, and the
+     bypass on workflow files (D15) stays yours alone. Cost: one identity to create, a token and a key stored where
+     agents can use them, and the organisation's commit check must accept that identity (as a member, or on its list
+     of allowed bots).
+  2. Keep one account and set aside a key for answers only, which agents cannot read (a key on a hardware token, or
+     one protected by a passphrase only you type). Agents then sign with a different key (D14, option 2). The host
+     shows both keys as verified for the same account, so each session checks an answer commit against the answer
+     key's fingerprint, listed in the rules file. Cost: every answer is a signed commit made by hand, and two keys to
+     keep apart.
+  3. Keep one account and answer on a channel agents cannot post to (for example replies from your mailbox to a
+     weekly digest email). It then does not matter which key agents sign with. Cost: the digest channel of step 10 has
+     to exist first, so setup waits for it.
+- Draft in force: none of the three, so no answer counts. Agents keep to the stricter rule on every open question.
+- Recommendation: option 1, together with D14 option 1.
+- How to answer this entry while no answer counts: write your choice on the line below and in `rules.md` section 1,
+  in the setup pull request, before you merge it. The merge is yours alone (agents never merge it) and puts the choice
+  on main.
 - Answer:
 
 ### D2. `AGENTS.md` tells agents to push finished work to main, and a hook runs the whole CI before every push
@@ -37,7 +54,8 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
 - Status: open
 - Asked: 2026-11-26, setup step 1
 - Why it matters: the plan allows agents to change main only through pull requests, and agents may not edit instruction
-  files. Lane agents are given only their prompt, but their tooling may still load `AGENTS.md` and follow its
+  files. Under the plan this conflict is an open choice, and the stricter of the two rules holds meanwhile. Lane
+  agents are given only their prompt, but their tooling may still load `AGENTS.md` and follow its
   "push to `origin main`" line. Separately, the pre-push hook runs the full CI in a local container; the loop pushes
   small state commits often.
 - Options:
@@ -47,8 +65,9 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
      prompt winning over the file.
 - Draft in force: option 2 is written into the templates, and pushes that change only `.evolve/` files use the
   project's documented `SKIP_ACT=1`; every other push lets the hook run.
-- Recommendation: option 1, and protect main with a branch rule that requires a pull request, so a mistaken push is
-  refused by the host.
+- Recommendation: option 1. The host already refuses a direct push to main (the organisation lets main change only by
+  pull request, and this account cannot bypass that), so a mistaken push fails instead of landing. An agent that
+  followed `AGENTS.md` could still open a pull request against main, which is why the prompts forbid that too.
 - Answer:
 
 ### D3. Where sessions run: scheduler, lease and the cost of pushes
@@ -67,6 +86,10 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
      code host, and a hosting setting that skips builds for the lease and state branches.
 - Draft in force: option 1, with the lease in the clone's shared git directory.
 - Recommendation: option 1 until bootstrap is done, then option 2.
+- Also part of this choice, the kill switch. The draft keeps the plan's default, a file `.evolve/STOP` on main. Main
+  changes only by pull request, so stopping the loop that way means a signed commit, a pull request and a merge that
+  deploys. While every session runs on this machine, a file `STOP` beside the lease would stop the loop at once with
+  no push; it would not work for sessions on other machines. Say which you want.
 - Answer:
 
 ### D4. Which models, and the rotation
@@ -161,9 +184,12 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
 - Status: open
 - Asked: 2026-11-26, setup step 1
 - Why it matters: fixes collect on a long-lived branch and reach main in batch pull requests merged with a merge
-  commit. The repository allows merge commits, but pull requests so far were squash-merged.
-- Draft in force: branch `audit-loop`; batch pull requests merge with a merge commit; you may merge the setup pull
-  request either way.
+  commit. The host allows merge commits, squash and rebase on main; pull requests so far were squash-merged. With a
+  merge commit every commit of the batch lands on main, where the organisation requires signatures, so every lane
+  commit must be signed (D14). Squash-only would put one host-signed commit on main, but the organisation's check
+  still reads every commit of the pull request, so it does not remove the need for agents to sign.
+- Draft in force: branch `audit-loop`; batch pull requests merge with a merge commit. The setup pull request cannot
+  merge by any method until D14 is settled; after that you may merge it either way.
 - Options: accept the draft; or say that main is squash-only, which switches the loop to the plan's squash-only
   procedure (a fresh integration branch after every batch).
 - Recommendation: accept the draft.
@@ -216,27 +242,68 @@ only in the way `rules.md` section 1 says (see D1 first: today no way exists).
 - Recommendation: accept.
 - Answer:
 
-### D14. The organisation's commit check fails on this pull request: agent commits are unsigned
+### D14. The host blocks this pull request, and every pull request the loop opens, until agent commits are signed
 
 - Status: open
-- Asked: 2026-11-26, after the setup pull request was opened
-- Why it matters: a check named `commit-identity`, run by the organisation on every pull request, fails unless each
-  commit is signed and verified as an organisation member's. The five commits of the setup pull request are unsigned,
-  because the setup agent used the repository's git configuration as it found it and that holds no signing key. Every
-  later pull request the loop opens will fail the same check. Main has no branch protection, so the failed check does
-  not block a merge. This choice is tied to D1: agents need a key to pass the check, and your answers need a key the
-  agents cannot read, so they cannot be the same key.
+- Asked: 2026-11-26, after the setup pull request was opened. Rewritten 2026-11-26 after reading the organisation's
+  rules on main; an earlier version of this entry said a squash merge would get this pull request through, which was
+  wrong.
+- The situation:
+  - The organisation's rules on main, none of which this account can bypass: main changes only by pull request; a
+    required check, `commit-identity`, passes only when every commit of the pull request is signed, shown as verified,
+    and an organisation member's; and commits on main must be signed.
+  - Every commit of the setup pull request is unsigned, because the git configuration the setup agent found has no
+    signing set up. `commit-identity` fails and the host reports the pull request's merge state as blocked. A squash
+    merge does not help: the check reads the pull request's own commits, not the commit a merge would create.
+  - Earlier pull requests from the same account carry signed, verified commits, so a signing setup exists somewhere.
+    The setup agent did not look for the key, did not change git configuration and did not try to sign: how agent
+    commits get signed is your decision.
+- First decision: how agent commits are signed from now on.
+  1. Agents get their own identity and their own key (D1, option 1). A signature then says "an agent made this", and
+     yours keeps meaning "the maintainer made this". Cost: the identity and key to set up, and the organisation's
+     check must accept that identity.
+  2. Agents sign with a second key on your account, kept apart from the key you answer with. The check passes. The
+     host shows both keys as verified for the same account, so the host cannot tell an agent's commit from yours;
+     your answers then count only by key fingerprint (D1, option 2) or on another channel (D1, option 3). Cost: two
+     keys to keep apart, and a mix-up does not show on the host.
+  3. Agents sign with the same key you use. Simplest, and the check passes. But a signed commit then no longer proves
+     that an answer is yours, so signed commits cannot be the way your answers count. The plan forbids this key for
+     agents unless you answer another way, which leaves only D1, option 3.
+  4. Agents stay unsigned. Then no pull request from the loop can merge, unless you re-sign its commits each time.
+- Second decision: how this pull request gets through. Signing later commits does not repair the ones already pushed,
+  because the check reads every commit of the pull request.
+  1. You re-sign the commits yourself (a rebase that signs each commit, then a force-push of `evolve-setup`). The pull
+     request and its number stay. It rewrites the branch that is also the setup lease; agents may not do that, you
+     may.
+  2. You put the same content in one signed commit on a new branch, open a new pull request from it, close this one
+     and delete `evolve-setup`. Clean history; the review trail of this pull request is left behind on a closed one.
+  3. Once agents can sign, you tell an agent in writing to redo the branch. That lifts, for this one branch, the rule
+     that agents never rewrite pushed history, so it is an instruction that weakens a guardrail and must be explicit.
+- Draft in force: none. Agents do not sign, do not look for a key, do not change git configuration and do not rewrite
+  pushed commits. Nothing meant for main starts until this is answered: with merge-commit batches (D9) every lane
+  commit lands on main and must be signed.
+- Recommendation: option 1 for the first decision, option 1 for the second.
+- Answer to the first decision (how agents sign):
+- Answer to the second decision (this pull request):
+
+### D15. Workflow files can be changed only through your account's bypass
+
+- Status: open
+- Asked: 2026-11-26, while updating to plan version 1.3.0
+- Why it matters: on every branch the organisation refuses a push that changes `.github/workflows/**`,
+  `.github/actions/**` or a CODEOWNERS file, except from an account with a bypass. Your account has that bypass, and
+  agents use your account, so such a push by an agent would go through unnoticed. The plan forbids agents to use a
+  bypass. Setup step 5 (CI as the full gate on pull requests) and any later fix to a workflow are changes of this
+  kind, and the plan has an agent draft them as pull requests.
 - Options:
-  1. Give agents their own identity with its own signing key (D1 option 1) and add it to the organisation or to the
-     check's allowed list. The loop's commits then pass, and your own key stays yours.
-  2. Let agents sign with a key of yours kept on this machine. The check passes, but a signature then proves nothing
-     about who answered, so D1 needs option 3.
-  3. Leave agent commits unsigned and accept the failed check on the loop's pull requests. No setup; the plan's "CI
-     green" then has to leave this check out, by a rules-file change.
-- Draft in force: none. Agents do not rewrite pushed commits to sign them, and do not change git configuration.
-- For this pull request: squash-merging it puts one commit on main that the host signs itself; or re-sign the five
-  commits yourself.
-- Recommendation: option 1.
+  1. Agents never push such a change. They write the proposed change as a diff in a decision queue entry, and you
+     commit and push it yourself. Safe; every change to CI waits for your hands.
+  2. Agents get their own identity, without the bypass (D1, option 1). The host then refuses such a push from an
+     agent by itself, and option 1's handover still applies.
+  3. You allow agents, in writing, to push workflow changes on branches for pull requests that you merge. Fastest; it
+     is an agent using a bypass, so it weakens a guardrail of the plan and must be an explicit instruction.
+- Draft in force: option 1.
+- Recommendation: option 2, with option 1 until it is in place.
 - Answer:
 
 ## Answered
