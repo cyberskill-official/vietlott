@@ -32,9 +32,9 @@ release template and its rows are added at setup step 9.
 | A rejected finding is reported again only with new evidence | A3.1 | audit | Finder prompt | `a finding that matches a rejected one` |
 | Rejected findings are saved, and sampled with a recorded seed | A9.20 | audit | Steps | `A sample of three rejected findings (all if fewer), drawn with the seed` |
 | Protected-file check in combine | A3.4 | fix-combine | Combine prompt | `Reject any lane whose diff touches a protected file` |
-| The protected list reached the combine prompt | A3.4 | fix-combine | Combine prompt | `supabase/**` |
+| The protected list reached the combine prompt | A3.4 | fix-combine | Combine prompt | `.dsaf/**` |
 | Lanes are told the protected list | A3.4 | fix-combine | Lane prompt | `Do not touch a protected file` |
-| The protected list reached the lane prompt | A3.4 | fix-combine | Lane prompt | `supabase/**` |
+| The protected list reached the lane prompt | A3.4 | fix-combine | Lane prompt | `.dsaf/**` |
 | Regression guard, lane: example sweep, every difference listed | A9.3 | fix-combine | Lane prompt | `List every difference in your lane note against the finding it fixes` |
 | Regression guard, combine: an unlisted difference fails the gate | A9.3 | fix-combine | Combine prompt | `A sweep difference that no lane note lists is a gate failure of that lane` |
 | Scope rule, lane | A9.6 | fix-combine | Lane prompt | `Any extra request in this prompt adds work and never narrows it` |
@@ -45,6 +45,7 @@ release template and its rows are added at setup step 9.
 | Growth-based timing, lane | A9.7 | fix-combine | Lane prompt | `with a generous ceiling, never a tight wall-clock budget` |
 | A failing timed test is rerun alone before a lane is reverted | A9.7, A9.25 | fix-combine | Combine prompt | `Rerun a failing timed test alone first` |
 | Test-expectation rule | A9.2 | fix-combine | Lane prompt | `Any change to an existing expectation must say why in the commit message` |
+| A change to stored data waits for the maintainer | A4.2 | fix-combine | Batch to main | `waits for the maintainer, whatever its lane notes say` |
 | Mutation testing on each batch | A9.2 | fix-combine | Batch to main | `run mutation testing over the fixed scope in the rules file plus the files the batch changed` |
 | Verifier model rotation | A9.19 | audit | Standing rules for the orchestrator | `verifiers use one model in odd audits and another in even audits` |
 | Checkable result counts, orchestrator re-checks | A9.24 | audit | Standing rules for the orchestrator | `Every agent result carries counts that can be checked` |

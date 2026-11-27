@@ -3,18 +3,28 @@
 Agents ask here; the maintainer answers. Each entry has a status: open, answered, withdrawn or deferred. Agents read
 only answered entries as direction, and silence is never approval.
 
-How to answer the entries below: they are the open choices of the setup pull request. Each has a draft value written in
-`.evolve/rules.md`. To change a draft, edit `rules.md` in the setup pull request before merging it, and write the answer
-on the entry's `Answer:` line. Merging puts `rules.md` in force as written; an entry left without an answer stays open
-and its draft, which is the stricter choice wherever there is one, holds meanwhile. After the merge, an answer counts
-only in the way `rules.md` section 1 says. Read D1 and D14 first: today no way exists for an answer to count, and
-until agents can sign their commits the host blocks every pull request the loop opens.
+How D1 to D17 were answered: D1 to D15 were the open choices of the setup pull request (number 117, merged
+2026-11-27), and D16 and D17 were asked while recording them. The maintainer answered all of them on 2026-11-27,
+directly in a session, choosing among written options that stated each trade-off. Each answer is written below as
+recorded by agent (plan A8.3) and counts from the date the pull request that carries this file merges into main. That
+one merge was made by an agent on the maintainer's explicit instruction, given in the same session ("you merge"); the
+rule that agents never merge a pull request that changes the rules file is unchanged. The values are in
+`.evolve/rules.md`. The text of each entry above its answer is left as it was asked. These seventeen are in force
+through the rules file, which that merge puts in force; they are not answers under "How an answer counts", and nothing
+else recorded by agent becomes one this way.
+
+How to answer from now on: by a comment or a review approval on this repository from the approver account (`rules.md`
+section 1, "How an answer counts"). Nothing written, pushed, signed or merged by the account agents use is an answer.
 
 ## Open
 
+None.
+
+## Answered
+
 ### D1. Agents and the maintainer share one GitHub account: how will your answers count?
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1. Rewritten 2026-11-26 for plan version 1.3.0 and the host's rules.
 - This is the setup pull request's first open choice (plan A10 step 1): no answer to any entry counts until the rules
   file on main records which way you chose.
@@ -47,11 +57,16 @@ until agents can sign their commits the host blocks every pull request the loop 
 - How to answer this entry while no answer counts: write your choice on the line below and in `rules.md` section 1,
   in the setup pull request, before you merge it. The merge is yours alone (agents never merge it) and puts the choice
   on main.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Second approver account". Answers count as comments and review approvals from a different
+  GitHub account that agents never use. Trade-off as put to the maintainer: "that account must be an organisation
+  member with access to vietlott [...] and must not be logged in on machines where agents run". This is none of the
+  three options above as written: agents and the maintainer's merges keep one account and one key (D14), and a second
+  account is used for answers only. The maintainer named the account on 2026-11-27; it is in `rules.md`, section 1.
 
 ### D2. `AGENTS.md` tells agents to push finished work to main, and a hook runs the whole CI before every push
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: the plan allows agents to change main only through pull requests, and agents may not edit instruction
   files. Under the plan this conflict is an open choice, and the stricter of the two rules holds meanwhile. Lane
@@ -68,11 +83,15 @@ until agents can sign their commits the host blocks every pull request the loop 
 - Recommendation: option 1. The host already refuses a direct push to main (the organisation lets main change only by
   pull request, and this account cannot bypass that), so a mistaken push fails instead of landing. An agent that
   followed `AGENTS.md` could still open a pull request against main, which is why the prompts forbid that too.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Add a line to AGENTS.md" (option 1). The pull request that carries this file adds the
+  sentence. Trade-off as put: "it is a change to an instruction file, so it goes in a pull request you merge". The
+  hook part of the draft (`SKIP_ACT=1` for a push that changes only `.evolve/` files) was not asked as a question of
+  its own and stands as drafted.
 
 ### D3. Where sessions run: scheduler, lease and the cost of pushes
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup steps 0 and 2
 - Why it matters: no scheduler is chosen. The plan's hourly watcher, nightly jobs and weekly digest need one, or the
   orchestrator runs what is due whenever a session starts. Also, every push to any branch of this repository builds a
@@ -90,11 +109,14 @@ until agents can sign their commits the host blocks every pull request the loop 
   changes only by pull request, so stopping the loop that way means a signed commit, a pull request and a merge that
   deploys. While every session runs on this machine, a file `STOP` beside the lease would stop the loop at once with
   no push; it would not work for sessions on other machines. Say which you want.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "By hand, on this machine" (option 1): the maintainer starts each session, the lease is a
+  local file, and the kill switch is a local `STOP` file beside it. Trade-off as put: "nothing runs while you are
+  away".
 
 ### D4. Which models, and the rotation
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: the plan wants exact model versions for finders, verifiers, lanes, combine and reviewers, with
   verifiers alternating between two models and finders changing model every fifth audit. The tooling offers aliases
@@ -104,11 +126,14 @@ until agents can sign their commits the host blocks every pull request the loop 
 - Options: accept the draft (balanced cost), or put the strongest model on finders and verifiers (more findings, higher
   cost), or name exact versions if your tooling can pin them (most reproducible).
 - Recommendation: accept the draft and revisit after the first two audits.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Strongest on audits": finders also run on `opus` or `fable`, always the one the verifiers
+  are not using; lanes and combine stay on `sonnet`. Trade-off as put: "each audit runs eight finders, so audit cost
+  rises several times". This replaces the draft above.
 
 ### D5. Spending ceilings and how cost is measured
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup steps 0 and 1
 - Why it matters: every run and every week needs a ceiling. The setup agent could not confirm that the tooling reports
   cost per agent, so the draft counts agent runs instead.
@@ -116,22 +141,27 @@ until agents can sign their commits the host blocks every pull request the loop 
 - Options: accept the draft; or give ceilings in money or tokens if your tooling reports them (truer to cost); or lower
   the weekly number to slow the loop.
 - Recommendation: accept the draft for bootstrap, then set money ceilings from the first week's real cost.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "60 per run, 250 per week", with 15 a week for triage (inside the 250, as plan A5
+  requires): the draft. Trade-off as put: "these are guesses made before any round has run; set money ceilings from
+  the first week's real cost".
 
 ### D6. Sending code to outside services
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: the plan needs a written answer before the first round.
 - Draft in force: only the model provider behind the AI tooling you already use on this repository may receive code,
   issues and test data; nothing else.
 - Options: confirm the draft; or name further approved services; or restrict further (for example no issue text).
 - Recommendation: confirm the draft.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Model provider only": the draft. Trade-off as put: "none beyond today's exposure; fuzzing
+  or scanning services would need a later rules change".
 
 ### D7. Merging to main deploys, and some merges touch the live database and the crawler
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: the README says every push to main deploys. Under the plan the batch merge is then the release:
   batches are opened only when the release rule passes, and agents merge a batch alone only for a patch-level batch
@@ -144,7 +174,11 @@ until agents can sign their commits the host blocks every pull request the loop 
   2. Let lanes change it like any file. Faster; a wrong migration reaches the live database with a batch.
 - Draft in force: option 1. The merge of the setup pull request itself will deploy; it changes no application file.
 - Recommendation: option 1. Consider a hosting setting that skips builds when only `.evolve/` changes.
-- Answer to the first question (`supabase/**`):
+- Answer to the first question (`supabase/**`): Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer,
+  directly in a session, choosing among written options. Chosen: "Yes, like any file" (option 2). Trade-off as put: "a
+  wrong migration reaches the live database, and you chose that batches touching code with secrets merge without you,
+  so this could happen with no human reading it". This loosens the draft. What still waits for the maintainer is in
+  `rules.md` section 1, "The database files".
 - A second question, raised by the independent review: code under `crawler/**` and `scripts/**`, and every `lib/`
   file that a script under `scripts/` imports (today: `backtest`, `methods`, `picks`, `planner`, `prizes`,
   `schedule`), runs from main with the project's secrets: on a push that touches `lib/methods.ts` or
@@ -158,11 +192,13 @@ until agents can sign their commits the host blocks every pull request the loop 
   3. Protect those paths like `supabase/**`, so lanes cannot change them at all. Strictest; every crawler fix becomes
      your pull request.
 - Draft in force for the second question: option 1. Recommendation: option 1.
-- Answer to the second question (code that runs with secrets):
+- Answer to the second question (code that runs with secrets): Recorded by agent (plan A8.3), 2026-11-27, channel: the
+  maintainer, directly in a session, choosing among written options. Chosen: "Merges like any patch" (option 2).
+  Trade-off as put: "code you have not read then runs with the service key". This loosens the draft.
 
 ### D8. The local gate: browser tests on live data, the build, and the secret scanner
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 0
 - Why it matters: the gate must be exact commands with allowed skips. The browser tests run against a production build
   that reads the live public data, so they can fail or skip without a code change, and the plan's example sweep needs
@@ -177,11 +213,13 @@ until agents can sign their commits the host blocks every pull request the loop 
      what users see.
 - Draft in force: option 1.
 - Recommendation: option 1, and let a bootstrap lane point the browser tests at fixed data.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "All CI commands plus gitleaks" (option 1), with a bootstrap lane that points the browser
+  tests at fixed data. Trade-off as put: "slowest gate, and flaky until the fixed data exists".
 
 ### D9. Integration branch name and how batches merge
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: fixes collect on a long-lived branch and reach main in batch pull requests merged with a merge
   commit. The host allows merge commits, squash and rebase on main; pull requests so far were squash-merged. With a
@@ -195,11 +233,13 @@ until agents can sign their commits the host blocks every pull request the loop 
 - Options: accept the draft; or say that main is squash-only, which switches the loop to the plan's squash-only
   procedure (a fresh integration branch after every batch).
 - Recommendation: accept the draft.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Merge commits": the draft. Trade-off as put: "every commit of a batch lands on main, so
+  main's history gets much busier than today, and a batch must be opened before it reaches 250 commits".
 
 ### D10. A private place for security findings
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: a security finding must be tracked where only you can see it until its fix ships. The setup agent
   could not confirm that private advisories are available for this repository.
@@ -208,33 +248,44 @@ until agents can sign their commits the host blocks every pull request the loop 
 - Options: GitHub private advisories if available; or a separate private repository only you can read; or keep the
   draft (every such finding waits for you).
 - Recommendation: name one before the first audit.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen first: "GitHub private advisories". The feature turned out not to be available on this
+  repository (the API answered Not Found), so the maintainer chose again: "Separate private repo". Trade-off as put:
+  "one repository to create, and a security fix is developed away from the main repo until it ships". The maintainer
+  created and named the repository on 2026-11-27; it is in `rules.md`, section 1.
 
 ### D11. The other agent loop in `.dsaf/`
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: the repository already holds the state of another automated loop, for the design system. Two loops
   changing the same interface files can undo each other.
 - Draft in force: this loop does not audit or change `.dsaf/**`.
 - Options: keep both and tell this loop which files the other one owns; or retire one of them.
 - Recommendation: say which loop owns `app/globals.css` and the design tokens before the first fix round.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session. In their words:
+  "we'll incremental make all projects to use auto-evolve-strategy loop, so for dsaf we'll make it adapt
+  auto-evolve-strategy too". Asked what holds until then, chosen among written options: "Yes, except .dsaf/ itself":
+  this loop may change the design files (`app/globals.css` and the design tokens); only `.dsaf/**` is off limits.
+  Trade-off as put: "the two loops can undo each other's changes until they are merged into one".
 
 ### D12. The public surface
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 1
 - Why it matters: a change to the public surface makes a release minor or major, and those wait for your approval.
 - Draft in force: the list in `rules.md` section 1 (page URLs, API routes, kept links, stored data, the numbers shown
   for the same inputs, the app manifest), compared by hand at each release.
 - Options: accept; add or remove items; or ask for a script that diffs it.
 - Recommendation: accept, and add anything users rely on that the list misses.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "The draft list, by script": the same list, and a bootstrap lane writes a script that diffs
+  it (routes, schema, and picks and prizes for fixed inputs). Trade-off as put: "more bootstrap work before the first
+  release is possible". No release is cut until the script exists and the rules file names its command.
 
 ### D13. Audit areas and the skip list
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, setup step 4
 - Why it matters: each audit runs one finder per area, so the areas set both coverage and cost.
 - Draft in force: the eight areas and the skip list in `rules.md` section 4. The skip list treats
@@ -242,12 +293,13 @@ until agents can sign their commits the host blocks every pull request the loop 
   that audits do not read.
 - Options: accept; merge areas to cut cost; or move a skipped file into an area.
 - Recommendation: accept.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Eight areas": the draft. Trade-off as put: "eight strong-model finders per audit is the
+  main cost of each round".
 
 ### D14. The host blocks the first setup pull request, and every pull request the loop opens, until agent commits are signed
 
-- Status: open. The first decision is open. The second is recorded below as told to the agent; it is not an answer
-  that counts under D1.
+- Status: answered. Both decisions are answered; the second was carried out by the maintainer.
 - Asked: 2026-11-26, after the first setup pull request (number 115) was opened. Rewritten 2026-11-26 after reading
   the organisation's rules on main; an earlier version of this entry said a squash merge would get that pull request
   through, which was wrong. Updated 2026-11-27 with the maintainer's instruction on the second decision.
@@ -304,12 +356,18 @@ until agents can sign their commits the host blocks every pull request the loop 
   merge-commit batches (D9) every commit on the integration branch lands on main and must be signed, combine's merge
   commits and state commits included.
 - Recommendation: option 1 for the first decision.
-- Answer to the first decision (how agents sign):
-- Answer to the second decision (the setup content): none that counts yet; see "Recorded by agent" above.
+- Answer to the first decision (how agents sign): Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer,
+  directly in a session, choosing among written options. Chosen: "Same account, same key" (option 3). Trade-off as
+  put: "a signed commit no longer proves anything is yours [...]"; the rest of that trade-off was replaced by the
+  answer to D1: the maintainer answers through a second account, so no key signs answers. The maintainer made the
+  signing setup in this clone's git configuration themselves, on 2026-11-27; agents never look for the key and never
+  change git configuration.
+- Answer to the second decision (the setup content): done by the maintainer: the setup content was published as one
+  commit they signed (pull request 117, merged 2026-11-27), and pull request 115 was closed and its branch deleted.
 
 ### D15. Workflow files can be changed only through your account's bypass, and the account holds three more
 
-- Status: open
+- Status: answered
 - Asked: 2026-11-26, while updating to plan version 1.3.0
 - Why it matters: on every branch the organisation refuses a push that changes `.github/workflows/**`,
   `.github/actions/**` or a CODEOWNERS file, except from an account with a bypass. Your account has that bypass, and
@@ -332,11 +390,55 @@ until agents can sign their commits the host blocks every pull request the loop 
      is an agent using a bypass, so it weakens a guardrail of the plan and must be an explicit instruction.
 - Draft in force: option 1.
 - Recommendation: option 2, with option 1 until it is in place.
-- Answer:
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  written options. Chosen: "Agents may push them" (option 3): agents may push workflow changes on branches for pull
+  requests that the maintainer merges. Trade-off as put: "this is an agent using your bypass, which the plan forbids
+  by default, so it weakens a guardrail and is recorded as your explicit instruction". Its limits are in `rules.md`
+  section 0: only files under `.github/workflows/**`, the words of the question, and only on such a branch;
+  `.github/actions/**`, CODEOWNERS files and the account's other three bypasses stay forbidden to agents. The one case
+  it does not cover was asked as D16.
 
-## Answered
+### D16. After you merge a workflow change, may the loop push the merge of main into the integration branch?
 
-None.
+- Status: answered
+- Asked: 2026-11-27, while recording the answer to D15
+- Why it matters: after a workflow change merges to main (setup step 5 is one), the combine agent merges main into
+  the integration branch and pushes it. That push carries the workflow change. Whether the host counts it as a push
+  that changes workflow files, which only the account's bypass lets through, is not confirmed. Your answer to D15
+  covers branches made for pull requests that you merge; the integration branch is not one.
+- Options:
+  1. Allow it. The push carries only workflow changes you have already merged to main, none written by an agent, and
+     the loop keeps running after a workflow change. It widens the D15 exception by one case.
+  2. Do not allow it. After each workflow change on main you push the merge of main into the integration branch
+     yourself. No wider exception; the loop waits for you each time.
+- Draft in force: option 2, the stricter one. The orchestrator stops before that push and tells you.
+- Recommendation: option 1.
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing between
+  the two options above. In their words: "decision: allow it" (option 1). Trade-off as put: "It widens the D15
+  exception by one case". Recorded for files under `.github/workflows/**` only, the words of the question; for
+  `.github/actions/**` and CODEOWNERS files the draft above still holds.
+
+### D17. The pre-push hook cannot pass from a git worktree, where every lane works
+
+- Status: answered
+- Asked: 2026-11-27, when the push of the pull request that records these answers was refused by the hook
+- Why it matters: the hook runs the whole CI in a local container. From a git worktree one unit test
+  (`lib/ci_act.test.ts`) fails there, because the container cannot find the repository the worktree belongs to. From
+  a separate clone the browser tests fail, because the build has none of the project's real settings and so no live
+  data. Lanes work in worktrees and must let the hook run in full, so no lane push could get through.
+- Options:
+  1. Fix the hook and tests: a pull request makes `scripts/ci-act.sh` and its test work from a worktree, and a
+     bootstrap lane points the browser tests at fixed data. The hook keeps guarding every push. One more pull
+     request touching protected files before bootstrap can start.
+  2. Lanes skip the hook with `SKIP_ACT=1`, and the gate at combine is the only check. Simplest; a broken lane is
+     caught at combine instead of before its push.
+  3. Decide later; meanwhile lanes may not skip the hook and bootstrap cannot push a lane.
+- Recommendation: option 1.
+- Answer: Recorded by agent (plan A8.3), 2026-11-27, channel: the maintainer, directly in a session, choosing among
+  the options above. Chosen: "Fix the hook and tests" (option 1). Trade-off as put: "one more pull request touching
+  protected files before bootstrap can start". Asked at the same time how the one push that carries this file
+  should go out, the maintainer chose "Skip the hook once": that push, Markdown only, used `SKIP_ACT=1` although it
+  also changes `AGENTS.md`. It is a single exception and changes no rule.
 
 ## Withdrawn or deferred
 

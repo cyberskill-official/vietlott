@@ -18,9 +18,9 @@ Per-agent values: the area's name and file list, the lists the prompts name, a s
 
 ## Standing rules for the orchestrator
 
-- Before every step, and before every push or handoff write: re-read the lease, the kill switch (`.evolve/STOP` on
-  main) and the handoff's `state:` line. Stop at once if the lease names another owner, the kill switch exists, or the
-  state does not allow the step.
+- Before every step, and before every push or handoff write: re-read the lease, the kill switch (the file `STOP`
+  beside the lease, and `.evolve/STOP` on main) and the handoff's `state:` line. Stop at once if the lease names
+  another owner, either kill-switch file exists, or the state does not allow the step.
 - Model rotation (A9.19): verifiers use one model in odd audits and another in even audits; in every audit whose
   number is a multiple of five (void rounds keep their number), all finders run on a different model from the one the
   previous audit used. Take the models from the rules file. Record in the handoff the version each alias resolved to;
@@ -73,7 +73,7 @@ Per-agent values: the area's name and file list, the lists the prompts name, a s
    file it in the private tracker the rules file names, and give it to that finding's verifier as an input. Where the
    rules file names no private tracker, stop here and tell the maintainer; write no detail of the finding anywhere.
    Record in the handoff only that audit `{{AUDIT_NUMBER}}` stopped at this step on a security-related finding and
-   waits on decision D10; no audit starts until D10 is answered.
+   waits for the private repository of decision D10 to be named in the rules file; no audit starts until it is.
 7. Verify. Start one verifier per finding on `{{VERIFIER_MODEL}}`, each in a detached worktree at `{{BASE_COMMIT}}`,
    with the verifier prompt below. A high inbox finding is verified within the hour, alone if need be.
 8. Security findings. A finding marked security-related by its finder or its verifier, confirmed or rejected, is

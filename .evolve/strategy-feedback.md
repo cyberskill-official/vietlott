@@ -133,6 +133,74 @@ F20 on cite version 1.3.0. Dates are UTC.
 - Proposed change: in line 375, after "look for an open setup pull request", add "(one from `evolve-setup`, or any
   open pull request to main that adds `.evolve/rules.md`)".
 
+### F26. An instruction given in a session "takes effect once the maintainer confirms it in writing", and no written form counts yet
+
+- Date: 2026-11-27
+- Round: setup, after the setup pull request merged (recording the maintainer's answers to its open choices)
+- Rule: A8.3, line 430; A10 step 1, line 504
+- Kind: no-fallback
+- What happened: the maintainer answered every open choice directly in a session. A8.3 has the agent record each as
+  `recorded by agent`, in force "once the maintainer confirms it in writing". Agents use the maintainer's account
+  here, and the way answers will count was itself one of the choices, so no writing of theirs counted yet: not a
+  comment, a push or a signed commit. The only act left was the maintainer merging a rules-file pull request that
+  carries the answers (A10: rules take effect on that merge). Nothing in A8.3 says that this merge is the
+  confirmation, and the decision queue has no status for an answer that is recorded but does not count yet.
+- Evidence: `.evolve/decisions.md`, the answers to D1 to D15 ("counts from the date the pull request that carries
+  this file merges into main"); `.evolve/rules.md`, section 1, "How an answer counts".
+- Proposed change: in line 430, after "it takes effect once the maintainer confirms it in writing", add "(in a way
+  that counts under A10 step 1, or by merging a rules-file pull request that records it)".
+
+### F27. "Do not count for that approver": unclear whether a second account of the same person, which no agent uses, counts
+
+- Date: 2026-11-27
+- Round: setup, after the setup pull request merged (recording how answers count)
+- Rule: A10 step 1, line 504; A10 step 10, line 513
+- Kind: guess
+- What happened: step 1 says that where an agent acts with an approver's account, "the push-account and
+  comment-account tests in step 10 do not count for that approver", and then lists three ways an answer counts. The
+  maintainer chose a fourth arrangement: agents keep the first account, and answers come as comments and review
+  approvals from a second account of the same person that no agent uses. Read by person, "that approver" rules out
+  the second account's comments as well; read by account, they count as step 10 says. I read it by account.
+- Evidence: `.evolve/rules.md`, section 1, "Approvers" and "How an answer counts".
+- Proposed change: in line 504 replace "do not count for that approver" with "do not count for that account (another
+  account of the same approver, which no agent uses, counts as step 10 says)".
+
+### F28. No rule for what an answer that weakens a guardrail becomes once the maintainer has given it
+
+- Date: 2026-11-27
+- Round: setup, after the setup pull request merged (recording answers that loosen a default)
+- Rule: A8.3, line 430; C9, line 102
+- Kind: guess
+- What happened: where "an instruction would weaken a guardrail, the agent does not pick one: it asks in the decision
+  queue and keeps to the stricter rule meanwhile". The agent asked, and the maintainer chose the looser option on
+  four points, one of them against a core guardrail ("Agents never use admin or bypass rights", C9): agents may push
+  workflow changes through the account's bypass, on branches for pull requests the maintainer merges. The plan does
+  not say what happens after such an answer: whether any guardrail may be lifted this way, and where the exception
+  must be written so that a later session does not take the core rule as still whole. I wrote each as a named
+  exception in the rules file, with the trade-off the maintainer accepted and its limits.
+- Evidence: `.evolve/rules.md`, section 0 (the workflow-path rule) and section 1 ("Code that runs on main with the
+  project's secrets", "The database files"); `.evolve/decisions.md`, the answers to D7 and D15.
+- Proposed change: in line 430, after "keeps to the stricter rule meanwhile", add "Once the maintainer answers in a
+  way that counts, the exception is written in the rules file with the guardrail it weakens, its limits and the
+  trade-off the maintainer accepted."
+
+### F29. Setup records the project's hooks but never runs one from where agents work
+
+- Date: 2026-11-27
+- Round: setup, after the setup pull request merged (first push that the hook had to check in full)
+- Rule: A10 step 1, line 504; A10 step 0, line 503
+- Kind: no-fallback
+- What happened: step 1 has the rules file record "the project's commit and push hooks" and whether a push of only
+  `.evolve/` files may skip them. Every setup push so far changed only those files and used the skip, so the hook
+  never ran. The first push that had to let it run was refused: the hook runs the CI in a container, and from a git
+  worktree one test cannot find the repository; from a separate clone the browser tests need settings agents may not
+  read. Lanes work in worktrees, so every lane push would have failed the same way, and this would have surfaced
+  only at the first bootstrap round.
+- Evidence: `.evolve/decisions.md`, the entry on the pre-push hook and worktrees; `.evolve/rules.md`, section 1,
+  "Hooks".
+- Proposed change: in line 504, after "the project's commit and push hooks", add "(each run once from a working
+  copy of the kind lanes use; one that cannot pass there is listed as an open choice)".
+
 ## Closed
 
 ### F1. The setup lease commit: what it holds and what a session id is

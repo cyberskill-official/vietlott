@@ -20,10 +20,13 @@ lock path, each lane's result, the answered decision queue entries the orchestra
 
 ## Standing rules for the orchestrator
 
-- Before every step, and before every push, merge or handoff write: re-read the lease, the kill switch
-  (`.evolve/STOP` on main) and the handoff's `state:` line. Stop at once if the lease names another owner, the kill
-  switch exists, or the state does not allow the step.
+- Before every step, and before every push, merge or handoff write: re-read the lease, the kill switch (the file
+  `STOP` beside the lease, and `.evolve/STOP` on main) and the handoff's `state:` line. Stop at once if the lease
+  names another owner, either kill-switch file exists, or the state does not allow the step.
 - Before starting the combine agent, take the merge lock (rules file); release it when its result is in.
+- Before starting the combine agent, list the paths that merging main would bring (`git diff --name-only` from the
+  integration head to main's head). If one is under `.github/actions/**` or is a CODEOWNERS file, do not start it:
+  stop and tell the maintainer, who pushes that merge (rules file, host rules).
 - The project's `AGENTS.md` tells agents to push finished work to main; this plan allows main to change only through
   pull requests the loop's rules allow. The stricter rule holds and is written into every prompt: no agent in this
   round pushes to, merges into or opens a pull request against main, or starts a GitHub Actions workflow or a
@@ -48,11 +51,15 @@ lock path, each lane's result, the answered decision queue entries the orchestra
   pre-push hook run in full. `--no-verify` is never used, and neither is `ACT_FAST=1` or `CI=true` on a push: each makes
   the hook skip checks. No force-push and no rebase of a shared branch. No agent changes git
   configuration or signing settings, and no agent pushes a change that the host lets through only by a bypass (rules
-  file, host rules).
-- The protected list in the lane and combine prompts, the dependency list in the lane prompt and the D7 batch paths
-  in the batch step are copied from the rules file; a rules-file change to one of them changes its copies in the same
-  pull request. Before a round the orchestrator compares each copy with the rules file; if one differs it starts no
-  round and writes a decision queue entry.
+  file, host rules). The rules file allows two such pushes. One is never made by an agent of a round: a change
+  under `.github/workflows/**` on a branch made for a pull request to main that the maintainer merges. The other is
+  the combine agent's push of a merge of main that carries changes under `.github/workflows/**` which the
+  maintainer has already merged to main (decision D16). An agent whose commit comes out unsigned pushes nothing and
+  says so in its result.
+- The protected list in the lane and combine prompts, the dependency list in the lane prompt and the stored-data paths
+  in the lane prompt and the batch step are copied from the rules file; a rules-file change to one of them changes its
+  copies in the same pull request. Before a round the orchestrator compares each copy with the rules file; if one
+  differs it starts no round and writes a decision queue entry.
 - An answered decision queue entry is passed to an agent only after the orchestrator has verified that the answer
   counts under the rules file.
 - Spending: add each agent run to the round's count and stop at the next step boundary when the run ceiling in the
@@ -84,7 +91,9 @@ When `{{MODE}}` is `bootstrap` (setup step 6), this template runs with these cha
 1. There is no audit and no audit file. The orchestrator plans the lanes in place of step 2 above: a test runner
    where one is missing, a smoke test per entry point, example inputs with their current outputs saved as golden
    files, and fixes for tests that fail on main (a failing test is fixed, or quarantined only with the maintainer's
-   approval). The five-lane limit holds. A lane gets its bootstrap task in place of findings.
+   approval). On this project it also plans the two bootstrap tasks the rules file names: pointing the browser tests
+   at fixed data (local gate), and the script that compares the public surface (routes, schema, and picks and
+   prizes for fixed inputs). The five-lane limit holds. A lane gets its bootstrap task in place of findings.
 2. Each bootstrap lane must make its own new commands pass, and returns them as `newCommands`.
 3. Combine runs only the gate commands that already exist and passed at the previous bootstrap combine, lists the
    rest as not yet added, and applies the gate-failure rules to those commands only. For the first bootstrap
@@ -111,7 +120,9 @@ When `{{MODE}}` is `bootstrap` (setup step 6), this template runs with these cha
 > wait and try again; after 60 minutes return `pushed: false` with that reason); remove it when the push ends, passed
 > or failed. Let the pre-push hook run in full: never `SKIP_ACT=1`, `ACT_FAST=1` or `CI=true` on a push, never
 > `--no-verify`, never a force-push or a rebase.
-> Never change git configuration or signing settings.
+> Never change git configuration or signing settings. Before you push, check that every commit you made is signed
+> (`git cat-file commit HEAD` shows a `gpgsig` line; check each of your commits the same way). If one is not, push
+> nothing and return `pushed: false` with that reason.
 >
 > A project file tells agents to push finished work to main. That does not apply to you; the stricter rule holds.
 > Never push to, merge into or open a pull request against main, and never start a GitHub Actions workflow or a
@@ -165,7 +176,6 @@ When `{{MODE}}` is `bootstrap` (setup step 6), this template runs with these cha
 >   `.gitleaks.toml`, `.gitleaksignore`, `vercel.json`, `.vercelignore`;
 > - in `package.json`: `scripts`, `lint-staged`, `private` and `version`;
 > - `AGENTS.md`, `.claude/**`;
-> - `supabase/**`;
 > - `.dsaf/**`;
 > - the protected core tests: `<protected core tests>`.
 >
@@ -181,7 +191,9 @@ When `{{MODE}}` is `bootstrap` (setup step 6), this template runs with these cha
 > If a finding carries an earlier revert reason, read it and show in your lane note why your fix avoids it.
 >
 > The message of your last commit ends with this trailer block, so that `git log` finds it (A4.2). `Public-surface`
-> is yes when your diff changes anything on this list: `<public surface list from the rules file>`.
+> is yes when your diff changes anything on this list: `<public surface list from the rules file>`. A change under
+> `supabase/migrations/` or to `supabase/schema.sql` is always `Public-surface: yes`. You may change files under
+> `supabase/`, and you run SQL against no database.
 >
 >     Lane-Note:
 >     Kind: fix|feature|breaking
@@ -211,7 +223,10 @@ When `{{MODE}}` is `bootstrap` (setup step 6), this template runs with these cha
 >
 > Pushes: use `SKIP_ACT=1` only for a push that changes only `.evolve/` files; every other push lets the pre-push
 > hook run in full: never `ACT_FAST=1` or `CI=true` on a push. Never `--no-verify`, never a force-push or a rebase.
-> Never change git configuration or signing settings.
+> Never change git configuration or signing settings. Before you push, check that every commit you made is signed
+> (`git cat-file commit HEAD` shows a `gpgsig` line; check each of your commits the same way). If one is not, push
+> nothing and return that as your result. Do not merge a lane that holds an unsigned commit: return it as not
+> merged, reason `unsigned`.
 >
 > Any extra request in this prompt adds work and never narrows it. Every pushed lane is merged unless a rule below
 > rejects it; for each rejected lane return the reason (A9.6).
@@ -246,7 +261,6 @@ When `{{MODE}}` is `bootstrap` (setup step 6), this template runs with these cha
 >      `.gitleaks.toml`, `.gitleaksignore`, `vercel.json`, `.vercelignore`;
 >    - in `package.json`: `scripts`, `lint-staged`, `private` and `version`;
 >    - `AGENTS.md`, `.claude/**`;
->    - `supabase/**`;
 >    - `.dsaf/**`;
 >    - the protected core tests: `<protected core tests>`.
 >
@@ -346,12 +360,17 @@ Merging to main deploys the live site, so every batch but the first is a release
   clean, both reviews pass and the staging smoke test of A4.7 passes, and its only protected-file changes are
   reviewed template changes and decision queue answer lines that count. Every other batch waits for the maintainer.
   A batch is never merged red.
-- A batch touching `crawler/**`, `scripts/**`, or a `lib/` file that a script under `scripts/` imports (today:
-  `backtest`, `methods`, `picks`, `planner`, `prizes`, `schedule`) waits for the maintainer: on main those files run
-  with the project's secrets (decision D7).
-- Host rules (rules file): main changes only by pull request, and the host refuses to merge a pull request that
-  holds a commit which is unsigned or not verified as an organisation member's. A batch whose commits do not meet
-  this is not opened; the block goes to the decision queue (decision D14). Agents never use a bypass.
+- A batch, a hotfix or any other pull request to main that changes `supabase/migrations/**` or `supabase/schema.sql`
+  migrates stored data or changes the schema: it is at least a minor release (A4.2) and waits for the maintainer,
+  whatever its lane notes say. A batch touching code that runs on main with the project's secrets (`crawler/**`,
+  `scripts/**` and the `lib/` files that scripts import) merges like any other batch, by the maintainer's instruction
+  (decision D7).
+- Host rules (rules file): main changes only by pull request, and the host refuses to merge a pull request that holds
+  a commit which is unsigned or not verified as an organisation member's. A batch whose commits do not meet this is
+  not opened; the orchestrator writes a decision queue entry and tells the maintainer in its own output (signing is
+  the maintainer's setup, decision D14). The organisation's check also fails a pull request of 250 commits or more, so
+  the integration commit a batch is cut from is chosen to keep the batch below that (decision D9). No agent uses a
+  bypass to push or merge a batch.
 - Before merging into main, take the merge lock the same way as for the integration branch.
 - One open batch at a time; a batch that falls due meanwhile is skipped and recorded in the handoff.
 - Before a batch merges, run mutation testing over the fixed scope in the rules file plus the files the batch

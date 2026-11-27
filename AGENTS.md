@@ -48,6 +48,7 @@ Fast-gate validation and full E2E checks are configured in `.github/workflows/ch
 ## Post-Task Git Workflow
 Whenever an implementation or bug-fix task is completed and all applicable checks and tests pass (`npm run check`, `npx tsc --noEmit -p .`, `npm test`, Python `--selftest` scripts, and Playwright E2E tests or `npm run ci:act`):
 - Automatically stage the task's changes, create a concise Conventional Commit (`feat:`, `fix:`, `chore:`, etc.), and push to `origin main` (`git push origin main`) without waiting for a separate prompt, unless the user explicitly asks not to commit or push.
+- Exception: an agent working for the auto-evolve loop (`.evolve/`) never pushes to `main` and follows the prompt the loop gives it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
