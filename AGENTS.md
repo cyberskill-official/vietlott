@@ -47,8 +47,9 @@ Fast-gate validation and full E2E checks are configured in `.github/workflows/ch
 
 ## Post-Task Git Workflow
 Whenever an implementation or bug-fix task is completed and all applicable checks and tests pass (`npm run check`, `npx tsc --noEmit -p .`, `npm test`, Python `--selftest` scripts, and Playwright E2E tests or `npm run ci:act`):
-- Automatically stage the task's changes, create a concise Conventional Commit (`feat:`, `fix:`, `chore:`, etc.), and push to `origin main` (`git push origin main`) without waiting for a separate prompt, unless the user explicitly asks not to commit or push.
-- Exception: an agent working for the auto-evolve loop (`.evolve/`) never pushes to `main` and follows the prompt the loop gives it.
+- Automatically stage the task's changes on a feature/chore branch, create a signed Conventional Commit (`feat:`, `fix:`, `chore:`, etc.), push the branch, open a PR against `main`, and merge using merge commits only (`--merge`, never `--squash` or `--rebase`) after all required CI checks pass — unless the user explicitly asks not to commit or push.
+- Never push directly to `main` (blocked by CyberSkill `org-require-signed-commits` and `org-commit-identity` rulesets).
+- Exception: an agent working for the auto-evolve loop (`.evolve/`) creates commits on its isolated loop branch/worktree and follows the prompt the loop gives it.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
