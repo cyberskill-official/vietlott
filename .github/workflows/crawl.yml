@@ -36,7 +36,7 @@ jobs:
           RESEND_FROM: ${{ secrets.RESEND_FROM }}           # optional: verified sender; default onboarding@resend.dev
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }} # optional: web push to phones that turned notifications on
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: '24' }
+        with: { node-version: '26.14.0' }
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/methods.ts 2>&1 | tee "$RUNNER_TEMP/methods.log"   # strategy table, signal, market -> latest sync_runs
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
