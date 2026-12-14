@@ -1503,7 +1503,11 @@ export default function SettingsPage() {
                     className="linkish"
                     type="button"
                     onClick={() => {
-                      setPauseDraft(saved.pauseUntil ?? plusDays(7));
+                      setPauseDraft(
+                        paused && saved.pauseUntil
+                          ? saved.pauseUntil
+                          : plusDays(7),
+                      );
                       setEditingRow('pause');
                     }}
                   >
@@ -1540,7 +1544,7 @@ export default function SettingsPage() {
                       Nghỉ 1 tháng
                     </button>
                     <label className="buy__k">
-                      <span className="meta">Đến ngày</span>
+                      <span className="meta">Chơi lại từ ngày</span>
                       <input
                         className="input sm"
                         type="date"
