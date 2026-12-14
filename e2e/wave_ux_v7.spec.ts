@@ -633,10 +633,16 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const hero = page.locator('section.next');
     await expect(hero).toBeVisible();
     await expect(hero).toHaveClass(/is-clear/);
-    await expect(hero.getByText(/Bạn đang tạm nghỉ đến ngày/)).toBeVisible();
     await expect(
-      hero.getByRole('link', { name: /Chơi lại ngay/ }),
+      hero.getByText(/Bạn đang tạm nghỉ, chơi lại từ ngày/),
     ).toBeVisible();
+    await expect(
+      hero.getByRole('button', { name: /Chơi lại ngay/ }),
+    ).toBeVisible();
+    await expect(hero.getByRole('link', { name: /Đổi ngày/ })).toHaveAttribute(
+      'href',
+      '/thiet-lap#pause-h',
+    );
   });
 
   test('TC-F04-05: Clean state fallback displays without unhandled runtime errors', async ({

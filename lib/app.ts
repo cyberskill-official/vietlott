@@ -4512,6 +4512,13 @@ export interface AppHandoff {
   scheme: string;
   deepLink: string;
   fallbackUrl: string;
+  /** Whether `scheme` is a URL scheme the real app is known to register. An unverified scheme is never fired: iOS answers it
+   *  with "address is invalid" and Android silently does nothing, which reads to the user as a dead button. */
+  schemeVerified: boolean;
+  /** App Store listing: when the app is installed, iOS shows an "Open" button there, so it doubles as a launcher. */
+  iosStoreUrl: string;
+  /** Android package for an `intent://` URL, whose `browser_fallback_url` Chrome follows itself when the app is missing. */
+  androidPackage: string | null;
 }
 
 export const APP_HANDOFFS: Record<AppTarget, AppHandoff> = {
@@ -4521,6 +4528,9 @@ export const APP_HANDOFFS: Record<AppTarget, AppHandoff> = {
     scheme: 'vietlottsms://',
     deepLink: 'vietlottsms://',
     fallbackUrl: 'https://vietlottsms.vn',
+    schemeVerified: false,
+    iosStoreUrl: 'https://apps.apple.com/vn/app/vietlott-sms/id1539882994',
+    androidPackage: null, // distributed as an APK from vietlottsms.vn, not on Google Play
   },
   momo: {
     target: 'momo',
@@ -4528,6 +4538,9 @@ export const APP_HANDOFFS: Record<AppTarget, AppHandoff> = {
     scheme: 'momo://',
     deepLink: 'momo://',
     fallbackUrl: 'https://momo.vn',
+    schemeVerified: true,
+    iosStoreUrl: 'https://apps.apple.com/vn/app/id918751511',
+    androidPackage: 'com.mservice.momotransfer',
   },
 };
 
@@ -4552,7 +4565,45 @@ export function getAppHandoff(
   return isMomo ? APP_HANDOFFS.momo : APP_HANDOFFS.vietlottsms;
 }
 
-/** Launches an application via custom URL scheme on mobile with graceful web fallback in a new tab. */
+export type LaunchPlatform = 'ios' | 'android' | 'desktop';
+
+export function launchPlatform(userAgent?: string): LaunchPlatform {
+  const ua =
+    userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  if (/Android/i.test(ua)) return 'android';
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+  if (
+    /Macintosh/i.test(ua) &&
+    typeof navigator !== 'undefined' &&
+    navigator.maxTouchPoints > 1
+  )
+    return 'ios'; // iPadOS reports a desktop Mac user agent
+  return 'desktop';
+}
+
+/** Pure: the URL to navigate to for opening `h` on `platform`, plus whether a timed fallback is needed (only a bare custom
+ *  scheme on iOS can fail without the browser handling it). */
+export function resolveAppLaunch(
+  h: AppHandoff,
+  platform: LaunchPlatform,
+): { url: string; fallbackUrl: string | null } {
+  if (platform === 'android') {
+    if (!h.androidPackage) return { url: h.fallbackUrl, fallbackUrl: null };
+    const scheme = h.scheme.replace(/:\/\/$/, '');
+    return {
+      url: `intent://#Intent;scheme=${scheme};package=${h.androidPackage};S.browser_fallback_url=${encodeURIComponent(h.fallbackUrl)};end`,
+      fallbackUrl: null,
+    };
+  }
+  if (platform === 'ios') {
+    return h.schemeVerified
+      ? { url: h.deepLink, fallbackUrl: h.iosStoreUrl }
+      : { url: h.iosStoreUrl, fallbackUrl: null };
+  }
+  return { url: h.fallbackUrl, fallbackUrl: null };
+}
+
+/** Launches an application on mobile with a fallback that is not blocked as a popup. */
 export function handleAppLaunch(
   e: { preventDefault?: () => void },
   deepLink: string,
@@ -4561,41 +4612,49 @@ export function handleAppLaunch(
   e.preventDefault?.();
   if (typeof window === 'undefined') return;
 
-  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  if (!isMobile) {
+  const platform = launchPlatform();
+  if (platform === 'desktop') {
     window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
     return;
   }
+  const h = Object.values(APP_HANDOFFS).find((x) => x.deepLink === deepLink);
+  const plan = h
+    ? resolveAppLaunch(h, platform)
+    : { url: deepLink, fallbackUrl };
 
-  const start = Date.now();
-  let hasNavigated = false;
-
-  const onVisibilityChange = () => {
-    if (document.hidden) hasNavigated = true;
+  let left = false;
+  const onHide = () => {
+    if (document.hidden) left = true;
   };
   const onBlur = () => {
-    hasNavigated = true;
+    left = true;
+  };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('blur', onBlur);
+  const cleanup = () => {
+    document.removeEventListener('visibilitychange', onHide);
+    window.removeEventListener('blur', onBlur);
   };
 
-  document.addEventListener('visibilitychange', onVisibilityChange, {
-    once: true,
-  });
-  window.addEventListener('blur', onBlur, { once: true });
-
   try {
-    window.location.href = deepLink;
+    window.location.href = plan.url;
   } catch {
+    // still inside the click, so this window.open is not treated as a popup
+    cleanup();
     window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
     return;
   }
 
+  const fb = plan.fallbackUrl;
+  if (!fb) {
+    setTimeout(cleanup, 2000);
+    return;
+  }
+  // window.open from a timer is blocked as a popup, so the old fallback never showed; navigate the page instead.
   setTimeout(() => {
-    document.removeEventListener('visibilitychange', onVisibilityChange);
-    window.removeEventListener('blur', onBlur);
-    if (!hasNavigated && !document.hidden && Date.now() - start < 2000) {
-      window.open(fallbackUrl, '_blank', 'noopener,noreferrer');
-    }
-  }, 1000);
+    cleanup();
+    if (!left && !document.hidden) window.location.href = fb;
+  }, 1500);
 }
 
 export interface HowToStepLink {

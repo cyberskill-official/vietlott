@@ -1170,6 +1170,7 @@ export default function Plan() {
   const { ctx, err, reload, retry } = useCtx();
   const now = useNow();
   const [dismissedExpiredBanner, setDismissedExpiredBanner] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const today = vnDate(now);
   const yesterday = addDays(today, -1);
   const tomorrow = addDays(today, 1);
@@ -2089,7 +2090,7 @@ export default function Plan() {
               </span>
               <div>
                 <span className="next__t">
-                  Bạn đang tạm nghỉ đến ngày{' '}
+                  Bạn đang tạm nghỉ, chơi lại từ ngày{' '}
                   {(pausedUntil ?? '')
                     .split('-')
                     .reverse()
@@ -2097,7 +2098,30 @@ export default function Plan() {
                     .join('/')}
                 </span>
                 <p className="meta">
-                  <Link href="/thiet-lap#pause-h">Chơi lại ngay</Link>
+                  <button
+                    className="linkish"
+                    type="button"
+                    disabled={resuming}
+                    onClick={async () => {
+                      const uid = effectiveCtx.user?.id;
+                      if (!uid) return;
+                      setResuming(true);
+                      const { error } = await supabase
+                        .from('vietlott_settings')
+                        .update({ pause_until: null })
+                        .eq('owner', uid);
+                      setResuming(false);
+                      if (error) {
+                        location.assign('/thiet-lap#pause-h');
+                        return;
+                      }
+                      reload();
+                    }}
+                  >
+                    {resuming ? 'Đang bật lại...' : 'Chơi lại ngay'}
+                  </button>
+                  {' · '}
+                  <Link href="/thiet-lap#pause-h">Đổi ngày</Link>
                 </p>
               </div>
             </section>

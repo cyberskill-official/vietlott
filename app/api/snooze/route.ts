@@ -22,6 +22,10 @@ function getServiceKey(): string {
   );
 }
 
+/** PostgREST filter so a snooze link never cuts short a longer break already set (pause_until is the first day back). */
+const noShorten = (pauseUntil: string) =>
+  `or=${encodeURIComponent(`(pause_until.is.null,pause_until.lt.${pauseUntil})`)}`;
+
 async function patchPauseUntilService(
   owner: string,
   pauseUntil: string,
@@ -30,7 +34,7 @@ async function patchPauseUntilService(
   const serviceKey = getServiceKey();
   if (!supaUrl || !serviceKey) return false;
   const res = await fetch(
-    `${supaUrl}/rest/v1/vietlott_settings?owner=eq.${encodeURIComponent(owner)}`,
+    `${supaUrl}/rest/v1/vietlott_settings?owner=eq.${encodeURIComponent(owner)}&${noShorten(pauseUntil)}`,
     {
       method: 'PATCH',
       headers: {
@@ -64,7 +68,7 @@ async function patchPauseUntilBearer(
   const user = (await userRes.json()) as { id?: string };
   if (!user?.id) return false;
   const patchRes = await fetch(
-    `${supaUrl}/rest/v1/vietlott_settings?owner=eq.${encodeURIComponent(user.id)}`,
+    `${supaUrl}/rest/v1/vietlott_settings?owner=eq.${encodeURIComponent(user.id)}&${noShorten(pauseUntil)}`,
     {
       method: 'PATCH',
       headers: {

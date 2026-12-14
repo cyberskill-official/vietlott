@@ -195,6 +195,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       .from('vietlott_settings')
       .update({ pause_until: pauseUntil })
       .eq('owner', session.user.id)
+      // never cut short a longer break the user already set (an old "skip today" email link must not end a 30-day pause)
+      .or(`pause_until.is.null,pause_until.lt.${pauseUntil}`)
       .then(({ error }) => {
         if (!error) {
           setSnoozeMsg(

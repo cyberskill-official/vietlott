@@ -825,6 +825,11 @@ export default function SettingsPage() {
   }
 
   async function savePauseOnly(nextPause: string | null) {
+    // The date input's `min` is only a hint: a typed past date would save, show "Đã bật tạm nghỉ" and pause nothing.
+    if (nextPause && nextPause <= today) {
+      say('plan', 'Ngày chơi lại phải sau hôm nay.', true);
+      return;
+    }
     setSavingRow(true);
     try {
       const { error } = await saveSettings({ pauseUntil: nextPause });
@@ -837,7 +842,7 @@ export default function SettingsPage() {
       say(
         'plan',
         nextPause
-          ? `Đã bật tạm nghỉ đến ngày ${nextPause.split('-').reverse().join('/')}.`
+          ? `Đã bật tạm nghỉ, chơi lại từ ngày ${nextPause.split('-').reverse().join('/')}.`
           : 'Đã bật chơi lại theo kế hoạch.',
       );
       reload();
@@ -1440,7 +1445,7 @@ export default function SettingsPage() {
                 <span className="meta">Trạng thái</span>
                 <span className="plan-row__val">
                   {paused
-                    ? `Tạm nghỉ đến ${dmy(saved.pauseUntil ?? '')}`
+                    ? `Tạm nghỉ, chơi lại từ ${dmy(saved.pauseUntil ?? '')}`
                     : 'Đang chơi'}
                 </span>
                 {editingRow !== 'pause' && (
@@ -2270,13 +2275,16 @@ async function saveSettings(s: LegacySettingsFields) {
   if (s.buyTime || s.buy_time) row.buy_time = s.buyTime ?? s.buy_time;
   if (s.avoidPopular != null || s.avoid_popular != null)
     row.avoid_popular = s.avoidPopular ?? s.avoid_popular;
+  // `null` means "clear it": `a ?? b` would turn a null into undefined, which the update then drops, so read the key that was set.
+  const pick = <T,>(a: T | undefined, b: T | undefined) =>
+    a !== undefined ? a : b;
   if (s.startDate !== undefined || s.start_date !== undefined)
-    row.start_date = s.startDate ?? s.start_date;
+    row.start_date = pick(s.startDate, s.start_date) ?? null;
   if (s.email !== undefined) row.email = s.email;
   if (s.reminderMin != null || s.reminder_min != null)
     row.reminder_min = s.reminderMin ?? s.reminder_min;
   if (s.pauseUntil !== undefined || s.pause_until !== undefined)
-    row.pause_until = s.pauseUntil ?? s.pause_until;
+    row.pause_until = pick(s.pauseUntil, s.pause_until) ?? null;
   if (s.plan) row.plan = s.plan;
   const fee = s.feePct ?? s.fee_pct;
   if (fee != null) row.fee_pct = fee;

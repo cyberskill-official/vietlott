@@ -1197,9 +1197,12 @@ def pending_due_games(db, now):
     verified = {
         (r["game"], r["draw_date"], str(r.get("draw_time") or "")[:5])
         for r in today_draws
-        if r.get("status") == "verified"
+        if r.get("status") in ("verified", "official")
     }
     pending = {game for game, d, t in due_draws_today(now_vn) if (game, d, t) not in verified}
+    # A 'conflict' today (often a scrape of a half-typed page) must be re-read while sources settle, or it stays until the next
+    # cron run and every ticket on that draw reads "đang kiểm tra" for hours.
+    pending |= {r["game"] for r in today_draws if r.get("status") == "conflict"}
     # Final daily Bingo18 sweep (21:54–22:10 ICT): wait until the 21:54 draw reaches verified
     if datetime.time(21, 54) <= now_vn.time() <= datetime.time(22, 10):
         if ("bingo18", today, "21:54") not in verified:
