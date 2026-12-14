@@ -31,7 +31,10 @@ export function UpdatePrompt() {
         ) {
           setNext((body as { version: string }).version);
         }
-      } catch {}
+      } catch (e) {
+        // quiet on purpose (a flaky network must not nag), but leave a trace for debugging
+        console.debug('update check failed', e);
+      }
     };
     const id = setInterval(check, POLL_MS);
     const onShow = () => void check();
@@ -54,7 +57,9 @@ export function UpdatePrompt() {
     try {
       const reg = await navigator.serviceWorker?.getRegistration();
       await reg?.update();
-    } catch {}
+    } catch (e) {
+      console.debug('service worker update failed', e);
+    }
     window.location.reload();
   };
 

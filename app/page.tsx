@@ -563,12 +563,13 @@ function LiveJackpotStrip({
   );
 }
 
-/** A custom-scheme link does nothing when the app is not installed: if the page is still visible ~1.5 s after the tap, show a hint. */
+/** A custom-scheme link does nothing when the app is not installed: if the page is still visible ~3 s after the tap (after
+ * handleAppLaunch's 2.5 s store fallback had its chance), show a hint. */
 function useLaunchHint() {
   const [stuck, setStuck] = useState(false);
   const arm = () => {
     setStuck(false);
-    const t = setTimeout(() => setStuck(!document.hidden), 1500);
+    const t = setTimeout(() => setStuck(!document.hidden), 3000);
     document.addEventListener(
       'visibilitychange',
       () => {
@@ -1171,6 +1172,7 @@ export default function Plan() {
   const now = useNow();
   const [dismissedExpiredBanner, setDismissedExpiredBanner] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const [resumeErr, setResumeErr] = useState('');
   const today = vnDate(now);
   const yesterday = addDays(today, -1);
   const tomorrow = addDays(today, 1);
@@ -2104,18 +2106,35 @@ export default function Plan() {
                     disabled={resuming}
                     onClick={async () => {
                       const uid = effectiveCtx.user?.id;
-                      if (!uid) return;
-                      setResuming(true);
-                      const { error } = await supabase
-                        .from('vietlott_settings')
-                        .update({ pause_until: null })
-                        .eq('owner', uid);
-                      setResuming(false);
-                      if (error) {
-                        location.assign('/thiet-lap#pause-h');
+                      if (!uid) {
+                        setResumeErr('Hãy đăng nhập để bật lại kế hoạch.');
                         return;
                       }
-                      reload();
+                      if (navigator.onLine === false) {
+                        setResumeErr(
+                          'Đang mất kết nối. Hãy thử lại khi có mạng.',
+                        );
+                        return;
+                      }
+                      setResumeErr('');
+                      setResuming(true);
+                      try {
+                        const { error } = await supabase
+                          .from('vietlott_settings')
+                          .update({ pause_until: null })
+                          .eq('owner', uid);
+                        if (error) {
+                          setResumeErr(translateApiError(error));
+                          return;
+                        }
+                        // a poll started before the update would still say "paused": wait for it, then read again
+                        await reload();
+                        await reload();
+                      } catch (e) {
+                        setResumeErr(translateApiError(e));
+                      } finally {
+                        setResuming(false);
+                      }
                     }}
                   >
                     {resuming ? 'Đang bật lại...' : 'Chơi lại ngay'}
@@ -2123,6 +2142,12 @@ export default function Plan() {
                   {' · '}
                   <Link href="/thiet-lap#pause-h">Đổi ngày</Link>
                 </p>
+                {resumeErr && (
+                  <p className="notice is-error" role="alert">
+                    <Icon name="alert" />
+                    <span>{resumeErr}</span>
+                  </p>
+                )}
               </div>
             </section>
           ) : next ? (

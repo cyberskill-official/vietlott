@@ -438,11 +438,16 @@ export async function POST() {
     // This route runs right at draw time, when pages are still being typed in or served from a stale cache, so one bad
     // read must not override the crawler: never write 'conflict' (keep the source rows; the crawler re-reads conflicts),
     // and never downgrade an existing row. Only fill a gap, or upgrade single -> verified / conflict -> verified.
-    const { data: existing } = await admin
+    const { data: existing, error: readErr } = await admin
       .from('vietlott_draws')
       .select('draw_id,status')
       .eq('game', game)
       .in('draw_id', ids);
+    if (readErr) {
+      // without the current statuses every row would look new and could overwrite a verified one: skip this game
+      console.error('sync-latest: status read failed', game, readErr.message);
+      continue;
+    }
     const prev = new Map(
       (existing ?? []).map((r) => [r.draw_id as number, String(r.status)]),
     );
@@ -453,7 +458,9 @@ export async function POST() {
       const { error } = await admin
         .from('vietlott_draws')
         .upsert(writable, { onConflict: 'game,draw_id' });
-      if (!error) updated += writable.length;
+      if (error)
+        console.error('sync-latest: draw upsert failed', game, error.message);
+      else updated += writable.length;
     }
   }
 

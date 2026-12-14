@@ -4592,7 +4592,9 @@ export function resolveAppLaunch(
     const scheme = h.scheme.replace(/:\/\/$/, '');
     return {
       url: `intent://#Intent;scheme=${scheme};package=${h.androidPackage};S.browser_fallback_url=${encodeURIComponent(h.fallbackUrl)};end`,
-      fallbackUrl: null,
+      // Chrome follows browser_fallback_url itself; in-app browsers (Zalo, Facebook) often ignore intent:// entirely,
+      // so the timed same-window fallback still covers them
+      fallbackUrl: h.fallbackUrl,
     };
   }
   if (platform === 'ios') {
@@ -4651,10 +4653,11 @@ export function handleAppLaunch(
     return;
   }
   // window.open from a timer is blocked as a popup, so the old fallback never showed; navigate the page instead.
+  // 2.5s leaves time to tap Open on the iOS "Open in MoMo?" prompt before the store replaces the page.
   setTimeout(() => {
     cleanup();
     if (!left && !document.hidden) window.location.href = fb;
-  }, 1500);
+  }, 2500);
 }
 
 export interface HowToStepLink {

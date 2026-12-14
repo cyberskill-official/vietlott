@@ -245,7 +245,18 @@ export default function SettingsPage() {
         if (JSON.stringify(draft[k]) !== JSON.stringify(before[k]))
           merged[k] = draft[k];
       }
-      setRawD(merged as unknown as Settings);
+      const next = merged as unknown as Settings;
+      setRawD(next);
+      if (
+        JSON.stringify(next.plan) !== JSON.stringify(live.d.plan) ||
+        next.budget !== live.d.budget
+      ) {
+        const f = strategyOf(next.plan, next.budget);
+        setSt(f);
+        setBase(f ?? 'return');
+        pinnedTargets.current = {};
+        pinnedSplit.current = false;
+      }
       setPauseDraft(
         live.pause !== (prev.saved.pauseUntil ?? null)
           ? live.pause
@@ -817,7 +828,7 @@ export default function SettingsPage() {
         startDate: merged.startDate,
         email: merged.email,
         reminderMin: merged.reminderMin,
-        pauseUntil: merged.pauseUntil,
+        // pause has its own save (savePauseOnly): sending the form's copy here could undo a snooze set elsewhere
       });
       if (error) {
         say('plan', error.message, true);

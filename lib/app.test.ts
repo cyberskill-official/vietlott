@@ -1755,8 +1755,8 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
     assert.equal(mobileOpened.length, 0, 'No immediate window.open on mobile');
     assert.equal(
       timerDelay,
-      1500,
-      'Fallback timer registered with 1500ms delay',
+      2500,
+      'Fallback timer registered with 2500ms delay',
     );
     assert.ok(timerCallback, 'Timer callback was registered');
 
@@ -5436,7 +5436,7 @@ test('resolveAppLaunch never fires an unverified scheme and uses non-popup fallb
     fallbackUrl: momo.iosStoreUrl,
   });
   const android = resolveAppLaunch(momo, 'android');
-  assert.equal(android.fallbackUrl, null);
+  assert.equal(android.fallbackUrl, momo.fallbackUrl);
   assert.equal(
     android.url,
     'intent://#Intent;scheme=momo;package=com.mservice.momotransfer;S.browser_fallback_url=https%3A%2F%2Fmomo.vn;end',

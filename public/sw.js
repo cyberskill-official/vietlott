@@ -40,9 +40,11 @@ self.addEventListener('notificationclick', (e) => {
           const target = new URL(snoozeHref, self.location.origin).href;
           const res = await fetch(target, { method: 'POST' });
           if (res.ok) {
+            const out = await res.json().catch(() => ({}));
             await self.registration.showNotification('Đã tạm ngưng nhắc mua vé', {
-              body:
-                action === 'snooze_7d'
+              body: out.kept
+                ? 'Bạn đang tạm nghỉ dài hơn, lịch nghỉ hiện tại được giữ nguyên.'
+                : action === 'snooze_7d'
                   ? 'Nghỉ nhắc 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
                   : 'Đã bỏ qua lời nhắc hôm nay.',
               icon: '/icons/192',
