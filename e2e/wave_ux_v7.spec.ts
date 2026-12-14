@@ -1447,7 +1447,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
   });
 
   test('TC-F01-B05: Version string matches semver pattern strictly', async () => {
-    expect(APP_VERSION).toMatch(/^7\.5\.0$/);
+    expect(APP_VERSION).toMatch(/^7\.6\.0$/);
   });
 
   // Feature 2 Boundaries
