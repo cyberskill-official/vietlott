@@ -529,14 +529,14 @@ test('Recent Checks Contract: FIFO cap and eviction logic specification', () => 
 // ============================================================================
 
 test('Version Contract: version constants adhere to Wave UX v7 specs', () => {
-  assert.equal(APP_VERSION, '7.5.0');
+  assert.equal(APP_VERSION, '7.6.0');
   assert.equal(APP_NAME, 'Vietlott Fortune');
   assert.equal(WAVE_NAME, 'Wave UX v7');
 });
 
-test('Version Contract: package.json version matches 7.5.0', () => {
+test('Version Contract: package.json version matches 7.6.0', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '7.5.0');
+  assert.equal(pkg.version, '7.6.0');
 });
 
 test('Version Contract: app/version/route.ts handler responds with HTTP 200 and schema', async () => {
@@ -544,7 +544,7 @@ test('Version Contract: app/version/route.ts handler responds with HTTP 200 and 
   assert.equal(res.status, 200);
   assert.ok(res.headers.get('content-type')?.includes('application/json'));
   const payload = await res.json();
-  assert.equal(payload.version, '7.5.0');
+  assert.equal(payload.version, '7.6.0');
   assert.equal(payload.name, 'Vietlott Fortune');
   assert.equal(payload.wave, 'Wave UX v7');
   assert.ok('commit' in payload);

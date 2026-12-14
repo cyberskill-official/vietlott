@@ -1755,20 +1755,20 @@ test('handleAppLaunch: launches application via custom scheme on mobile with gra
     assert.equal(mobileOpened.length, 0, 'No immediate window.open on mobile');
     assert.equal(
       timerDelay,
-      1000,
-      'Fallback timer registered with 1000ms delay',
+      2500,
+      'Fallback timer registered with 2500ms delay',
     );
     assert.ok(timerCallback, 'Timer callback was registered');
 
-    // Simulate timer expiring without app having navigated away
+    // Simulate timer expiring without app having navigated away: the page navigates to the App Store listing instead of
+    // calling window.open from a timer, which browsers block as a popup.
     if (timerCallback) (timerCallback as () => void)();
-    assert.deepEqual(mobileOpened, [
-      {
-        url: 'https://momo.vn',
-        target: '_blank',
-        features: 'noopener,noreferrer',
-      },
-    ]);
+    assert.equal(mobileOpened.length, 0, 'No popup from the timer');
+    assert.equal(
+      mobileHref,
+      'https://apps.apple.com/vn/app/id918751511',
+      'Falls back to the App Store listing',
+    );
 
     // 4. Mobile branch: app successfully opens (visibilitychange fires)
     mobileOpened.length = 0;
@@ -5411,4 +5411,46 @@ test('v7.5.0: translateApiError maps 401/422/500/network errors to Vietnamese an
     supabase.auth.getSession = origAuth.getSession;
     supabase.auth.getUser = origAuth.getUser;
   }
+});
+
+test('resolveAppLaunch never fires an unverified scheme and uses non-popup fallbacks', async () => {
+  const { APP_HANDOFFS, resolveAppLaunch, launchPlatform } = await import(
+    './app.ts'
+  );
+  const sms = APP_HANDOFFS.vietlottsms;
+  const momo = APP_HANDOFFS.momo;
+
+  // Vietlott SMS: no verified scheme and no Play Store package.
+  assert.deepEqual(resolveAppLaunch(sms, 'ios'), {
+    url: sms.iosStoreUrl,
+    fallbackUrl: null,
+  });
+  assert.deepEqual(resolveAppLaunch(sms, 'android'), {
+    url: 'https://vietlottsms.vn',
+    fallbackUrl: null,
+  });
+
+  // MoMo: custom scheme on iOS with App Store fallback, intent:// on Android.
+  assert.deepEqual(resolveAppLaunch(momo, 'ios'), {
+    url: 'momo://',
+    fallbackUrl: momo.iosStoreUrl,
+  });
+  const android = resolveAppLaunch(momo, 'android');
+  assert.equal(android.fallbackUrl, momo.fallbackUrl);
+  assert.equal(
+    android.url,
+    'intent://#Intent;scheme=momo;package=com.mservice.momotransfer;S.browser_fallback_url=https%3A%2F%2Fmomo.vn;end',
+  );
+
+  assert.equal(resolveAppLaunch(momo, 'desktop').url, 'https://momo.vn');
+
+  assert.equal(
+    launchPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131'),
+    'android',
+  );
+  assert.equal(
+    launchPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'),
+    'ios',
+  );
+  assert.equal(launchPlatform('Mozilla/5.0 (Windows NT 10.0)'), 'desktop');
 });

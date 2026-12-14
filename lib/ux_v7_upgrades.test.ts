@@ -11,17 +11,17 @@ import {
   type GameCode,
 } from './picks.ts';
 import { bingoSlotById, slotOf } from './schedule.ts';
-import { APP_NAME, APP_VERSION, WAVE_NAME } from './version.ts';
+import { APP_NAME, APP_VERSION, isNewBuild, WAVE_NAME } from './version.ts';
 
 test('Wave UX v7: version constants and package.json parity', () => {
-  assert.equal(APP_VERSION, '7.5.0');
+  assert.equal(APP_VERSION, '7.6.0');
   assert.equal(APP_NAME, 'Vietlott Fortune');
   assert.equal(WAVE_NAME, 'Wave UX v7');
 
   const pkg = JSON.parse(
     readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
   );
-  assert.equal(pkg.version, '7.5.0');
+  assert.equal(pkg.version, '7.6.0');
 });
 
 test('Wave UX v7: /version route GET handler returns version, commit, name, and wave', async () => {
@@ -29,11 +29,49 @@ test('Wave UX v7: /version route GET handler returns version, commit, name, and 
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.deepEqual(data, {
-    version: '7.5.0',
+    version: '7.6.0',
     commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
     name: 'Vietlott Fortune',
     wave: 'Wave UX v7',
   });
+});
+
+test('isNewBuild: commits decide when both known, version otherwise, junk never prompts', () => {
+  const local = { version: '7.6.0', commit: 'abc1234' };
+  assert.equal(
+    isNewBuild(local, { version: '7.6.0', commit: 'abc1234def' }),
+    false,
+  );
+  assert.equal(
+    isNewBuild(local, { version: '7.6.0', commit: 'fff9999aaa' }),
+    true,
+  );
+  assert.equal(
+    isNewBuild(
+      { version: '7.6.0', commit: null },
+      { version: '7.6.0', commit: 'x1' },
+    ),
+    false,
+  );
+  assert.equal(
+    isNewBuild(
+      { version: '7.6.0', commit: null },
+      { version: '7.7.0', commit: null },
+    ),
+    true,
+  );
+  assert.equal(isNewBuild(local, { version: '7.7.0', commit: null }), true);
+  for (const junk of [
+    null,
+    undefined,
+    'html',
+    42,
+    {},
+    { version: '' },
+    { version: 7 },
+  ]) {
+    assert.equal(isNewBuild(local, junk), false);
+  }
 });
 
 test('describeCrowdRisk: fixed prize games (max3d, max3dplus, max3dpro, bingo18) have zero dilution risk', () => {

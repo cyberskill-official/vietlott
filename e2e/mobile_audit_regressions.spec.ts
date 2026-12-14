@@ -365,7 +365,9 @@ test.describe('F-01: Hôm nay badge only counts slots still open today', () => {
   test('a break covering today: no badge', async ({ page }) => {
     await installMocks(page, { pauseUntil: '2026-11-20' });
     await page.goto('/');
-    await expect(page.getByText(/Bạn đang tạm nghỉ đến ngày/)).toBeVisible();
+    await expect(
+      page.getByText(/Bạn đang tạm nghỉ, chơi lại từ ngày/),
+    ).toBeVisible();
     await expect(homTab(page).locator('.tab-badge')).toHaveCount(0);
   });
 

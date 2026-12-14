@@ -36,6 +36,7 @@ import { isPostDrawWatchWindow, openAuth, useNow } from './hooks';
 import { GoogleG, Icon } from './icons';
 import PullToRefresh from './pull-to-refresh';
 import ThemeToggle, { TextSize } from './theme';
+import { UpdatePrompt } from './update-prompt';
 
 const TABS = [
   ['/', 'Hôm nay', 'today'],
@@ -44,6 +45,8 @@ const TABS = [
   ['/thiet-lap', 'Kế hoạch', 'sliders'],
 ] as const;
 
+const KEPT_PAUSE_MSG =
+  'Bạn đang tạm nghỉ dài hơn, lịch nghỉ hiện tại được giữ nguyên.';
 // Sign-out privacy: wipe this user's cached tickets right away, even if the
 // device goes offline before /so-ve gets a chance to clean up.
 function clearCachedTickets() {
@@ -88,6 +91,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [recovering, setRecovering] = useState(false);
   const [authReason, setAuthReason] = useState('');
   const [snoozeMsg, setSnoozeMsg] = useState('');
+  const [snoozeBad, setSnoozeBad] = useState(false);
   const [acctOpen, setAcctOpen] = useState(false);
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
@@ -164,7 +168,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const snoozedParam = params.get('snoozed');
-    if (snoozedParam === '1d' || snoozedParam === '7d') {
+    if (
+      snoozedParam === '1d' ||
+      snoozedParam === '7d' ||
+      snoozedParam === 'kept'
+    ) {
       params.delete('snoozed');
       const qs = params.toString();
       window.history.replaceState(
@@ -173,9 +181,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`,
       );
       setSnoozeMsg(
-        snoozedParam === '7d'
-          ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
-          : 'Đã bỏ qua lời nhắc hôm nay.',
+        snoozedParam === 'kept'
+          ? KEPT_PAUSE_MSG
+          : snoozedParam === '7d'
+            ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+            : 'Đã bỏ qua lời nhắc hôm nay.',
       );
       window.dispatchEvent(new Event('vf-pull-refresh'));
       return;
@@ -195,18 +205,48 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       .from('vietlott_settings')
       .update({ pause_until: pauseUntil })
       .eq('owner', session.user.id)
-      .then(({ error }) => {
-        if (!error) {
-          setSnoozeMsg(
-            days === 7
+      // never cut short a longer break the user already set (an old "skip today" email link must not end a 30-day pause)
+      .or(`pause_until.is.null,pause_until.lte.${pauseUntil}`)
+      .select('owner')
+      .then(async ({ data, error }) => {
+        if (error) throw error;
+        // 0 rows: either the filter kept a longer break, or the account has no settings row yet
+        let kept = false;
+        if (!data?.length) {
+          const { data: row, error: readErr } = await supabase
+            .from('vietlott_settings')
+            .select('pause_until')
+            .eq('owner', session.user.id)
+            .maybeSingle();
+          if (readErr) throw readErr;
+          if (!row) {
+            setSnoozeBad(true);
+            setSnoozeMsg(
+              'Chưa tạm nghỉ được: hãy lưu kế hoạch ở Thiết lập trước.',
+            );
+            return;
+          }
+          kept = true;
+        }
+        setSnoozeBad(false);
+        setSnoozeMsg(
+          kept
+            ? KEPT_PAUSE_MSG
+            : days === 7
               ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
               : 'Đã bỏ qua lời nhắc hôm nay.',
-          );
-          loadCtx()
-            .then(setCtx)
-            .catch(() => {});
-          window.dispatchEvent(new Event('vf-pull-refresh'));
-        }
+        );
+        loadCtx()
+          .then(setCtx)
+          .catch(() => {});
+        window.dispatchEvent(new Event('vf-pull-refresh'));
+      })
+      // the URL param is already gone, so this is the last chance to tell the user the pause did not happen
+      .then(undefined, () => {
+        setSnoozeBad(true);
+        setSnoozeMsg(
+          'Chưa tạm nghỉ được do lỗi kết nối. Hãy thử lại, hoặc chọn ngày nghỉ ở Thiết lập.',
+        );
       });
   }, [session?.user?.id]);
 
@@ -482,9 +522,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <ThemeToggle />
         </div>
       </header>
+      <UpdatePrompt />
       {snoozeMsg && (
-        <p className="notice is-ok" role="status">
-          <Icon name="check" />
+        <p
+          className={`notice ${snoozeBad ? 'is-error' : 'is-ok'}`}
+          role="status"
+        >
+          <Icon name={snoozeBad ? 'alert' : 'check'} />
           <span>
             {snoozeMsg}{' '}
             <button

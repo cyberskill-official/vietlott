@@ -259,10 +259,13 @@ export function getOutboxTickets(): Ticket[] {
         const p = payloads[idx];
         if (!p || typeof p !== 'object') continue;
         const game: GameCode = p.game ?? 'mega645';
+        // a corrupt createdAt must not throw (toISOString on an invalid date): this runs offline, inside render
+        const createdMs = new Date(item.createdAt).getTime() || Date.now();
         const drawDate =
           p.draw_date ??
           p.slot?.date ??
-          new Date(item.createdAt).toISOString().slice(0, 10);
+          // the draw date is a Vietnam calendar day: a UTC date is yesterday for tickets made before 07:00
+          vnDate(createdMs);
         const drawKey =
           p.draw_key ??
           p.slot?.key ??
@@ -271,9 +274,10 @@ export function getOutboxTickets(): Ticket[] {
         const drawTi = p.draw_ti ?? p.slot?.ti ?? 0;
         const drawAt =
           p.draw_at ??
-          (p.slot?.drawAt
-            ? new Date(p.slot.drawAt).toISOString()
-            : new Date(item.createdAt).toISOString());
+          new Date(
+            (p.slot?.drawAt ? new Date(p.slot.drawAt).getTime() : 0) ||
+              createdMs,
+          ).toISOString();
         const pick =
           p.pick ??
           (game === 'power655'
@@ -297,7 +301,7 @@ export function getOutboxTickets(): Ticket[] {
           method: p.method ?? 'Chọn sẵn',
           stake,
           fee,
-          confirmed_at: new Date(item.createdAt).toISOString(),
+          confirmed_at: new Date(createdMs).toISOString(),
           actual_won: null,
           note,
         });

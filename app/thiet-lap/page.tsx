@@ -139,6 +139,18 @@ export default function SettingsPage() {
 
   const pinnedTargets = useRef<Partial<Record<GameCode, boolean>>>({});
   const pinnedSplit = useRef(false);
+  // The saved settings the form was last filled from, and the live draft, so a background reload (poll, focus,
+  // realtime draw) does not wipe edits the user has not saved yet.
+  const synced = useRef<{
+    key: string;
+    user: string | null;
+    saved: Settings;
+  } | null>(null);
+  const draftNow = useRef<{ d: Settings | null; pause: string | null }>({
+    d: null,
+    pause: null,
+  });
+  draftNow.current = { d, pause: pauseDraft };
   const [prov, setProv] = useState<string[] | null>(null);
   const pushState = usePushDeviceState();
 
@@ -214,6 +226,44 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!ctx) return;
+    const user = ctx.user?.id ?? null;
+    const key = `${user ?? ''}|${JSON.stringify(ctx.settings)}`;
+    const prev = synced.current;
+    if (prev?.key === key) return;
+    synced.current = { key, user, saved: ctx.settings };
+    const live = draftNow.current;
+    if (prev && prev.user === user && live.d) {
+      // Saved settings changed under the form (a save in another row, another tab): take the new values, but keep
+      // every field edited here and not saved yet.
+      const merged = structuredClone(ctx.settings) as Record<string, unknown>;
+      const draft = live.d as unknown as Record<string, unknown>;
+      const before = prev.saved as unknown as Record<string, unknown>;
+      for (const k of new Set([
+        ...Object.keys(draft),
+        ...Object.keys(before),
+      ])) {
+        if (JSON.stringify(draft[k]) !== JSON.stringify(before[k]))
+          merged[k] = draft[k];
+      }
+      const next = merged as unknown as Settings;
+      setRawD(next);
+      if (
+        JSON.stringify(next.plan) !== JSON.stringify(live.d.plan) ||
+        next.budget !== live.d.budget
+      ) {
+        const f = strategyOf(next.plan, next.budget);
+        setSt(f);
+        setBase(f ?? 'return');
+        pinnedTargets.current = {};
+        pinnedSplit.current = false;
+      }
+      setPauseDraft(
+        live.pause !== (prev.saved.pauseUntil ?? null)
+          ? live.pause
+          : (ctx.settings.pauseUntil ?? null),
+      );
+      return;
+    }
     let s = structuredClone(ctx.settings);
     if (shared.current === 'unread') {
       const rawParam = new URLSearchParams(location.search).get('ke-hoach');
@@ -778,7 +828,7 @@ export default function SettingsPage() {
         startDate: merged.startDate,
         email: merged.email,
         reminderMin: merged.reminderMin,
-        pauseUntil: merged.pauseUntil,
+        // pause has its own save (savePauseOnly): sending the form's copy here could undo a snooze set elsewhere
       });
       if (error) {
         say('plan', error.message, true);
@@ -825,6 +875,11 @@ export default function SettingsPage() {
   }
 
   async function savePauseOnly(nextPause: string | null) {
+    // The date input's `min` is only a hint: a typed past date would save, show "Đã bật tạm nghỉ" and pause nothing.
+    if (nextPause && nextPause <= today) {
+      say('plan', 'Ngày chơi lại phải sau hôm nay.', true);
+      return;
+    }
     setSavingRow(true);
     try {
       const { error } = await saveSettings({ pauseUntil: nextPause });
@@ -837,7 +892,7 @@ export default function SettingsPage() {
       say(
         'plan',
         nextPause
-          ? `Đã bật tạm nghỉ đến ngày ${nextPause.split('-').reverse().join('/')}.`
+          ? `Đã bật tạm nghỉ, chơi lại từ ngày ${nextPause.split('-').reverse().join('/')}.`
           : 'Đã bật chơi lại theo kế hoạch.',
       );
       reload();
@@ -1440,7 +1495,7 @@ export default function SettingsPage() {
                 <span className="meta">Trạng thái</span>
                 <span className="plan-row__val">
                   {paused
-                    ? `Tạm nghỉ đến ${dmy(saved.pauseUntil ?? '')}`
+                    ? `Tạm nghỉ, chơi lại từ ${dmy(saved.pauseUntil ?? '')}`
                     : 'Đang chơi'}
                 </span>
                 {editingRow !== 'pause' && (
@@ -1448,7 +1503,11 @@ export default function SettingsPage() {
                     className="linkish"
                     type="button"
                     onClick={() => {
-                      setPauseDraft(saved.pauseUntil ?? plusDays(7));
+                      setPauseDraft(
+                        paused && saved.pauseUntil
+                          ? saved.pauseUntil
+                          : plusDays(7),
+                      );
                       setEditingRow('pause');
                     }}
                   >
@@ -1485,7 +1544,7 @@ export default function SettingsPage() {
                       Nghỉ 1 tháng
                     </button>
                     <label className="buy__k">
-                      <span className="meta">Đến ngày</span>
+                      <span className="meta">Chơi lại từ ngày</span>
                       <input
                         className="input sm"
                         type="date"
@@ -2270,13 +2329,16 @@ async function saveSettings(s: LegacySettingsFields) {
   if (s.buyTime || s.buy_time) row.buy_time = s.buyTime ?? s.buy_time;
   if (s.avoidPopular != null || s.avoid_popular != null)
     row.avoid_popular = s.avoidPopular ?? s.avoid_popular;
+  // `null` means "clear it": `a ?? b` would turn a null into undefined, which the update then drops, so read the key that was set.
+  const pick = <T,>(a: T | undefined, b: T | undefined) =>
+    a !== undefined ? a : b;
   if (s.startDate !== undefined || s.start_date !== undefined)
-    row.start_date = s.startDate ?? s.start_date;
+    row.start_date = pick(s.startDate, s.start_date) ?? null;
   if (s.email !== undefined) row.email = s.email;
   if (s.reminderMin != null || s.reminder_min != null)
     row.reminder_min = s.reminderMin ?? s.reminder_min;
   if (s.pauseUntil !== undefined || s.pause_until !== undefined)
-    row.pause_until = s.pauseUntil ?? s.pause_until;
+    row.pause_until = pick(s.pauseUntil, s.pause_until) ?? null;
   if (s.plan) row.plan = s.plan;
   const fee = s.feePct ?? s.fee_pct;
   if (fee != null) row.fee_pct = fee;

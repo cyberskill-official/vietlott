@@ -287,6 +287,17 @@ function computeConsensus(
   };
 }
 
+type DrawStatus = 'official' | 'verified' | 'single' | 'conflict';
+
+/** Whether the route may write a draw with status `next` over a row whose status is `prev` (undefined: no row yet). */
+function mayWriteDraw(prev: string | undefined, next: DrawStatus): boolean {
+  if (next === 'conflict' || next === 'official') return false;
+  if (prev === undefined || prev === 'unverified') return true;
+  if (prev === 'single') return true;
+  if (prev === 'conflict') return next === 'verified';
+  return false; // verified / official / anything else stays as the crawler left it
+}
+
 export async function POST() {
   const url =
     process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -424,11 +435,32 @@ export async function POST() {
         .from('vietlott_draw_sources')
         .upsert(sourceRows, { onConflict: 'game,draw_id,source' });
     }
-    if (drawRows.length > 0) {
+    // This route runs right at draw time, when pages are still being typed in or served from a stale cache, so one bad
+    // read must not override the crawler: never write 'conflict' (keep the source rows; the crawler re-reads conflicts),
+    // and never downgrade an existing row. Only fill a gap, or upgrade single -> verified / conflict -> verified.
+    const { data: existing, error: readErr } = await admin
+      .from('vietlott_draws')
+      .select('draw_id,status')
+      .eq('game', game)
+      .in('draw_id', ids);
+    if (readErr) {
+      // without the current statuses every row would look new and could overwrite a verified one: skip this game
+      console.error('sync-latest: status read failed', game, readErr.message);
+      continue;
+    }
+    const prev = new Map(
+      (existing ?? []).map((r) => [r.draw_id as number, String(r.status)]),
+    );
+    const writable = drawRows.filter((r) =>
+      mayWriteDraw(prev.get(r.draw_id), r.status),
+    );
+    if (writable.length > 0) {
       const { error } = await admin
         .from('vietlott_draws')
-        .upsert(drawRows, { onConflict: 'game,draw_id' });
-      if (!error) updated += drawRows.length;
+        .upsert(writable, { onConflict: 'game,draw_id' });
+      if (error)
+        console.error('sync-latest: draw upsert failed', game, error.message);
+      else updated += writable.length;
     }
   }
 
