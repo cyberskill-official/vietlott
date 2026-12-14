@@ -139,6 +139,18 @@ export default function SettingsPage() {
 
   const pinnedTargets = useRef<Partial<Record<GameCode, boolean>>>({});
   const pinnedSplit = useRef(false);
+  // The saved settings the form was last filled from, and the live draft, so a background reload (poll, focus,
+  // realtime draw) does not wipe edits the user has not saved yet.
+  const synced = useRef<{
+    key: string;
+    user: string | null;
+    saved: Settings;
+  } | null>(null);
+  const draftNow = useRef<{ d: Settings | null; pause: string | null }>({
+    d: null,
+    pause: null,
+  });
+  draftNow.current = { d, pause: pauseDraft };
   const [prov, setProv] = useState<string[] | null>(null);
   const pushState = usePushDeviceState();
 
@@ -214,6 +226,33 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!ctx) return;
+    const user = ctx.user?.id ?? null;
+    const key = `${user ?? ''}|${JSON.stringify(ctx.settings)}`;
+    const prev = synced.current;
+    if (prev?.key === key) return;
+    synced.current = { key, user, saved: ctx.settings };
+    const live = draftNow.current;
+    if (prev && prev.user === user && live.d) {
+      // Saved settings changed under the form (a save in another row, another tab): take the new values, but keep
+      // every field edited here and not saved yet.
+      const merged = structuredClone(ctx.settings) as Record<string, unknown>;
+      const draft = live.d as unknown as Record<string, unknown>;
+      const before = prev.saved as unknown as Record<string, unknown>;
+      for (const k of new Set([
+        ...Object.keys(draft),
+        ...Object.keys(before),
+      ])) {
+        if (JSON.stringify(draft[k]) !== JSON.stringify(before[k]))
+          merged[k] = draft[k];
+      }
+      setRawD(merged as unknown as Settings);
+      setPauseDraft(
+        live.pause !== (prev.saved.pauseUntil ?? null)
+          ? live.pause
+          : (ctx.settings.pauseUntil ?? null),
+      );
+      return;
+    }
     let s = structuredClone(ctx.settings);
     if (shared.current === 'unread') {
       const rawParam = new URLSearchParams(location.search).get('ke-hoach');

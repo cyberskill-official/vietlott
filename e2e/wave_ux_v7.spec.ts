@@ -372,18 +372,47 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/json');
     const body = await res.json();
-    expect(body.version).toBe('7.5.0');
+    expect(body.version).toBe('7.6.0');
     expect(body.name).toBe('Vietlott Fortune');
     expect(body.wave).toBe('Wave UX v7');
     expect(body).toHaveProperty('commit');
   });
 
-  test('TC-F01-02: package.json version matches 7.5.0 parity', async () => {
+  test('TC-F01-07: an open page offers a reload when /version reports a newer deploy', async ({
+    page,
+  }) => {
+    await page.route('**/version?t=*', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          version: '99.0.0',
+          commit: null,
+          name: APP_NAME,
+          wave: WAVE_NAME,
+        }),
+      }),
+    );
+    await page.goto('/ket-qua');
+    const prompt = page.locator('.update-prompt');
+    await expect(prompt).toContainText('Đã có phiên bản mới (v99.0.0)');
+    await prompt.getByRole('button', { name: 'Để sau' }).click();
+    await expect(prompt).toHaveCount(0);
+  });
+
+  test('TC-F01-08: no update prompt while /version matches this build', async ({
+    page,
+  }) => {
+    await page.goto('/ket-qua');
+    await page.waitForResponse((r) => r.url().includes('/version?t='));
+    await expect(page.locator('.update-prompt')).toHaveCount(0);
+  });
+
+  test('TC-F01-02: package.json version matches 7.6.0 parity', async () => {
     const pkg = JSON.parse(
       readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
     );
-    expect(pkg.version).toBe('7.5.0');
-    expect(APP_VERSION).toBe('7.5.0');
+    expect(pkg.version).toBe('7.6.0');
+    expect(APP_VERSION).toBe('7.6.0');
     expect(APP_NAME).toBe('Vietlott Fortune');
     expect(WAVE_NAME).toBe('Wave UX v7');
   });
@@ -416,7 +445,7 @@ test.describe('Tier 1 - Feature Coverage (F01 to F10)', () => {
     const res = await page.goto('/version');
     expect(res?.status()).toBe(200);
     const content = await page.content();
-    expect(content).toContain('"version":"7.5.0"');
+    expect(content).toContain('"version":"7.6.0"');
     expect(content).toContain('"wave":"Wave UX v7"');
   });
 
@@ -1409,7 +1438,7 @@ test.describe('Tier 2 - Boundary Value & Corner Cases (F01-B to F10-B)', () => {
     const res = await request.get('/version?probe=adversarial&v=999');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.5.0');
+    expect(body.version).toBe('7.6.0');
   });
 
   test('TC-F01-B04: Trailing slash URL on /version', async ({ request }) => {
@@ -2388,7 +2417,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
     const res = await request.get('/version');
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.version).toBe('7.5.0');
+    expect(body.version).toBe('7.6.0');
     expect(body.wave).toBe('Wave UX v7');
     expect(body.name).toBe('Vietlott Fortune');
 

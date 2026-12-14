@@ -262,7 +262,8 @@ export function getOutboxTickets(): Ticket[] {
         const drawDate =
           p.draw_date ??
           p.slot?.date ??
-          new Date(item.createdAt).toISOString().slice(0, 10);
+          // the draw date is a Vietnam calendar day: a UTC date is yesterday for tickets made before 07:00
+          vnDate(new Date(item.createdAt).getTime() || Date.now());
         const drawKey =
           p.draw_key ??
           p.slot?.key ??

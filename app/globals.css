@@ -2451,6 +2451,10 @@ ul.cand-list > li, ul.ticket-sheet__lines > li { margin: 0; }
 .pwa-prompt-card h3 { margin: 0; }
 .pwa-prompt__actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
 
+/* New deploy available: stays in view while the user scrolls */
+.update-prompt { position: sticky; top: var(--space-xs); z-index: 30; align-items: center; box-shadow: 0 2px 10px color-mix(in oklab, var(--color-ink) 12%, transparent); }
+.update-prompt .btn { margin-inline-start: var(--space-xs); }
+
 /* F12 & F13: Offline & Outbox Badges */
 .offline-banner {
   margin: var(--space-xs) 0;

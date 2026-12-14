@@ -36,6 +36,7 @@ import { isPostDrawWatchWindow, openAuth, useNow } from './hooks';
 import { GoogleG, Icon } from './icons';
 import PullToRefresh from './pull-to-refresh';
 import ThemeToggle, { TextSize } from './theme';
+import { UpdatePrompt } from './update-prompt';
 
 const TABS = [
   ['/', 'Hôm nay', 'today'],
@@ -197,12 +198,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       .eq('owner', session.user.id)
       // never cut short a longer break the user already set (an old "skip today" email link must not end a 30-day pause)
       .or(`pause_until.is.null,pause_until.lt.${pauseUntil}`)
-      .then(({ error }) => {
+      .select('owner')
+      .then(({ data, error }) => {
         if (!error) {
+          // 0 rows: the filter kept a longer break in place, so say that instead of claiming a new one
           setSnoozeMsg(
-            days === 7
-              ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
-              : 'Đã bỏ qua lời nhắc hôm nay.',
+            !data?.length
+              ? 'Bạn đang tạm nghỉ dài hơn, lịch nghỉ hiện tại được giữ nguyên.'
+              : days === 7
+                ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+                : 'Đã bỏ qua lời nhắc hôm nay.',
           );
           loadCtx()
             .then(setCtx)
@@ -484,6 +489,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <ThemeToggle />
         </div>
       </header>
+      <UpdatePrompt />
       {snoozeMsg && (
         <p className="notice is-ok" role="status">
           <Icon name="check" />
