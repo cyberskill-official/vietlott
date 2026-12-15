@@ -313,6 +313,12 @@ XSKT_SLUG = {
     "max3dpro": "xsmax3dpro",
 }
 XSKT = {g: f"https://xskt.com.vn/{p}/{XSKT_DAYS}-ngay" for g, p in XSKT_SLUG.items()}
+KQDT_HOME = "https://www.ketquadientoan.com/"
+KQDT_HOME_LABELS = {
+    "lotto535": r"Lotto\s*5/35",
+    "mega645": r"Mega\s*6/45",
+    "power655": r"Power\s*6/55",
+}
 KQDT_SLUG = {
     "power655": "power-655",
     "mega645": "mega-6-45",
@@ -545,6 +551,35 @@ def parse_minhchinh_bingo(page):
     return filter_corrupt_draw_ids("bingo18", entries)
 
 
+def parse_kqdt_home_jackpot(game, page):
+    """Parse upcoming jackpot from ketquadientoan.com home banner (`next-price-title` -> `next-price`)."""
+    label = KQDT_HOME_LABELS.get(game)
+    if not label or not page:
+        return None
+    m = re.search(
+        rf'<span[^>]*class="next-price-title"[^>]*>[^<]*{label}[^<]*sắp tới[^<]*</span>\s*<span[^>]*class="next-price"[^>]*>([\d.,]+)',
+        page,
+        re.I | re.S,
+    )
+    if not m:
+        return None
+    val = _vnd(m[1])
+    return val if val >= 1_000_000_000 else None
+
+
+def fetch_kqdt_home_jackpot(game):
+    """Fetch live upcoming jackpot from ketquadientoan.com home; returns None on error so callers degrade cleanly."""
+    if game not in KQDT_HOME_LABELS:
+        return None
+    try:
+        r = requests.get(KQDT_HOME, timeout=20, headers={"User-Agent": WEB_UA})
+        r.raise_for_status()
+        return parse_kqdt_home_jackpot(game, r.text)
+    except Exception as e:
+        print(f"  html:kqdt-home {game}: fetch failed ({e})")
+        return None
+
+
 def extract_kqdt_cur(game, page, out):
     """Current jackpot (for the upcoming draw) from ketquadientoan HTML or its latest draw block."""
     if not out or game not in ("power655", "mega645", "lotto535"):
@@ -574,10 +609,10 @@ def extract_kqdt_cur(game, page, out):
     if game == "lotto535":
         j_row = next((p for p in (latest.get("prizes") or []) if p.get("tier") == "J.pot"), None)
         if j_row:
-            return 3_000_000_000 if (j_row.get("winners") or 0) > 0 else latest.get("jackpot")
+            return 6_000_000_000 if (j_row.get("winners") or 0) > 0 else latest.get("jackpot")
         w = re.search(r"<td[^>]*>Độc đắc</td>.*?<td[^>]*align=\"center\"[^>]*>([\d.,]+)</td>", block, re.S)
         if w and _vnd(w[1]) > 0:
-            return 3_000_000_000
+            return 6_000_000_000
         return latest.get("jackpot")
     return None
 
@@ -606,6 +641,8 @@ def fetch_web(src, game, date=None, draw_id=None, page=None):
             if src == "html:minhchinh"
             else ((lambda o: (o, extract_kqdt_cur(game, r.text, o)))(parse_kqdt(game, r.text)))
         )
+        if src == "html:kqdt" and game == "lotto535":
+            cur = fetch_kqdt_home_jackpot("lotto535") if (date is None and out) else None
         if game in WEEKDAYS:
             out = {k: v for k, v in out.items() if v["date"].weekday() in WEEKDAYS[game]}
         print(f"  {src} {game}: {len(out)} draws")
@@ -1330,23 +1367,26 @@ def _run_locked(db, games=None, sync_run_id=None, _track_run_id=None):
                 if cur is not None and accepted_got:
                     jk_obs[src] = cur
                     jk_did[src] = max(accepted_got)
-            if game == "lotto535" and "html:xskt" in jk_obs:
-                x_got, x_cur = results.get("html:xskt", ({}, None))
-                val_x = jk_obs["html:xskt"]
-                if x_got and x_cur is not None:
-                    top_id = max(x_got)
-                    top_jp = x_got[top_id].get("jackpot")
-                    prev_jp = x_got.get(top_id - 1, {}).get("jackpot")
-                    if top_jp is not None and prev_jp is not None and prev_jp > top_jp and x_cur == prev_jp:
-                        print(
-                            f"WARNING: ignoring stale xskt lotto535 banner jackpot {x_cur:,} (matches #{top_id - 1} > #{top_id} {top_jp:,})",
-                            flush=True,
-                        )
-                        val_x = top_jp
-                jk_obs = {
-                    "html:xskt": val_x
-                }  # only xskt prints the live upcoming Lotto pot (especially after split draws)
-            elif jk_did:
+            if game == "lotto535":
+                for src in ("html:xskt", "html:kqdt"):
+                    if src not in jk_obs:
+                        continue
+                    s_got, s_cur = results.get(src, ({}, None))
+                    if s_got and s_cur is not None:
+                        top_id = max(s_got)
+                        top_jp = s_got[top_id].get("jackpot")
+                        prev_jp = s_got.get(top_id - 1, {}).get("jackpot")
+                        if top_jp is not None and prev_jp is not None and prev_jp > top_jp and s_cur == prev_jp:
+                            print(
+                                f"WARNING: ignoring stale {src.removeprefix('html:')} lotto535 banner jackpot {s_cur:,} (matches #{top_id - 1} > #{top_id} {top_jp:,})",
+                                flush=True,
+                            )
+                            if src == "html:xskt" or top_jp is not None:
+                                jk_obs[src] = top_jp
+                            else:
+                                jk_obs.pop(src, None)
+                                jk_did.pop(src, None)
+            if jk_did:
                 top_did = max(jk_did.values())
                 jk_obs = {s: v for s, v in jk_obs.items() if jk_did.get(s) == top_did}
             val, status, sources, note = consensus_jackpot(jk_obs, game)
@@ -3066,6 +3106,88 @@ def selftest_split_brain_and_flap():
         assert len(db_sb.deleted["draw_sources"]) == 3  # 1598, 1599, 1600 html:xskt ghosts deleted
         assert res_sb["jackpots"]["lotto535"]["jackpot"] == 6_153_140_000, res_sb["jackpots"]["lotto535"]
         assert res_sb["jackpots"]["lotto535"]["split_next"] is False
+
+        # 5b. Lotto 5/35 second jackpot source (ketquadientoan.com home banner) + lagging source exclusion
+        kqdt_home_html = (
+            '<div class="title_home"><span class="next-price-title">Độc Đắc Lotto 5/35 sắp tới</span>'
+            '<span class="next-price">6.347.140.000<sup>đ</sup></span></div>'
+        )
+        assert parse_kqdt_home_jackpot("lotto535", kqdt_home_html) == 6_347_140_000
+        assert parse_kqdt_home_jackpot("lotto535", "<div>broken</div>") is None
+
+        def fake_fetch_lotto2(src, g, *args, **kwargs):
+            if g == "lotto535":
+                if src == "html:xskt":
+                    return {
+                        1070: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [5, 7, 26, 28, 35, 2],
+                            "jackpot": 6_347_140_000,
+                        }
+                    }, 6_347_140_000
+                if src == "html:kqdt":
+                    return {
+                        1070: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [5, 7, 26, 28, 35, 2],
+                            "jackpot": 6_347_140_000,
+                        }
+                    }, 6_347_140_000
+            return {}, None
+
+        fetch_web = fake_fetch_lotto2
+        db_l2 = FakeDB(
+            {
+                "draw_sources": [],
+                "draws": [],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        res_l2 = run(db_l2, games=("lotto535",))
+        assert res_l2["jackpots"]["lotto535"]["jackpot"] == 6_347_140_000
+        assert res_l2["jackpots"]["lotto535"]["status"] == "verified"
+        assert res_l2["jackpots"]["lotto535"]["sources"] == ["html:kqdt", "html:xskt"]
+
+        def fake_fetch_lotto_lag(src, g, *args, **kwargs):
+            if g == "lotto535":
+                if src == "html:xskt":
+                    return {
+                        1070: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [5, 7, 26, 28, 35, 2],
+                            "jackpot": 6_347_140_000,
+                        }
+                    }, 6_347_140_000
+                if src == "html:kqdt":
+                    return {
+                        1069: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [1, 5, 10, 14, 35, 9],
+                            "jackpot": 6_153_140_000,
+                        }
+                    }, 6_153_140_000
+            return {}, None
+
+        fetch_web = fake_fetch_lotto_lag
+        db_ll = FakeDB(
+            {
+                "draw_sources": [],
+                "draws": [],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        res_ll = run(db_ll, games=("lotto535",))
+        assert res_ll["jackpots"]["lotto535"]["jackpot"] == 6_347_140_000
+        assert res_ll["jackpots"]["lotto535"]["status"] == "single_source"
+        assert res_ll["jackpots"]["lotto535"]["sources"] == ["html:xskt"]
 
         # 6. notify() flap protection via private alert_log (and 404 fallback to legacy sync_runs)
         pushed_capture = []
