@@ -46,7 +46,11 @@ export function resolveSupaEnv(opts?: { allowAnonRead?: boolean }): {
   )
     .trim()
     .replace(/\/+$/, '');
-  const serviceKey = (process.env.SUPABASE_SERVICE_KEY || '').trim();
+  const serviceKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    ''
+  ).trim();
   if (serviceKey) {
     return { url, key: serviceKey, isServiceKey: true };
   }
@@ -81,4 +85,108 @@ export function requireSupaEnv(
     process.exit(1);
   }
   return res;
+}
+
+/** Fetch wrapper with request timeout and bounded retries on 429/5xx/network errors. */
+export async function fetchWithRetry(
+  url: string,
+  init: RequestInit = {},
+  retries = 3,
+  timeoutMs = 20_000,
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < retries; attempt++) {
+    try {
+      const res = await fetch(url, {
+        ...init,
+        signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+      });
+      if (
+        res.ok ||
+        (res.status !== 429 && res.status < 500) ||
+        attempt === retries - 1
+      ) {
+        return res;
+      }
+    } catch (err) {
+      lastErr = err;
+      if (attempt === retries - 1) throw err;
+    }
+    await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+  }
+  throw lastErr ?? new Error(`Request failed: ${url}`);
+}
+
+/** Atomically merge keys into the latest vietlott_sync_runs row via RPC (falls back to PATCH on 404). */
+export async function patchLatestSyncRun(
+  supaBaseUrl: string,
+  key: string,
+  patch: Record<string, unknown>,
+  opts?: {
+    signalPatch?: Record<string, unknown> | null;
+    signalStrip?: string[] | null;
+    applyToSummary?: (prev: Record<string, unknown>) => Record<string, unknown>;
+  },
+): Promise<number | null> {
+  const restUrl = `${supaBaseUrl.replace(/\/+$/, '')}/rest/v1/`;
+  const headers = {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    'Content-Type': 'application/json',
+  };
+  const rpcRes = await fetchWithRetry(
+    `${restUrl}rpc/vietlott_patch_latest_sync_run`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        p_patch: patch,
+        p_signal_patch: opts?.signalPatch ?? null,
+        p_signal_strip: opts?.signalStrip ?? null,
+      }),
+    },
+  );
+  if (rpcRes.ok) {
+    const id = (await rpcRes.json()) as number | null;
+    return typeof id === 'number' ? id : null;
+  }
+  if (rpcRes.status !== 404) {
+    throw new Error(
+      `vietlott_patch_latest_sync_run: ${rpcRes.status} ${await rpcRes.text()}`,
+    );
+  }
+  // Pre-migration fallback: re-read latest row right before patching to minimize race window
+  const latestRes = await fetchWithRetry(
+    `${restUrl}vietlott_sync_runs?select=id,summary&order=id.desc&limit=1`,
+    { headers },
+  );
+  if (!latestRes.ok) {
+    throw new Error(
+      `sync_runs read: ${latestRes.status} ${await latestRes.text()}`,
+    );
+  }
+  const rows = (await latestRes.json()) as {
+    id: number;
+    summary?: Record<string, unknown>;
+  }[];
+  const last = rows[0];
+  if (!last) return null;
+  const prevSummary = last.summary ?? {};
+  const nextSummary = opts?.applyToSummary
+    ? opts.applyToSummary(prevSummary)
+    : { ...prevSummary, ...patch };
+  const patchRes = await fetchWithRetry(
+    `${restUrl}vietlott_sync_runs?id=eq.${last.id}`,
+    {
+      method: 'PATCH',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify({ summary: nextSummary }),
+    },
+  );
+  if (!patchRes.ok) {
+    throw new Error(
+      `sync_runs patch: ${patchRes.status} ${await patchRes.text()}`,
+    );
+  }
+  return last.id;
 }

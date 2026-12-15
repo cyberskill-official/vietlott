@@ -550,16 +550,21 @@ test('v7.3.0 functional & usability fixes: feePct sync, SMS vs paper claim steps
   // 1. FB-02: lastPaidByMomo honors plan.feePct for 0-ticket users & recordFeePreference override
   const mockStore = new Map<string, string>();
   const g = globalThis as Record<string, unknown>;
-  const prevStorage = g.localStorage;
-  g.localStorage = {
-    getItem: (k: string) => mockStore.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      mockStore.set(k, v);
+  const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: {
+      getItem: (k: string) => mockStore.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mockStore.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mockStore.delete(k);
+      },
     },
-    removeItem: (k: string) => {
-      mockStore.delete(k);
-    },
-  };
+  });
   try {
     const baseSettings = {
       salt: 'VF-2026',
@@ -609,7 +614,11 @@ test('v7.3.0 functional & usability fixes: feePct sync, SMS vs paper claim steps
       'Saving 0% fee preference overrides older MoMo ticket',
     );
   } finally {
-    g.localStorage = prevStorage;
+    if (prevDesc) {
+      Object.defineProperty(globalThis, 'localStorage', prevDesc);
+    } else {
+      delete g.localStorage;
+    }
   }
 
   // 2. FB-03: claims() distinguishes Vietlott SMS auto-credit vs paper agency tickets for <= 10M prizes

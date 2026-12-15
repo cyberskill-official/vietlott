@@ -576,7 +576,9 @@ test.describe('Mobile Declutter v2 Contracts (PH-28..PH-36)', () => {
       expect(togBox.x).toBeGreaterThan(inBox.x + inBox.width / 2);
     }
 
-    await pwdInput.fill('170971');
+    await pwdInput.fill(
+      process.env.ADMIN_STATS_PASSWORD || 'e2e-admin-test-pass',
+    );
     await page.getByRole('button', { name: 'Mở thống kê' }).click();
     await expect(page.locator('.admin-acct__head')).toBeVisible();
 

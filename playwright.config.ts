@@ -40,5 +40,12 @@ export default defineConfig({
     url: `http://localhost:${port}/version`,
     timeout: 240_000,
     reuseExistingServer: !process.env.CI,
+    env: {
+      ...process.env,
+      ADMIN_STATS_PASSWORD:
+        process.env.ADMIN_STATS_PASSWORD || 'e2e-admin-test-pass',
+      ADMIN_STATS_SECRET:
+        process.env.ADMIN_STATS_SECRET || 'e2e-admin-test-secret-0123456789',
+    },
   },
 });

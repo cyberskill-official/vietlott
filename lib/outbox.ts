@@ -8,11 +8,13 @@ export const MINE_CACHE_KEY = 'vf_mine_cache_v1';
 
 export interface OutboxItem {
   id: string;
-  type: 'buy' | 'buyMany' | 'updateTicket';
+  type: 'buy' | 'buyMany';
   userId: string;
   // biome-ignore lint/suspicious/noExplicitAny: generic mutation payload
   payload: any;
   createdAt: number;
+  attempts?: number;
+  nextRetryAt?: number;
 }
 
 export interface SoveCachePayload {
@@ -58,14 +60,16 @@ export function getOutbox(): OutboxItem[] {
   }
 }
 
-export function enqueueOutbox(item: OutboxItem): void {
+export function enqueueOutbox(item: OutboxItem): boolean {
   const s = getStorage();
-  if (!s) return;
+  if (!s) return false;
   try {
     const current = getOutbox();
     s.setItem(OUTBOX_QUEUE_KEY, JSON.stringify([...current, item]));
+    return true;
   } catch (e) {
     console.warn('Outbox enqueue failed:', e);
+    return false;
   }
 }
 
@@ -118,7 +122,6 @@ export function saveSoveCache(
         : payload,
     );
     s.setItem(SOVE_CACHE_KEY, payload);
-    s.setItem(MINE_CACHE_KEY, payload);
   } catch (e) {
     console.warn('Failed to cache Sổ vé offline:', e);
   }
@@ -248,11 +251,12 @@ function unwrapOutboxPayloads(payload: unknown): any[] {
   return Array.isArray(payload) ? payload : [payload];
 }
 
-export function getOutboxTickets(): Ticket[] {
+export function getOutboxTickets(userId?: string): Ticket[] {
   const items = getOutbox();
   const tickets: Ticket[] = [];
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
+    if (userId !== undefined && item.userId !== userId) continue;
     if (item.type === 'buy' || item.type === 'buyMany') {
       const payloads = unwrapOutboxPayloads(item.payload);
       for (let idx = 0; idx < payloads.length; idx++) {
@@ -392,116 +396,275 @@ export function computeClaimWarning(
 let activeFlushPromise: Promise<{ synced: number; remaining: number }> | null =
   null;
 
+function isDuplicateOutboxError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: unknown; status?: unknown; message?: unknown };
+  return (
+    e.code === '23505' ||
+    e.status === 409 ||
+    /23505|duplicate/i.test(String(e.message ?? '')) ||
+    /23505|duplicate/i.test(String(error))
+  );
+}
+
+function classifyOutboxError(err: unknown): {
+  retryable: boolean;
+  isUnauthorized: boolean;
+} {
+  if (!err || typeof err !== 'object') {
+    const msg = String(err);
+    const isNet =
+      /failed to fetch|fetch failed|network|offline|abort|connection|timeout|econnreset|etimedout/i.test(
+        msg,
+      );
+    return { retryable: isNet, isUnauthorized: false };
+  }
+  const e = err as {
+    name?: unknown;
+    message?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+    isNetwork?: unknown;
+  };
+  const status = Number(e.status ?? e.statusCode ?? NaN);
+  const codeStr = String(e.code ?? '');
+  const msg = String(e.message ?? '');
+  const name = String(e.name ?? '');
+
+  if (status === 401 || /\b401\b|jwt expired|invalid jwt/i.test(msg)) {
+    return { retryable: true, isUnauthorized: true };
+  }
+  if (
+    status === 408 ||
+    status === 425 ||
+    status === 429 ||
+    (status >= 500 && status <= 599)
+  ) {
+    return { retryable: true, isUnauthorized: false };
+  }
+  // Permanent RLS / Postgres constraint / client 4xx errors
+  if (
+    codeStr === '42501' ||
+    /^2[23]\d{3}$/.test(codeStr) ||
+    (status >= 400 && status < 500)
+  ) {
+    return { retryable: false, isUnauthorized: false };
+  }
+  const isNet =
+    e.isNetwork === true ||
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    /failed to fetch|fetch failed|network|offline|abort|connection|timeout|econnreset|etimedout/i.test(
+      msg,
+    );
+  return { retryable: isNet, isUnauthorized: false };
+}
+
+function buildOutboxRows(item: OutboxItem) {
+  const payload = unwrapOutboxPayloads(item.payload);
+  // biome-ignore lint/suspicious/noExplicitAny: BuyItem or raw Ticket
+  return payload.map((p: any) => {
+    if (p?.slot) {
+      const game = p.game;
+      const slot = p.slot;
+      const owner = item.userId;
+      const stake = Math.max(
+        10000,
+        Math.round((p.stake ?? 10000) / 10000) * 10000,
+      );
+      return {
+        id: p.id ?? `${game}_${slot.key}_${owner}`,
+        owner,
+        game,
+        draw_key: slot.key,
+        draw_date: slot.date,
+        draw_ti: slot.ti,
+        draw_id: slot.expectedId ?? null,
+        draw_at: new Date(slot.drawAt).toISOString(),
+        pick: p.pick,
+        method: p.method ?? 'Tự chọn',
+        stake,
+        fee: p.fee ?? 0,
+        note: p.note?.trim() || null,
+      };
+    }
+    return {
+      owner: item.userId,
+      ...p,
+    };
+  });
+}
+
+async function writeOutboxRows(
+  // biome-ignore lint/suspicious/noExplicitAny: Supabase client
+  supabaseClient: any,
+  rows: Record<string, unknown>[],
+) {
+  const table = supabaseClient.from('vietlott_tickets');
+  const writeOne = async (batch: Record<string, unknown>[]) => {
+    if (typeof table.upsert === 'function') {
+      return await table.upsert(batch, {
+        onConflict: 'id',
+        ignoreDuplicates: true,
+      });
+    }
+    return await table.insert(batch);
+  };
+
+  const { error } = await writeOne(rows);
+  if (!error) return;
+  if (!isDuplicateOutboxError(error)) throw error;
+  if (rows.length <= 1) return;
+
+  // Retry row-by-row so a single duplicate ticket does not mask or drop valid sibling rows.
+  for (const row of rows) {
+    const single = await writeOne([row]);
+    if (single?.error && !isDuplicateOutboxError(single.error)) {
+      throw single.error;
+    }
+  }
+}
+
+function writeOutboxQueue(queue: OutboxItem[]): void {
+  const s = getStorage();
+  if (!s) return;
+  try {
+    if (queue.length === 0) {
+      s.removeItem(OUTBOX_QUEUE_KEY);
+    } else {
+      s.setItem(OUTBOX_QUEUE_KEY, JSON.stringify(queue));
+    }
+  } catch {}
+}
+
 async function runFlushOutbox(
   // biome-ignore lint/suspicious/noExplicitAny: Supabase client
   supabaseClient: any,
   onItemSynced?: (item: OutboxItem) => void,
+  opts: { respectBackoff?: boolean } = {},
 ): Promise<{ synced: number; remaining: number }> {
-  const items = getOutbox();
-  if (items.length === 0) return { synced: 0, remaining: 0 };
-
-  const remaining: OutboxItem[] = [];
   let synced = 0;
+  let refreshedOnce = false;
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (!item || typeof item !== 'object') continue;
-    try {
-      if (item.type === 'buy' || item.type === 'buyMany') {
-        const payload = unwrapOutboxPayloads(item.payload);
-        // Format if items are BuyItems with slot
-        // biome-ignore lint/suspicious/noExplicitAny: BuyItem or raw Ticket
-        const rows = payload.map((p: any) => {
-          if (p?.slot) {
-            const game = p.game;
-            const slot = p.slot;
-            const owner = item.userId;
-            const stake = Math.max(
-              10000,
-              Math.round((p.stake ?? 10000) / 10000) * 10000,
-            );
-            return {
-              id: p.id ?? `${game}_${slot.key}_${owner}`,
-              game,
-              draw_key: slot.key,
-              draw_date: slot.date,
-              draw_ti: slot.ti,
-              draw_id: slot.expectedId ?? null,
-              draw_at: new Date(slot.drawAt).toISOString(),
-              pick: p.pick,
-              method: p.method ?? 'Tự chọn',
-              stake,
-              fee: p.fee ?? 0,
-              note: p.note?.trim() || null,
-            };
+  for (let pass = 0; pass < 8; pass++) {
+    const items = getOutbox();
+    if (items.length === 0) return { synced, remaining: 0 };
+
+    let sessionUserId: string | null = null;
+    let hasAuthSessionApi = false;
+    if (typeof supabaseClient?.auth?.getSession === 'function') {
+      hasAuthSessionApi = true;
+      try {
+        const { data } = await supabaseClient.auth.getSession();
+        sessionUserId = data?.session?.user?.id ?? null;
+      } catch {
+        return { synced, remaining: items.length };
+      }
+      if (!sessionUserId) {
+        return { synced, remaining: items.length };
+      }
+    }
+
+    const now = Date.now();
+    const processedIds = new Set<string>();
+    const remaining: OutboxItem[] = [];
+    let haltedRetryable = false;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || typeof item !== 'object') continue;
+      processedIds.add(item.id);
+
+      if (hasAuthSessionApi && item.userId !== sessionUserId) {
+        remaining.push(item);
+        continue;
+      }
+      if (item.type !== 'buy' && item.type !== 'buyMany') {
+        continue;
+      }
+      if (
+        opts.respectBackoff &&
+        typeof item.nextRetryAt === 'number' &&
+        now < item.nextRetryAt
+      ) {
+        remaining.push(item);
+        continue;
+      }
+
+      const rows = buildOutboxRows(item);
+      try {
+        await writeOutboxRows(supabaseClient, rows);
+        synced++;
+        onItemSynced?.(item);
+      } catch (err: unknown) {
+        let activeErr: unknown = err;
+        const info = classifyOutboxError(activeErr);
+        if (
+          info.isUnauthorized &&
+          !refreshedOnce &&
+          typeof supabaseClient?.auth?.refreshSession === 'function'
+        ) {
+          refreshedOnce = true;
+          try {
+            const ref = await supabaseClient.auth.refreshSession();
+            if (!ref?.error) {
+              await writeOutboxRows(supabaseClient, rows);
+              synced++;
+              onItemSynced?.(item);
+              continue;
+            }
+          } catch (retryErr: unknown) {
+            activeErr = retryErr;
           }
-          return p;
-        });
-
-        const { error } = await supabaseClient
-          .from('vietlott_tickets')
-          .insert(rows);
-        if (error) {
-          const isDuplicate =
-            error.code === '23505' ||
-            error.status === 409 ||
-            /23505|duplicate/i.test(error.message ?? '') ||
-            /23505|duplicate/i.test(String(error));
-          if (!isDuplicate) throw error;
         }
-      } else if (item.type === 'updateTicket') {
-        const { id, patch } = item.payload;
-        const { error } = await supabaseClient
-          .from('vietlott_tickets')
-          .update(patch)
-          .eq('id', id);
-        if (error) throw error;
+
+        const finalInfo = classifyOutboxError(activeErr);
+        if (finalInfo.retryable) {
+          const attempts = (item.attempts ?? 0) + 1;
+          const backoffMs = Math.min(60_000, 1000 * 2 ** (attempts - 1));
+          const updatedCurrent: OutboxItem = {
+            ...item,
+            attempts,
+            nextRetryAt: Date.now() + backoffMs,
+          };
+          const tail = items.slice(i + 1);
+          for (const t of tail) {
+            if (t && typeof t === 'object') processedIds.add(t.id);
+          }
+          remaining.push(updatedCurrent, ...tail);
+          haltedRetryable = true;
+          break;
+        }
+        // Non-retryable 4xx/validation/RLS errors: drop poison item cleanly
+        console.warn('Discarding non-retryable outbox item:', err);
       }
-      synced++;
-      onItemSynced?.(item);
-    } catch (err: unknown) {
-      // biome-ignore lint/suspicious/noExplicitAny: error extraction
-      const errMsg = (err as any)?.message ?? String(err);
-      // biome-ignore lint/suspicious/noExplicitAny: name check
-      const errName = (err as any)?.name ?? '';
-      const isNet =
-        errName === 'AbortError' ||
-        /failed to fetch|network|offline|abort|connection|timeout/i.test(
-          errMsg,
-        );
-      if (isNet) {
-        // Network cut mid-flush: retain current item and all remaining items in queue
-        remaining.push(...items.slice(i));
-        break;
-      }
-      // Non-network fatal errors: discard to prevent poison pill
-      console.warn('Discarding non-retryable outbox item:', err);
+    }
+
+    // Re-read queue before saving so items enqueued concurrently during flush are never overwritten.
+    const latestQueue = getOutbox();
+    const newArrivals = latestQueue.filter((q) => !processedIds.has(q.id));
+    const mergedQueue = [...remaining, ...newArrivals];
+    writeOutboxQueue(mergedQueue);
+
+    if (haltedRetryable || newArrivals.length === 0) {
+      return { synced, remaining: mergedQueue.length };
     }
   }
 
-  const s = getStorage();
-  if (s) {
-    try {
-      if (remaining.length === 0) {
-        s.removeItem(OUTBOX_QUEUE_KEY);
-      } else {
-        s.setItem(OUTBOX_QUEUE_KEY, JSON.stringify(remaining));
-      }
-    } catch {}
-  }
-
-  return { synced, remaining: remaining.length };
+  return { synced, remaining: getOutbox().length };
 }
 
 export async function flushOutbox(
   // biome-ignore lint/suspicious/noExplicitAny: Supabase client
   supabaseClient: any,
   onItemSynced?: (item: OutboxItem) => void,
+  opts?: { respectBackoff?: boolean },
 ): Promise<{ synced: number; remaining: number }> {
   if (activeFlushPromise) {
     return await activeFlushPromise;
   }
-  activeFlushPromise = runFlushOutbox(supabaseClient, onItemSynced);
+  activeFlushPromise = runFlushOutbox(supabaseClient, onItemSynced, opts);
   try {
     return await activeFlushPromise;
   } finally {
@@ -517,10 +680,10 @@ export function registerOutboxAutoFlush(
   if (typeof window === 'undefined') return () => {};
 
   let flushing = false;
-  const handler = () => {
+  const run = (respectBackoff: boolean) => {
     if (flushing || navigator.onLine === false) return;
     flushing = true;
-    void flushOutbox(supabaseClient)
+    void flushOutbox(supabaseClient, undefined, { respectBackoff })
       .then((res) => {
         if (res.synced > 0) onSynced?.();
       })
@@ -529,19 +692,20 @@ export function registerOutboxAutoFlush(
       });
   };
 
+  const onOnline = () => run(false);
   const onVisibility = () => {
-    if (document.visibilityState === 'visible') handler();
+    if (document.visibilityState === 'visible') run(true);
   };
 
-  window.addEventListener('online', handler);
+  window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onVisibility);
 
   if (navigator.onLine) {
-    handler();
+    run(true);
   }
 
   return () => {
-    window.removeEventListener('online', handler);
+    window.removeEventListener('online', onOnline);
     document.removeEventListener('visibilitychange', onVisibility);
   };
 }

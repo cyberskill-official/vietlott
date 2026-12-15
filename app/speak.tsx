@@ -239,6 +239,7 @@ async function playCloudTts(
       if (activeHtmlAudio === audio) {
         activeHtmlAudio = null;
       }
+      if (activeOwnerId === ownerId) setOwner(null);
     };
     await audio.play();
     return true;

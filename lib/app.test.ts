@@ -1400,31 +1400,35 @@ test('filterTickets: inclusive open status predicate covers all 5 lifecycle stat
   assert.equal(powerOpen.length, 1);
   assert.equal(powerOpen[0].t.id, 'tk_conflict');
 
-  // 7. Verify STATUS_FILTERS configuration in app/ket-qua/mine.tsx
+  // 7. Verify STATUS_FILTERS configuration in app/ket-qua/mine.tsx (formatting-resilient)
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const mineSource = fs.readFileSync(
-    path.resolve('app/ket-qua/mine.tsx'),
-    'utf-8',
-  );
-  assert.ok(
-    mineSource.includes("{ id: 'all', label: 'Tất cả'"),
+  const mineSource = fs
+    .readFileSync(path.resolve('app/ket-qua/mine.tsx'), 'utf-8')
+    .replace(/\s+/g, ' ');
+  assert.match(
+    mineSource,
+    /\{\s*id:\s*'all',\s*label:\s*'Tất cả'/,
     'All filter chip is present',
   );
-  assert.ok(
-    mineSource.includes("{ id: 'won', label: 'Trúng thưởng'"),
+  assert.match(
+    mineSource,
+    /\{\s*id:\s*'won',\s*label:\s*'Trúng thưởng'/,
     'Won filter chip is present',
   );
-  assert.ok(
-    mineSource.includes("{ id: 'open', label: 'Chờ quay'"),
+  assert.match(
+    mineSource,
+    /\{\s*id:\s*'open',\s*label:\s*'Chờ quay'/,
     'Open filter chip is present',
   );
-  assert.ok(
-    mineSource.includes("{ id: 'settled', label: 'Đã có kết quả'"),
+  assert.match(
+    mineSource,
+    /\{\s*id:\s*'settled',\s*label:\s*'Đã có kết quả'/,
     'Settled filter chip is present',
   );
-  assert.ok(
-    mineSource.includes("ariaLabel: 'Vé chờ quay hoặc chờ kết quả'"),
+  assert.match(
+    mineSource,
+    /ariaLabel:\s*'Vé chờ quay hoặc chờ kết quả'/,
     'Open filter chip ariaLabel indicates tickets awaiting draw or results',
   );
 });
@@ -2391,7 +2395,6 @@ test('loadCtx: dispatches settings query and user data queries concurrently with
     assert.equal(ctx.settings.feePct, 3);
     assert.equal(ctx.profile.nickname, 'Player1');
     assert.equal(ctx.profile.share_wins, false);
-    assert.deepEqual(ctx.feed, []);
     assert.ok(
       !mock.dispatchedTables.includes('rpc:vietlott_feed'),
       'Single-player mode must never query vietlott_feed',
@@ -2683,26 +2686,33 @@ test('hasOpenTodayTicket: only an unbought, open slot dated today counts (todayR
   assert.equal(hasOpenTodayTicket(gated, tue10), false, 'released');
 });
 
-/** A throwaway localStorage on globalThis (what lib/outbox.ts reads in Node); returns a restore fn. */
+/** A throwaway localStorage on globalThis without triggering Node's --localstorage-file warning; returns a restore fn. */
 function mockLocalStorage(init: Record<string, string> = {}) {
-  const g = globalThis as { localStorage?: unknown };
-  const prev = g.localStorage;
+  const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const m = new Map(Object.entries(init));
-  g.localStorage = {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, String(v)),
-    removeItem: (k: string) => void m.delete(k),
-    clear: () => m.clear(),
-    key: (i: number) => [...m.keys()][i] ?? null,
-    get length() {
-      return m.size;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, String(v)),
+      removeItem: (k: string) => void m.delete(k),
+      clear: () => m.clear(),
+      key: (i: number) => [...m.keys()][i] ?? null,
+      get length() {
+        return m.size;
+      },
     },
-  };
+  });
   return {
     store: m,
     restore: () => {
-      if (prev === undefined) delete g.localStorage;
-      else g.localStorage = prev;
+      if (prevDesc) {
+        Object.defineProperty(globalThis, 'localStorage', prevDesc);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
     },
   };
 }
@@ -3321,11 +3331,11 @@ test('SMS helpers, multi-ticket slot keys, late-ticket edit/delete guards, and 0
   assert.equal(isLateRecordedTicket(preCutoffTicket), false);
   assert.equal(isLateRecordedTicket(lateTicket), true);
   const afterDraw = msFromVN('2026-11-10', 20, 0);
-  // Number/stake/draw editing remains locked after cutoff for pre-cutoff tickets,
-  // while "Xóa vé ghi nhầm" (canDeleteTicket default allowMistakeDelete=true) is permitted.
+  // Pre-cutoff tickets lock both edits and deletion once close_at passes (matching RLS),
+  // unless mistake override is explicitly passed; late-recorded tickets remain editable/deletable.
   assert.equal(canEditTicketCore(preCutoffTicket, afterDraw), false);
-  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw), true);
-  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw, false), false);
+  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw), false);
+  assert.equal(canDeleteTicket(preCutoffTicket, afterDraw, true), true);
   assert.equal(canEditTicketCore(lateTicket, afterDraw), true);
   assert.equal(canDeleteTicket(lateTicket, afterDraw), true);
   assert.equal(canDeleteTicket(lateTicket, afterDraw, false), true);

@@ -10,14 +10,15 @@
     "audit:crowd": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/crowd_audit.ts",
     "e2e": "playwright test",
     "lint": "npm run lint:ts && npm run lint:py",
-    "lint:ts": "biome lint app lib scripts e2e",
+    "lint:ts": "biome lint .",
     "lint:py": "ruff check crawler",
     "format": "npm run format:ts && npm run format:py",
-    "format:ts": "biome format --write app lib scripts e2e",
+    "format:ts": "biome format --write .",
     "format:py": "ruff format crawler",
     "check": "npm run check:ts && npm run check:py",
-    "check:ts": "biome check app lib scripts e2e",
-    "check:py": "ruff check crawler",
+    "check:ts": "biome check .",
+    "check:py": "ruff check crawler && ruff format --check crawler",
+    "typecheck": "next typegen && tsc --noEmit -p .",
     "ci:act": "bash scripts/ci-act.sh",
     "ci:act:fast": "bash scripts/ci-act.sh --fast",
     "prepare": "husky"
@@ -25,6 +26,9 @@
   "lint-staged": {
     "*.{ts,tsx,js,mjs,json}": "biome check --no-errors-on-unmatched",
     "crawler/**/*.py": "ruff check"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

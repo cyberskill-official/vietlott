@@ -9,7 +9,7 @@ import {
   signalOf,
 } from '../lib/methods.ts';
 import { breakEven, DEFAULT_PLAN, returnFloor } from '../lib/planner.ts';
-import { requireSupaEnv } from './env.ts';
+import { fetchWithRetry, patchLatestSyncRun, requireSupaEnv } from './env.ts';
 
 const isDryRun = process.argv.includes('--dry-run');
 const supa = requireSupaEnv('node scripts/methods.ts', {
@@ -23,7 +23,7 @@ const h = {
   'Content-Type': 'application/json',
 };
 async function get(path: string) {
-  const r = await fetch(url + path, { headers: h });
+  const r = await fetchWithRetry(url + path, { headers: h });
   if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
   return r.json();
 }
@@ -91,18 +91,26 @@ for (const [g, r] of Object.entries(methods))
     );
 console.log('signal', JSON.stringify(signal));
 
-const [last] = await get(
+const rows = (await get(
   'vietlott_sync_runs?select=id,summary&order=id.desc&limit=1',
-);
+)) as { id: number; summary?: Record<string, unknown> }[];
+const last = rows[0];
+if (!last?.summary) {
+  console.log('no sync_runs row yet; skipping methods worth/patch');
+  process.exit(0);
+}
 // worth: the smallest Power / Mega jackpot worth buying now (default plan's floor); the next crawl emails players whose
 // plan has that game once its jackpot passes it.
-const J = { ...(last.summary.jackpots ?? {}), market },
+const jackpotsSummary = (last.summary.jackpots ?? {}) as Record<
+  string,
+  { status?: string; fetched_at?: string; [k: string]: unknown }
+>;
+const J = { ...jackpotsSummary, market },
   floor = returnFloor({ budget: 0, buyTime: '', plan: DEFAULT_PLAN }, J);
 
-// Verify telemetry age and status before computing break-even thresholds.
-// Automated recommendation triggers halt when jackpot data exceeds 24 hours of age or has source discrepancies.
+// Verify telemetry age and status before computing break-even thresholds (fail-closed on missing/unparseable fetched_at).
 const computeWorth = (g: 'power655' | 'mega645'): number | null => {
-  const entry = J[g];
+  const entry = jackpotsSummary[g];
   if (!entry) return null;
   if (entry.status === 'conflict') {
     console.warn(
@@ -110,14 +118,21 @@ const computeWorth = (g: 'power655' | 'mega645'): number | null => {
     );
     return null;
   }
-  if (entry.fetched_at) {
-    const ageHours = (Date.now() - Date.parse(entry.fetched_at)) / 3600_000;
-    if (ageHours > 24) {
-      console.warn(
-        `[warning] ${g} jackpot telemetry is stale (${ageHours.toFixed(1)}h > 24h). Halting recommendation triggers.`,
-      );
-      return null;
-    }
+  const fetchedMs = entry.fetched_at
+    ? Date.parse(entry.fetched_at)
+    : Number.NaN;
+  if (!Number.isFinite(fetchedMs)) {
+    console.warn(
+      `[warning] ${g} jackpot missing/invalid fetched_at (${String(entry.fetched_at ?? 'unset')}). Halting recommendation triggers.`,
+    );
+    return null;
+  }
+  const ageHours = (Date.now() - fetchedMs) / 3600_000;
+  if (ageHours > 24) {
+    console.warn(
+      `[warning] ${g} jackpot telemetry is stale (${ageHours.toFixed(1)}h > 24h). Halting recommendation triggers.`,
+    );
+    return null;
   }
   return breakEven(g, J, floor);
 };
@@ -129,19 +144,27 @@ const worth = {
 console.log('worth', JSON.stringify(worth));
 
 if (!process.argv.includes('--dry-run')) {
-  const r = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, {
-    method: 'PATCH',
-    headers: { ...h, Prefer: 'return=minimal' },
-    body: JSON.stringify({
-      summary: {
-        ...last.summary,
+  const mergedId = await patchLatestSyncRun(
+    supa.url,
+    key,
+    {
+      methods: { ...methods, market, special, crowd },
+      market,
+      worth,
+    },
+    {
+      signalPatch: signal as unknown as Record<string, unknown>,
+      signalStrip: crowd.calibrated ? null : ['crowdWeights'],
+      applyToSummary: (prev) => ({
+        ...prev,
         methods: { ...methods, market, special, crowd },
         signal,
         market,
         worth,
-      },
-    }),
-  });
-  if (!r.ok) throw new Error(`sync_runs patch: ${r.status} ${await r.text()}`);
-  console.log(`merged into sync_runs #${last.id}`);
+      }),
+    },
+  );
+  if (mergedId != null) {
+    console.log(`merged into sync_runs #${mergedId}`);
+  }
 }

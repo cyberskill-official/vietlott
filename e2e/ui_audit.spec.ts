@@ -709,10 +709,6 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
         }
       }
     });
-    await page.screenshot({
-      path: `/tmp/ui_audit_split_${testInfo.project.name}.png`,
-      fullPage: true,
-    });
 
     // 4. Open TicketSheet modal ("Ghi vé / Dán SMS"), verify opaque surface, test all real MoMo SMS strings + 30-line batch + NumberGrid
     await page.getByRole('button', { name: /^Ghi vé( \/ Dán SMS)?$/i }).click();
@@ -723,9 +719,6 @@ test.describe('Full Mobile & Desktop UI Geometry and SVG Sizing Audit', () => {
       page,
       `TicketSheet Free Modal (${testInfo.project.name})`,
     );
-    await page.screenshot({
-      path: `/tmp/ui_audit_sheet_${testInfo.project.name}.png`,
-    });
 
     const smsBox = sheetDlg.locator('textarea.ticket-sheet__sms');
     await smsBox.fill('MOMO BINGO18 S D04 T 10000 MVHZZc');

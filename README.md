@@ -13,14 +13,13 @@ Design system: [design/notes.md](design/notes.md). This README describes the app
 decisions that changed it along the way.
 
 ## What players see
-- **4-tab navigation** (`app/shell.tsx`): `Hôm nay` (`/`), `Sổ vé` (`/so-ve`), `Kết quả` (`/ket-qua`), and `Kế hoạch` (`/thiet-lap`), plus `Phương pháp` (`/phuong-phap`) and stateless `Phiếu mua chung` (`/nhom?v=...`).
-- **Hôm nay** (`/`): the next ticket to buy (`Next`), monthly `BudgetStatusBar`, 14-day calendar strip (`Strip`), `Ghi vé / Dán SMS` unified `TicketSheet` modal (manual `NumberGrid`, SMS/9969 paste, saved favorites, 100% on-device camera/screenshot OCR via `lib/ocr.ts`, and `Mua chung nhóm bạn`), plus the chosen day's tickets (copy/read aloud, buy, undo, bought, missed, or greyed `Không mua` card with jackpot progress meter). A Lotto 5/35 split day renders `SplitCard` (groups of 6 lines A–F, per-group `Chép cụm`, `Đọc`, app handoff with pre-13:00 guardrail, and inline `Mua chung nhóm bạn` PNG card + read-only share link). On top, `Bạn có vé trúng cần lĩnh thưởng` (`claims()`) tracks shop claims and >10M MoMo claims within Vietlott's 60-day window.
-- **Sổ vé** (`/so-ve`): personal ticket ledger (`app/ket-qua/mine.tsx`; signed-out visitors see a visual sample ledger preview in `app/so-ve/page.tsx`): spent/received/net totals, single-row filter bar (`Tất cả`, `Trúng thưởng`, `Chờ quay`, `Đã có kết quả`, plus game chips), ball-hit highlights, `Thống kê tháng`, `Thống kê của tôi`, `Năm … của bạn` shareable card, and Group Pool controls (`Nhóm N người`, `Mỗi người góp / nhận`, `Chia sẻ phiếu nhóm` 1080×1350 PNG card, and `Link dò chung` pointing to `/nhom?v=...`).
-- **Kết quả** (`/ket-qua`): `Dò vé` (check any numbers, **Vé Bao** system bets `Bao 5` / `Bao 7–15` / `Bao 18` & Lotto `Bao ĐB`, SMS, or photo via on-device OCR with 90°/180°/270° auto-orientation & manual rotate against recent or historical draws via ID/date lookup, saved favorite chips, and `Dò với mọi kỳ` via `historyCheck`), `Tổng hợp kỳ mới nhất`, `Cả nhà trúng thưởng` (shared wins), paginated draw history with expandable per-draw `Xem bảng giải thưởng` (`DrawPrizes`), and collapsible `Cơ cấu giải & thuế TNCN` (`PrizeGuide`: fixed prizes and 10% PIT above `20.000.000 đ` per Luật 109/2025/QH15).
-- **Phiếu mua chung** (`/nhom?v=...`): private, `noindex` / `robots.txt`-disallowed read-only page decoding Base64URL group tickets (`lib/group.ts`) with zero account/email/ticket-ID exposure; queries public `vietlott_draws` to settle per-line prizes & 20M PIT tax live and compute equal `Mỗi người góp` / `Mỗi người nhận` (kept private for personal/family sharing).
+- **4-tab navigation** (`app/shell.tsx`): `Hôm nay` (`/`), `Sổ vé` (`/so-ve`), `Kết quả` (`/ket-qua`), and `Kế hoạch` (`/thiet-lap`), plus `Phương pháp` (`/phuong-phap`).
+- **Hôm nay** (`/`): the next ticket to buy (`Next`), monthly `BudgetStatusBar`, 14-day calendar strip (`Strip`), `Ghi vé / Dán SMS` unified `TicketSheet` modal (manual `NumberGrid`, SMS/9969 paste, saved favorites, and 100% on-device camera/screenshot OCR via `lib/ocr.ts`), plus the chosen day's tickets (copy/read aloud, buy, undo, bought, missed, or greyed `Không mua` card with jackpot progress meter). A Lotto 5/35 split day renders `SplitCard` (groups of 6 lines A–F, per-group `Chép cụm`, `Đọc`, and app handoff with pre-13:00 guardrail). On top, `Bạn có vé trúng cần lĩnh thưởng` (`claims()`) tracks shop claims and >10M MoMo claims within Vietlott's 60-day window.
+- **Sổ vé** (`/so-ve`): personal ticket ledger (`app/ket-qua/mine.tsx`; signed-out visitors see a visual sample ledger preview in `app/so-ve/page.tsx`): spent/received/net totals, single-row filter bar (`Tất cả`, `Trúng thưởng`, `Chờ quay`, `Đã có kết quả`, plus game chips), ball-hit highlights, `Thống kê tháng`, `Thống kê của tôi`, and `Năm … của bạn`.
+- **Kết quả** (`/ket-qua`): `Dò vé` (check any numbers, **Vé Bao** system bets `Bao 5` / `Bao 7–15` / `Bao 18` & Lotto `Bao ĐB`, SMS, or photo via on-device OCR with 90°/180°/270° auto-orientation & manual rotate against recent or historical draws via ID/date lookup, saved favorite chips, and `Dò với mọi kỳ` via `historyCheck`), paginated draw history with expandable per-draw `Xem bảng giải thưởng` (`DrawPrizes`), and collapsible `Cơ cấu giải & thuế TNCN` (`PrizeGuide`: fixed prizes and 10% PIT above `20.000.000 đ` per Luật 109/2025/QH15).
+- **Kế hoạch** (`/thiet-lap`): plan wizard (budget, buying time, strategy, per-game switches, avoid-popular toggle, saved favorite picks, "Nếu chơi như vậy 1 năm thì sao?" 400-run simulation), `Tạm nghỉ chơi`, alert email, push notifications, profile nickname, password / email / Google linking, `.ics` auto-updating calendar, `?ke-hoach=` link sharing with dynamic `document.title`, and account deletion.
 - **Phương pháp** (`/phuong-phap`): money back per 10.000 đ for each game, flattened 2-level strategy comparison tables, 3-year Power/Mega jackpot charts, 22-month causal backtest ("Nếu 22 tháng qua chơi theo từng kiểu"), tested/rejected selection methods, and full statistics.
-- **Kế hoạch** (`/thiet-lap`): plan wizard (budget, buying time, strategy, per-game switches, avoid-popular toggle, saved favorite picks, "Nếu chơi như vậy 1 năm thì sao?" 400-run simulation), `Tạm nghỉ chơi`, alert email, push notifications, nickname & `Chia sẻ khi trúng`, password / email / Google linking, `.ics` auto-updating calendar, `?ke-hoach=` link sharing with dynamic `document.title`, backup/restore, and account deletion.
-- **Guests, SEO, PWA & offline**: guests get the interactive preview home page (calculator, next draws, expected returns), `/so-ve` sample ledger, `/ket-qua`, `/phuong-phap`, `/nhom?v=...`, `/chinh-sach-rieng-tu`, and `/ung-ho` (`public/momo-qr.jpg`). `app/robots.ts` and `app/sitemap.ts` publish search metadata while disallowing/omitting private `/nhom`, `/so-ve`, `/lich/`, and `/share-target`. `app/opengraph-image.tsx` serves the 1200×630 OpenGraph/Twitter card and `app/theme.tsx` syncs dynamic `<meta name="theme-color">` between `#f8f6f2` (light) and `#121318` (dark). `app/manifest.ts` includes a `/so-ve` home-screen shortcut and Web Share Target (`/share-target` handled by `public/sw.js` + `app/share-target/route.ts` to hand off shared MoMo/9969 SMS text or ticket screenshots straight into `Dò vé`). Offline, `public/sw.js` (`/__vf-today`) serves today's & tomorrow's tickets including split-day `splitGroups` and tap-to-copy numbers.
+- **Guests, SEO, PWA & offline**: guests get the interactive preview home page (calculator, next draws, expected returns), `/so-ve` sample ledger, `/ket-qua`, `/phuong-phap`, `/chinh-sach-rieng-tu`, and `/ung-ho` (`public/momo-qr.jpg`). `app/robots.ts` and `app/sitemap.ts` publish search metadata while disallowing/omitting private `/nhom`, `/thong-ke`, `/so-ve`, `/lich/`, and `/share-target`. `app/opengraph-image.tsx` serves the 1200×630 OpenGraph/Twitter card and `app/theme.tsx` syncs dynamic `<meta name="theme-color">` between `#f8f6f2` (light) and `#121318` (dark). `app/manifest.ts` includes a `/so-ve` home-screen shortcut and Web Share Target (`/share-target` handled by `public/sw.js` + `app/share-target/route.ts` to hand off shared MoMo/9969 SMS text or ticket screenshots straight into `Dò vé`). Offline, `public/sw.js` (`/__vf-today` and `/__vf-sove`) serves today's & tomorrow's tickets including split-day `splitGroups` and tap-to-copy numbers alongside recent Sổ vé tickets.
 
 ## Run it
 Keys live in `.env.local` (gitignored): `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
@@ -30,21 +29,19 @@ npm run dev                              # web app on http://localhost:3000
 npm run lint                             # static analysis: Biome (TS/JS) and Ruff (Python)
 npm run format                           # format files: Biome and Ruff
 npm run check                            # check format and lint: Biome and Ruff
-npx tsc --noEmit -p .                    # TypeScript typecheck
-npm test                                 # unit, OCR, group codec & contract tests
+npm run typecheck                        # Next typegen + TypeScript typecheck
+npm test                                 # unit, API route, outbox, OCR & contract tests
 npm run e2e                              # browser tests (Playwright) on phone & desktop (prod build)
 npm run ci:act                           # full CI + Playwright E2E locally in Linux container via nektos/act
 npm run ci:act:fast                      # fast local CI gate via nektos/act (skip Playwright E2E)
-node scripts/verify_m1_boundaries.mjs    # viewport boundary audit (320px/375px/390px/1280px)
-python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 30 min, 06:00–21:30 ICT)
+python3 crawler/remind.py [--selftest]   # daily buying reminder by web push (CI: every 15 min, 06:00–22:45 ICT)
 python3 crawler/crawl.py --selftest      # offline crawler checks (parsers, consensus, settlement, alerts)
 python3 crawler/crawl.py                 # fetch, reconcile, upsert, settle, email alerts, log sync_runs
 python3 crawler/crawl.py --dry-run       # fetch the mirrors only
-python3 crawler/seed.py                  # data/*.csv -> vietlott_draws/draw_sources (idempotent)
-python3 crawler/backfill.py [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
-python3 crawler/maintain.py watchdog|backup DIR|restore DIR
+python3 crawler/backfill.py [--selftest] [--games lotto535,power655] [--since YYYY-MM-DD] [--no-fetch] [--report FILE]
+python3 crawler/maintain.py [--selftest] watchdog|backup DIR|restore DIR|resettle-max3d|prune-runs
 node scripts/methods.ts [--dry-run]      # strategy table + signal -> latest vietlott_sync_runs
-supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # 20 RLS checks, rolled back
+supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql   # RLS & hardening checks, rolled back
 ```
 If the dev server keeps serving an old version of a file after an edit, stop and start it again.
 
@@ -56,10 +53,10 @@ If the dev server keeps serving an old version of a file after an edit, stop and
 - **Core logic** (`lib/`, TypeScript, tested): `picks.ts` (deterministic picks, bit-exact with `reference/picks_reference.js` and its test vectors),
   `schedule.ts` (VN-time calendar, expected draw ids, Bingo18 ids), `planner.ts` (monthly budget plan, expected return,
   jackpot rules, `breakEven`), `methods.ts` (strategy evaluation), `prizes.ts` (prize rules, Vé Bao combinatorial settlement, & date-aware 20M PIT rules, checked against the crawler's), `simulate.ts` (the
-  one-year simulation), `ocr.ts` (pure-TS Canvas OCR with dual-window shadow binarization, projection deskew, 90°/180°/270° auto-orientation & dot-matrix closing), `group.ts` (group note metadata, split math & stateless Base64URL link codecs), `app.ts` (data loading, ledger, formatting).
+  one-year simulation), `ocr.ts` (pure-TS Canvas OCR with dual-window shadow binarization, projection deskew, 90°/180°/270° auto-orientation & dot-matrix closing), `group.ts` (legacy ticket note metadata parser `parseGroupNote`), `app.ts` (data loading, ledger, formatting).
 - **Crawler** (`crawler/`, Python): fetches results, reconciles sources, settles tickets, emails alerts. GitHub Actions
-  runs it 3×/day (`.github/workflows/crawl.yml`, secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, optional
-  `RESEND_API_KEY`, `RESEND_FROM`; `NOTIFY_EMAIL` is written in the workflow files), then `scripts/methods.ts`.
+  runs it 6×/day (`.github/workflows/crawl.yml`, secrets `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, optional
+  `RESEND_API_KEY`, `RESEND_FROM`, `VAPID_PRIVATE_KEY`; `vars.NOTIFY_EMAIL`), then `scripts/methods.ts`.
 - **Database**: Supabase project **playground** (`lvnzcwjxreamelewdwql`), shared with other apps, so every table, enum and
   function is prefixed `vietlott_`. [supabase/schema.sql](supabase/schema.sql) is the source of truth: every change is appended to it in the order it was
   applied, so running it on an empty project gives the live schema.
@@ -77,7 +74,7 @@ Each has one function or type that answers "what state is this in now?". Change 
 | Phone notifications on this device | loading, unsupported, ios (add to home screen first), denied, off, on | `State` in `app/thiet-lap/push.tsx` |
 | The plan wizard | saved ↔ changed (the sticky "Áp dụng kế hoạch" bar) | `dirty` in `app/thiet-lap/page.tsx` |
 
-`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (19 checks) covers RLS and `vietlott_delete_me()`.
+`lib/app.test.ts` pins the first four. `supabase/policy_test.sql` (51 checks) covers RLS, hardening guards, and `vietlott_delete_me()`.
 
 ## Accounts and sign-in
 - **Two ways in**: email and password, or Google (`signInWithGoogle` in `app/shell.tsx`, `prompt=select_account`).
@@ -197,9 +194,9 @@ Each has one function or type that answers "what state is this in now?". Change 
 ## Alerts and maintenance
 - **Emails** (Resend, optional):
   - One message per user per crawl, to that user's `vietlott_settings.email`, with only the alerts new since the last
-    run (`summary.alerts`): their wins, the Lotto split-draw warning, and "sắp có ngày chia giải" once the Lotto jackpot reaches 11 tỷ (with how
+    run (tracked in private `vietlott_alert_log`): their wins, the Lotto split-draw warning, and "sắp có ngày chia giải" once the Lotto jackpot reaches 11 tỷ (with how
     much to set aside for the plan's split-day tickets; Lịch chơi shows the same notice).
-  - Operator alerts go only to verified accounts in `vietlott_admin_owners` (joining `auth.users` with `vietlott_members`): results missing after 3 h, source conflicts, and
+  - Operator alerts go only to confirmed accounts resolved via `service_role`-only `vietlott_get_admin_owners()` (joining `auth.users` with `vietlott_members`): results missing after 3 h, source conflicts, and
     prize-table mismatches (a fixed tier of Power, Mega or Lotto paid ≠ `PRIZES`, last 3 draws, Lotto split days
     excluded; `prize_mismatches`).
   - Add a member: `supabase db query --linked --project-ref lvnzcwjxreamelewdwql "insert into vietlott_members values ('x@y');"`.
@@ -222,9 +219,9 @@ Each has one function or type that answers "what state is this in now?". Change 
   No signed-in flows: a test account in the live project would show up in shared numbers.
 - **RLS test** (`rls.yml`, Monday 09:05 ICT and on demand): `supabase/policy_test.sql` on the live project, rolled
   back; fails on any FAIL line. Needs the secret `SUPABASE_ACCESS_TOKEN` (a Supabase personal access token).
-- **Reminders** (`remind.yml`): `crawler/remind.py` every 30 minutes, 06:00–21:30 ICT: the buying reminder,
+- **Reminders** (`remind.yml`): `crawler/remind.py` every 15 minutes, 06:00–22:45 ICT: the buying reminder,
   "Bạn đã mua chưa?" 45 minutes after the buying time when the player has no ticket of that day, and `crawl.run(db)` whenever
-  any bought ticket drawn in the last 12 h is still unsettled (so Bingo18 and daytime tickets settle within ≤ 30 min).
+  any bought ticket drawn in the last 12 h is still unsettled (so Bingo18 and evening tickets settle promptly).
 - **Crawl failure** (`crawl.yml`):
   - The crawler selftest runs first (parsers, settlement and alerts on an in-memory `FakeDB` that rejects mixed-key
     batches like PostgREST), so broken code never writes.

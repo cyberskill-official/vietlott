@@ -140,17 +140,23 @@ function createHookHarness() {
       },
     };
 
+    const internals = (
+      React as unknown as {
+        __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {
+          H: unknown;
+        };
+      }
+    ).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    const prevDispatcher = internals.H;
+
     const execute = () => {
       currentHook = 0;
-      (
-        React as unknown as {
-          __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: {
-            H: unknown;
-          };
-        }
-      ).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H =
-        dispatcher;
-      result.current = hookFn();
+      internals.H = dispatcher;
+      try {
+        result.current = hookFn();
+      } finally {
+        internals.H = prevDispatcher;
+      }
     };
 
     execute();
@@ -159,8 +165,12 @@ function createHookHarness() {
       result,
       rerender: execute,
       unmount: () => {
-        for (const cleanup of cleanups) cleanup();
-        cleanups = [];
+        try {
+          for (const cleanup of cleanups) cleanup();
+          cleanups = [];
+        } finally {
+          internals.H = prevDispatcher;
+        }
       },
     };
   }

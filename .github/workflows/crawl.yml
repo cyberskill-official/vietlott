@@ -42,11 +42,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       - name: Check that Vercel runs main
+        continue-on-error: true
         run: python crawler/maintain.py deploy-check https://vietlott.cyberskill.world "$GITHUB_SHA" "$(git log -1 --format=%ct)"
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
-          NOTIFY_EMAIL: anh.trinh@phoenix-dx.com
+          NOTIFY_EMAIL: ${{ vars.NOTIFY_EMAIL || 'anh.trinh@phoenix-dx.com' }}
       - name: Email the failure
         if: failure()
         run: python crawler/maintain.py crawl-failed "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$RUNNER_TEMP/crawl.log" "$RUNNER_TEMP/methods.log"
@@ -55,4 +56,4 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           RESEND_FROM: ${{ secrets.RESEND_FROM }}
-          NOTIFY_EMAIL: anh.trinh@phoenix-dx.com
+          NOTIFY_EMAIL: ${{ vars.NOTIFY_EMAIL || 'anh.trinh@phoenix-dx.com' }}

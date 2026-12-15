@@ -8,7 +8,11 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> },
 ) {
   const token = (await params).token.replace(/\.ics$/, '');
-  if (!/^[0-9a-f-]{36}$/i.test(token))
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      token,
+    )
+  )
     return new Response('Không tìm thấy', { status: 404 });
   const { data, error } = await supabase.rpc('vietlott_calendar', {
     p_token: token,

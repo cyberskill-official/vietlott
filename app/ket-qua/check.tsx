@@ -6,6 +6,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  APP,
   adaptPickTextForGame,
   buildQuickCheckBuyItems,
   buyMany,
@@ -17,9 +18,11 @@ import {
   fetchHistoricalDraws,
   fmtId,
   fmtMoney,
+  fmtTime,
   fmtVN,
   formatGridSelection,
   isMatrixGame,
+  isNetworkError,
   isSystemBetGame,
   lastPaidByMomo,
   loadCtx,
@@ -68,6 +71,7 @@ import {
   GAMES,
   UI_GAMES,
   vnDate,
+  vnParts,
 } from '@/lib/schedule';
 import { Balls, hitsOf, NumberGrid, ResultBalls, SystemBalls } from '../balls';
 import { Fireworks } from '../fireworks-ui';
@@ -108,7 +112,7 @@ function getCheckInputProgress(
       baoMode === 'single'
         ? 6
         : baoMode === 'db'
-          ? 6
+          ? 7
           : typeof baoMode === 'number'
             ? baoMode + (targetG === 'lotto535' ? 1 : 0)
             : 6;
@@ -706,7 +710,9 @@ function CheckInner({
       setGame(gSms);
       return;
     }
-    const smsDid = range?.startId ?? parseSmsDrawId(next);
+    const smsDid =
+      (range && range.startId > 0 ? range.startId : null) ??
+      parseSmsDrawId(next);
     if (smsDid != null && draws.some((x) => x.draw_id === smsDid))
       setId(smsDid);
   }
@@ -764,7 +770,9 @@ function CheckInner({
     }
 
     const smsRange = parseSmsDrawRange(checkText);
-    const smsDid = smsRange?.startId ?? parseSmsDrawId(checkText);
+    const smsDid =
+      (smsRange && smsRange.startId > 0 ? smsRange.startId : null) ??
+      parseSmsDrawId(checkText);
     const span = Math.max(
       1,
       Math.min(
@@ -1203,11 +1211,15 @@ function CheckInner({
     if (!currentUser) {
       try {
         const { data: sessData } = await supabase.auth.getSession();
-        if (sessData.session?.user) {
-          currentUser = sessData.session.user as unknown as User;
+        const sessUser = sessData.session?.user;
+        if (sessUser?.user_metadata?.app === APP) {
+          currentUser = sessUser as unknown as User;
         } else {
           const { data } = await supabase.auth.getUser();
-          currentUser = data.user as unknown as User;
+          currentUser =
+            data.user?.user_metadata?.app === APP
+              ? (data.user as unknown as User)
+              : null;
         }
       } catch {}
     }
@@ -1225,7 +1237,7 @@ function CheckInner({
           }),
         );
       } catch {}
-      openAuth('quick-check-save');
+      openAuth();
       setErr('Đăng nhập xong ứng dụng sẽ tự lưu tờ vé này vào Sổ vé.');
       return;
     }
@@ -1262,26 +1274,28 @@ function CheckInner({
     } catch (e: unknown) {
       if (
         typeof window !== 'undefined' &&
-        (!navigator.onLine ||
-          (e instanceof Error &&
-            (e.message === 'offline' || e.message.includes('fetch'))))
+        (!navigator.onLine || isNetworkError(e))
       ) {
-        try {
-          enqueueOutbox({
-            id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            type: 'buyMany',
-            userId: currentUser.id,
-            payload: res.items,
-            createdAt: Date.now(),
-          });
+        const queuedItems = res.items.map((it) => ({
+          ...it,
+          fee: useMomo ? momoFee(it.stake ?? GAMES[it.game].stake) : 0,
+        }));
+        const enqueued = enqueueOutbox({
+          id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          type: 'buyMany',
+          userId: currentUser.id,
+          payload: queuedItems,
+          createdAt: Date.now(),
+        });
+        if (enqueued) {
           setSaveSuccessMsg(
             `Đang mất mạng. Đã lưu tạm ${res.items.length} vé, sẽ gửi lên khi có mạng.`,
           );
           setIsSharedSession(false);
           return;
-        } catch {
-          // ignore localStorage error and fall through
         }
+        setErr('Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.');
+        return;
       }
       setErr(e instanceof Error ? e.message : 'Không lưu được vé.');
     } finally {
@@ -1337,7 +1351,9 @@ function CheckInner({
       if (gSms && gSms !== game) setGame(gSms);
       updateText(cleaned);
       const smsRange = parseSmsDrawRange(cleaned);
-      const smsDid = smsRange?.startId ?? parseSmsDrawId(cleaned);
+      const smsDid =
+        (smsRange && smsRange.startId > 0 ? smsRange.startId : null) ??
+        parseSmsDrawId(cleaned);
       if (smsDid != null && parsePicks(targetGame, cleaned)) {
         await check(cleaned, targetGame, smsRange?.count ?? drawCount);
       }
@@ -1635,9 +1651,9 @@ function CheckInner({
                     older: [],
                   };
                   for (const d of draws) {
-                    const dDate = d.draw_date ?? vnDate(Date.parse(d.draw_at));
-                    const vnStr = fmtVN(Date.parse(d.draw_at)); // HH:mm DD/MM/YYYY
-                    const hr = Number.parseInt(vnStr.slice(0, 2), 10);
+                    const drawAtMs = Date.parse(d.draw_at);
+                    const dDate = d.draw_date ?? vnDate(drawAtMs);
+                    const hr = vnParts(drawAtMs).h;
                     if (dDate === today) {
                       if (hr >= 18) buckets.evening.push(d);
                       else if (hr >= 12) buckets.afternoon.push(d);
@@ -1660,7 +1676,7 @@ function CheckInner({
                         {list.map((d) => (
                           <option key={d.draw_id} value={d.draw_id}>
                             {fmtId(g, d.draw_id)} ·{' '}
-                            {fmtVN(Date.parse(d.draw_at)).slice(0, 5)}
+                            {fmtTime(Date.parse(d.draw_at))}
                             {d.draw_id === newestId ? ' (mới nhất)' : ''}
                           </option>
                         ))}
@@ -1669,8 +1685,7 @@ function CheckInner({
                 })()
               : draws.map((d, i) => (
                   <option key={d.draw_id} value={d.draw_id}>
-                    {fmtId(g, d.draw_id)} ·{' '}
-                    {fmtVN(Date.parse(d.draw_at)).slice(0, 5)}
+                    {fmtId(g, d.draw_id)} · {fmtTime(Date.parse(d.draw_at))}
                     {i === 0 && !isFiltered ? ' (mới nhất)' : ''}
                   </option>
                 ))}
@@ -1942,7 +1957,10 @@ function CheckInner({
                   if (gSms && gSms !== game) setGame(gSms);
                   updateText(cleaned);
                   const smsRange = parseSmsDrawRange(cleaned);
-                  const smsDid = smsRange?.startId ?? parseSmsDrawId(cleaned);
+                  const smsDid =
+                    (smsRange && smsRange.startId > 0
+                      ? smsRange.startId
+                      : null) ?? parseSmsDrawId(cleaned);
                   if (smsDid != null && parsePicks(targetGame, cleaned)) {
                     await check(
                       cleaned,
@@ -1993,8 +2011,16 @@ function CheckInner({
             >
               {fetchingDraw ? 'Đang tải kỳ quay…' : 'Dò'}
             </button>
-            {/* biome-ignore format: preserve backtest button signature for a11y test */}
-            <button className="btn ghost" type="button" disabled={!text.trim()} aria-disabled={busy} onClick={checkAll}><Icon name="clock" /><span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span></button>
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={!text.trim()}
+              aria-disabled={busy}
+              onClick={checkAll}
+            >
+              <Icon name="clock" />
+              <span>{busy ? 'Đang dò…' : 'Dò với mọi kỳ'}</span>
+            </button>
             {(() => {
               const targetSaveGame = parseSmsGame(text) ?? game;
               const hasValidPick = Boolean(
@@ -2195,7 +2221,6 @@ function CheckInner({
                 ))}
               </ul>
             )}
-            {/* biome-ignore format: preserve button signature for celebration replay test */}
             <div className="check__foot" role="status" aria-live="polite">
               <p className={`check__verdict ${won ? 'is-win' : ''}`}>
                 {won && <Icon name="sparkles" />}
@@ -2219,8 +2244,14 @@ function CheckInner({
               </p>
               {won && (
                 <div className="check__tools">
-                  {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
-                  <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}><Icon name="sparkles" />Bắn lại pháo hoa</button>
+                  <button
+                    className="linkish tk__replay"
+                    type="button"
+                    onClick={() => setFwKey((k) => k + 1)}
+                  >
+                    <Icon name="sparkles" />
+                    Bắn lại pháo hoa
+                  </button>
                 </div>
               )}
             </div>
@@ -2347,8 +2378,14 @@ function CheckInner({
               </p>
               {sysWon && (
                 <div className="check__tools">
-                  {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
-                  <button className="linkish tk__replay" type="button" onClick={() => setFwKey((k) => k + 1)}><Icon name="sparkles" />Bắn lại pháo hoa</button>
+                  <button
+                    className="linkish tk__replay"
+                    type="button"
+                    onClick={() => setFwKey((k) => k + 1)}
+                  >
+                    <Icon name="sparkles" />
+                    Bắn lại pháo hoa
+                  </button>
                 </div>
               )}
             </div>
@@ -2551,11 +2588,6 @@ function CheckInner({
             void runOcrFile(file);
           }}
           onCapture={async (c) => {
-            if (typeof window !== 'undefined') {
-              (
-                window as unknown as { __onCaptureCalled?: boolean }
-              ).__onCaptureCalled = true;
-            }
             setLiveCamOpen(false);
             const capturedFile = await canvasToOcrFile(c);
             if (capturedFile) {
@@ -2586,9 +2618,13 @@ function History({
         ? 'Bộ số này từng kém may hơn, nhưng kỳ sau mọi bộ số vẫn như nhau.'
         : 'Bộ số này không hơn gì chọn bừa.';
   const won = Object.entries(h.won).sort((a, b) => a[1] - b[1]);
-  // biome-ignore format: preserve History container signature for a11y test
   return (
-    <div className="check__res check__hist" data-game={game} role="status" aria-live="polite">
+    <div
+      className="check__res check__hist"
+      data-game={game}
+      role="status"
+      aria-live="polite"
+    >
       <p>
         Mua bộ số này ở cả <b className="num">{h.n.toLocaleString('vi-VN')}</b>{' '}
         kỳ {GAMES[game].name} thì chi <b className="num">{fmtMoney(h.spent)}</b>

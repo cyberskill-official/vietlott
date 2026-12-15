@@ -1,7 +1,10 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type Ctx, loadCtx, supabase, translateApiError } from '../lib/app.ts';
+import { clearSoveCache } from '../lib/outbox.ts';
 import { vnParts } from '../lib/schedule.ts';
+
+let realtimeChannelSeq = 0;
 
 export const EVENT_COOLDOWN_MS = 2_000;
 export const FAST_POLL_MS = 15_000;
@@ -56,6 +59,7 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
   const mountedRef = useRef(true);
   const lastTriggerRef = useRef(0);
   const ctxRef = useRef<Ctx | null>(null);
+  const scheduleIntervalRef = useRef<((reset?: boolean) => void) | null>(null);
 
   const reload = useCallback(() => {
     if (inflightRef.current) return inflightRef.current;
@@ -63,6 +67,7 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
       .then(
         (c) => {
           ctxRef.current = c;
+          scheduleIntervalRef.current?.(false);
           if (mountedRef.current) {
             setCtx(c);
             setErr('');
@@ -97,22 +102,29 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
 
     // No supabase calls inside the callback itself (supabase-js holds a lock there): defer the reload.
     const { data } = supabase.auth.onAuthStateChange((e) => {
+      if (e === 'SIGNED_OUT') {
+        void clearSoveCache();
+      }
       if (e === 'SIGNED_IN' || e === 'SIGNED_OUT' || e === 'USER_UPDATED') {
         setTimeout(() => {
+          if (!mountedRef.current) return;
           lastTriggerRef.current = Date.now();
           scheduleInterval();
-          reload();
+          void reload();
         }, 0);
       }
     });
 
     let id: ReturnType<typeof setInterval> | null = null;
-    const scheduleInterval = () => {
-      if (id) clearInterval(id);
+    let activePollMs: number | null = null;
+    const scheduleInterval = (reset = true) => {
       const pollMs =
         isLiveBrowser && isPostDrawWatchWindow(ctxRef.current, Date.now())
           ? FAST_POLL_MS
           : IDLE_POLL_MS;
+      if (!reset && id !== null && activePollMs === pollMs) return;
+      if (id) clearInterval(id);
+      activePollMs = pollMs;
       id = setInterval(() => {
         if (
           typeof document !== 'undefined' &&
@@ -126,21 +138,30 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
           void triggerSyncLatest().finally(() => {
             if (mountedRef.current) {
               void reload().finally(() => {
-                if (mountedRef.current) setIsSyncing(false);
+                if (mountedRef.current) {
+                  setIsSyncing(false);
+                  scheduleInterval(false);
+                }
               });
             }
           });
         } else {
-          void reload();
+          void reload().finally(() => {
+            if (mountedRef.current) scheduleInterval(false);
+          });
         }
       }, pollMs);
     };
+    scheduleIntervalRef.current = scheduleInterval;
 
     const onPullRefresh = () => {
       if (mountedRef.current) setIsSyncing(true);
       scheduleInterval();
       void reload().finally(() => {
-        if (mountedRef.current) setIsSyncing(false);
+        if (mountedRef.current) {
+          setIsSyncing(false);
+          scheduleInterval(false);
+        }
       });
     };
 
@@ -154,12 +175,13 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
       if (now - lastTriggerRef.current < EVENT_COOLDOWN_MS) return;
       lastTriggerRef.current = now;
       scheduleInterval();
-      reload();
+      void reload();
     };
 
+    const channelName = `vf-live-results-${++realtimeChannelSeq}`;
     const realtimeChannel = isLiveBrowser
       ? supabase
-          .channel('vf-live-results')
+          .channel(channelName)
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'vietlott_draws' },
@@ -183,6 +205,7 @@ export function useCtx(fetchCtx: () => Promise<Ctx> = loadCtx) {
 
     return () => {
       mountedRef.current = false;
+      scheduleIntervalRef.current = null;
       data.subscription.unsubscribe();
       if (realtimeChannel) {
         void supabase.removeChannel(realtimeChannel);
@@ -228,11 +251,14 @@ export const openAuth = (triggerOrOpts?: unknown) => {
 };
 
 export function useNow(interval = 60_000) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(
+    () => Math.floor(Date.now() / interval) * interval,
+  );
 
   useEffect(() => {
-    let id: ReturnType<typeof setInterval>;
-    const rem = Date.now() % interval;
+    let id: ReturnType<typeof setInterval> | null = null;
+    const current = Date.now();
+    const rem = current % interval;
     const delay = rem === 0 ? interval : interval - rem;
     const timeoutId = setTimeout(() => {
       setNow(Date.now());
@@ -240,7 +266,7 @@ export function useNow(interval = 60_000) {
     }, delay);
     return () => {
       clearTimeout(timeoutId);
-      clearInterval(id);
+      if (id) clearInterval(id);
     };
   }, [interval]);
   return now;

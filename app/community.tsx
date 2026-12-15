@@ -1,10 +1,9 @@
 'use client';
-// Next draws schedule widget (guest dashboard). Reads only public draw schedule & jackpots.
-import { type Ctx, fmtId, fmtVN, jackpotsAt, jackpotText } from '@/lib/app';
+// Next draws schedule helper (guest dashboard). Reads only public draw schedule & jackpots.
+import { type Ctx, jackpotsAt, jackpotText } from '@/lib/app';
 import {
   addDays,
   expectedIdForSlot,
-  GAMES,
   slotsBetween,
   vnDate,
 } from '@/lib/schedule';
@@ -30,36 +29,4 @@ export function upcoming(ctx: Ctx, now: number) {
     })
     .filter((x): x is NonNullable<typeof x> => x !== null)
     .sort((a, b) => a.slot.drawAt - b.slot.drawAt);
-}
-
-export function Upcoming({
-  ctx,
-  now,
-  from = 0,
-}: {
-  ctx: Ctx;
-  now: number;
-  from?: number;
-}) {
-  const rows = upcoming(ctx, now).slice(from);
-  return (
-    <section aria-labelledby="up-h">
-      <h2 id="up-h">Kỳ sắp quay</h2>
-      <ul className="sync up">
-        {rows.map(({ g, slot, id, jt }) => (
-          <li key={g} data-game={g}>
-            <span className="game">{GAMES[g].name}</span>
-            <span>
-              Kỳ {fmtId(g, id)} quay {fmtVN(slot.drawAt)}
-              {jt ? `, ${jt.replaceAll('Jackpot', 'jackpot')}` : ''}
-            </span>
-          </li>
-        ))}
-        <li data-game="bingo18">
-          <span className="game">{GAMES.bingo18.name}</span>
-          <span>Quay mỗi 6 phút, từ 06:06 đến 21:54</span>
-        </li>
-      </ul>
-    </section>
-  );
 }

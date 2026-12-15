@@ -1,5 +1,7 @@
 # Báo Cáo Audit Toàn Diện Giao Diện & Tính Năng (Mobile-First) — Vietlott Fortune
 
+> **Lưu ý kho lưu trữ**: Các ảnh chụp PNG nặng dưới `evidence/` đã được dọn khỏi nhánh chính để giữ repo gọn nhẹ; bản nhị phân gốc vẫn được lưu đầy đủ trong lịch sử git.
+
 - **Mục tiêu kiểm toán**: Đánh giá thực tế toàn bộ giao diện, luồng người dùng, khả năng truy cập (WCAG AA), hiệu năng và độ hoàn thiện trên điện thoại của Vietlott Fortune dưới 3 góc nhìn: **Product Designer**, **QA Engineer**, và **Senior Frontend Engineer**.
 - **Danh mục trang & luồng đối chiếu trước kiểm toán**: [`00-catalog.md`](./00-catalog.md)
 - **Tệp số đo định lượng tổng hợp**: [`evidence/metrics-summary.json`](./evidence/metrics-summary.json)

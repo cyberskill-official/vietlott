@@ -25,6 +25,7 @@ import {
   claims,
   hasOpenTodayTicket,
   loadCtx,
+  signOutSafely,
   supabase,
 } from '@/lib/app';
 import { focusElement } from '@/lib/focus';
@@ -92,6 +93,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [authReason, setAuthReason] = useState('');
   const [snoozeMsg, setSnoozeMsg] = useState('');
   const [snoozeBad, setSnoozeBad] = useState(false);
+  const [pendingPauseDays, setPendingPauseDays] = useState<1 | 7 | null>(null);
+  const [pauseBusy, setPauseBusy] = useState(false);
   const [acctOpen, setAcctOpen] = useState(false);
   const path = usePathname();
   const dlg = useRef<HTMLDialogElement>(null);
@@ -191,9 +194,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       return;
     }
     const qp = params.get('quick_pause');
-    if ((qp !== '1d' && qp !== '7d') || !session?.user?.id) return;
-    const days = qp === '7d' ? 7 : 1;
-    const pauseUntil = addDays(vnDate(Date.now()), days);
+    if (qp !== '1d' && qp !== '7d') return;
+    const days: 1 | 7 = qp === '7d' ? 7 : 1;
     params.delete('quick_pause');
     const qs = params.toString();
     window.history.replaceState(
@@ -201,54 +203,62 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       '',
       `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`,
     );
-    void supabase
-      .from('vietlott_settings')
-      .update({ pause_until: pauseUntil })
-      .eq('owner', session.user.id)
-      // never cut short a longer break the user already set (an old "skip today" email link must not end a 30-day pause)
-      .or(`pause_until.is.null,pause_until.lte.${pauseUntil}`)
-      .select('owner')
-      .then(async ({ data, error }) => {
-        if (error) throw error;
-        // 0 rows: either the filter kept a longer break, or the account has no settings row yet
-        let kept = false;
-        if (!data?.length) {
-          const { data: row, error: readErr } = await supabase
-            .from('vietlott_settings')
-            .select('pause_until')
-            .eq('owner', session.user.id)
-            .maybeSingle();
-          if (readErr) throw readErr;
-          if (!row) {
-            setSnoozeBad(true);
-            setSnoozeMsg(
-              'Chưa tạm nghỉ được: hãy lưu kế hoạch ở Thiết lập trước.',
-            );
-            return;
-          }
-          kept = true;
+    setPendingPauseDays(days);
+  }, []);
+
+  async function confirmQuickPause(days: 1 | 7) {
+    if (!session?.user?.id || pauseBusy) return;
+    setPauseBusy(true);
+    const pauseUntil = addDays(vnDate(Date.now()), days);
+    try {
+      const { data, error } = await supabase
+        .from('vietlott_settings')
+        .update({ pause_until: pauseUntil })
+        .eq('owner', session.user.id)
+        // never cut short a longer break the user already set (an old "skip today" email link must not end a 30-day pause)
+        .or(`pause_until.is.null,pause_until.lte.${pauseUntil}`)
+        .select('owner');
+      if (error) throw error;
+      let kept = false;
+      if (!data?.length) {
+        const { data: row, error: readErr } = await supabase
+          .from('vietlott_settings')
+          .select('pause_until')
+          .eq('owner', session.user.id)
+          .maybeSingle();
+        if (readErr) throw readErr;
+        if (!row) {
+          setPendingPauseDays(null);
+          setSnoozeBad(true);
+          setSnoozeMsg(
+            'Chưa tạm nghỉ được: hãy lưu kế hoạch ở Thiết lập trước.',
+          );
+          return;
         }
-        setSnoozeBad(false);
-        setSnoozeMsg(
-          kept
-            ? KEPT_PAUSE_MSG
-            : days === 7
-              ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
-              : 'Đã bỏ qua lời nhắc hôm nay.',
-        );
-        loadCtx()
-          .then(setCtx)
-          .catch(() => {});
-        window.dispatchEvent(new Event('vf-pull-refresh'));
-      })
-      // the URL param is already gone, so this is the last chance to tell the user the pause did not happen
-      .then(undefined, () => {
-        setSnoozeBad(true);
-        setSnoozeMsg(
-          'Chưa tạm nghỉ được do lỗi kết nối. Hãy thử lại, hoặc chọn ngày nghỉ ở Thiết lập.',
-        );
-      });
-  }, [session?.user?.id]);
+        kept = true;
+      }
+      setPendingPauseDays(null);
+      setSnoozeBad(false);
+      setSnoozeMsg(
+        kept
+          ? KEPT_PAUSE_MSG
+          : days === 7
+            ? 'Đã tạm ngưng nhắc mua vé 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+            : 'Đã bỏ qua lời nhắc hôm nay.',
+      );
+      loadCtx()
+        .then(setCtx)
+        .catch(() => {});
+      window.dispatchEvent(new Event('vf-pull-refresh'));
+    } catch {
+      setSnoozeBad(true);
+      setSnoozeMsg(
+        'Chưa tạm nghỉ được do lỗi kết nối. Hãy thử lại, hoặc chọn ngày nghỉ ở Thiết lập.',
+      );
+    } finally {
+      setPauseBusy(false);
+    }
+  }
 
   const handleTabClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -300,7 +310,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (event === 'SIGNED_OUT') clearCachedTickets();
       if (event === 'PASSWORD_RECOVERY') {
         setRecovering(true);
-        dlg.current?.showModal();
+        if (dlg.current && !dlg.current.open) dlg.current.showModal();
       }
       if (
         event === 'SIGNED_IN' ||
@@ -335,7 +345,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           : (document.activeElement as HTMLElement | null);
       triggerRef.current = active && active !== document.body ? active : null;
       setAuthReason(detail?.reason ?? '');
-      dlg.current?.showModal();
+      if (dlg.current && !dlg.current.open) dlg.current.showModal();
     };
     const openRecovery = (e?: Event) => {
       const custom = (e as CustomEvent)?.detail?.trigger;
@@ -345,7 +355,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           : (document.activeElement as HTMLElement | null);
       triggerRef.current = active && active !== document.body ? active : null;
       setRecovering(true);
-      dlg.current?.showModal();
+      if (dlg.current && !dlg.current.open) dlg.current.showModal();
     };
     window.addEventListener('vf-name', onName);
     window.addEventListener('vf-ctx', onCtx);
@@ -414,8 +424,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             );
           }
           await supabase.auth.refreshSession();
-        });
-    } else if (session) dlg.current?.showModal();
+        })
+        .catch(() => {});
+    } else if (session) {
+      if (dlg.current && !dlg.current.open) dlg.current.showModal();
+    }
   }, [session, registered, recovering]);
 
   const metaName =
@@ -503,7 +516,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                   onClick={() => {
                     acctMenuRef.current?.removeAttribute('open');
                     setAcctOpen(false);
-                    void supabase.auth.signOut({ scope: 'local' });
+                    void signOutSafely();
                   }}
                 >
                   <Icon name="close" size={16} />
@@ -523,6 +536,32 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <UpdatePrompt />
+      {pendingPauseDays && registered && (
+        <p className="notice" role="status">
+          <Icon name="clock" />
+          <span>
+            {pendingPauseDays === 7
+              ? 'Xác nhận tạm ngưng nhắc mua vé 1 tuần?'
+              : 'Xác nhận bỏ qua lời nhắc mua vé hôm nay?'}{' '}
+            <button
+              className="btn sm"
+              type="button"
+              disabled={pauseBusy}
+              onClick={() => void confirmQuickPause(pendingPauseDays)}
+            >
+              Xác nhận
+            </button>{' '}
+            <button
+              className="linkish"
+              type="button"
+              disabled={pauseBusy}
+              onClick={() => setPendingPauseDays(null)}
+            >
+              Hủy
+            </button>
+          </span>
+        </p>
+      )}
       {snoozeMsg && (
         <p
           className={`notice ${snoozeBad ? 'is-error' : 'is-ok'}`}
@@ -823,7 +862,9 @@ function Login({ reason = '' }: { reason?: string }) {
     setBusy(false);
     if (error) setMsg(authMsg(error.message));
     else if (kind === 'up' && data.user?.identities?.length === 0)
-      setMsg('Email này đã có tài khoản. Hãy đăng nhập bằng mật khẩu cũ.');
+      setMsg(
+        'Nếu email chưa có tài khoản, chúng tôi đã gửi liên kết xác nhận. Nếu đã đăng ký, hãy chuyển sang Đăng nhập.',
+      );
     else if (kind === 'up' && !data.session)
       setMsg(
         'Đã tạo tài khoản. Mở email, bấm liên kết xác nhận rồi quay lại đăng nhập.',
@@ -1212,7 +1253,7 @@ function Register({
         <button
           className="btn ghost"
           type="button"
-          onClick={() => supabase.auth.signOut({ scope: 'local' })}
+          onClick={() => void signOutSafely()}
         >
           Đăng xuất
         </button>

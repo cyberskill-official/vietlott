@@ -8,6 +8,7 @@ import {
   canDeleteTicket,
   canEditTicketCore,
   claims,
+  closeAtOf,
   type DataGame,
   exportTicketsCsv,
   filterTickets,
@@ -58,7 +59,6 @@ const TICKET_GAMES: GameCode[] = [
   'bingo18',
 ];
 
-// biome-ignore format: preserve app.test.ts STATUS_FILTERS contract
 export const STATUS_FILTERS: {
   id: TicketStatusFilter;
   label: string;
@@ -117,13 +117,14 @@ export const MyTickets = memo(function MyTickets({
   led?: ReturnType<typeof ledger>;
 }) {
   const outboxTks = useMemo(() => {
-    void ctx;
-    return getOutboxTickets();
+    return ctx.user ? getOutboxTickets(ctx.user.id) : [];
   }, [ctx]);
   const outboxIds = useMemo(() => {
     void ctx;
     return new Set([
-      ...getOutbox().map((item) => item.id),
+      ...getOutbox()
+        .filter((item) => !ctx.user || item.userId === ctx.user.id)
+        .map((item) => item.id),
       ...outboxTks.map((t) => t.id),
     ]);
   }, [ctx, outboxTks]);
@@ -263,7 +264,10 @@ export const MyTickets = memo(function MyTickets({
   async function markSelectedPaid() {
     if (selectedIds.length === 0) return;
     const pickedSet = new Set(selectedIds);
-    const targets = tickets.filter((r) => pickedSet.has(r.t.id));
+    const targets = tickets.filter(
+      (r) =>
+        pickedSet.has(r.t.id) && resultOf(r.status, r.label).stage === 'won',
+    );
     if (targets.length === 0) return;
     setBusyId(targets[0].t.id);
     setActionErr('');
@@ -339,6 +343,24 @@ export const MyTickets = memo(function MyTickets({
   const listed = filtered.filter((r) => !pinnedIds.has(r.t.id));
   const shown = listed.slice(0, limit);
 
+  const lastSyncRef = useRef<string | null>(ctx.lastSync ?? null);
+  useEffect(() => {
+    if (!ctx.lastSync || ctx.lastSync === lastSyncRef.current) return;
+    lastSyncRef.current = ctx.lastSync;
+    setDrawn((prev) => {
+      let removed = false;
+      const next: Record<string, DrawnEntry | null> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === null) {
+          removed = true;
+        } else {
+          next[k] = v;
+        }
+      }
+      return removed ? next : prev;
+    });
+  }, [ctx.lastSync]);
+
   // Draws needed for currently visible tickets and today's waiting tickets that have not been queried yet
   const needed = [...shown, ...todayWaitingTickets]
     .filter((r) => r.status !== 'open' && r.t.draw_id != null)
@@ -400,23 +422,25 @@ export const MyTickets = memo(function MyTickets({
       }
     }
 
-    Promise.all(queries).then((results) => {
-      if (!live) return;
-      const fetched: Record<string, DrawnEntry | null> = {};
-      for (const item of items) {
-        fetched[`${item.g}_${item.id}`] = null;
-      }
-      for (const res of results) {
-        for (const row of res.data ?? []) {
-          fetched[`${row.game}_${row.draw_id}`] = {
-            numbers: row.numbers,
-            prizes: row.prizes,
-            status: row.status,
-          };
+    Promise.all(queries)
+      .then((results) => {
+        if (!live) return;
+        const fetched: Record<string, DrawnEntry | null> = {};
+        for (const item of items) {
+          fetched[`${item.g}_${item.id}`] = null;
         }
-      }
-      setDrawn((prev) => ({ ...prev, ...fetched }));
-    });
+        for (const res of results) {
+          for (const row of res.data ?? []) {
+            fetched[`${row.game}_${row.draw_id}`] = {
+              numbers: row.numbers,
+              prizes: row.prizes,
+              status: row.status,
+            };
+          }
+        }
+        setDrawn((prev) => ({ ...prev, ...fetched }));
+      })
+      .catch(() => {});
 
     return () => {
       live = false;
@@ -712,21 +736,30 @@ export const MyTickets = memo(function MyTickets({
                 disabled={busyId === r.t.id}
                 onClick={async () => {
                   const snapshot = r.t;
-                  if (now >= Date.parse(snapshot.draw_at)) {
+                  if (now >= closeAtOf(snapshot)) {
                     setPendingDelTickets([snapshot]);
                     return;
                   }
                   await executePendingDelete([snapshot]);
                 }}
               >
-                {now < Date.parse(r.t.draw_at) ? 'Hoàn tác' : 'Xóa vé ghi nhầm'}
+                {now < closeAtOf(r.t) ? 'Hoàn tác' : 'Xóa vé ghi nhầm'}
               </button>
             )}
             {won && (
-              <>
-                {/* biome-ignore format: preserve celebration_replay.test.ts contract */}
-                <button className="linkish tk__replay" type="button" onClick={() => setFwKey((prev) => ({ ...prev, [r.t.id]: (prev[r.t.id] ?? 0) + 1 }))}><Icon name="sparkles" />Bắn lại pháo hoa</button>
-              </>
+              <button
+                className="linkish tk__replay"
+                type="button"
+                onClick={() =>
+                  setFwKey((prev) => ({
+                    ...prev,
+                    [r.t.id]: (prev[r.t.id] ?? 0) + 1,
+                  }))
+                }
+              >
+                <Icon name="sparkles" />
+                Bắn lại pháo hoa
+              </button>
             )}
           </div>
         </details>
@@ -1057,7 +1090,7 @@ export const MyTickets = memo(function MyTickets({
       )}
 
       <MonthReport
-        ctx={ctx}
+        ctx={effectiveCtx}
         rows={L.rows}
         now={now}
         total={{
@@ -1306,8 +1339,8 @@ export const MyTickets = memo(function MyTickets({
         </button>
       )}
       <div className="mine__more">
-        <MyStats ctx={ctx} rows={L.rows} now={now}>
-          <YearCard ctx={ctx} rows={L.rows} now={now} embedded />
+        <MyStats ctx={effectiveCtx} rows={L.rows} now={now}>
+          <YearCard ctx={effectiveCtx} rows={L.rows} now={now} embedded />
           <div className="mine__calc-note">
             <h3>Cách tính tiền</h3>
             <p className="meta">
@@ -1420,7 +1453,7 @@ export const MyTickets = memo(function MyTickets({
       </dialog>
 
       <TicketSheet
-        ctx={ctx}
+        ctx={effectiveCtx}
         now={now}
         target={sheetTarget}
         onClose={() => setSheetTarget(null)}

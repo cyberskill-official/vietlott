@@ -18,6 +18,7 @@ import {
   fmtTime,
   formatGridSelection,
   isMatrixGame,
+  isNetworkError,
   isSystemBetGame,
   lastPaidByMomo,
   MAX_FAVORITES_PER_GAME,
@@ -107,6 +108,7 @@ export type SheetOptimisticUpdate = {
   source: FocusSource;
   action: FocusActionType;
   announcement?: string;
+  allowOfflineOptimistic?: boolean;
 };
 
 export type SheetAct = (
@@ -180,7 +182,7 @@ export function TicketSheet({
   const triggerRef = useRef<HTMLElement | null>(null);
   const today = vnDate(now);
   const minDate = addDays(today, -29);
-  const maxDate = addDays(today, 1);
+  const maxDate = addDays(today, 14);
 
   const [game, setGame] = useState<GameCode>('bingo18');
   const [drawDate, setDrawDate] = useState(today);
@@ -246,6 +248,8 @@ export function TicketSheet({
 
     setSlotOverride(null);
     setSmsText('');
+    setSmsBadText('');
+    setGuessedDate('');
     setSmsOpen(
       target.kind === 'slot' && Boolean(target.late || target.openSms),
     );
@@ -430,7 +434,20 @@ export function TicketSheet({
       } else {
         setOwn('');
         setBaoMode('single');
-        setDrawDate(latestToday);
+        if (defG !== 'bingo18') {
+          const nextSlot =
+            slotsBetween(defG, latestToday, addDays(latestToday, 14)).find(
+              (s) => s.drawAt >= latestNow,
+            ) ?? slotsBetween(defG, latestToday, addDays(latestToday, 7))[0];
+          if (nextSlot) {
+            setDrawDate(nextSlot.date);
+            setTi(nextSlot.ti);
+          } else {
+            setDrawDate(latestToday);
+          }
+        } else {
+          setDrawDate(latestToday);
+        }
       }
     }
 
@@ -1359,6 +1376,16 @@ export function TicketSheet({
       resolvedSlot,
       effectiveDrawCount,
     );
+    if (
+      targetSlots.some(
+        (sl) =>
+          sl.drawAt <= nowMs - 30 * 86400_000 ||
+          sl.drawAt >= nowMs + 45 * 86400_000,
+      )
+    ) {
+      setBad('Các kỳ mua phải nằm trong khoảng 30 ngày qua đến 45 ngày tới.');
+      return;
+    }
     const itemsToSave: {
       game: GameCode;
       slot: Slot;
@@ -1414,10 +1441,10 @@ export function TicketSheet({
         note: finalNote,
       };
       const userId = user.id;
-      const isOfflineAct =
-        typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (isOfflineAct) {
-        enqueueOutbox({
+      let singleEnqueued = false;
+      const enqueueSingle = () => {
+        if (singleEnqueued) return true;
+        const ok = enqueueOutbox({
           id: newTicket.id,
           type: 'buy',
           userId,
@@ -1437,6 +1464,16 @@ export function TicketSheet({
           },
           createdAt: Date.now(),
         });
+        if (ok) singleEnqueued = true;
+        return ok;
+      };
+      const isOfflineAct =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOfflineAct) {
+        if (!enqueueSingle()) {
+          setBad('Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.');
+          return;
+        }
         onSaved();
         closeAndRestore();
         return;
@@ -1445,18 +1482,27 @@ export function TicketSheet({
       act(
         slotId,
         async () => {
-          await buy(
-            userId,
-            {
-              game: activeGame,
-              slot: only.slot,
-              pick: only.pick,
-              method: only.method,
-              stake: only.stake,
-              note: finalNote ?? undefined,
-            },
-            () => feePerLine,
-          );
+          try {
+            await buy(
+              userId,
+              {
+                game: activeGame,
+                slot: only.slot,
+                pick: only.pick,
+                method: only.method,
+                stake: only.stake,
+                note: finalNote ?? undefined,
+              },
+              () => feePerLine,
+            );
+          } catch (err: unknown) {
+            if (isNetworkError(err) && !enqueueSingle()) {
+              throw new Error(
+                'Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.',
+              );
+            }
+            throw err;
+          }
         },
         {
           apply: (tickets) => [newTicket, ...tickets],
@@ -1464,45 +1510,52 @@ export function TicketSheet({
           source: target.primary ? 'next' : 'row',
           action: 'buy',
           announcement: `Đã ghi nhận mua vé ${GAMES[activeGame].name}`,
+          allowOfflineOptimistic: true,
         },
       );
       return;
     }
 
     setBusy(true);
+    const buildManyOutboxPayload = () =>
+      itemsToSave.map((item) => {
+        const slot = item.slot;
+        const g = item.game;
+        const owner = user.id;
+        const stake = Math.max(
+          10000,
+          Math.round((item.stake ?? 10000) / 10000) * 10000,
+        );
+        return {
+          id: `${g}_${slot.key}_${owner}`,
+          game: g,
+          draw_key: slot.key,
+          draw_date: slot.date,
+          draw_ti: slot.ti,
+          draw_id: slot.expectedId ?? null,
+          draw_at: new Date(slot.drawAt).toISOString(),
+          pick: item.pick,
+          method: item.method ?? 'Tự chọn',
+          stake,
+          fee: feePerLine,
+          note: item.note?.trim() || null,
+        };
+      });
     const isOffline =
       typeof navigator !== 'undefined' && navigator.onLine === false;
     if (isOffline) {
-      enqueueOutbox({
+      const ok = enqueueOutbox({
         id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         type: 'buyMany',
         userId: user.id,
-        payload: itemsToSave.map((item) => {
-          const slot = item.slot;
-          const g = item.game;
-          const owner = user.id;
-          const stake = Math.max(
-            10000,
-            Math.round((item.stake ?? 10000) / 10000) * 10000,
-          );
-          return {
-            id: `${g}_${slot.key}_${owner}`,
-            game: g,
-            draw_key: slot.key,
-            draw_date: slot.date,
-            draw_ti: slot.ti,
-            draw_id: slot.expectedId ?? null,
-            draw_at: new Date(slot.drawAt).toISOString(),
-            pick: item.pick,
-            method: item.method ?? 'Tự chọn',
-            stake,
-            fee: feePerLine,
-            note: item.note?.trim() || null,
-          };
-        }),
+        payload: buildManyOutboxPayload(),
         createdAt: Date.now(),
       });
       setBusy(false);
+      if (!ok) {
+        setBad('Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.');
+        return;
+      }
       onSaved();
       closeAndRestore();
       return;
@@ -1513,40 +1566,21 @@ export function TicketSheet({
       onSaved();
       closeAndRestore();
     } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : String(err);
       const isNet =
         (typeof navigator !== 'undefined' && navigator.onLine === false) ||
-        /failed to fetch|network|offline|abort|connection/i.test(errMsg);
+        isNetworkError(err);
       if (isNet) {
-        enqueueOutbox({
+        const ok = enqueueOutbox({
           id: `outbox_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           type: 'buyMany',
           userId: user.id,
-          payload: itemsToSave.map((item) => {
-            const slot = item.slot;
-            const g = item.game;
-            const owner = user.id;
-            const stake = Math.max(
-              10000,
-              Math.round((item.stake ?? 10000) / 10000) * 10000,
-            );
-            return {
-              id: `${g}_${slot.key}_${owner}`,
-              game: g,
-              draw_key: slot.key,
-              draw_date: slot.date,
-              draw_ti: slot.ti,
-              draw_id: slot.expectedId ?? null,
-              draw_at: new Date(slot.drawAt).toISOString(),
-              pick: item.pick,
-              method: item.method ?? 'Tự chọn',
-              stake,
-              fee: feePerLine,
-              note: item.note?.trim() || null,
-            };
-          }),
+          payload: buildManyOutboxPayload(),
           createdAt: Date.now(),
         });
+        if (!ok) {
+          setBad('Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.');
+          return;
+        }
         onSaved();
         closeAndRestore();
         return;
@@ -1565,7 +1599,7 @@ export function TicketSheet({
   );
 
   function switchSheetGame(nextGame: GameCode) {
-    if (nextGame === activeGame) return;
+    if (nextGame === activeGame || target?.kind === 'edit') return;
     const adapted = adaptPickTextForGame(own, activeGame, nextGame);
     setGame(nextGame);
     setOwn(adapted.text);
@@ -1577,6 +1611,22 @@ export function TicketSheet({
     setMultiPicks(null);
     setBaoMode('single');
     setBad('');
+    setSmsBadText('');
+    setGuessedDate('');
+    if (nextGame !== 'bingo18') {
+      const nextSlot =
+        slotsBetween(nextGame, today, addDays(today, 14)).find(
+          (s) => s.drawAt >= now,
+        ) ?? slotsBetween(nextGame, today, addDays(today, 7))[0];
+      if (nextSlot) {
+        setDrawDate(nextSlot.date);
+        setTi(nextSlot.ti);
+      } else {
+        setDrawDate(today);
+      }
+    } else {
+      setDrawDate(today);
+    }
     try {
       sessionStorage.setItem('vf_last_game', nextGame);
     } catch {}

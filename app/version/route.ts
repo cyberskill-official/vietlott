@@ -6,7 +6,10 @@ export const dynamic = 'force-static';
 export function GET() {
   return Response.json({
     version: APP_VERSION,
-    commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+    commit:
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.NEXT_PUBLIC_BUILD_SHA ||
+      null,
     name: APP_NAME,
     wave: WAVE_NAME,
   });

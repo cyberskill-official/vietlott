@@ -3,7 +3,7 @@
 // Env: SUPABASE_URL, SUPABASE_SERVICE_KEY.  Run: node scripts/backtest.ts [--dry-run]
 import { type BtDraw, backtest } from '../lib/backtest.ts';
 import { vnParts } from '../lib/schedule.ts';
-import { requireSupaEnv } from './env.ts';
+import { fetchWithRetry, patchLatestSyncRun, requireSupaEnv } from './env.ts';
 
 const isDryRun = process.argv.includes('--dry-run');
 const supa = requireSupaEnv('node scripts/backtest.ts', {
@@ -17,7 +17,7 @@ const h = {
   'Content-Type': 'application/json',
 };
 async function get(path: string) {
-  const r = await fetch(url + path, { headers: h });
+  const r = await fetchWithRetry(url + path, { headers: h });
   if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
   return r.json();
 }
@@ -69,9 +69,6 @@ const games = [
 const all: Record<string, BtDraw[]> = Object.fromEntries(
   await Promise.all(games.map(async (g) => [g, await draws(g)])),
 );
-const [last] = await get(
-  'vietlott_sync_runs?select=id,summary&order=id.desc&limit=1',
-);
 const budget = 1_000_000,
   buyTime = '17:30';
 const r = backtest(
@@ -103,13 +100,11 @@ for (const [s, x] of Object.entries(r.results))
     `${x.tickets} vé, chi ${x.spent.toLocaleString('vi-VN')}, trung vị ${x.median.toLocaleString('vi-VN')} (${((x.median / x.spent) * 100).toFixed(1)}%, P5–P95 ${((x.p5 / x.spent) * 100).toFixed(1)}%–${((x.p95 / x.spent) * 100).toFixed(1)}%, kỳ vọng ${((x.expected / x.spent) * 100).toFixed(1)}%), lớn nhất ${x.best ? `${x.best.label} ${x.best.game} ${x.best.date} ${x.best.amount.toLocaleString('vi-VN')}` : '—'}`,
   );
 
-if (!process.argv.includes('--dry-run') && last) {
-  const res = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, {
-    method: 'PATCH',
-    headers: { ...h, Prefer: 'return=minimal' },
-    body: JSON.stringify({ summary: { ...last.summary, backtest: out } }),
-  });
-  if (!res.ok)
-    throw new Error(`sync_runs patch: ${res.status} ${await res.text()}`);
-  console.log(`merged into sync_runs #${last.id}`);
+if (!process.argv.includes('--dry-run')) {
+  const mergedId = await patchLatestSyncRun(supa.url, key, { backtest: out });
+  if (mergedId != null) {
+    console.log(`merged into sync_runs #${mergedId}`);
+  } else {
+    console.log('no sync_runs row yet; skipping patch');
+  }
 }

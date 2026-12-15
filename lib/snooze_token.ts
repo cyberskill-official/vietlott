@@ -3,6 +3,36 @@ import { addDays, vnDate } from './schedule.ts';
 
 export type SnoozeDays = 1 | 7;
 
+/** Derives a domain-separated HMAC secret for snooze tokens (matches crawler/remind.py derive_snooze_secret). */
+export function deriveSnoozeSecret(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const explicit = (env.SNOOZE_SECRET || '').trim();
+  if (explicit) return explicit;
+  const svc = (
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+    env.SUPABASE_SERVICE_KEY ||
+    ''
+  ).trim();
+  if (!svc) return '';
+  return createHmac('sha256', svc).update('vf-snooze-v1').digest('hex');
+}
+
+/** Returns verification secret list (derived secret first, plus raw service key fallback when SNOOZE_SECRET is unset). */
+export function getSnoozeVerifySecrets(
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const derived = deriveSnoozeSecret(env);
+  if (!derived) return [];
+  const explicit = (env.SNOOZE_SECRET || '').trim();
+  const svc = (
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+    env.SUPABASE_SERVICE_KEY ||
+    ''
+  ).trim();
+  return !explicit && svc && svc !== derived ? [derived, svc] : [derived];
+}
+
 export function signSnoozeToken(
   owner: string,
   days: SnoozeDays,
@@ -38,6 +68,18 @@ export function verifySnoozeToken(
   const b = Buffer.from(expectedHex.toLowerCase(), 'utf8');
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   return { owner, days: days as SnoozeDays };
+}
+
+export function verifySnoozeTokenAny(
+  token: string,
+  nowSec: number,
+  secrets: string[],
+): { owner: string; days: SnoozeDays } | null {
+  for (const s of secrets) {
+    const verified = verifySnoozeToken(token, nowSec, s);
+    if (verified) return verified;
+  }
+  return null;
 }
 
 export function computePauseUntil(nowMs: number, days: SnoozeDays): string {

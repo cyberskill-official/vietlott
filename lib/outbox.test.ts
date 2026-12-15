@@ -73,13 +73,13 @@ test('saveSoveCache and loadOfflineCache: stores max 50 recent tickets and retri
 
   saveSoveCache(tickets, settlements);
 
-  // Check that both keys exist
+  // Check that Sổ vé cache key exists without duplicating into legacy vf_mine_cache_v1
   // biome-ignore lint/suspicious/noExplicitAny: mock check
   const soveRaw = (globalThis as any).localStorage.getItem(SOVE_CACHE_KEY);
   // biome-ignore lint/suspicious/noExplicitAny: mock check
   const mineRaw = (globalThis as any).localStorage.getItem(MINE_CACHE_KEY);
   assert.ok(soveRaw);
-  assert.ok(mineRaw);
+  assert.equal(mineRaw, null);
 
   const loaded = loadOfflineCache();
   assert.ok(loaded);
@@ -181,7 +181,7 @@ test('saveSoveCache: works without Cache Storage and when caches.open rejects', 
   try {
     assert.doesNotThrow(() => saveSoveCache([], {}));
     // biome-ignore lint/suspicious/noExplicitAny: mock check
-    assert.ok((globalThis as any).localStorage.getItem(MINE_CACHE_KEY));
+    assert.ok((globalThis as any).localStorage.getItem(SOVE_CACHE_KEY));
     await mirrorSoveCache('{}'); // resolves, never rejects
     await new Promise((r) => setTimeout(r, 0));
   } finally {
@@ -299,6 +299,8 @@ test('clearSoveCache: never throws without Cache Storage or when caches.open rej
   setupMockStorage();
   setupMockCaches({ rejectOpen: true });
   try {
+    // biome-ignore lint/suspicious/noExplicitAny: inject legacy key cleanup test
+    (globalThis as any).localStorage.setItem(MINE_CACHE_KEY, '{}');
     saveSoveCache([], {});
     await clearSoveCache();
     assert.equal(
@@ -687,4 +689,200 @@ test('flushOutbox: concurrent calls share a single execution without duplicate i
   assert.deepEqual(r1, { synced: 1, remaining: 0 });
   assert.deepEqual(r2, { synced: 1, remaining: 0 });
   assert.equal(getOutbox().length, 0);
+});
+
+test('enqueueOutbox: returns false on QuotaExceededError and true on success', () => {
+  setupMockStorage();
+  assert.equal(
+    enqueueOutbox({
+      id: 'q_ok',
+      type: 'buy',
+      userId: 'u1',
+      payload: { game: 'mega645', draw_id: 100 },
+      createdAt: 1000,
+    }),
+    true,
+  );
+  // biome-ignore lint/suspicious/noExplicitAny: inject quota error
+  (globalThis as any).localStorage.setItem = () => {
+    throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+  };
+  assert.equal(
+    enqueueOutbox({
+      id: 'q_fail',
+      type: 'buy',
+      userId: 'u1',
+      payload: { game: 'mega645', draw_id: 101 },
+      createdAt: 2000,
+    }),
+    false,
+  );
+});
+
+test('getOutboxTickets & flushOutbox: enforces cross-user isolation and owner stamping', async () => {
+  setupMockStorage();
+  clearOutbox();
+  enqueueOutbox({
+    id: 'u1_ticket',
+    type: 'buy',
+    userId: 'user_1',
+    payload: { game: 'mega645', draw_id: 101 },
+    createdAt: 1000,
+  });
+  enqueueOutbox({
+    id: 'u2_ticket',
+    type: 'buy',
+    userId: 'user_2',
+    payload: { game: 'power655', draw_id: 202 },
+    createdAt: 2000,
+  });
+
+  assert.deepEqual(
+    getOutboxTickets('user_1').map((t) => t.id),
+    ['u1_ticket'],
+  );
+  assert.deepEqual(
+    getOutboxTickets('user_2').map((t) => t.id),
+    ['u2_ticket'],
+  );
+  assert.deepEqual(getOutboxTickets('').length, 0);
+
+  const written: Record<string, unknown>[] = [];
+  const fakeSupabase = {
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: 'user_1' } } },
+      }),
+    },
+    from: () => ({
+      upsert: async (rows: Record<string, unknown>[]) => {
+        written.push(...rows);
+        return { error: null };
+      },
+    }),
+  };
+
+  const res = await flushOutbox(fakeSupabase);
+  assert.deepEqual(res, { synced: 1, remaining: 1 });
+  assert.equal(written.length, 1);
+  assert.equal(written[0].owner, 'user_1');
+  assert.deepEqual(
+    getOutbox().map((i) => i.id),
+    ['u2_ticket'],
+  );
+});
+
+test('flushOutbox: preserves concurrently enqueued items and retries 429/5xx/401 safely', async () => {
+  setupMockStorage();
+  clearOutbox();
+
+  enqueueOutbox({
+    id: 'first_item',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'mega645', draw_id: 1 },
+    createdAt: 1000,
+  });
+
+  const fakeConcurrentSupabase = {
+    from: () => ({
+      insert: async () => {
+        await new Promise((r) => setTimeout(r, 15));
+        enqueueOutbox({
+          id: 'concurrent_item',
+          type: 'buy',
+          userId: 'u1',
+          payload: { game: 'mega645', draw_id: 2 },
+          createdAt: 2000,
+        });
+        return { error: null };
+      },
+    }),
+  };
+
+  const resConcurrent = await flushOutbox(fakeConcurrentSupabase);
+  assert.deepEqual(resConcurrent, { synced: 2, remaining: 0 });
+  assert.equal(getOutbox().length, 0);
+
+  // 429 rate-limit stays queued with backoff metadata
+  enqueueOutbox({
+    id: 'rate_limited',
+    type: 'buy',
+    userId: 'u1',
+    payload: { game: 'mega645', draw_id: 3 },
+    createdAt: 3000,
+  });
+  const res429 = await flushOutbox({
+    from: () => ({
+      insert: async () => ({
+        error: { status: 429, message: 'Too Many Requests' },
+      }),
+    }),
+  });
+  assert.deepEqual(res429, { synced: 0, remaining: 1 });
+  assert.equal(getOutbox()[0].attempts, 1);
+  assert.ok((getOutbox()[0].nextRetryAt ?? 0) > Date.now() - 100);
+
+  // Backoff skip under respectBackoff=true, then 401 refreshSession recovers item
+  const resSkipped = await flushOutbox(
+    { from: () => ({ insert: async () => ({ error: null }) }) },
+    undefined,
+    { respectBackoff: true },
+  );
+  assert.deepEqual(resSkipped, { synced: 0, remaining: 1 });
+
+  let calls = 0;
+  let refreshed = 0;
+  const res401 = await flushOutbox({
+    auth: {
+      getSession: async () => ({ data: { session: { user: { id: 'u1' } } } }),
+      refreshSession: async () => {
+        refreshed++;
+        return { error: null };
+      },
+    },
+    from: () => ({
+      insert: async () => {
+        calls++;
+        if (calls === 1)
+          return { error: { status: 401, message: 'JWT expired' } };
+        return { error: null };
+      },
+    }),
+  });
+  assert.equal(refreshed, 1);
+  assert.deepEqual(res401, { synced: 1, remaining: 0 });
+});
+
+test('flushOutbox: 23505 on batch retries row-by-row so non-duplicate siblings still insert', async () => {
+  setupMockStorage();
+  clearOutbox();
+  enqueueOutbox({
+    id: 'batch_23505',
+    type: 'buyMany',
+    userId: 'u1',
+    payload: [
+      { id: 'dup_row', game: 'power655', draw_id: 1 },
+      { id: 'fresh_row', game: 'power655', draw_id: 1 },
+    ],
+    createdAt: 1000,
+  });
+
+  const savedIds: string[] = [];
+  const res = await flushOutbox({
+    from: () => ({
+      insert: async (rows: { id: string }[]) => {
+        if (rows.length === 2) {
+          return { error: { code: '23505', message: 'duplicate key' } };
+        }
+        if (rows[0].id === 'dup_row') {
+          return { error: { code: '23505', message: 'duplicate key' } };
+        }
+        savedIds.push(rows[0].id);
+        return { error: null };
+      },
+    }),
+  });
+  assert.deepEqual(res, { synced: 1, remaining: 0 });
+  assert.deepEqual(savedIds, ['fresh_row']);
 });

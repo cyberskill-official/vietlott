@@ -11,21 +11,38 @@ export function CalendarLink({ owner }: { owner: string }) {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    let live = true;
     supabase
       .from('vietlott_settings')
       .select('calendar_token')
+      .eq('owner', owner)
       .maybeSingle()
-      .then(({ data }) => setToken(data?.calendar_token ?? null));
-  }, []);
+      .then(
+        ({ data }) => {
+          if (live) setToken(data?.calendar_token ?? null);
+        },
+        () => {
+          if (live) setToken(null);
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [owner]);
   async function save(t: string | null) {
     setBusy(true);
     setMsg('');
-    const { error } = await supabase
-      .from('vietlott_settings')
-      .upsert({ owner, calendar_token: t }, { onConflict: 'owner' });
-    if (error) setMsg(error.message);
-    else setToken(t);
-    setBusy(false);
+    try {
+      const { error } = await supabase
+        .from('vietlott_settings')
+        .upsert({ owner, calendar_token: t }, { onConflict: 'owner' });
+      if (error) setMsg(error.message);
+      else setToken(t);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Không cập nhật được lịch.');
+    } finally {
+      setBusy(false);
+    }
   }
   if (token === undefined) return null;
   const host = typeof location === 'undefined' ? '' : location.host,

@@ -22,6 +22,7 @@ export const dynamic = 'force-dynamic';
 
 const MAX_FAILED_ATTEMPTS = 8;
 const RATE_WINDOW_MS = 5 * 60 * 1000;
+const MAX_RATE_TRACKED_IPS = 500;
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 50;
 
@@ -31,9 +32,33 @@ const failedAttemptsByIp = new Map<
 >();
 
 function clientIp(req: NextRequest): string {
+  const vercelIp = req.headers.get('x-vercel-forwarded-for');
+  if (vercelIp) {
+    const parts = vercelIp
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
   const fwd = req.headers.get('x-forwarded-for') ?? '';
-  const first = fwd.split(',')[0]?.trim();
-  return first || req.headers.get('x-real-ip')?.trim() || 'local';
+  const parts = fwd
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : 'local';
+}
+
+function pruneRateMap(nowMs: number): void {
+  for (const [k, rec] of failedAttemptsByIp.entries()) {
+    if (nowMs >= rec.resetAt) failedAttemptsByIp.delete(k);
+  }
+  while (failedAttemptsByIp.size >= MAX_RATE_TRACKED_IPS) {
+    const oldest = failedAttemptsByIp.keys().next().value;
+    if (oldest === undefined) break;
+    failedAttemptsByIp.delete(oldest);
+  }
 }
 
 function isRateLimited(ip: string, nowMs: number): boolean {
@@ -47,11 +72,51 @@ function isRateLimited(ip: string, nowMs: number): boolean {
 }
 
 function recordFailedAttempt(ip: string, nowMs: number): void {
+  pruneRateMap(nowMs);
   const rec = failedAttemptsByIp.get(ip);
   if (!rec || nowMs >= rec.resetAt) {
     failedAttemptsByIp.set(ip, { count: 1, resetAt: nowMs + RATE_WINDOW_MS });
   } else {
     rec.count += 1;
+  }
+}
+
+function getSupaAdminConfig(): { url: string; serviceKey: string } {
+  const url =
+    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const serviceKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    '';
+  return { url: url.trim().replace(/\/+$/, ''), serviceKey: serviceKey.trim() };
+}
+
+async function verifyAdminBearer(req: NextRequest): Promise<boolean> {
+  const auth = req.headers.get('authorization') ?? '';
+  if (!auth.toLowerCase().startsWith('bearer ')) return false;
+  const jwt = auth.slice(7).trim();
+  if (!jwt) return false;
+  const { url, serviceKey } = getSupaAdminConfig();
+  if (!url || !serviceKey) return false;
+  try {
+    const admin = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: userData, error: userErr } = await admin.auth.getUser(jwt);
+    const user = userData?.user;
+    if (userErr || !user?.email || !user.email_confirmed_at) return false;
+    const { data: members, error: memErr } = await admin
+      .from('vietlott_members')
+      .select('email');
+    if (memErr || !Array.isArray(members)) return false;
+    const targetEmail = user.email.trim().toLowerCase();
+    return members.some(
+      (m) =>
+        typeof m.email === 'string' &&
+        m.email.trim().toLowerCase() === targetEmail,
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -92,12 +157,7 @@ async function fetchAllAuthUsers(
 }
 
 async function loadAdminStatsData() {
-  const url =
-    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const serviceKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SERVICE_KEY ||
-    '';
+  const { url, serviceKey } = getSupaAdminConfig();
 
   if (!url || !serviceKey) {
     return {
@@ -136,12 +196,14 @@ async function loadAdminStatsData() {
         .select(
           'owner,budget,buy_time,email,start_date,reminder_min,pause_until,plan,fee_pct',
         )
+        .order('owner', { ascending: true })
         .range(from, to),
     ),
     fetchPaged<RawProfileRow>((from, to) =>
       admin
         .from('vietlott_profiles')
         .select('owner,nickname,created_at')
+        .order('owner', { ascending: true })
         .range(from, to),
     ),
     fetchPaged<RawTicketRow>((from, to) =>
@@ -151,22 +213,30 @@ async function loadAdminStatsData() {
           'id,owner,game,draw_key,draw_date,draw_id,draw_at,pick,method,stake,fee,confirmed_at,actual_won',
         )
         .order('draw_at', { ascending: false })
+        .order('id', { ascending: true })
         .range(from, to),
     ),
     fetchPaged<RawSettlementRow>((from, to) =>
       admin
         .from('vietlott_settlements')
         .select('ticket_id,status,prize_label,prize_rule,prize_after_tax')
+        .order('ticket_id', { ascending: true })
         .range(from, to),
     ),
-    admin
-      .from('vietlott_favorite_picks')
-      .select('owner')
-      .then(({ data }) => (data ?? []) as RawFavoriteRow[]),
-    admin
-      .from('vietlott_push')
-      .select('owner')
-      .then(({ data }) => (data ?? []) as RawPushRow[]),
+    fetchPaged<RawFavoriteRow>((from, to) =>
+      admin
+        .from('vietlott_favorite_picks')
+        .select('owner')
+        .order('id', { ascending: true })
+        .range(from, to),
+    ),
+    fetchPaged<RawPushRow>((from, to) =>
+      admin
+        .from('vietlott_push')
+        .select('owner')
+        .order('endpoint', { ascending: true })
+        .range(from, to),
+    ),
     admin
       .from('vietlott_sync_runs')
       .select('ran_at')
@@ -204,29 +274,37 @@ export async function GET(req: NextRequest) {
   const token = req.cookies.get(ADMIN_STATS_COOKIE)?.value;
   const secret = getAdminSigningSecret();
   const nowSec = Math.floor(Date.now() / 1000);
-  if (!verifyAdminSession(token, nowSec, secret)) {
+  const authorized =
+    (secret && verifyAdminSession(token, nowSec, secret)) ||
+    (await verifyAdminBearer(req));
+  if (!authorized) {
     return noStoreJson({ ok: false, locked: true }, 401);
   }
   try {
     const result = await loadAdminStatsData();
     return noStoreJson({ ok: true, ...result });
   } catch (e) {
+    console.error('admin-stats GET failed:', e);
     return noStoreJson(
-      { ok: false, error: (e as Error).message || 'Không tải được dữ liệu.' },
+      { ok: false, error: 'Không tải được dữ liệu thống kê.' },
       500,
     );
   }
 }
 
 export async function POST(req: NextRequest) {
-  let body: { action?: string; password?: string } = {};
+  let raw: unknown;
   try {
-    body = (await req.json()) as { action?: string; password?: string };
+    raw = await req.json();
   } catch {
     return noStoreJson({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return noStoreJson({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+  }
+  const body = raw as { action?: unknown; password?: unknown };
 
-  if (body.action === 'logout') {
+  if (body.action === 'logout' || body.action === 'lock') {
     const res = noStoreJson({ ok: true, locked: true });
     res.cookies.set(ADMIN_STATS_COOKIE, '', {
       httpOnly: true,
@@ -236,6 +314,19 @@ export async function POST(req: NextRequest) {
       maxAge: 0,
     });
     return res;
+  }
+
+  const expected = getExpectedAdminPassword();
+  const signingSecret = getAdminSigningSecret();
+  if (!expected || !signingSecret) {
+    return noStoreJson(
+      {
+        ok: false,
+        error:
+          'Mật khẩu quản trị chưa được cấu hình. Hãy đăng nhập bằng tài khoản quản trị.',
+      },
+      503,
+    );
   }
 
   const nowMs = Date.now();
@@ -250,7 +341,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const expected = getExpectedAdminPassword();
   const password = typeof body.password === 'string' ? body.password : '';
   if (!verifyAdminPassword(password, expected)) {
     recordFailedAttempt(ip, nowMs);
@@ -263,7 +353,7 @@ export async function POST(req: NextRequest) {
     const res = noStoreJson({ ok: true, ...result });
     res.cookies.set(
       ADMIN_STATS_COOKIE,
-      signAdminSession(Math.floor(nowMs / 1000), getAdminSigningSecret()),
+      signAdminSession(Math.floor(nowMs / 1000), signingSecret),
       {
         httpOnly: true,
         sameSite: 'strict',
@@ -274,8 +364,9 @@ export async function POST(req: NextRequest) {
     );
     return res;
   } catch (e) {
+    console.error('admin-stats POST failed:', e);
     return noStoreJson(
-      { ok: false, error: (e as Error).message || 'Không tải được dữ liệu.' },
+      { ok: false, error: 'Không tải được dữ liệu thống kê.' },
       500,
     );
   }

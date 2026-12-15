@@ -1,17 +1,16 @@
 import { NextResponse } from 'next/server';
 import {
   computePauseUntil,
+  getSnoozeVerifySecrets,
   type SnoozeDays,
-  verifySnoozeToken,
+  verifySnoozeTokenAny,
 } from '@/lib/snooze_token';
 
-function getSnoozeSecret(): string {
-  return (
-    process.env.SNOOZE_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SERVICE_KEY ||
-    ''
-  );
+function noStoreJson(body: unknown, status = 200) {
+  return NextResponse.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }
 
 function getServiceKey(): string {
@@ -118,45 +117,59 @@ async function patchPauseUntilBearer(
 
 export async function POST(req: Request) {
   const url = new URL(req.url);
-  let body: { token?: string; days?: number } = {};
-  try {
-    body = (await req.json()) as { token?: string; days?: number };
-  } catch {
-    // Allow query-string token POSTs from Service Worker notificationclick
+  let body: { token?: unknown; days?: unknown } = {};
+  const rawText = await req.text().catch(() => '');
+  if (rawText.trim()) {
+    try {
+      const parsed = JSON.parse(rawText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return noStoreJson({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+      }
+      body = parsed as { token?: unknown; days?: unknown };
+    } catch {
+      return noStoreJson({ ok: false, error: 'Dữ liệu không hợp lệ.' }, 400);
+    }
   }
 
-  const token = (body.token || url.searchParams.get('token') || '').trim();
-  const secret = getSnoozeSecret();
-  if (token && secret) {
-    const verified = verifySnoozeToken(
+  if (body.token !== undefined && typeof body.token !== 'string') {
+    return noStoreJson({ ok: false, error: 'Token không hợp lệ.' }, 400);
+  }
+  const token = (
+    (typeof body.token === 'string' ? body.token : '') ||
+    url.searchParams.get('token') ||
+    ''
+  ).trim();
+  const secrets = getSnoozeVerifySecrets();
+  if (token && secrets.length > 0) {
+    const verified = verifySnoozeTokenAny(
       token,
       Math.floor(Date.now() / 1000),
-      secret,
+      secrets,
     );
     if (!verified) {
-      return NextResponse.json(
+      return noStoreJson(
         { ok: false, error: 'Token hết hạn hoặc không hợp lệ.' },
-        { status: 401 },
+        401,
       );
     }
     const pauseUntil = computePauseUntil(Date.now(), verified.days);
     const updated = await patchPauseUntilService(verified.owner, pauseUntil);
     if (!updated) {
-      return NextResponse.json(
+      return noStoreJson(
         {
           ok: false,
           error: 'Không tạm nghỉ được lúc này (máy chủ chưa sẵn sàng).',
         },
-        { status: 503 },
+        503,
       );
     }
     if (updated === 'none') {
-      return NextResponse.json(
+      return noStoreJson(
         { ok: false, error: 'Chưa có kế hoạch để tạm nghỉ.' },
-        { status: 404 },
+        404,
       );
     }
-    return NextResponse.json({
+    return noStoreJson({
       ok: true,
       pauseUntil,
       days: verified.days,
@@ -174,13 +187,13 @@ export async function POST(req: Request) {
     const pauseUntil = computePauseUntil(Date.now(), days);
     const updated = await patchPauseUntilBearer(jwt, pauseUntil);
     if (updated === 'none') {
-      return NextResponse.json(
+      return noStoreJson(
         { ok: false, error: 'Chưa có kế hoạch để tạm nghỉ.' },
-        { status: 404 },
+        404,
       );
     }
     if (updated) {
-      return NextResponse.json({
+      return noStoreJson({
         ok: true,
         pauseUntil,
         days,
@@ -189,42 +202,30 @@ export async function POST(req: Request) {
     }
   }
 
-  return NextResponse.json(
+  return noStoreJson(
     { ok: false, error: 'Không thể xác thực yêu cầu tạm nghỉ.' },
-    { status: 401 },
+    401,
   );
 }
 
+/** GET never performs DB mutations (prevents email-scanner / CSRF prefetches from changing settings);
+ *  redirects cleanly to the interactive confirmation banner on /. */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const token = (url.searchParams.get('token') || '').trim();
-  const secret = getSnoozeSecret();
+  const secrets = getSnoozeVerifySecrets();
   let fallbackDays: SnoozeDays = url.searchParams.get('days') === '7' ? 7 : 1;
 
-  if (token && secret) {
-    const verified = verifySnoozeToken(
+  if (token && secrets.length > 0) {
+    const verified = verifySnoozeTokenAny(
       token,
       Math.floor(Date.now() / 1000),
-      secret,
+      secrets,
     );
-    if (verified) {
-      fallbackDays = verified.days;
-      const pauseUntil = computePauseUntil(Date.now(), verified.days);
-      const updated = await patchPauseUntilService(verified.owner, pauseUntil);
-      // 'none' falls through to quick_pause, where the app explains there is no plan to pause yet
-      if (updated === 'updated' || updated === 'kept') {
-        return NextResponse.redirect(
-          new URL(
-            `/?snoozed=${updated === 'kept' ? 'kept' : `${verified.days}d`}`,
-            url.origin,
-          ),
-          302,
-        );
-      }
-    }
+    if (verified) fallbackDays = verified.days;
   }
   return NextResponse.redirect(
     new URL(`/?quick_pause=${fallbackDays}d`, url.origin),
-    302,
+    { status: 302, headers: { 'Cache-Control': 'no-store' } },
   );
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AdminAccountStat, AdminStatsPayload } from '@/lib/admin_stats';
-import { fmtMoney, fmtVN } from '@/lib/app';
+import { fmtMoney, fmtVN, supabase } from '@/lib/app';
 import { GAMES } from '@/lib/schedule';
 import { Icon } from '../icons';
 
@@ -63,10 +63,15 @@ export default function AdminStatsPage() {
   const loadExistingSession = useCallback(async () => {
     setChecking(true);
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
       const res = await fetch('/api/admin-stats', {
         method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
+        headers: accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : undefined,
       });
       if (res.status === 401) {
         setLocked(true);
@@ -139,10 +144,15 @@ export default function AdminStatsPage() {
     setRefreshing(true);
     setErr('');
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
       const res = await fetch('/api/admin-stats', {
         method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
+        headers: accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : undefined,
       });
       if (res.status === 401) {
         setLocked(true);
@@ -370,7 +380,7 @@ export default function AdminStatsPage() {
             <ul className="admin-game-list">
               {s.byGame.map((g) => (
                 <li key={g.game} data-game={g.game}>
-                  <span className="game">{GAMES[g.game].name}</span>
+                  <span className="game">{GAMES[g.game]?.name ?? g.game}</span>
                   <span className="meta num">
                     {g.tickets} vé ({g.won} trúng)
                   </span>
@@ -425,7 +435,7 @@ export default function AdminStatsPage() {
               const badge = acctStatusTag(a);
               const enabledLabels =
                 a.enabledGames.length > 0
-                  ? a.enabledGames.map((g) => GAMES[g].name).join(', ')
+                  ? a.enabledGames.map((g) => GAMES[g]?.name ?? g).join(', ')
                   : 'Chưa bật trò nào';
               return (
                 <li key={a.owner} className="tk admin-acct">
@@ -533,7 +543,7 @@ export default function AdminStatsPage() {
                             <li key={t.id}>
                               <span className="num">{t.drawDate}</span>
                               <span>
-                                {GAMES[t.game].name}
+                                {GAMES[t.game]?.name ?? t.game}
                                 {t.drawId ? ` #${t.drawId}` : ''}: {t.pickText}
                               </span>
                               <span className="num meta">

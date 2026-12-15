@@ -32,6 +32,7 @@ import {
   type Settings,
   saveFavorite,
   saveHistory,
+  signOutSafely,
   supabase,
   systemPickToPick,
   toSystemPick,
@@ -903,7 +904,9 @@ export default function SettingsPage() {
 
   async function toggleDefaultPick(game: GameCode, pick: Pick | null) {
     if (!d) return;
-    const prevEntry = d.plan[game] ?? { on: true, target: null };
+    const prevDraft = d;
+    const basePlan = saved.plan;
+    const prevEntry = basePlan[game] ?? { on: true, target: null };
     const nextEntry = {
       ...prevEntry,
       on: pick ? true : prevEntry.on,
@@ -913,31 +916,36 @@ export default function SettingsPage() {
       pick && game === 'max3dplus'
         ? {
             max3d: {
-              ...(d.plan.max3d ?? { on: false, target: null }),
+              ...(basePlan.max3d ?? { on: false, target: null }),
               on: false,
             },
           }
         : pick && game === 'max3d'
           ? {
               max3dplus: {
-                ...(d.plan.max3dplus ?? { on: false, target: null }),
+                ...(basePlan.max3dplus ?? { on: false, target: null }),
                 on: false,
               },
             }
           : {};
     const nextPlan: Settings['plan'] = {
-      ...d.plan,
+      ...basePlan,
       ...extraOff,
       [game]: nextEntry,
     };
-    const nextSettings: Settings = { ...d, plan: nextPlan };
-    setD(nextSettings);
-    const { error } = await saveSettings({ plan: nextPlan });
-    if (error) {
-      throw new Error(error.message);
+    const nextSaved: Settings = { ...saved, plan: nextPlan };
+    setD({ ...d, plan: nextPlan });
+    try {
+      const { error } = await saveSettings({ plan: nextPlan });
+      if (error) {
+        throw new Error(error.message);
+      }
+      await saveHistory(nextSaved, today);
+      reload();
+    } catch (err) {
+      setD(prevDraft);
+      throw err;
     }
-    await saveHistory(nextSettings, nextSettings.startDate ?? today);
-    reload();
   }
 
   const isGuest = !ctx.user;
@@ -1827,7 +1835,7 @@ export default function SettingsPage() {
                   <button
                     className="btn ghost sm"
                     type="button"
-                    onClick={() => supabase.auth.signOut({ scope: 'local' })}
+                    onClick={() => void signOutSafely()}
                   >
                     Đăng xuất
                   </button>
@@ -2072,7 +2080,7 @@ function DeleteAccount({ email }: { email: string }) {
       setBusy(false);
       return setErr(error.message);
     }
-    await supabase.auth.signOut({ scope: 'local' });
+    await signOutSafely();
     location.assign('/');
   }
   return (

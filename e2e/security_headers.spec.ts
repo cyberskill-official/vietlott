@@ -71,6 +71,5 @@ test.describe('HTTP Security Headers and Powered-By Removal', () => {
     await expect(
       page.getByRole('heading', { name: 'Chính sách quyền riêng tư' }),
     ).toBeVisible();
-    await page.screenshot({ path: '/tmp/security_headers_verification.png' });
   });
 });

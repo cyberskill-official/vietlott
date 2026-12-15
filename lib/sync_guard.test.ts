@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   filterCorruptDrawIds,
+  mayWriteSyncLatestDraw,
   mergeSafeLiveObs,
   type SyncObs,
   slotKeyStr,
@@ -164,4 +165,40 @@ test('mergeSafeLiveObs enforces regression guard, slot-collision guard, and pres
     date: '2026-12-11',
     numbers: n00Diff,
   });
+
+  // 4. Unseen source reporting a mismatched date against an already-verified draw is rejected
+  const s1597Res = mergeSafeLiveObs(
+    'mega645',
+    1597,
+    {
+      'html:kqdt': { date: '2026-12-04', numbers: n97 },
+      'html:minhngoc': { date: '2026-12-04', numbers: n97 },
+    },
+    {
+      'html:new_unseen': { date: '2026-12-02', numbers: n97 },
+    },
+    verifiedSlotToDrawId,
+  );
+  assert.deepEqual(s1597Res.acceptedLive, {});
+
+  // 5. Missing draw gap + duplicate bad slot must NOT drop clean newer draws via rank drift
+  const gapAndDup = filterCorruptDrawIds('mega645', [
+    [1599, { date: '2026-12-09', numbers: n97 }],
+    [1598, { date: '2026-12-06', numbers: n97 }],
+    [1596, { date: '2026-12-02', numbers: n97 }],
+    [1595, { date: '2026-11-29', numbers: n97 }],
+    [1594, { date: '2026-11-27', numbers: n97 }],
+    [1594, { date: '2026-11-25', numbers: n97 }],
+  ]);
+  assert.deepEqual(
+    [...gapAndDup.keys()].sort((a, b) => a - b),
+    [1595, 1596, 1598, 1599],
+  );
+
+  // 6. mayWriteSyncLatestDraw never overwrites 'conflict' with unconfirmed/verified scraper data
+  assert.equal(mayWriteSyncLatestDraw('conflict', 'verified'), false);
+  assert.equal(mayWriteSyncLatestDraw('conflict', 'single'), false);
+  assert.equal(mayWriteSyncLatestDraw('conflict', 'official'), true);
+  assert.equal(mayWriteSyncLatestDraw('single', 'verified'), true);
+  assert.equal(mayWriteSyncLatestDraw('verified', 'single'), false);
 });

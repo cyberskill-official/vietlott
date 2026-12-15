@@ -113,19 +113,25 @@ export function PushToggle() {
   async function off() {
     setBusy(true);
     setErr('');
-    const sub = await (
-      await navigator.serviceWorker.getRegistration('/')
-    )?.pushManager.getSubscription();
-    if (sub) {
-      await supabase
-        .from('vietlott_push')
-        .delete()
-        .eq('endpoint', sub.endpoint);
-      await sub.unsubscribe();
+    try {
+      const sub = await (
+        await navigator.serviceWorker.getRegistration('/')
+      )?.pushManager.getSubscription();
+      if (sub) {
+        const { error } = await supabase
+          .from('vietlott_push')
+          .delete()
+          .eq('endpoint', sub.endpoint);
+        if (error) throw error;
+        await sub.unsubscribe();
+      }
+      setSt('off');
+      window.dispatchEvent(new Event('vf-push-changed'));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
     }
-    setSt('off');
-    window.dispatchEvent(new Event('vf-push-changed'));
-    setBusy(false);
   }
   if (st === 'loading') return null;
   return (

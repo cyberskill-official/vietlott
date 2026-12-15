@@ -7,15 +7,18 @@ import test from 'node:test';
 
 const root = path.resolve(import.meta.dirname, '..');
 
-test('.actrc and scripts/ci-act.sh configure Ubuntu 24.04 image mapping, pull=false, and .agents cache paths', () => {
+test('.actrc and scripts/ci-act.sh configure Ubuntu 24.04 image mapping, host-detected arch, and .agents cache paths', () => {
   const actrc = fs.readFileSync(path.join(root, '.actrc'), 'utf8');
   assert.match(actrc, /-P ubuntu-24\.04=catthehacker\/ubuntu:act-24\.04/);
   assert.match(actrc, /-P ubuntu-latest=catthehacker\/ubuntu:act-24\.04/);
-  assert.match(actrc, /--container-architecture linux\/arm64/);
-  assert.match(actrc, /--pull=false/);
-  assert.doesNotMatch(actrc, /--cache-server-path|--artifact-server-path/);
+  assert.doesNotMatch(
+    actrc,
+    /--container-architecture|--pull=false|--cache-server-path|--artifact-server-path/,
+  );
 
   const script = fs.readFileSync(path.join(root, 'scripts/ci-act.sh'), 'utf8');
+  assert.match(script, /CONTAINER_ARCH=/);
+  assert.match(script, /ACT_USE_ENV_LOCAL/);
   assert.match(script, /--cache-server-path \.agents\/act-cache/);
   assert.match(script, /--artifact-server-path \.agents\/act-artifacts/);
 });

@@ -80,12 +80,12 @@ else
   ACT_ARGS+=(--env "ACT_SKIP_E2E=0")
 fi
 
-if [ -f .env.local ]; then
+if [ "${ACT_USE_ENV_LOCAL:-0}" = "1" ] && [ -f .env.local ]; then
   ACT_ARGS+=(--secret-file .env.local)
 fi
 
 act "${ACT_ARGS[@]}" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
 
-if [ "$FAST_MODE" = "0" ] && [ "${ACT_SKIP_E2E:-0}" != "1" ] && [ "$DRY_RUN" = "0" ] && [ "${#EXTRA_ARGS[@]}" -eq 0 ] && [ -z "$(git status --porcelain)" ]; then
+if [ "$FAST_MODE" = "0" ] && [ "${ACT_SKIP_E2E:-0}" != "1" ] && [ "$DRY_RUN" = "0" ] && [ "${#EXTRA_ARGS[@]}" -eq 0 ] && git diff --quiet && git diff --cached --quiet; then
   printf '%s\n' "$HEAD_SHA" > .agents/act-last-passed-sha
 fi
