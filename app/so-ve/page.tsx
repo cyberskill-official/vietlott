@@ -79,8 +79,8 @@ export default function TicketsLedgerPage() {
   }, [ctx]);
 
   // Warm the SW shell cache so an offline reload of /so-ve boots this page even on the very first
-  // visit (the document and chunks loaded before /sw.js was registered, so it never saw them), and
-  // prune /_next/static entries this document no longer references so old builds don't pile up.
+  // visit (the document and chunks loaded before /sw.js was registered, so it never saw them).
+  // Never prune shared /_next/static entries here because other routes store their own chunks in vf-shell-v1.
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
@@ -109,20 +109,6 @@ export default function TicketsLedgerPage() {
           if (cancelled) return;
           if (await cache.match(url)) continue;
           await cache.add(url).catch(() => {});
-        }
-        if (cancelled) return;
-        // Re-read the DOM: chunks loaded while warming are live too and must survive the prune.
-        const live = documentStaticAssets();
-        if (live.size === 0) return;
-        for (const req of await cache.keys()) {
-          const u = new URL(req.url);
-          if (
-            u.origin === window.location.origin &&
-            u.pathname.startsWith('/_next/static/') &&
-            !live.has(u.href)
-          ) {
-            await cache.delete(req).catch(() => false);
-          }
         }
       } catch {
         // Best effort: shell warming must never break the page.

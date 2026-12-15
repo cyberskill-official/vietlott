@@ -1120,7 +1120,7 @@ function detectGameFromText(
     const first = picksFallback[0];
     if ('nums' in first) {
       if (first.special != null) return 'lotto535';
-      return first.nums.some((n) => n > 45) ? 'power655' : 'power655';
+      return first.nums.some((n) => n > 45) ? 'power655' : 'mega645';
     }
     if ('a' in first) return 'max3dplus';
     if ('num' in first) return 'max3d';
@@ -1136,7 +1136,12 @@ export function extractTicketFromOcrText(
 ): Omit<OcrScanResult, 'engine'> {
   const cleanedLines = rawText
     .split(/\r?\n/)
-    .map((l) => repairNumericLine(l.replace(/[|,;]+/g, ' ')))
+    .map((l) =>
+      repairNumericLine(l.replace(/[,;]+/g, ' '))
+        .replace(/\|+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
     .filter(Boolean);
   const fullText = cleanedLines.join('\n');
 
@@ -1384,7 +1389,7 @@ export function scanGrayImage(
     autoRotate?: boolean;
   },
 ): OcrScanResult {
-  const templates = opts?.templates ?? getDefaultGlyphTemplates();
+  const templates = opts?.templates ?? [];
   const runAt = (deg: OcrRotation) => {
     const rotated = rotateGrayImage(gray, deg);
     const enhanced = enhanceThermalContrast(rotated);

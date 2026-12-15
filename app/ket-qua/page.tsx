@@ -163,8 +163,11 @@ export default function Results() {
     }
   }
 
+  const loadingMoreRef = useRef(false);
+
   async function handleLoadMore() {
-    if (!draws || draws.length === 0 || busy) return;
+    if (!draws || draws.length === 0 || busy || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
     const lastDraw = draws[draws.length - 1];
     setBusy(true);
     try {
@@ -190,6 +193,7 @@ export default function Results() {
     } catch (e) {
       setSearchErr((e as Error).message);
     } finally {
+      loadingMoreRef.current = false;
       setBusy(false);
     }
   }

@@ -179,7 +179,7 @@ export function slotKey(game: NonBingo, date: string, ti: number) {
 }
 export function slotOf(game: NonBingo, date: string, ti: number): Slot {
   const cfg = GAMES[game];
-  const [h, mi] = cfg.times[ti];
+  const [h, mi] = cfg.times[ti] ?? cfg.times[0];
   const drawAt = msFromVN(date, h, mi);
   return {
     game,

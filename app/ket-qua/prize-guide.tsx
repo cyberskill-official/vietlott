@@ -918,6 +918,7 @@ export function SystemPrizeCalculator({
             }`}
           >
             {profit > 0 ? `+${fmtMoney(profit)}` : fmtMoney(profit)}
+            {settlement.hasUnresolvedJackpot && ' + JP'}
           </b>
           <span className="system-prize-calc__kpi-sub">
             {profit > 0

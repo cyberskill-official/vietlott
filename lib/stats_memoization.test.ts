@@ -273,13 +273,15 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
     'Lucky numbers with 1 played count have --w:0.5 (scaled by hoisted maxP=2)',
   );
 
-  // 3. Confirm memoization behavior in parent component
-  // When a parent component re-renders but passes unchanged props to MyStats,
-  // React.memo skips re-rendering MyStats.
+  // 3. Verify React.memo wraps an actual inner function component and myStats returns stable values
+  assert.equal(
+    typeof (MyStats as unknown as { type?: unknown }).type,
+    'function',
+    'MyStats must wrap an inner render function in React.memo',
+  );
   const beforeMyStatsCalls = myStatsCalls;
   const beforeJackpotCalls = jackpotsAtCalls;
 
-  // First parent render
   ReactDOMServer.renderToStaticMarkup(
     React.createElement(ParentWrapper, {
       tick: 1,
@@ -287,15 +289,13 @@ test('MyStats component render, memoization and lucky scale tests', async () => 
       props: { ctx, rows, now },
     }),
   );
-  const callsAfterFirst = myStatsCalls;
-  const jackpotCallsAfterFirst = jackpotsAtCalls;
   assert.equal(
-    callsAfterFirst,
+    myStatsCalls,
     beforeMyStatsCalls + 1,
     'Calculated on initial render',
   );
   assert.equal(
-    jackpotCallsAfterFirst,
+    jackpotsAtCalls,
     beforeJackpotCalls + 1,
     'Jackpots computed on initial render',
   );

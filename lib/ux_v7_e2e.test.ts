@@ -487,26 +487,90 @@ test('Recent Checks Contract: app/ket-qua/check.tsx exports genuine storage API 
   );
 });
 
-test('Recent Checks Contract: schema validator contract adheres to RecentCheckItem specification', () => {
-  const validSample: RecentCheckItem = {
-    id: 'power655_1150_04 11 19 25 33 41',
-    game: 'power655',
-    drawId: 1150,
-    text: '04 11 19 25 33 41',
-    drawDate: '2026-11-10',
-    checkedAt: 1700000000000,
-    won: true,
-    summary: 'Trúng Giải Nhất · 40.000.000 đ',
+test('Recent Checks Contract: runtime schema validator and FIFO eviction behavior', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const babel = require('next/dist/compiled/babel/core');
+  const checkSource = read('app/ket-qua/check.tsx');
+  const start = checkSource.indexOf('export const RECENT_CHECKS_STORAGE_KEY');
+  const end = checkSource.indexOf('export type CheckProps');
+  assert.ok(start > -1 && end > start);
+
+  const snippet = `import type { GameCode } from './lib/picks.ts';\n${checkSource.slice(start, end)}`;
+  const transformed = babel.transformSync(snippet, {
+    filename: 'recent-checks.ts',
+    presets: [
+      [
+        require.resolve('next/dist/compiled/babel/preset-typescript'),
+        { isTSX: false, allExtensions: true },
+      ],
+    ],
+    plugins: [
+      require.resolve(
+        'next/dist/compiled/babel/plugin-transform-modules-commonjs',
+      ),
+    ],
+  });
+
+  const mod = { exports: {} as Record<string, unknown> };
+  const fn = new Function('exports', 'module', transformed.code);
+  fn(mod.exports, mod);
+
+  const {
+    validateRecentCheckSchema: validate,
+    readRecentChecks,
+    writeRecentCheck,
+    deleteRecentCheck,
+    clearRecentChecks,
+  } = mod.exports as {
+    validateRecentCheckSchema: (raw: unknown) => boolean;
+    readRecentChecks: (s?: Storage) => RecentCheckItem[];
+    writeRecentCheck: (item: RecentCheckItem, s?: Storage) => RecentCheckItem[];
+    deleteRecentCheck: (id: string, s?: Storage) => RecentCheckItem[];
+    clearRecentChecks: (s?: Storage) => void;
   };
 
-  assert.equal(typeof validSample.id, 'string');
-  assert.equal(typeof validSample.game, 'string');
-  assert.equal(typeof validSample.drawId, 'number');
-  assert.equal(typeof validSample.text, 'string');
-  assert.equal(typeof validSample.checkedAt, 'number');
-  assert.equal(typeof validSample.won, 'boolean');
-  assert.equal(typeof validSample.summary, 'string');
-  assert.equal(typeof validSample.drawDate, 'string');
+  assert.equal(validate(null), false);
+  assert.equal(validate({ id: 'x', drawId: 'bad' }), false);
+
+  const backing = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => backing.get(k) ?? null,
+    setItem: (k: string, v: string) => void backing.set(k, v),
+    removeItem: (k: string) => void backing.delete(k),
+    clear: () => backing.clear(),
+    key: (i: number) => [...backing.keys()][i] ?? null,
+    get length() {
+      return backing.size;
+    },
+  } as Storage;
+
+  for (let i = 1; i <= 6; i++) {
+    writeRecentCheck(
+      {
+        id: `power655_${1150 + i}`,
+        game: 'power655',
+        drawId: 1150 + i,
+        text: `01 02 03 04 05 0${i}`,
+        checkedAt: 1700000000000 + i,
+        won: i === 6,
+        summary: `Summary ${i}`,
+      },
+      mockStorage,
+    );
+  }
+  const afterCap = readRecentChecks(mockStorage);
+  assert.equal(afterCap.length, RECENT_CHECKS_MAX_ITEMS);
+  assert.equal(afterCap[0].drawId, 1156);
+  assert.equal(
+    afterCap.some((x) => x.drawId === 1151),
+    false,
+  );
+
+  const afterDel = deleteRecentCheck('power655_1156', mockStorage);
+  assert.equal(afterDel.length, 4);
+  clearRecentChecks(mockStorage);
+  assert.deepEqual(readRecentChecks(mockStorage), []);
 });
 
 test('Recent Checks Contract: FIFO cap and eviction logic specification', () => {

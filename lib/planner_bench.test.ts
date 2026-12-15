@@ -21,7 +21,6 @@ const { monthRows, ledger, ticketIndex, ticketFor, jackpotsAt, planFor } =
 const baseCtx: Ctx = {
   user: null,
   profile: { nickname: null, share_wins: false },
-  feed: [],
   settings: {
     salt: 'VF-2026',
     budget: 1_000_000,

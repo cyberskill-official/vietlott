@@ -278,8 +278,10 @@ async function assertCleanA11yAndOverflow(page: Page, label: string) {
   expect(axe.violations, `${label} Axe`).toEqual([]);
 }
 
+const E2E_ADMIN_PWD = process.env.ADMIN_STATS_PASSWORD || 'e2e-admin-test-pass';
+
 test.describe('Hidden social/group UI + Password-protected /thong-ke dashboard', () => {
-  test('/thong-ke enforces password 170971 server-side, persists session cookie, and locks cleanly', async ({
+  test('/thong-ke enforces password server-side, persists session cookie, and locks cleanly', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 812 });
@@ -310,8 +312,8 @@ test.describe('Hidden social/group UI + Password-protected /thong-ke dashboard',
       'Mật khẩu không đúng',
     );
 
-    // Correct default password 170971 unlocks dashboard
-    await page.locator('#admin-pwd-input').fill('170971');
+    // Correct E2E admin password unlocks dashboard
+    await page.locator('#admin-pwd-input').fill(E2E_ADMIN_PWD);
     await page.getByRole('button', { name: 'Mở thống kê' }).click();
     await expect(page.locator('#admin-sum-h')).toBeVisible();
     await expect(page.locator('#admin-accts-h')).toBeVisible();
@@ -362,7 +364,7 @@ test.describe('Hidden social/group UI + Password-protected /thong-ke dashboard',
           body: JSON.stringify({ ok: true, locked: true }),
         });
       }
-      if (body.password === '170971') {
+      if (body.password === E2E_ADMIN_PWD) {
         sessionUnlocked = true;
         return route.fulfill({
           status: 200,
@@ -385,7 +387,7 @@ test.describe('Hidden social/group UI + Password-protected /thong-ke dashboard',
     await page.goto('/thong-ke');
     await assertCleanA11yAndOverflow(page, '/thong-ke locked 375x812');
 
-    await page.locator('#admin-pwd-input').fill('170971');
+    await page.locator('#admin-pwd-input').fill(E2E_ADMIN_PWD);
     await page.getByRole('button', { name: 'Mở thống kê' }).click();
 
     await expect(page.locator('.admin-acct')).toHaveCount(3);

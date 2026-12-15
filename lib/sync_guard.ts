@@ -175,11 +175,64 @@ export function filterCorruptDrawIds(
 
   if (sortedUniq.length < 5) return new Map();
 
+  /** Day-of-week schedule (0=Sun..6=Sat) matching lib/schedule.ts. */
+  const GAME_WEEKDAYS: Record<string, Set<number>> = {
+    power655: new Set([2, 4, 6]),
+    mega645: new Set([0, 3, 5]),
+    max3d: new Set([1, 3, 5]),
+    max3dpro: new Set([2, 4, 6]),
+  };
+
+  const FIRST_DRAW_MS: Record<string, number> = {
+    power655: Date.UTC(2017, 7, 1),
+    mega645: Date.UTC(2016, 6, 20),
+    lotto535: Date.UTC(2025, 5, 29),
+    max3d: Date.UTC(2019, 3, 22),
+    max3dpro: Date.UTC(2021, 8, 14),
+  };
+
+  /** Deterministic scheduled slot index since FIRST_DRAW, immune to gaps or duplicate rows on a page. */
+  function scheduledSlotIndex(
+    game: DataGame,
+    date: string,
+    drawId: number,
+  ): number {
+    const baseMs = FIRST_DRAW_MS[game];
+    if (baseMs === undefined) return 0;
+    const [y, m, d] = date.split('-').map(Number);
+    const curMs = Date.UTC(y, m - 1, d);
+    const deltaDays = Math.round((curMs - baseMs) / 86_400_000);
+    if (game === 'lotto535') {
+      return deltaDays * 2 + (drawId % 2 === 1 ? 0 : 1);
+    }
+    const wds = GAME_WEEKDAYS[game];
+    if (!wds) return deltaDays;
+    if (deltaDays < 0) {
+      let count = 0;
+      for (let k = 1; k <= -deltaDays; k++) {
+        const wd = new Date(curMs + k * 86_400_000).getUTCDay();
+        if (wds.has(wd)) count--;
+      }
+      return count;
+    }
+    const fullWeeks = Math.floor(deltaDays / 7);
+    const rem = deltaDays % 7;
+    let extra = 0;
+    for (let k = 0; k < rem; k++) {
+      const wd = new Date(baseMs + k * 86_400_000).getUTCDay();
+      if (wds.has(wd)) extra++;
+    }
+    return fullWeeks * wds.size + extra;
+  }
+
   const offsetCounts = new Map<number, number>();
   let modeOff = 0;
   let modeCount = 0;
+  const computedOffsets: number[] = [];
   for (let rank = 0; rank < sortedUniq.length; rank++) {
-    const off = sortedUniq[rank].drawId - rank;
+    const u = sortedUniq[rank];
+    const off = u.drawId - scheduledSlotIndex(game, u.obs.date, u.drawId);
+    computedOffsets.push(off);
     const nextCount = (offsetCounts.get(off) ?? 0) + 1;
     offsetCounts.set(off, nextCount);
     if (nextCount > modeCount) {
@@ -197,7 +250,7 @@ export function filterCorruptDrawIds(
     if (
       badDids.has(u.drawId) ||
       badSlots.has(slot) ||
-      u.drawId - rank !== modeOff
+      computedOffsets[rank] !== modeOff
     ) {
       continue;
     }
@@ -206,10 +259,21 @@ export function filterCorruptDrawIds(
   return kept;
 }
 
+/** Whether /api/sync-latest may write a draw with status `next` over `prev` (never overwrites 'conflict' unless 'official'). */
+export function mayWriteSyncLatestDraw(
+  prev: string | undefined,
+  next: 'official' | 'verified' | 'single' | 'conflict',
+): boolean {
+  if (next === 'conflict') return false;
+  if (prev === 'verified' || prev === 'official') return false;
+  if (prev === 'conflict') return next === 'official';
+  return prev === undefined || prev === 'unverified' || prev === 'single';
+}
+
 /**
  * Filter live scraped observations against stored observations and anchored slots so
- * a split-brain replica cannot overwrite an already-verified draw or inject a
- * slot-colliding mis-numbered observation, while still preserving genuine same-date conflicts.
+ * a split-brain replica cannot overwrite an already-verified draw (or mismatch its verified date)
+ * or inject a slot-colliding mis-numbered observation, while still preserving genuine same-date conflicts.
  */
 export function mergeSafeLiveObs(
   game: DataGame,
@@ -224,28 +288,42 @@ export function mergeSafeLiveObs(
   const storedEntries = Object.entries(storedObs);
   const storedSources = new Set(Object.keys(storedObs));
 
+  let verifiedDate: string | null = null;
   let verifiedKey: string | null = null;
   const officialEntry = storedEntries.find(([src]) =>
     src.startsWith('official:'),
   );
   if (officialEntry) {
     const [, o] = officialEntry;
+    verifiedDate = o.date;
     verifiedKey = `${JSON.stringify(canonNumbers(game, o.numbers))}|${o.date}`;
   } else if (storedEntries.length >= 2) {
-    const votes = new Map<string, number>();
+    const votes = new Map<string, { date: string; count: number }>();
     for (const [, o] of storedEntries) {
       const k = `${JSON.stringify(canonNumbers(game, o.numbers))}|${o.date}`;
-      votes.set(k, (votes.get(k) ?? 0) + 1);
+      const prevVote = votes.get(k);
+      votes.set(k, {
+        date: o.date,
+        count: (prevVote?.count ?? 0) + 1,
+      });
     }
     let topKey: string | null = null;
+    let topDate: string | null = null;
     let topCount = 0;
-    for (const [k, cnt] of votes.entries()) {
-      if (cnt > topCount) {
-        topCount = cnt;
+    for (const [k, info] of votes.entries()) {
+      if (info.count > topCount) {
+        topCount = info.count;
         topKey = k;
+        topDate = info.date;
       }
     }
-    if (topKey !== null && topCount >= 2 && votes.size === 1) {
+    if (
+      topKey !== null &&
+      topDate !== null &&
+      topCount >= 2 &&
+      votes.size === 1
+    ) {
+      verifiedDate = topDate;
       verifiedKey = topKey;
     }
   }
@@ -254,6 +332,10 @@ export function mergeSafeLiveObs(
   const acceptedLive: Record<string, SyncObs> = {};
 
   for (const [src, obs] of Object.entries(liveObs)) {
+    // Reject date mismatches against an already-verified draw even from an unseen source
+    if (verifiedDate !== null && obs.date !== verifiedDate) {
+      continue;
+    }
     const obsKey = `${JSON.stringify(canonNumbers(game, obs.numbers))}|${obs.date}`;
     if (
       verifiedKey !== null &&

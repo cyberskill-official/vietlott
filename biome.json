@@ -12,12 +12,18 @@
       "lib/**",
       "scripts/**",
       "e2e/**",
+      "public/sw.js",
       "*.ts",
       "*.json",
+      "!package-lock.json",
       "!node_modules",
       "!.next",
       "!test-results",
-      "!.ruff_cache"
+      "!.ruff_cache",
+      "!audit-output",
+      "!draft",
+      "!.agents",
+      "!.evolve"
     ]
   },
   "formatter": {

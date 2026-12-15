@@ -61,11 +61,12 @@ export function YearCard({
   const p = vnParts(now),
     years = [
       ...new Set(ctx.tickets.map((t) => Number(t.draw_date.slice(0, 4)))),
-    ].sort();
+    ].sort((a, b) => b - a);
   const [y, setY] = useState(
-    p.m === 1 && years.includes(p.y - 1) ? p.y - 1 : p.y,
+    p.m === 1 && years.includes(p.y - 1) ? p.y - 1 : (years[0] ?? p.y),
   );
-  const s = yearStats(ctx, rows, y);
+  const displayYear = years.includes(y) ? y : (years[0] ?? y);
+  const s = yearStats(ctx, rows, displayYear);
   if (!s.tickets) return null;
   const content = (
     <>
@@ -75,7 +76,7 @@ export function YearCard({
             <button
               key={x}
               type="button"
-              aria-pressed={x === y}
+              aria-pressed={x === displayYear}
               onClick={() => setY(x)}
             >
               {x}
@@ -97,14 +98,14 @@ export function YearCard({
   if (embedded) {
     return (
       <div className="year year--embedded">
-        <h3 className="year__h">Năm {y} của bạn</h3>
+        <h3 className="year__h">Năm {displayYear} của bạn</h3>
         {content}
       </div>
     );
   }
   return (
     <details className="more year" open={p.m === 12 || p.m === 1}>
-      <summary>Năm {y} của bạn</summary>
+      <summary>Năm {displayYear} của bạn</summary>
       {content}
     </details>
   );

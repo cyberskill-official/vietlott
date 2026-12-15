@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   aggregateAdminStats,
-  DEFAULT_ADMIN_STATS_PASSWORD,
   formatTicketPickSummary,
   getAdminSigningSecret,
   getExpectedAdminPassword,
@@ -17,20 +16,22 @@ const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 test('Admin stats password & session HMAC verification contracts', () => {
-  assert.equal(DEFAULT_ADMIN_STATS_PASSWORD, '170971');
-  assert.equal(getExpectedAdminPassword({}), '170971');
+  assert.equal(getExpectedAdminPassword({}), '');
   assert.equal(
     getExpectedAdminPassword({ ADMIN_STATS_PASSWORD: '  custom-999  ' }),
     'custom-999',
   );
+  assert.equal(getAdminSigningSecret({}), '');
 
   assert.equal(verifyAdminPassword('170971', '170971'), true);
   assert.equal(verifyAdminPassword(' 170971 ', '170971'), true);
   assert.equal(verifyAdminPassword('170972', '170971'), false);
   assert.equal(verifyAdminPassword('', '170971'), false);
   assert.equal(verifyAdminPassword('   ', '170971'), false);
+  assert.equal(verifyAdminPassword('170971', ''), false);
 
   const secret = getAdminSigningSecret({ SNOOZE_SECRET: 'test-secret' });
+  assert.ok(secret.length >= 64 && secret !== 'test-secret');
   const nowSec = 1_800_000_000;
   const tok = signAdminSession(nowSec, secret, 3600);
   assert.equal(verifyAdminSession(tok, nowSec + 100, secret), true);
@@ -40,6 +41,7 @@ test('Admin stats password & session HMAC verification contracts', () => {
     false,
   );
   assert.equal(verifyAdminSession(tok, nowSec, 'wrong-secret'), false);
+  assert.equal(verifyAdminSession(tok, nowSec, ''), false);
   assert.equal(verifyAdminSession(null, nowSec, secret), false);
 });
 

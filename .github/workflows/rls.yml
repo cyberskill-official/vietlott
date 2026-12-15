@@ -21,17 +21,22 @@ jobs:
       - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
           version: '2.119.0'   # 'db query --linked' (Management API) is missing from the action's default version
-      - name: Apply idempotent SQL migration (20261112_single_player_and_free_mode)
+      - name: Apply idempotent SQL migrations
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        env:
+          SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}'
+          PROJECT_REF: '${{ vars.SUPABASE_PROJECT_REF || ''lvnzcwjxreamelewdwql'' }}'
         run: |
-          if ! supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/migrations/20261112_single_player_and_free_mode.sql 2>&1; then
-            python3 - <<'PY'
+          for f in supabase/migrations/*.sql; do
+            echo "Applying $f ..."
+            if ! supabase db query --linked --project-ref "$PROJECT_REF" -f "$f" 2>&1; then
+              python3 - "$f" "$PROJECT_REF" <<'PY'
           import json, os, sys, urllib.error, urllib.request
 
-          sql = open("supabase/migrations/20261112_single_player_and_free_mode.sql", encoding="utf-8").read()
+          path, project_ref = sys.argv[1], sys.argv[2]
+          sql = open(path, encoding="utf-8").read()
           req = urllib.request.Request(
-              "https://api.supabase.com/v1/projects/lvnzcwjxreamelewdwql/database/query",
+              f"https://api.supabase.com/v1/projects/{project_ref}/database/query",
               data=json.dumps({"query": sql}).encode("utf-8"),
               headers={
                   "Authorization": f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",
@@ -42,23 +47,26 @@ jobs:
           )
           try:
               with urllib.request.urlopen(req, timeout=30) as resp:
-                  print("Migration applied via Management API:", resp.status)
+                  print(f"Migration {path} applied via Management API:", resp.status)
           except urllib.error.HTTPError as exc:
-              print("::error::Migration failed:", exc.status, exc.read().decode("utf-8", errors="replace"))
+              print(f"::error::Migration {path} failed:", exc.status, exc.read().decode("utf-8", errors="replace"))
               sys.exit(1)
           PY
-          fi
+            fi
+          done
       - name: RLS policy test
-        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        env:
+          SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}'
+          PROJECT_REF: '${{ vars.SUPABASE_PROJECT_REF || ''lvnzcwjxreamelewdwql'' }}'
         run: |
-          out=$(supabase db query --linked --project-ref lvnzcwjxreamelewdwql -f supabase/policy_test.sql 2>&1 || true)
-          python3 - "$out" <<'PY'
+          out=$(supabase db query --linked --project-ref "$PROJECT_REF" -f supabase/policy_test.sql 2>&1 || true)
+          python3 - "$out" "$PROJECT_REF" <<'PY'
           import json, os, re, sys, urllib.error, urllib.request
 
-          out = sys.argv[1]
+          out, project_ref = sys.argv[1], sys.argv[2]
           if "ROLLED BACK. Results:" not in out and os.environ.get("SUPABASE_ACCESS_TOKEN"):
               req = urllib.request.Request(
-                  "https://api.supabase.com/v1/projects/lvnzcwjxreamelewdwql/database/query",
+                  f"https://api.supabase.com/v1/projects/{project_ref}/database/query",
                   data=json.dumps({"query": open("supabase/policy_test.sql", encoding="utf-8").read()}).encode("utf-8"),
                   headers={
                       "Authorization": f"Bearer {os.environ['SUPABASE_ACCESS_TOKEN']}",

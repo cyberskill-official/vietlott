@@ -1,7 +1,12 @@
 // Browser-side data access (anon key + RLS) and the ticket ledger shared by the Today and Sổ vé pages.
 import { createClient } from '@supabase/supabase-js';
 import type { BtDraw } from './backtest.ts';
-import { getOutboxTickets, loadOfflineCache, saveSoveCache } from './outbox.ts';
+import {
+  clearSoveCache,
+  getOutboxTickets,
+  loadOfflineCache,
+  saveSoveCache,
+} from './outbox.ts';
 import {
   type BingoBet,
   type CandidatePick,
@@ -167,19 +172,6 @@ export const DATA_GAMES: DataGame[] = [
 /** Signed-in, registered account; null for a guest (public dashboard only). */
 export type User = { id: string; email: string; name?: string | null };
 export type Profile = { nickname: string | null; share_wins: boolean };
-export type FeedItem = {
-  key: string;
-  kind: 'win' | 'draw';
-  nickname: string | null;
-  game: GameCode;
-  draw_id: number | null;
-  prize_label: string | null;
-  amount: number | null;
-  at: string;
-  numbers: (number | string)[] | null;
-  cheers: number;
-  mine: boolean;
-};
 export type FavoritePick = {
   id: string;
   game: GameCode;
@@ -190,7 +182,6 @@ export type FavoritePick = {
 export type Ctx = {
   user: User | null;
   profile: Profile;
-  feed: FeedItem[];
   settings: Settings;
   history: SettingsHistory;
   tickets: Ticket[];
@@ -284,6 +275,22 @@ export function isAuthExpiredError(raw: unknown): boolean {
   );
 }
 
+/** True when an error indicates network / transport / timeout failure eligible for offline outbox fallback. */
+export function isNetworkError(raw: unknown): boolean {
+  if (!raw) return false;
+  if (typeof raw === 'object') {
+    const e = raw as { isNetwork?: unknown; name?: unknown };
+    if (e.isNetwork === true) return true;
+    const name = String(e.name ?? '');
+    if (name === 'AbortError' || name === 'TimeoutError') return true;
+  }
+  const { msg, status } = apiErrorParts(raw);
+  if (status === 408) return true;
+  return /failed to fetch|fetch failed|networkerror|load failed|network request failed|timed?\s*out|không kết nối được máy chủ/i.test(
+    msg,
+  );
+}
+
 /** Maps Supabase/PostgREST/HTTP technical error codes (401, 422, 500, 42501, network) to plain Vietnamese user guidance. */
 export function translateApiError(
   raw: unknown,
@@ -319,23 +326,34 @@ export function translateApiError(
   if (code === '42501' || /row-level security|permission denied/i.test(msg)) {
     return 'Không lưu được vé (quá hạn 30 ngày hoặc phiên không đủ quyền thao tác).';
   }
-  if (/failed to fetch|fetch failed|networkerror|load failed/i.test(msg)) {
+  if (isNetworkError(raw)) {
     return 'Không kết nối được máy chủ lúc này. Dữ liệu đã nhập vẫn được giữ trên máy.';
   }
   return msg.trim() || fallback;
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   status?: number;
   code?: string;
+  isNetwork?: boolean;
   constructor(
     message: string,
-    meta?: { status?: number | null; code?: string },
+    meta?: { status?: number | null; code?: string; isNetwork?: boolean },
   ) {
     super(message);
     if (meta?.status != null) this.status = meta.status;
     if (meta?.code) this.code = meta.code;
+    if (meta?.isNetwork) this.isNetwork = true;
   }
+}
+
+function throwApiError(raw: unknown, fallback: string): never {
+  const { status, code } = apiErrorParts(raw);
+  throw new ApiError(translateApiError(raw, fallback), {
+    status,
+    code,
+    isNetwork: isNetworkError(raw),
+  });
 }
 
 async function q<T>(
@@ -361,6 +379,37 @@ export const LEGACY_SHARED_SALT = 'VF-2026';
 /** True when an account still uses the pre-migration shared default salt (`VF-2026`). */
 export function isLegacySharedSalt(salt?: string | null): boolean {
   return !salt || salt.trim() === '' || salt.trim() === LEGACY_SHARED_SALT;
+}
+
+/** Unsubscribes active Web Push + deletes its server row, clears offline ticket cache, then signs out locally. */
+export async function signOutSafely(): Promise<void> {
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      navigator.onLine !== false
+    ) {
+      const cleanupPush = async () => {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub?.endpoint) {
+          await supabase
+            .from('vietlott_push')
+            .delete()
+            .eq('endpoint', sub.endpoint);
+          await sub.unsubscribe().catch(() => false);
+        }
+      };
+      await Promise.race([
+        cleanupPush(),
+        new Promise<void>((r) => setTimeout(r, 1_500)),
+      ]).catch(() => {});
+    }
+  } catch {}
+  await clearSoveCache().catch(() => {});
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {}
 }
 
 /** Generates an independent per-account deterministic seed (`VF-XXXXXXXX`, 32-bit random hex). */
@@ -464,7 +513,7 @@ export function loadCtx(): Promise<Ctx> {
             sessionExpired = true;
             sessionEmail = session.user?.email ?? null;
           } else {
-            await supabase.auth.signOut();
+            await supabase.auth.signOut({ scope: 'local' });
           }
         }
       }
@@ -538,15 +587,73 @@ export function loadCtx(): Promise<Ctx> {
           return row;
         })()
       : Promise.resolve(null);
+    const fetchAllPages = async <T>(baseQuery: {
+      range?: (
+        from: number,
+        to: number,
+      ) => PromiseLike<{
+        data: T[] | null;
+        error: { message: string; status?: number; code?: string } | null;
+      }>;
+    }): Promise<T[]> => {
+      if (typeof baseQuery.range !== 'function') {
+        return ((await q(
+          baseQuery as unknown as PromiseLike<{
+            data: T[] | null;
+            error: { message: string; status?: number; code?: string } | null;
+          }>,
+        )) ?? []) as T[];
+      }
+      const pageSize = 1000;
+      const all: T[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const batch =
+          (await q(baseQuery.range(from, from + pageSize - 1))) ?? [];
+        all.push(...batch);
+        if (batch.length < pageSize) break;
+      }
+      return all;
+    };
+
     const mine = me
       ? Promise.all([
-          q(
+          fetchAllPages<Ticket>(
             supabase
               .from('vietlott_tickets')
               .select('*')
-              .order('draw_at', { ascending: false }),
+              .order('draw_at', { ascending: false })
+              .order('id', { ascending: true }) as unknown as {
+              range?: (
+                from: number,
+                to: number,
+              ) => PromiseLike<{
+                data: Ticket[] | null;
+                error: {
+                  message: string;
+                  status?: number;
+                  code?: string;
+                } | null;
+              }>;
+            },
           ),
-          q(supabase.from('vietlott_settlements').select('*')),
+          fetchAllPages<Settlement>(
+            supabase
+              .from('vietlott_settlements')
+              .select('*')
+              .order('ticket_id', { ascending: true }) as unknown as {
+              range?: (
+                from: number,
+                to: number,
+              ) => PromiseLike<{
+                data: Settlement[] | null;
+                error: {
+                  message: string;
+                  status?: number;
+                  code?: string;
+                } | null;
+              }>;
+            },
+          ),
           q(
             supabase
               .from('vietlott_settings_history')
@@ -586,10 +693,9 @@ export function loadCtx(): Promise<Ctx> {
         unknown,
       ];
     } catch (e: unknown) {
-      const errMsg = e instanceof Error ? e.message : String(e);
       const isOfflineError =
         (typeof navigator !== 'undefined' && navigator.onLine === false) ||
-        /failed to fetch|fetch failed|networkerror|load failed/i.test(errMsg);
+        isNetworkError(e);
       if (
         isOfflineError &&
         (me != null ||
@@ -656,11 +762,13 @@ export function loadCtx(): Promise<Ctx> {
       fee_pct?: number | null;
       plan?: PlanSettings['plan'];
     };
-    setBingoRefs(
-      (jruns as JackpotRunRow[]).flatMap((r) =>
-        r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [],
-      ),
-    );
+    if (!isOffline) {
+      setBingoRefs(
+        (jruns as JackpotRunRow[]).flatMap((r) =>
+          r.bingo ? [{ date: r.bingo.date, firstId: r.bingo.first_id }] : [],
+        ),
+      );
+    }
     const s = srow as RawSettingsRow | null;
     let hist = history as SettingsHistory;
     const lastFeePct = hist[hist.length - 1]?.settings.feePct;
@@ -803,13 +911,17 @@ export function loadCtx(): Promise<Ctx> {
       : isOffline && user
         ? { id: user.id, email: user.email ?? '', name: displayName }
         : null;
+    const nextLastSync = (runs as SyncRunRow[])?.[0]?.ran_at ?? null;
+    if (nextLastSync && nextLastSync !== lastHistSyncKey) {
+      lastHistSyncKey = nextLastSync;
+      histDrawsMemo.clear();
+    }
     const ctxResult: Ctx = {
       user: effectiveUser,
       profile: {
         nickname: displayName,
         share_wins: false,
       },
-      feed: [] as FeedItem[],
       settings,
       history: hist,
       tickets: tickets as Ticket[],
@@ -821,7 +933,7 @@ export function loadCtx(): Promise<Ctx> {
           ((lasts as unknown[][])?.[i] as LastDraw[])?.[0],
         ]).filter(([, v]) => v),
       ),
-      lastSync: (runs as SyncRunRow[])?.[0]?.ran_at ?? null,
+      lastSync: nextLastSync,
       signal: (sig as SignalRow[])?.[0]?.signal ?? {
         max3d: null,
         max3dpro: null,
@@ -869,6 +981,20 @@ const PAID_TIER_MAP: Partial<Record<GameCode, Record<string, string>>> = {
   },
 };
 
+function validPaidTierValue(
+  tierKey: string,
+  row:
+    | { tier: string; winners?: number | null; value?: number | null }
+    | undefined,
+): number | null {
+  if (!row || typeof row.value !== 'number' || !(row.value > 0)) return null;
+  if (tierKey === 'J.pot' || tierKey === 'Jpot2') {
+    return (row.winners ?? 0) > 0 ? row.value : null;
+  }
+  if (row.winners != null && row.winners <= 0) return null;
+  return row.value;
+}
+
 /** Settle a ticket pick against a draw's numbers and override shared/split tier amounts from draw.prizes when available. */
 export function paidPrize(
   game: GameCode,
@@ -900,14 +1026,9 @@ export function paidPrize(
   const tierKey = PAID_TIER_MAP[game]?.[p.label];
   if (tierKey && Array.isArray(draw.prizes)) {
     const row = draw.prizes.find((x) => x.tier === tierKey);
-    if (
-      row &&
-      typeof row.value === 'number' &&
-      (tierKey !== 'J.pot' && tierKey !== 'Jpot2'
-        ? true
-        : (row.winners ?? 0) > 0)
-    ) {
-      amt = Math.floor((row.value * stake) / 10000);
+    const val = validPaidTierValue(tierKey, row);
+    if (val != null) {
+      amt = Math.floor((val * stake) / 10000);
     }
   }
   return { label: p.label, amount: amt };
@@ -928,14 +1049,9 @@ export function paidSystemPrize(
   if (tierMap && Array.isArray(draw.prizes)) {
     for (const [label, tierKey] of Object.entries(tierMap)) {
       const row = draw.prizes.find((x) => x.tier === tierKey);
-      if (
-        row &&
-        typeof row.value === 'number' &&
-        (tierKey !== 'J.pot' && tierKey !== 'Jpot2'
-          ? true
-          : (row.winners ?? 0) > 0)
-      ) {
-        unitOverrides[label] = row.value;
+      const val = validPaidTierValue(tierKey, row);
+      if (val != null) {
+        unitOverrides[label] = val;
       }
     }
   }
@@ -1498,11 +1614,11 @@ export const canEditTicketCore = (
   now: number,
 ) => now < closeAtOf(t) || isLateRecordedTicket(t);
 
-/** Allows "Xóa vé ghi nhầm" on the ledger even after draw cutoff (with alertdialog confirmation + 10s undo), while keeping edits locked unless allowMistakeDelete=false. */
+/** Deletion mirrors Postgres RLS ("vietlott tickets undo"): pre-cutoff tickets lock once close_at passes; late-recorded tickets may still be deleted. */
 export const canDeleteTicket = (
   t: Pick_<Ticket, 'game' | 'draw_at' | 'confirmed_at'>,
   now: number,
-  allowMistakeDelete = true,
+  allowMistakeDelete = false,
 ) => allowMistakeDelete || now < closeAtOf(t) || isLateRecordedTicket(t);
 
 /** Ticket ids carry the owner: `${game}_${key}` alone is a global primary key, so a second person could not buy the same draw. */
@@ -1853,19 +1969,17 @@ export function buildQuickCheckBuyItems(
   const items: BuyItem[] = [];
 
   for (const sl of targetSlots) {
-    let lineIdx = 0;
     for (const item of basePicks) {
       const key = nextAvailableSlotKey(workingTickets, game, sl.key);
       workingTickets.push({ game, draw_key: key });
       items.push({
         game,
-        slot: { ...sl, key, ti: sl.ti + lineIdx },
+        slot: { ...sl, key, ti: sl.ti },
         pick: item.pick,
         method: item.method,
         stake: item.stake,
         note: note?.trim() || null,
       });
-      lineIdx++;
     }
   }
 
@@ -1902,19 +2016,17 @@ export function buildBuyItemsFromPicks(params: {
   const items: BuyItem[] = [];
 
   for (const sl of targetSlots) {
-    let lineIdx = 0;
     for (const p of picks) {
       const key = nextAvailableSlotKey(workingTickets, game, sl.key);
       workingTickets.push({ game, draw_key: key });
       items.push({
         game,
-        slot: { ...sl, key, ti: sl.ti + lineIdx },
+        slot: { ...sl, key, ti: sl.ti },
         pick: p,
         method,
         stake: stake ?? (GAMES[game].stake || 10_000),
         note: note?.trim() || null,
       });
-      lineIdx++;
     }
   }
 
@@ -1983,7 +2095,7 @@ export async function buyMany(
     ),
   );
   if (error) {
-    throw new Error(translateApiError(error, 'Không lưu được vé.'));
+    throwApiError(error, 'Không lưu được vé.');
   }
   await autoResumeIfPaused(owner);
 }
@@ -2014,11 +2126,14 @@ export async function updateTicket(
     if (
       error.code === '42501' ||
       /permission denied|row-level security/i.test(error.message ?? '')
-    )
-      throw new Error(
+    ) {
+      const parts = apiErrorParts(error);
+      throw new ApiError(
         'Chưa cập nhật được vé (cần chạy file supabase/migrations/20261111_late_edit_and_realtime.sql trên Supabase).',
+        { status: parts.status, code: parts.code },
       );
-    throw new Error(translateApiError(error, 'Không cập nhật được vé.'));
+    }
+    throwApiError(error, 'Không cập nhật được vé.');
   }
 }
 export async function undoMany(ids: string[]) {
@@ -2026,7 +2141,7 @@ export async function undoMany(ids: string[]) {
     .from('vietlott_tickets')
     .delete({ count: 'exact' })
     .in('id', ids);
-  if (error) throw new Error(translateApiError(error, 'Không xóa được vé.'));
+  if (error) throwApiError(error, 'Không xóa được vé.');
   if (!count) throw new Error('Đã qua giờ khóa, không hoàn tác được.');
 }
 export async function undo(id: string) {
@@ -2034,7 +2149,7 @@ export async function undo(id: string) {
     .from('vietlott_tickets')
     .delete({ count: 'exact' })
     .eq('id', id);
-  if (error) throw new Error(translateApiError(error, 'Không xóa được vé.'));
+  if (error) throwApiError(error, 'Không xóa được vé.');
   if (!count)
     throw new Error(
       'Không xóa được vé (vé xác nhận trước giờ khóa đã đóng sổ hoặc chưa chạy migration mới).',
@@ -2060,10 +2175,7 @@ export async function restoreDeletedTicket(owner: string, t: Ticket) {
     actual_won: t.actual_won ?? null,
     note: t.note ?? null,
   });
-  if (error)
-    throw new Error(
-      translateApiError(error, 'Không khôi phục được vé vừa xóa.'),
-    );
+  if (error) throwApiError(error, 'Không khôi phục được vé vừa xóa.');
 }
 
 export const MAX_FAVORITES_PER_GAME = 20;
@@ -2150,7 +2262,16 @@ export type QuickPickHistorySummary = {
   } | null;
 };
 
-const histDrawsMemo = new Map<DataGame, Promise<BtDraw[]>>();
+let lastHistSyncKey: string | null = null;
+const HIST_MEMO_TTL_MS = 5 * 60_000;
+const histDrawsMemo = new Map<
+  DataGame,
+  { fetchedAt: number; promise: Promise<BtDraw[]> }
+>();
+
+export function clearHistDrawsMemo() {
+  histDrawsMemo.clear();
+}
 
 /** Summarizes how a pick would have fared across all stored historical draws of its game ("Bộ số này từng về chưa?"). */
 export async function quickCheckPickHistory(
@@ -2163,15 +2284,19 @@ export async function quickCheckPickHistory(
   if (client) {
     draws = await fetchHistoricalDraws(dg, client);
   } else {
-    let p = histDrawsMemo.get(dg);
-    if (!p) {
-      p = fetchHistoricalDraws(dg).catch((e) => {
+    const cached = histDrawsMemo.get(dg);
+    const now = Date.now();
+    let entry =
+      cached && now - cached.fetchedAt < HIST_MEMO_TTL_MS ? cached : undefined;
+    if (!entry) {
+      const promise = fetchHistoricalDraws(dg).catch((e) => {
         histDrawsMemo.delete(dg);
         throw e;
       });
-      histDrawsMemo.set(dg, p);
+      entry = { fetchedAt: now, promise };
+      histDrawsMemo.set(dg, entry);
     }
-    draws = await p;
+    draws = await entry.promise;
   }
   let winCount = 0;
   let totalWon = 0;
@@ -2870,7 +2995,10 @@ export function myStats(
       g = r.t.game;
     const nums =
       'nums' in p
-        ? [...p.nums, ...(p.specials ?? [])].map(pad)
+        ? [
+            ...p.nums,
+            ...(p.specials ?? (p.special != null ? [p.special] : [])),
+          ].map(pad)
         : 'num' in p
           ? [p.num]
           : 'a' in p
@@ -3032,7 +3160,7 @@ export function slotState(
 export function hasOpenTodayTicket(ctx: Ctx, now: number): boolean {
   const today = vnDate(now);
   // Offline-queued buys count as bought, as on Hôm nay (HomePage's effectiveCtx).
-  const outbox = getOutboxTickets();
+  const outbox = ctx.user === null ? [] : getOutboxTickets(ctx.user?.id);
   let tickets = ctx.tickets;
   if (outbox.length > 0) {
     const ids = new Set(tickets.map((t) => t.id));
@@ -4308,9 +4436,13 @@ export async function copyText(text: string) {
   f.style.cssText = 'position:fixed;opacity:0';
   document.body.append(f);
   f.select();
-  const ok = document.execCommand('copy');
-  f.remove();
-  return ok;
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    f.remove();
+  }
 }
 /** What vietlott_calendar(token) returns: one player's plan settings and the newest crawl's jackpots. */
 export type CalendarRow = {
@@ -4466,7 +4598,7 @@ export function ticketsToCsv(
     const prizeText =
       r.status === 'settled' || r.status === 'provisional' ? r.label : '';
     const cleanNote = (r.t.note ?? '')
-      .replace(/^\[NHÓM:[^\]]*\]\s*/iu, '')
+      .replace(/^\[NHÓM[^\]]*\]\s*/iu, '')
       .trim();
     lines.push(
       [

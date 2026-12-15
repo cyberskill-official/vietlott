@@ -34,7 +34,7 @@ fi
 HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
 SHORT_SHA="$(git rev-parse --short HEAD 2>/dev/null || true)"
 
-if [ "${FORCE_ACT:-}" != "1" ] && [ -n "$HEAD_SHA" ] && [ -f .agents/act-last-passed-sha ] && [ -z "$(git status --porcelain)" ]; then
+if [ "${FORCE_ACT:-}" != "1" ] && [ -n "$HEAD_SHA" ] && [ -f .agents/act-last-passed-sha ] && git diff --quiet && git diff --cached --quiet; then
   LAST_PASSED="$(cat .agents/act-last-passed-sha 2>/dev/null || true)"
   if [ "$LAST_PASSED" = "$HEAD_SHA" ]; then
     echo "[pre-push] Commit ${SHORT_SHA} đã pass full ci:act — bỏ qua chạy lặp (dùng FORCE_ACT=1 để ép chạy lại)."

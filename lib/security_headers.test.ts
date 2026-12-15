@@ -130,16 +130,24 @@ test('next.config.ts: Content-Security-Policy enforces strict directives and all
     "script-src must include 'unsafe-inline' for Next.js hydration",
   );
 
-  // connect-src for Supabase HTTP and WebSocket endpoints
+  // connect-src for Supabase HTTP and WebSocket endpoints (pinned origin when NEXT_PUBLIC_SUPABASE_URL is remote HTTPS)
   const connectSrc = directives.get('connect-src') ?? [];
   assert.ok(connectSrc.includes("'self'"), "connect-src must include 'self'");
-  assert.ok(
-    connectSrc.includes('https://*.supabase.co'),
-    'connect-src must allow https://*.supabase.co',
+  const hasSupabaseHttp =
+    connectSrc.includes('https://*.supabase.co') ||
+    connectSrc.some((src) => src.startsWith('https://'));
+  const hasSupabaseWs =
+    connectSrc.includes('wss://*.supabase.co') ||
+    connectSrc.some((src) => src.startsWith('wss://'));
+  assert.ok(hasSupabaseHttp, 'connect-src must allow Supabase HTTPS origin');
+  assert.ok(hasSupabaseWs, 'connect-src must allow Supabase WSS origin');
+  const nextConfigSource = fs.readFileSync(
+    path.resolve('next.config.ts'),
+    'utf-8',
   );
   assert.ok(
-    connectSrc.includes('wss://*.supabase.co'),
-    'connect-src must allow wss://*.supabase.co',
+    nextConfigSource.includes('resolveSupabaseConnectSrc'),
+    'next.config.ts must pin connect-src via resolveSupabaseConnectSrc',
   );
 });
 

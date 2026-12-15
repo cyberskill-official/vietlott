@@ -74,7 +74,7 @@ for (const [path, text] of [
 
 test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', async ({
   page,
-}, testInfo) => {
+}) => {
   await page.goto('/ung-ho');
 
   // 1. Direct MoMo deep link
@@ -112,13 +112,6 @@ test('ung-ho: MoMo deep link, credential copy triggers, and QR download link', a
     'download',
     'ung-ho-vietlott-fortune-momo.jpg',
   );
-
-  // 4. Screenshot artifact capture
-  if (testInfo.project.name === 'phone') {
-    await page.screenshot({ path: '/tmp/ung_ho_mobile.png' });
-  } else {
-    await page.screenshot({ path: '/tmp/ung_ho_desktop.png' });
-  }
 });
 
 test('phuong-phap: renders distinct labels for expected returns and neutral audit copy', async ({
@@ -175,11 +168,6 @@ test('phuong-phap: renders distinct labels for expected returns and neutral audi
       }
     }
   }
-
-  await page.screenshot({
-    path: '/tmp/phuong_phap_neutralized.png',
-    fullPage: true,
-  });
 });
 
 test('home: next draws and money back per game', async ({ page }) => {
@@ -306,9 +294,6 @@ test('sign-in dialog handles password reset flow with status feedback', async ({
   await expect(notice).toContainText(
     'Đã gửi email đặt lại mật khẩu. Hãy mở hộp thư của bạn.',
   );
-
-  // 4. Capture screenshot of password reset feedback in auth dialog
-  await page.screenshot({ path: '/tmp/auth_password_reset.png' });
 });
 
 test('sign-in dialog displays localized rate limit feedback for password reset', async ({
@@ -392,8 +377,6 @@ test('password recovery flow: displays UpdatePassword dialog and saves password'
   await expect(notice).toBeVisible();
   await expect(notice).toHaveClass(/is-ok/);
   await expect(notice).toContainText('Đã lưu mật khẩu mới.');
-
-  await page.screenshot({ path: '/tmp/auth_password_update.png' });
 });
 
 test('Chữ to is kept after a reload', async ({ page }) => {
@@ -545,18 +528,14 @@ test('capture search controls screenshots', async ({ page }) => {
   await openMore(page, '.draws__find');
   const searchBar = page.locator('.draws__search');
   await expect(searchBar).toBeVisible();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: '/tmp/draw_search_controls.png' });
 
   // Filter by Draw ID 1420
   await searchBar.locator('input[type="number"]').fill('1420');
   await expect(page.locator('.draws > li').first()).toContainText('#01420');
-  await page.screenshot({ path: '/tmp/draw_search_filtered.png' });
 
   // Filter by non-existent draw ID 99999999
   await searchBar.locator('input[type="number"]').fill('99999999');
   await expect(page.locator('.notice.is-error')).toBeVisible();
-  await page.screenshot({ path: '/tmp/draw_search_empty_state.png' });
 });
 
 test('planner "Tự do theo trò" fits a narrow phone and caps the custom budget', async ({

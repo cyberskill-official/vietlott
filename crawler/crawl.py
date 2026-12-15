@@ -16,8 +16,22 @@ Run `python crawl.py --selftest` for an offline test of validation, consensus an
 """
 
 import concurrent.futures
-import os, sys, json, time, datetime, hashlib, collections, argparse, re, math, tempfile, urllib.parse
+import argparse
+import collections
+import datetime
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.parse
+import uuid
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 VN = datetime.timezone(datetime.timedelta(hours=7))
 GAMES = ("power655", "mega645", "lotto535", "max3d", "max3dpro", "bingo18")
@@ -113,6 +127,24 @@ def _slot_key(game, did, date):
     if game == "lotto535":
         return (date, draw_time("lotto535", did, date))
     return (date, "")
+
+
+def _scheduled_slot_index(game, draw_date, did=None):
+    """Deterministic scheduled draw index since FIRST_DRAW[game], immune to page gaps or duplicate rows."""
+    base = FIRST_DRAW.get(game)
+    if base is None:
+        return 0
+    delta_days = (draw_date - base).days
+    if game == "lotto535":
+        t = draw_time("lotto535", did, draw_date) if did is not None else "13:00"
+        return delta_days * 2 + (0 if t == "13:00" else 1)
+    wds = WEEKDAYS.get(game)
+    if not wds:
+        return delta_days
+    if delta_days < 0:
+        return -sum(1 for k in range(1, -delta_days + 1) if (draw_date + datetime.timedelta(days=k)).weekday() in wds)
+    full_weeks, rem = divmod(delta_days, 7)
+    return full_weeks * len(wds) + sum(1 for k in range(rem) if (base + datetime.timedelta(days=k)).weekday() in wds)
 
 
 def filter_corrupt_draw_ids(game, entries):
@@ -218,7 +250,7 @@ def filter_corrupt_draw_ids(game, entries):
         )
         return {}
 
-    offsets = [did - rank for rank, (_, did, _) in enumerate(sorted_uniq)]
+    offsets = [did - _scheduled_slot_index(game, obs["date"], did) for _, did, obs in sorted_uniq]
     mode_off, mode_count = collections.Counter(offsets).most_common(1)[0]
     if mode_count * 5 < len(sorted_uniq) * 3:
         print(
@@ -229,9 +261,9 @@ def filter_corrupt_draw_ids(game, entries):
 
     kept = {}
     dropped_dids = set(bad_dids)
-    for rank, (_, did, obs) in enumerate(sorted_uniq):
+    for (_, did, obs), off in zip(sorted_uniq, offsets):
         slot = _slot_key(game, did, obs["date"])
-        if did in bad_dids or slot in bad_slots or (did - rank) != mode_off:
+        if did in bad_dids or slot in bad_slots or off != mode_off:
             dropped_dids.add(did)
             continue
         kept[did] = obs
@@ -303,6 +335,7 @@ FIRST_DRAW = {
     "lotto535": datetime.date(2025, 6, 29),
     "max3d": datetime.date(2019, 4, 22),
     "max3dpro": datetime.date(2021, 9, 14),
+    "bingo18": datetime.date(2022, 6, 24),
 }
 KQDT_TIERS = {
     "Độc đắc": "J.pot",
@@ -516,23 +549,33 @@ def extract_kqdt_cur(game, page, out):
     """Current jackpot (for the upcoming draw) from ketquadientoan HTML or its latest draw block."""
     if not out or game not in ("power655", "mega645", "lotto535"):
         return None
-    cur_m = re.search(r"(?:Jackpot [^<]*?|Độc đắc) hiện tại:.*?([\d.,]+)", page)
+    cur_m = re.search(r"(?:Jackpot [^<]*?|Độc đắc) hiện tại:.*?([\d.,]{6,})", page)
     if cur_m:
         return _vnd(cur_m[1])
     latest_id = max(out.keys())
     latest = out[latest_id]
+    block = ""
+    for b in page.split("Kỳ vé #")[1:]:
+        if re.match(rf"0*{latest_id}\b", b):
+            block = b
+            break
+    if not block:
+        block = page
     if game == "power655":
-        w = re.search(r'<td>Jackpot 1</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
+        w = re.search(r"<td[^>]*>Jackpot 1</td>.*?<td[^>]*align=\"center\"[^>]*>([\d.,]+)</td>", block, re.S)
         if w and _vnd(w[1]) > 0:
             return 30_000_000_000
         return latest.get("jackpot")
     if game == "mega645":
-        w = re.search(r'<td>Jackpot</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
+        w = re.search(r"<td[^>]*>Jackpot</td>.*?<td[^>]*align=\"center\"[^>]*>([\d.,]+)</td>", block, re.S)
         if w and _vnd(w[1]) > 0:
             return 12_000_000_000
         return latest.get("jackpot")
     if game == "lotto535":
-        w = re.search(r'<td>Độc đắc</td>.*?<td align="center">([\d.,]+)</td>', page, re.S)
+        j_row = next((p for p in (latest.get("prizes") or []) if p.get("tier") == "J.pot"), None)
+        if j_row:
+            return 3_000_000_000 if (j_row.get("winners") or 0) > 0 else latest.get("jackpot")
+        w = re.search(r"<td[^>]*>Độc đắc</td>.*?<td[^>]*align=\"center\"[^>]*>([\d.,]+)</td>", block, re.S)
         if w and _vnd(w[1]) > 0:
             return 3_000_000_000
         return latest.get("jackpot")
@@ -597,9 +640,19 @@ class Supa:
         self.base_url = url.rstrip("/")
         self.url = self.base_url + "/rest/v1"
         self.h = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        self.sess = requests.Session()
+        retry = Retry(
+            total=3,
+            backoff_factor=0.5,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset({"GET", "HEAD"}),
+        )
+        adapter = HTTPAdapter(max_retries=retry)
+        self.sess.mount("https://", adapter)
+        self.sess.mount("http://", adapter)
 
     def get(self, table, params):
-        r = requests.get(f"{self.url}/{PREFIX}{table}", headers=self.h, params=params, timeout=60)
+        r = self.sess.get(f"{self.url}/{PREFIX}{table}", headers=self.h, params=params, timeout=60)
         r.raise_for_status()
         return r.json()
 
@@ -611,11 +664,16 @@ class Supa:
             if len(page) < 1000:
                 return out
 
+    def rpc(self, fn, payload=None):
+        r = self.sess.post(f"{self.url}/rpc/{fn}", headers=self.h, json=payload or {}, timeout=60)
+        r.raise_for_status()
+        return r.json() if r.content else None
+
     def auth_users(self):
         """List Auth users via GoTrue Admin API (service-role key)."""
         out, page = [], 1
         while True:
-            r = requests.get(
+            r = self.sess.get(
                 f"{self.base_url}/auth/v1/admin/users",
                 headers=self.h,
                 params={"page": page, "per_page": 1000},
@@ -630,18 +688,30 @@ class Supa:
             page += 1
 
     def patch(self, table, params, row):
-        r = requests.patch(
+        r = self.sess.patch(
             f"{self.url}/{PREFIX}{table}",
             headers={**self.h, "Prefer": "return=minimal"},
             params=params,
-            data=json.dumps(row),
+            data=json.dumps(row, default=str),
             timeout=60,
         )
         if r.status_code >= 300:
             raise RuntimeError(f"{table} patch failed {r.status_code}: {r.text[:300]}")
 
+    def insert_one(self, table, row):
+        r = self.sess.post(
+            f"{self.url}/{PREFIX}{table}",
+            headers={**self.h, "Prefer": "return=representation"},
+            data=json.dumps(row, default=str),
+            timeout=60,
+        )
+        if r.status_code >= 300:
+            raise RuntimeError(f"{table} insert failed {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        return data[0] if isinstance(data, list) and data else data
+
     def delete(self, table, params):
-        r = requests.delete(
+        r = self.sess.delete(
             f"{self.url}/{PREFIX}{table}", headers={**self.h, "Prefer": "return=minimal"}, params=params, timeout=60
         )
         if r.status_code >= 300:
@@ -656,7 +726,7 @@ class Supa:
 
     def _post(self, table, batch, on_conflict):
         h = {**self.h, "Prefer": "resolution=merge-duplicates,return=minimal"}
-        r = requests.post(
+        r = self.sess.post(
             f"{self.url}/{PREFIX}{table}?on_conflict={on_conflict}",
             headers=h,
             data=json.dumps(batch, default=str),
@@ -1100,12 +1170,19 @@ def prune_slot_collisions(game, obs):
 
 
 def _accept_live_obs(game, did, src, o, stored_verified, stored_anchored_slots):
-    """Reject a live observation if it contradicts an already-verified/official observation from the same source
-    or collides with an anchored (date, time) slot owned by a different draw_id."""
-    if did in stored_verified and src in stored_verified[did][3]:
-        if (o["date"], canon(game, o["numbers"])) != (stored_verified[did][1], stored_verified[did][2]):
+    """Reject a live observation if its date contradicts an already-verified/official draw (even from a new source),
+    if the same source contradicts its stored verified numbers, or if it collides with another anchored draw_id."""
+    if did in stored_verified:
+        _, v_date, v_nums, v_srcs = stored_verified[did]
+        if o["date"] != v_date:
             print(
-                f"WARNING: ignoring {src} {game} #{did} regression ({o['date']} vs verified {stored_verified[did][1]})",
+                f"WARNING: ignoring {src} {game} #{did} date mismatch ({o['date']} vs verified {v_date})",
+                flush=True,
+            )
+            return False
+        if src in v_srcs and canon(game, o["numbers"]) != v_nums:
+            print(
+                f"WARNING: ignoring {src} {game} #{did} regression ({o['date']} vs verified {v_date})",
                 flush=True,
             )
             return False
@@ -1120,7 +1197,48 @@ def _accept_live_obs(game, did, src, o, stored_verified, stored_anchored_slots):
     return True
 
 
-def run(db, games=None):
+def acquire_crawl_lock(db, holder, name="crawl", ttl_sec=600):
+    """Acquire exclusive PostgreSQL lease lock via vietlott_acquire_crawl_lock RPC (tolerates 404 if undeployed)."""
+    if not db:
+        return True
+    try:
+        res = db.rpc("vietlott_acquire_crawl_lock", {"p_name": name, "p_holder": holder, "p_ttl_sec": ttl_sec})
+        return bool(res)
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            return True
+        raise
+
+
+def release_crawl_lock(db, holder, name="crawl"):
+    """Release PostgreSQL lease lock via vietlott_release_crawl_lock RPC (best effort)."""
+    if not db or not holder:
+        return
+    try:
+        db.rpc("vietlott_release_crawl_lock", {"p_name": name, "p_holder": holder})
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            return
+        print(f"WARNING: failed to release crawl lock ({e})", flush=True)
+    except Exception as e:
+        print(f"WARNING: failed to release crawl lock ({e})", flush=True)
+
+
+def run(db, games=None, lock_holder=None, sync_run_id=None, _track_run_id=None):
+    own_lock = None
+    if db and not lock_holder:
+        own_lock = f"crawl:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        if not acquire_crawl_lock(db, own_lock):
+            print("crawl skipped: another runner holds vietlott_crawl_lock", flush=True)
+            return {"skipped": True, "reason": "lock_held"}
+    try:
+        return _run_locked(db, games=games, sync_run_id=sync_run_id, _track_run_id=_track_run_id)
+    finally:
+        if db and own_lock:
+            release_crawl_lock(db, own_lock)
+
+
+def _run_locked(db, games=None, sync_run_id=None, _track_run_id=None):
     target_games = tuple(g for g in GAMES if games is None or g in games)
     summary = {
         "ran_at": datetime.datetime.now(VN).isoformat(),
@@ -1142,7 +1260,7 @@ def run(db, games=None):
                 "draw_sources",
                 {"select": "draw_id,source,numbers,draw_date", "game": f"eq.{game}", "draw_id": f"gt.{window}"},
             )
-            # results entered by hand in the app (any draw, however old) are re-reconciled with all their stored sources
+            # results entered by hand/official/press in the app (any draw, however old) are re-reconciled with all stored sources
             old = sorted(
                 {
                     r["draw_id"]
@@ -1151,7 +1269,7 @@ def run(db, games=None):
                         {
                             "select": "draw_id,source",
                             "game": f"eq.{game}",
-                            "source": "in.(official:vietlott.vn,official:vietlott-sms,manual)",
+                            "source": "in.(official:vietlott.vn,official:vietlott-sms,manual,press)",
                             "draw_id": f"lte.{window}",
                         },
                     )
@@ -1269,12 +1387,6 @@ def run(db, games=None):
                         game, did, "html:minhngoc", o, stored_verified, stored_anchored_slots
                     ):
                         obs[did]["html:minhngoc"] = o
-        if (
-            game == "power655" and extra
-        ):  # xskt shows no current Jackpot 2: the latest draw's unwon Jackpot 2 carries over, a won one restarts at 3 tỷ
-            j2 = next((p for p in extra[max(extra)].get("prizes") or [] if p["tier"] == "Jpot2"), None)
-            if j2:
-                summary["jackpots"][game]["jackpot2"] = j2["value"] if j2["winners"] == 0 else 3_000_000_000
         bref = None
         if (
             game == "bingo18"
@@ -1306,7 +1418,11 @@ def run(db, games=None):
             if db:  # verify any bought Bingo18 ticket whose draw was older than the ajax pages
                 need = {
                     r["draw_id"]
-                    for r in db.get("tickets", {"select": "draw_id", "game": "eq.bingo18", "draw_id": f"gt.{window}"})
+                    for r in db.get_all(
+                        "tickets",
+                        {"select": "draw_id", "game": "eq.bingo18", "draw_id": f"gt.{window}"},
+                        order="id",
+                    )
                     if r.get("draw_id")
                 }
                 for did in sorted(need - {k for k, v in obs.items() if "html:minhchinh" in v}):
@@ -1339,6 +1455,25 @@ def run(db, games=None):
             for did, src in pruned:
                 if (did, src) in stored_keys:
                     db.delete("draw_sources", {"game": f"eq.{game}", "draw_id": f"eq.{did}", "source": f"eq.{src}"})
+            emptied_dids = {did for did, _ in pruned if did not in obs}
+            for did in sorted(emptied_dids):
+                db.delete("draws", {"game": f"eq.{game}", "draw_id": f"eq.{did}"})
+        pruned_set = set(pruned)
+        if game == "power655" and obs:
+            # Recompute Jackpot 2 AFTER pruning slot-colliding sources so corrupted sources cannot override it
+            for did in sorted((k for k in obs if k > window), reverse=True):
+                prizes_cand = None
+                for src_ex in ("html:xskt", "html:kqdt", "html:minhngoc"):
+                    if (did, src_ex) in pruned_set:
+                        continue
+                    prizes_cand = extra_by_src.get(did, {}).get(src_ex, {}).get("prizes")
+                    if prizes_cand:
+                        break
+                if prizes_cand:
+                    j2 = next((p for p in prizes_cand if p.get("tier") == "Jpot2"), None)
+                    if j2:
+                        summary["jackpots"][game]["jackpot2"] = j2["value"] if j2["winners"] == 0 else 3_000_000_000
+                        break
         draws, sources = [], []
         st = collections.Counter()
         for did in sorted(obs):
@@ -1419,8 +1554,16 @@ def run(db, games=None):
             sd  # the planner buys split tickets on that day's 21:00 draw only
         )
         settle_tickets(db)
-        summary["alerts"] = notify(db, summary.get("lotto_jackpot"), sd, summary.get("jackpots"))
-        db.upsert("sync_runs", [{"summary": summary}], "id")
+        notify(db, summary.get("lotto_jackpot"), sd, summary.get("jackpots"))
+        # Never store summary['alerts'] in public vietlott_sync_runs (alerts live in private vietlott_alert_log)
+        if sync_run_id is not None:
+            db.patch("sync_runs", {"id": f"eq.{sync_run_id}"}, {"ran_at": summary["ran_at"], "summary": summary})
+        elif callable(_track_run_id):
+            inserted = db.insert_one("sync_runs", {"summary": summary})
+            if isinstance(inserted, dict) and inserted.get("id") is not None:
+                _track_run_id(inserted["id"])
+        else:
+            db.upsert("sync_runs", [{"summary": summary}], "id")
     return summary
 
 
@@ -1477,10 +1620,10 @@ def pending_due_games(db, now):
             pending.add("bingo18")
     # Also poll any game where a player has a bought ticket drawn in the last 12 h not yet settled/conflict
     cutoff = now_vn - datetime.timedelta(hours=12)
-    tickets = db.get("tickets", {"select": "id,game,draw_date,draw_at"})
+    tickets = db.get_all("tickets", {"select": "id,game,draw_date,draw_at"}, order="id")
     settled_or_conflict = {
         r["ticket_id"]
-        for r in db.get("settlements", {"select": "ticket_id,status"})
+        for r in db.get_all("settlements", {"select": "ticket_id,status"}, order="ticket_id")
         if r.get("status") in ("settled", "conflict")
     }
     for t in tickets:
@@ -1497,43 +1640,91 @@ def watch(
 ):
     """Post-draw watch loop: runs an initial full crawl immediately (persisting provisional results as soon as 1 source
     publishes), then polls only pending due games every `interval_sec` until all reach `verified` or `max_wait_sec` expires."""
-    summary = runner(db)
-    if not db or max_wait_sec <= 0:
+    lock_holder = f"watch:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+    if db and not acquire_crawl_lock(db, lock_holder, ttl_sec=max(600, max_wait_sec + 180)):
+        print("watch skipped: another runner holds vietlott_crawl_lock", flush=True)
+        return {"skipped": True, "reason": "lock_held"}
+    tracked_run_id = [None]
+    try:
+        if runner is run:
+            summary = runner(
+                db,
+                lock_holder=lock_holder,
+                _track_run_id=lambda rid: tracked_run_id.__setitem__(0, rid),
+            )
+        else:
+            summary = runner(db)
+        if not db or max_wait_sec <= 0:
+            return summary
+        elapsed = 0
+        while elapsed < max_wait_sec:
+            pending = pending_due_games(db, now_fn())
+            if not pending:
+                print("watch: all due draws and tickets verified")
+                break
+            wait = min(interval_sec, max_wait_sec - elapsed)
+            print(
+                f"watch: waiting {wait}s for verified results of {sorted(pending)} ({elapsed}/{max_wait_sec}s)...",
+                flush=True,
+            )
+            sleep_fn(wait)
+            elapsed += wait
+            if runner is run:
+                acquire_crawl_lock(db, lock_holder, ttl_sec=max(600, max_wait_sec - elapsed + 180))
+                summary = runner(db, games=pending, lock_holder=lock_holder, sync_run_id=tracked_run_id[0])
+            else:
+                summary = runner(db, games=pending)
         return summary
-    elapsed = 0
-    while elapsed < max_wait_sec:
-        pending = pending_due_games(db, now_fn())
-        if not pending:
-            print("watch: all due draws and tickets verified")
-            break
-        wait = min(interval_sec, max_wait_sec - elapsed)
-        print(
-            f"watch: waiting {wait}s for verified results of {sorted(pending)} ({elapsed}/{max_wait_sec}s)...",
-            flush=True,
-        )
-        sleep_fn(wait)
-        elapsed += wait
-        summary = runner(db, games=pending)
-    return summary
+    finally:
+        release_crawl_lock(db, lock_holder)
+
+
+VALID_TICKET_GAMES = frozenset({"power655", "mega645", "lotto535", "max3d", "max3dplus", "max3dpro", "bingo18"})
+_STATUS_RANK = {"official": 0, "verified": 1, "single": 2, "mirror": 3, "conflict": 4}
 
 
 def settle_tickets(db):
-    all_tickets = db.get("tickets", {"select": "*"})
+    all_tickets = db.get_all("tickets", {"select": "*"}, order="id")
     if not all_tickets:
         db.upsert("settlements", [], "ticket_id")
         print("settled 0 tickets")
         return
 
-    # Incremental settlement: skip re-fetching draws and re-upserting tickets already permanently 'settled' > 14 days ago.
-    settled_ids = {
-        r["ticket_id"]
-        for r in db.get("settlements", {"select": "ticket_id,status", "status": "eq.settled"})
-        if r.get("ticket_id")
+    # Incremental settlement: skip tickets already permanently 'settled' > 14 days ago unless
+    # a manual/official/press draw source updated those draws.
+    settled_rows = db.get_all("settlements", {"select": "ticket_id,status,settled_at"}, order="ticket_id")
+    settled_at_by_id = {
+        r["ticket_id"]: r.get("settled_at") for r in settled_rows if r.get("ticket_id") and r.get("status") == "settled"
     }
+    reconciled_draws = set()
+    try:
+        latest_manual = db.get_all(
+            "draw_sources",
+            {
+                "select": "game,draw_id,fetched_at",
+                "source": "in.(official:vietlott.vn,official:vietlott-sms,manual,press)",
+            },
+            order="game,draw_id",
+        )
+        for src_r in latest_manual:
+            reconciled_draws.add((src_r.get("game"), src_r.get("draw_id")))
+    except Exception:
+        latest_manual = []
+
     recent_cutoff = (datetime.datetime.now(VN).date() - datetime.timedelta(days=14)).isoformat()
-    tickets = [
-        t for t in all_tickets if t["id"] not in settled_ids or (t.get("draw_date") or "9999-12-31") >= recent_cutoff
-    ]
+    tickets = []
+    for t in all_tickets:
+        game = t.get("game")
+        if game not in VALID_TICKET_GAMES:
+            print(f"WARNING: skipping ticket {t.get('id')} with invalid game {game!r}", flush=True)
+            continue
+        data_game = "max3d" if game == "max3dplus" else game
+        if (
+            t["id"] not in settled_at_by_id
+            or (t.get("draw_date") or "9999-12-31") >= recent_cutoff
+            or (t.get("draw_id") is not None and (data_game, t["draw_id"]) in reconciled_draws)
+        ):
+            tickets.append(t)
     if not tickets:
         print(f"settled 0 active tickets ({len(all_tickets)} historical already settled)")
         return
@@ -1545,23 +1736,23 @@ def settle_tickets(db):
         if game == "bingo18":
             if t.get("draw_id") is not None:
                 bingo_ids.add(t["draw_id"])
-        else:
-            if t.get("draw_date"):
-                data_game = "max3d" if game == "max3dplus" else game
-                dates_by_game[data_game].add(t["draw_date"])
+        elif t.get("draw_date"):
+            data_game = "max3d" if game == "max3dplus" else game
+            dates_by_game[data_game].add(t["draw_date"])
 
     draws_by_game_date = collections.defaultdict(list)
     for data_game, dates in dates_by_game.items():
         dates_list = sorted(dates)
         for i in range(0, len(dates_list), 200):
             chunk = dates_list[i : i + 200]
-            rows = db.get(
+            rows = db.get_all(
                 "draws",
                 {
                     "select": "*",
                     "game": f"eq.{data_game}",
                     "draw_date": f"in.({','.join(chunk)})",
                 },
+                order="draw_id",
             )
             for d in rows:
                 draws_by_game_date[(d["game"], d["draw_date"])].append(d)
@@ -1571,57 +1762,82 @@ def settle_tickets(db):
         bingo_list = sorted(bingo_ids)
         for i in range(0, len(bingo_list), 200):
             chunk = bingo_list[i : i + 200]
-            rows = db.get(
+            rows = db.get_all(
                 "draws",
                 {
                     "select": "*",
                     "game": "eq.bingo18",
                     "draw_id": f"in.({','.join(map(str, chunk))})",
                 },
+                order="draw_id",
             )
             for d in rows:
                 draws_by_bingo_id[d["draw_id"]].append(d)
 
     out = []
     for t in tickets:
-        game = t["game"]
-        data_game = "max3d" if game == "max3dplus" else game
-        if game == "bingo18":
-            rows = draws_by_bingo_id.get(t.get("draw_id"), [])
-        else:
-            rows = draws_by_game_date.get((data_game, t.get("draw_date")), [])
-            if game == "lotto535":
-                target_time = "13:00:00" if t.get("draw_ti", 0) == 0 else "21:00:00"
-                rows = [r for r in rows if r.get("draw_time") == target_time]
-        if not rows:
-            status = (
-                "open" if datetime.datetime.fromisoformat(t["draw_at"]) > datetime.datetime.now(VN) else "unverified"
+        try:
+            game = t["game"]
+            data_game = "max3d" if game == "max3dplus" else game
+            if game == "bingo18":
+                rows = list(draws_by_bingo_id.get(t.get("draw_id"), []))
+            else:
+                rows = list(draws_by_game_date.get((data_game, t.get("draw_date")), []))
+                if game == "lotto535":
+                    target_hhmm = "13:00" if t.get("draw_ti", 0) == 0 else "21:00"
+                    rows = [r for r in rows if str(r.get("draw_time") or "")[:5] == target_hhmm]
+            if not rows:
+                status = (
+                    "open"
+                    if datetime.datetime.fromisoformat(t["draw_at"]) > datetime.datetime.now(VN)
+                    else "unverified"
+                )
+                out.append(
+                    {
+                        "ticket_id": t["id"],
+                        "status": status,
+                        "prize_label": None,
+                        "prize_rule": None,
+                        "prize_after_tax": None,
+                        "draw_status": None,
+                    }
+                )
+                continue
+            rows.sort(key=lambda r: (_STATUS_RANK.get(r.get("status"), 99), r.get("draw_id") or 0))
+            d = rows[0]
+            if d["status"] == "conflict":
+                out.append(
+                    {
+                        "ticket_id": t["id"],
+                        "status": "conflict",
+                        "prize_label": None,
+                        "prize_rule": None,
+                        "prize_after_tax": None,
+                        "draw_status": "conflict",
+                    }
+                )
+                continue
+            if game == "bingo18":
+                label, amt = settle_bingo(t["pick"]["bet"], d["numbers"], t["stake"])
+            elif (sp := _to_system_pick(game, t["pick"])) is not None:
+                label, amt = settle_system(game, sp, d["numbers"], d.get("prizes"))
+            else:
+                label, amt = settle(game, t["pick"], d["numbers"], t["stake"])
+                v = paid(game, label, d.get("prizes"))
+                if v is not None:
+                    amt = v * t["stake"] // 10000
+            out.append(
+                {
+                    "ticket_id": t["id"],
+                    "status": "provisional" if d["status"] in ("single", "mirror") else "settled",
+                    "prize_label": label,
+                    "prize_rule": amt,
+                    "prize_after_tax": after_tax(amt, t["draw_date"]),
+                    "draw_status": d["status"],
+                }
             )
-            out.append({"ticket_id": t["id"], "status": status})
-            continue
-        d = rows[0]
-        if d["status"] == "conflict":
-            out.append({"ticket_id": t["id"], "status": "conflict", "draw_status": "conflict"})
-            continue
-        if game == "bingo18":
-            label, amt = settle_bingo(t["pick"]["bet"], d["numbers"], t["stake"])
-        elif (sp := _to_system_pick(game, t["pick"])) is not None:
-            label, amt = settle_system(game, sp, d["numbers"], d.get("prizes"))
-        else:
-            label, amt = settle(game, t["pick"], d["numbers"], t["stake"])
-            v = paid(game, label, d.get("prizes"))
-            if v is not None:
-                amt = v * t["stake"] // 10000
-        out.append(
-            {
-                "ticket_id": t["id"],
-                "status": "provisional" if d["status"] in ("single", "mirror") else "settled",
-                "prize_label": label,
-                "prize_rule": amt,
-                "prize_after_tax": after_tax(amt, t["draw_date"]),
-                "draw_status": d["status"],
-            }
-        )
+        except Exception as e:
+            print(f"WARNING: failed to settle ticket {t.get('id')}: {e}", flush=True)
     db.upsert("settlements", out, "ticket_id")
     print(f"settled {len(out)} tickets")
 
@@ -1795,7 +2011,7 @@ def worth_alerts(jackpots, worth, settings, now=None, market=None):
                 if (now_dt - fa).total_seconds() > 24 * 3600:
                     continue
             except Exception:
-                pass
+                continue
         for r in settings:
             plan = r.get("plan") or {}
             if not (plan.get(g) or {}).get("on"):
@@ -1854,7 +2070,7 @@ is_valid_endpoint = is_valid_push_endpoint
 valid_endpoint = is_valid_push_endpoint
 
 
-def push(db, new, extra_by_owner=None):
+def push(db, new, extra_by_owner=None, ttl=86400):
     """Web push of each owner's new alerts ({owner: [text]}) to every phone they turned notifications on for
     (vietlott_push). Needs VAPID_PRIVATE_KEY (the public half is NEXT_PUBLIC_VAPID_PUBLIC_KEY in the app); a subscription
     the browser dropped (404/410) or with an invalid endpoint is deleted."""
@@ -1863,14 +2079,14 @@ def push(db, new, extra_by_owner=None):
         return print("push skipped" + ("" if key else " (no VAPID_PRIVATE_KEY)"))
     from pywebpush import webpush, WebPushException  # only in CI (crawler/requirements.txt); tests never get this far
 
-    for s in db.get("push", {"select": "endpoint,owner,p256dh,auth"}):
+    for s in db.get_all("push", {"select": "endpoint,owner,p256dh,auth"}, order="endpoint"):
         endpoint = s.get("endpoint")
         if not is_valid_push_endpoint(endpoint):
             print(f"invalid push endpoint pruned: {endpoint}")
             if endpoint:
                 db.delete("push", {"endpoint": f"eq.{endpoint}"})
             continue
-        texts = new.get(s["owner"]) or []
+        texts = list(dict.fromkeys(new.get(s["owner"]) or []))
         if not texts:
             continue
         won = any(t.startswith(("🎉 Trúng", "Trúng")) for t in texts)
@@ -1890,13 +2106,18 @@ def push(db, new, extra_by_owner=None):
                 data,
                 vapid_private_key=key,
                 vapid_claims={"sub": "mailto:info@cyberskill.world"},
-                ttl=86400,
+                ttl=ttl,
+                timeout=15,
             )
             print("push sent")
         except WebPushException as e:
             code = e.response.status_code if e.response is not None else None
             print(f"push failed {code}")
             if code in (404, 410):
+                db.delete("push", {"endpoint": f"eq.{endpoint}"})
+        except Exception as e:
+            print(f"push error for {endpoint}: {e}")
+            if isinstance(e, ValueError):
                 db.delete("push", {"endpoint": f"eq.{endpoint}"})
 
 
@@ -1924,20 +2145,62 @@ def split_soon_alerts(jp, split, settings):
 
 
 def per_user(wins, shared, emails, ops=None, admins=()):
-    """Pure: {owner: {key: text}} for every owner in `emails`: that owner's wins, shared alerts (Lotto split) for everyone,
-    and operational alerts (missing results, source conflicts) only for admins (verified owners in vietlott_admin_owners)."""
-    return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in emails}
+    """Pure: {owner: {key: text}} for every owner in `emails` or `admins`: that owner's wins, shared alerts (Lotto split)
+    for everyone, and operational alerts (missing results, source conflicts) only for verified admins."""
+    owners = {o for o in (set(emails) | set(admins)) if o}
+    return {o: {**shared, **((ops or {}) if o in admins else {}), **wins.get(o, {})} for o in owners}
+
+
+def send_resend_email(api_key, to_email, subject, body, post_fn=None, sleep_fn=time.sleep):
+    """Send an email via Resend with bounded retry on 429/5xx/network errors. Returns 'ok', 'permanent_err', or 'transient_err'."""
+    post = post_fn or requests.post
+    from_addr = os.environ.get("RESEND_FROM") or "Vietlott Fortune <onboarding@resend.dev>"
+    for attempt in range(3):
+        try:
+            r = post(
+                "https://api.resend.com/emails",
+                timeout=30,
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "from": from_addr,
+                    "to": [to_email],
+                    "subject": subject,
+                    "text": body,
+                },
+            )
+            print(f"email {r.status_code} {r.text[:200]}")
+            if 200 <= r.status_code < 300:
+                return "ok"
+            if r.status_code == 403 and "onboarding@resend.dev" in from_addr:
+                print(
+                    "WARNING: Resend rejected onboarding@resend.dev; configure verified domain in RESEND_FROM secret",
+                    flush=True,
+                )
+            if r.status_code == 429 or r.status_code >= 500:
+                if attempt < 2:
+                    sleep_fn(1 << attempt)
+                    continue
+                return "transient_err"
+            return "permanent_err"
+        except requests.RequestException as e:
+            print(f"email error ({e})", flush=True)
+            if attempt < 2:
+                sleep_fn(1 << attempt)
+                continue
+            return "transient_err"
+    return "transient_err"
 
 
 def notify(db, jp=None, split=None, jackpots=None):
-    """Per-user alerts; email each user only the keys the previous run did not already have for them. Returns {owner: [keys]}."""
+    """Per-user alerts; email/push each user only the keys recent runs did not already record for them. Returns {owner: [keys]}."""
     now = datetime.datetime.now(VN)
     wins, shared, ops = collections.defaultdict(dict), {}, {}
-    tickets = db.get(
+    tickets = db.get_all(
         "tickets",
         {
             "select": "id,game,draw_date,owner,stake,fee,actual_won,settlements:vietlott_settlements(status,prize_label,prize_rule,prize_after_tax)"
         },
+        order="id",
     )
     for o, m in month_report(tickets, now).items():
         wins[o].update(m)
@@ -1973,7 +2236,7 @@ def notify(db, jp=None, split=None, jackpots=None):
                 ",", "."
             )
         )
-    for r in db.get("draws", {"select": "game,draw_id,note", "status": "eq.conflict"}):
+    for r in db.get_all("draws", {"select": "game,draw_id,note", "status": "eq.conflict"}, order="game,draw_id"):
         ops[f"conflict:{r['game']}:{r['draw_id']}"] = f"Nguồn mâu thuẫn {r['game']} #{r['draw_id']}: {r['note']}"
     for game in TIER_KEY:  # Vietlott changing a fixed prize would silently mis-settle tickets and mis-rank games
         for did, tier, want, paid in prize_mismatches(
@@ -1984,14 +2247,12 @@ def notify(db, jp=None, split=None, jackpots=None):
                 f"Bảng giải {NAMES[game]} {tier}: kỳ #{did} trả {paid:,} đ, app tính {want:,} đ. "
                 "Kiểm tra cơ cấu giải mới rồi sửa PRIZES trong crawler/crawl.py."
             ).replace(",", ".")
-    settings = db.get("settings", {"select": "owner,email,pause_until,plan"})
+    settings = db.get_all("settings", {"select": "owner,email,pause_until,plan"}, order="owner")
     emails = {r["owner"]: r["email"] for r in settings}
     paused = {
         r["owner"] for r in settings if (r.get("pause_until") or "") > now.date().isoformat()
     }  # no buying alerts while on a break
-    last = db.get(
-        "sync_runs", {"select": "summary->alerts,summary->worth,summary->market", "order": "id.desc", "limit": 1}
-    )
+    last = db.get("sync_runs", {"select": "summary->worth,summary->market", "order": "id.desc", "limit": 1})
     for o, a in worth_alerts(
         jackpots or {},
         (last[0].get("worth") if last else None),
@@ -2006,7 +2267,15 @@ def notify(db, jp=None, split=None, jackpots=None):
     alerts = per_user(wins, shared, emails, ops, admins)
     for o in paused & alerts.keys():
         alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
-    recent_alert_runs = db.get("sync_runs", {"select": "summary->alerts", "order": "id.desc", "limit": 200})
+    try:
+        recent_alert_runs = db.get(
+            "alert_log", {"select": "alerts", "kind": "eq.crawl", "order": "id.desc", "limit": 200}
+        )
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            recent_alert_runs = db.get("sync_runs", {"select": "summary->alerts", "order": "id.desc", "limit": 200})
+        else:
+            raise
     seen_by_owner = collections.defaultdict(set)
     for row in recent_alert_runs:
         row_alerts = (row or {}).get("alerts")
@@ -2017,41 +2286,51 @@ def notify(db, jp=None, split=None, jackpots=None):
             for o, ks in row_alerts.items():
                 if isinstance(ks, list):
                     seen_by_owner[o].update(ks)
-    key, out, pushed = os.environ.get("RESEND_API_KEY"), {}, {}
+    key, out, log_out, pushed = os.environ.get("RESEND_API_KEY"), {}, {}, {}
+    sent_email_count = 0
     for o, a in alerts.items():
         new = sorted(set(a) - seen_by_owner.get(o, set()))
         out[o] = sorted(a)
-        pushed[o] = [a[k] for k in new]
-        print(f"alerts {emails[o] or o}: {len(a)} current, {len(new)} new")
-        if new and key and emails[o]:
-            body = "\n".join(a[k] for k in new) + "\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world"
-            r = requests.post(
-                "https://api.resend.com/emails",
-                timeout=30,
-                headers={"Authorization": f"Bearer {key}"},
-                json={
-                    "from": os.environ.get("RESEND_FROM") or "Vietlott Fortune <onboarding@resend.dev>",
-                    "to": [emails[o]],
-                    "subject": f"Vietlott Fortune: {len(new)} thông báo mới",
-                    "text": body,
-                },
+        log_out[o] = sorted(a)
+        unique_msgs = list(dict.fromkeys(a[k] for k in new))
+        pushed[o] = unique_msgs
+        email_addr = emails.get(o)
+        print(f"alerts {email_addr or o}: {len(a)} current, {len(new)} new")
+        if unique_msgs and key and email_addr:
+            if sent_email_count > 0:
+                time.sleep(0.55)
+            body = "\n".join(unique_msgs) + "\n\nMở Vietlott Fortune: https://vietlott.cyberskill.world"
+            status_mail = send_resend_email(
+                key,
+                email_addr,
+                f"Vietlott Fortune: {len(unique_msgs)} thông báo mới",
+                body,
             )
-            print(f"email {r.status_code} {r.text[:200]}")
+            sent_email_count += 1
+            if status_mail == "transient_err":
+                log_out[o] = sorted(set(a) - set(new))
+    if out:
+        try:
+            db.upsert("alert_log", [{"kind": "crawl", "alerts": log_out}], "id")
+        except requests.HTTPError as e:
+            if e.response is None or e.response.status_code != 404:
+                raise
     push(db, pushed)
     return out
 
 
 def resolve_admin_owners(db):
-    """Return verified admin owner UUIDs. Uses vietlott_admin_owners view when present; if the view is not deployed in
-    PostgREST yet (HTTP 404), resolves vietlott_members against GoTrue Admin API (/auth/v1/admin/users) so notify() works
-    without trusting user-editable vietlott_settings.email and without crashing crawl/remind runs."""
+    """Return verified admin owner UUIDs via service_role RPC vietlott_get_admin_owners(); if not deployed yet (HTTP 404),
+    falls back to vietlott_members + GoTrue Admin API (/auth/v1/admin/users) requiring email_confirmed_at."""
+    admin_rows = None
     try:
-        admin_rows = db.get("admin_owners", {"select": "owner,email"})
+        admin_rows = db.rpc("vietlott_get_admin_owners")
     except requests.HTTPError as e:
         if e.response is None or e.response.status_code != 404:
             raise
+    if admin_rows is None:
         print(
-            "WARNING: vietlott_admin_owners view missing (404); resolving via vietlott_members + Auth API",
+            "WARNING: vietlott_get_admin_owners RPC missing (404); resolving via vietlott_members + Auth API",
             flush=True,
         )
         member_rows = db.get("members", {"select": "email"})
@@ -2062,7 +2341,7 @@ def resolve_admin_owners(db):
             return set()
         by_email = collections.defaultdict(list)
         for u in users:
-            if u.get("id") and u.get("email"):
+            if u.get("id") and u.get("email") and u.get("email_confirmed_at"):
                 by_email[u["email"].strip().lower()].append(u["id"])
         admin_rows = []
         for r in member_rows:
@@ -2075,15 +2354,15 @@ def resolve_admin_owners(db):
     for r in admin_rows:
         o = r.get("owner")
         if not o:
-            print(f"WARNING: admin account {r.get('email')} does not exist in auth.users", flush=True)
+            print(f"WARNING: admin account {r.get('email')} missing or unconfirmed in auth.users", flush=True)
             continue
         admins.add(o)
     return admins
 
 
 class FakeDB(Supa):
-    """In-memory stand-in for PostgREST in selftest: get() applies eq./neq./in. filters, order .desc and limit; _post() rejects a
-    batch with mixed keys (PGRST102, the 09/11/2026 crawl failure) or missing NOT NULL columns (23502, the 11/11/2026 failure)."""
+    """In-memory stand-in for PostgREST in selftest: supports filtering, sorting, offset/limit, rpc(), patch(), insert_one(),
+    and NOT NULL + uniform-key checks matching PostgREST."""
 
     NOT_NULL = {
         "draws": ("game", "draw_id", "draw_date", "draw_time", "draw_at", "numbers"),
@@ -2095,6 +2374,7 @@ class FakeDB(Supa):
     def __init__(self, tables, missing=frozenset()):
         self.t, self.missing = tables, set(missing)
         self.posted, self.deleted = collections.defaultdict(list), collections.defaultdict(list)
+        self.locks = {}
 
     def get(self, table, params):
         if table in self.missing:
@@ -2103,18 +2383,89 @@ class FakeDB(Supa):
             raise requests.HTTPError(f"404 Client Error: Not Found for {table}", response=resp)
         rows = list(self.t.get(table, []))
         for k, v in params.items():
-            if isinstance(v, str) and v.startswith(("eq.", "neq.")):
+            if not isinstance(v, str):
+                continue
+            if v.startswith(("eq.", "neq.")):
                 op, val = v.split(".", 1)
                 rows = [r for r in rows if (str(r.get(k)) == val) == (op == "eq")]
-            elif isinstance(v, str) and v.startswith("in."):
+            elif v.startswith("in."):
                 raw = v[3:]
                 if raw.startswith("(") and raw.endswith(")"):
                     raw = raw[1:-1]
                 vals = set(raw.split(",")) if raw else set()
                 rows = [r for r in rows if r.get(k) is not None and str(r.get(k)) in vals]
-        if str(params.get("order", "")).endswith(".desc"):
-            rows.sort(key=lambda r: r[params["order"][:-5]], reverse=True)
-        return rows[: params["limit"]] if "limit" in params else rows
+            elif v.startswith("gte."):
+                val = v[4:]
+                rows = [r for r in rows if r.get(k) is not None and str(r.get(k)) >= val]
+            elif v.startswith("gt."):
+                val = v[3:]
+                rows = [
+                    r
+                    for r in rows
+                    if r.get(k) is not None
+                    and (
+                        r.get(k) > int(val)
+                        if isinstance(r.get(k), int) and val.lstrip("-").isdigit()
+                        else str(r.get(k)) > val
+                    )
+                ]
+            elif v.startswith("lte."):
+                val = v[4:]
+                rows = [
+                    r
+                    for r in rows
+                    if r.get(k) is not None
+                    and (
+                        r.get(k) <= int(val)
+                        if isinstance(r.get(k), int) and val.lstrip("-").isdigit()
+                        else str(r.get(k)) <= val
+                    )
+                ]
+            elif v.startswith("lt."):
+                val = v[3:]
+                rows = [r for r in rows if r.get(k) is not None and str(r.get(k)) < val]
+        order = str(params.get("order", ""))
+        if order.endswith(".desc"):
+            rows.sort(key=lambda r: r.get(order[:-5]), reverse=True)
+        start = int(params.get("offset", 0) or 0)
+        return rows[start : start + params["limit"]] if "limit" in params else rows[start:]
+
+    def rpc(self, fn, payload=None):
+        if fn in self.missing:
+            resp = requests.Response()
+            resp.status_code = 404
+            raise requests.HTTPError(f"404 Client Error: Not Found for {fn}", response=resp)
+        payload = payload or {}
+        if fn == "vietlott_get_admin_owners":
+            return list(self.t.get("admin_owners", []))
+        if fn == "vietlott_acquire_crawl_lock":
+            name, holder = payload.get("p_name", "crawl"), payload.get("p_holder", "")
+            cur = self.locks.get(name)
+            if cur is None or cur == holder:
+                self.locks[name] = holder
+                return True
+            return False
+        if fn == "vietlott_release_crawl_lock":
+            name, holder = payload.get("p_name", "crawl"), payload.get("p_holder", "")
+            if self.locks.get(name) == holder:
+                del self.locks[name]
+            return None
+        return None
+
+    def patch(self, table, params, row):
+        rows = self.t.get(table, [])
+        eqs = [(k, v.split(".", 1)[1]) for k, v in params.items() if isinstance(v, str) and v.startswith("eq.")]
+        for r in rows:
+            if all(str(r.get(k)) == val for k, val in eqs):
+                r.update(row)
+
+    def insert_one(self, table, row):
+        rows = self.t.setdefault(table, [])
+        next_id = max((r.get("id", 0) for r in rows), default=0) + 1
+        rec = {"id": next_id, **row}
+        rows.append(rec)
+        self.posted[table].append(rec)
+        return rec
 
     def auth_users(self):
         if "auth_users" in self.missing:
@@ -2124,8 +2475,16 @@ class FakeDB(Supa):
     def delete(self, table, params):
         rows = list(self.t.get(table, []))
         eqs = [(k, v.split(".", 1)[1]) for k, v in params.items() if isinstance(v, str) and v.startswith("eq.")]
-        if eqs:
-            rows = [r for r in rows if not all(str(r.get(k)) == val for k, val in eqs)]
+        lts = [(k, v[3:]) for k, v in params.items() if isinstance(v, str) and v.startswith("lt.")]
+        if eqs or lts:
+            rows = [
+                r
+                for r in rows
+                if not (
+                    all(str(r.get(k)) == val for k, val in eqs)
+                    and all(r.get(k) is not None and str(r.get(k)) < val for k, val in lts)
+                )
+            ]
         self.t[table] = rows
         self.deleted[table].append(params)
 
@@ -2243,19 +2602,25 @@ def selftest_settle_notify():
     key = os.environ.pop("RESEND_API_KEY", None)  # never email from a test
     try:
         out = notify(db, 13_000_000_000, "2026-11-12")
-        # Fallback when vietlott_admin_owners view is not yet applied (HTTP 404): resolves via vietlott_members + auth_users()
+        # Fallback when vietlott_get_admin_owners RPC is not yet applied (HTTP 404): requires email_confirmed_at
         db_no_view = FakeDB(
             {
                 **db.t,
-                "members": [{"email": "A@x"}, {"email": "missing_admin@x"}],
-                "auth_users": [{"id": "a", "email": "a@x"}, {"id": "b", "email": "stranger@x"}],
+                "members": [{"email": "A@x"}, {"email": "unconf@x"}, {"email": "missing_admin@x"}],
+                "auth_users": [
+                    {"id": "a", "email": "a@x", "email_confirmed_at": "2026-11-01T00:00:00Z"},
+                    {"id": "u_unconf", "email": "unconf@x", "email_confirmed_at": None},
+                    {"id": "b", "email": "stranger@x", "email_confirmed_at": "2026-11-01T00:00:00Z"},
+                ],
             },
-            missing={"admin_owners"},
+            missing={"vietlott_get_admin_owners"},
         )
         out_fallback = notify(db_no_view, 13_000_000_000, "2026-11-12")
-        assert out_fallback == out, (out_fallback, out)
-        # Fail-closed when both view and Auth Admin API are unavailable: notify() still succeeds without leaking ops alerts
-        db_no_auth = FakeDB({**db.t, "members": [{"email": "A@x"}]}, missing={"admin_owners", "auth_users"})
+        assert out_fallback == out and "u_unconf" not in out_fallback, (out_fallback, out)
+        # Fail-closed when both RPC and Auth Admin API are unavailable: notify() still succeeds without leaking ops alerts
+        db_no_auth = FakeDB(
+            {**db.t, "members": [{"email": "A@x"}]}, missing={"vietlott_get_admin_owners", "auth_users"}
+        )
         out_closed = notify(db_no_auth, 13_000_000_000, "2026-11-12")
         assert "win:m3" in out_closed["a"] and not any(
             k.startswith(("conflict:", "missing:", "prizes:")) for k in out_closed["a"]
@@ -2702,7 +3067,7 @@ def selftest_split_brain_and_flap():
         assert res_sb["jackpots"]["lotto535"]["jackpot"] == 6_153_140_000, res_sb["jackpots"]["lotto535"]
         assert res_sb["jackpots"]["lotto535"]["split_next"] is False
 
-        # 6. notify() flap protection across recent sync_runs
+        # 6. notify() flap protection via private alert_log (and 404 fallback to legacy sync_runs)
         pushed_capture = []
         push = lambda db_arg, pushed_arg, **kw: pushed_capture.append(pushed_arg)
         db_flap = FakeDB(
@@ -2721,15 +3086,159 @@ def selftest_split_brain_and_flap():
                         "note": "same-date mismatch",
                     }
                 ],
-                "sync_runs": [
-                    {"id": 3, "alerts": {}},
-                    {"id": 2, "alerts": {"a": ["conflict:mega645:1586"]}},
+                "alert_log": [
+                    {"id": 3, "kind": "crawl", "alerts": {}},
+                    {"id": 2, "kind": "crawl", "alerts": {"a": ["conflict:mega645:1586"]}},
                 ],
+                "sync_runs": [],
             }
         )
         out_flap = notify(db_flap)
         assert "conflict:mega645:1586" in out_flap["a"], out_flap
         assert pushed_capture == [{"a": []}], pushed_capture
+
+        # 7. Ghost draw deletion when prune_slot_collisions empties obs[did], unseen-source date mismatch rejection,
+        # and gap-resilient _scheduled_slot_index filtering
+        assert not _accept_live_obs(
+            "mega645",
+            1597,
+            "html:new_unseen",
+            {"date": datetime.date(2026, 12, 2), "numbers": n97},
+            {1597: ("verified", datetime.date(2026, 12, 4), n97, frozenset({"html:kqdt", "html:minhngoc"}))},
+            {},
+        )
+        assert _accept_live_obs(
+            "mega645",
+            1597,
+            "html:new_unseen",
+            {"date": datetime.date(2026, 12, 4), "numbers": n01_bad},
+            {1597: ("verified", datetime.date(2026, 12, 4), n97, frozenset({"html:kqdt", "html:minhngoc"}))},
+            {},
+        )
+        # Missing draw gap + duplicate bad row must NOT drop clean newer draws via rank drift
+        gap_and_dup = [
+            (1599, {"date": datetime.date(2026, 12, 9), "numbers": [1, 2, 3, 4, 5, 6]}),
+            (1598, {"date": datetime.date(2026, 12, 6), "numbers": [1, 2, 3, 4, 5, 6]}),
+            # 1597 missing!
+            (1596, {"date": datetime.date(2026, 12, 2), "numbers": [1, 2, 3, 4, 5, 6]}),
+            (1595, {"date": datetime.date(2026, 11, 29), "numbers": [1, 2, 3, 4, 5, 6]}),
+            (1594, {"date": datetime.date(2026, 11, 27), "numbers": [1, 2, 3, 4, 5, 6]}),
+            (1594, {"date": datetime.date(2026, 11, 25), "numbers": [1, 2, 3, 4, 5, 6]}),  # bad duplicate
+        ]
+        filtered_gap = filter_corrupt_draw_ids("mega645", gap_and_dup)
+        assert set(filtered_gap) == {1595, 1596, 1598, 1599}, filtered_gap
+
+        # Supa.rpc URL + empty 204 handling + FakeDB ghost draw deletion + send_resend_email retry + watch single-row reuse
+        posted_rpc = []
+
+        class MockRpcSess:
+            def post(self, url, headers=None, json=None, timeout=60):
+                posted_rpc.append((url, json))
+                resp = requests.Response()
+                resp.status_code = 204
+                resp._content = b""
+                return resp
+
+        s_client = Supa("https://demo.supabase.co", "k")
+        s_client.sess = MockRpcSess()
+        assert s_client.rpc("vietlott_release_crawl_lock", {"p_name": "crawl"}) is None
+        assert posted_rpc == [("https://demo.supabase.co/rest/v1/rpc/vietlott_release_crawl_lock", {"p_name": "crawl"})]
+
+        mail_calls = []
+
+        def mock_resend(url, timeout=30, headers=None, json=None):
+            mail_calls.append(len(mail_calls))
+            resp = requests.Response()
+            resp.status_code = 429 if len(mail_calls) < 2 else 200
+            resp._content = b'{"id":"ok"}'
+            return resp
+
+        assert send_resend_email("k", "a@x", "sub", "body", post_fn=mock_resend, sleep_fn=lambda _: None) == "ok"
+        assert len(mail_calls) == 2
+
+        ghost_db = FakeDB(
+            {
+                "draws": [
+                    {"game": "mega645", "draw_id": 1597, "status": "verified"},
+                    {"game": "mega645", "draw_id": 1598, "status": "single"},
+                ],
+                "draw_sources": [
+                    {
+                        "game": "mega645",
+                        "draw_id": 1597,
+                        "source": "html:kqdt",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1597,
+                        "source": "html:minhngoc",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1598,
+                        "source": "html:xskt",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                ],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        obs_g = {
+            1597: {
+                "html:kqdt": {"date": datetime.date(2026, 12, 4), "numbers": n97},
+                "html:minhngoc": {"date": datetime.date(2026, 12, 4), "numbers": n97},
+            },
+            1598: {"html:xskt": {"date": datetime.date(2026, 12, 4), "numbers": n97}},
+        }
+        pruned_g = prune_slot_collisions("mega645", obs_g)
+        assert pruned_g == [(1598, "html:xskt")] and 1598 not in obs_g
+        for did_g in sorted({did_x for did_x, _ in pruned_g if did_x not in obs_g}):
+            ghost_db.delete("draws", {"game": "eq.mega645", "draw_id": f"eq.{did_g}"})
+        assert [r["draw_id"] for r in ghost_db.t["draws"]] == [1597]
+
+        # watch(db, runner=run) inserts one sync_runs row and patches that same row on poll ticks
+        watch_poll_db = FakeDB(
+            {
+                "draws": [
+                    {
+                        "game": "mega645",
+                        "draw_id": 1597,
+                        "draw_date": datetime.datetime.now(VN).date().isoformat(),
+                        "draw_time": "18:00:00",
+                        "draw_at": f"{datetime.datetime.now(VN).date().isoformat()}T18:00:00+07:00",
+                        "status": "single",
+                    }
+                ],
+                "draw_sources": [],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        orig_pending = globals()["pending_due_games"]
+        poll_steps = [0]
+
+        def fake_pending_single(d, nw):
+            poll_steps[0] += 1
+            return {"mega645"} if poll_steps[0] == 1 else set()
+
+        globals()["pending_due_games"] = fake_pending_single
+        try:
+            watch(watch_poll_db, max_wait_sec=20, interval_sec=10, sleep_fn=lambda _: None, runner=run)
+            assert len(watch_poll_db.t["sync_runs"]) == 1, watch_poll_db.t["sync_runs"]
+        finally:
+            globals()["pending_due_games"] = orig_pending
     finally:
         fetch_web = saved_fetch_web
         push = saved_push

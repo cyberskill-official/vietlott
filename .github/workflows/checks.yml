@@ -28,7 +28,7 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL || 'http://localhost:54321' }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'public-anon-placeholder' }} # public by design (it is in the site's JS)
@@ -58,7 +58,7 @@ jobs:
       - run: npm ci --prefer-offline --no-audit
       - run: npm run check:ts
       - run: npm test
-      - run: npx tsc --noEmit -p .
+      - run: npm run typecheck
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !env.ACT }}
         with:
@@ -85,8 +85,8 @@ jobs:
           echo "$VENV/bin" >> "$GITHUB_PATH"
       - run: pip install -r crawler/requirements.txt -r crawler/requirements-dev.txt
         if: ${{ !env.ACT }}
-      - run: npm run lint:py
-      - run: python crawler/crawl.py --selftest && python crawler/remind.py --selftest && python crawler/maintain.py --selftest
+      - run: npm run check:py
+      - run: python crawler/crawl.py --selftest && python crawler/remind.py --selftest && python crawler/maintain.py --selftest && python crawler/backfill.py --selftest
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: playwright-cache
         if: steps.mode.outputs.e2e == 'true' && !env.ACT

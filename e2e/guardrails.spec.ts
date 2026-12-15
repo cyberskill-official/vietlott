@@ -177,11 +177,5 @@ test.describe('Telemetry staleness and conflict recommendation guardrails', () =
         await expect(appHandoff).toBeDisabled();
       }
     }
-
-    // Capture visual screenshot of the dashboard with guardrails
-    await page.screenshot({
-      path: '/tmp/telemetry_guardrails.png',
-      fullPage: true,
-    });
   });
 });

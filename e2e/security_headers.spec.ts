@@ -25,8 +25,9 @@ test.describe('HTTP Security Headers and Powered-By Removal', () => {
     expect(csp).toBeDefined();
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("script-src 'self' 'unsafe-inline'");
-    expect(csp).toContain(
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toMatch(
+      /connect-src 'self'[^;]*https:\/\/([a-z0-9-]+\.|\*\.)supabase\.co wss:\/\/([a-z0-9-]+\.|\*\.)supabase\.co/,
     );
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
@@ -71,6 +72,5 @@ test.describe('HTTP Security Headers and Powered-By Removal', () => {
     await expect(
       page.getByRole('heading', { name: 'Chính sách quyền riêng tư' }),
     ).toBeVisible();
-    await page.screenshot({ path: '/tmp/security_headers_verification.png' });
   });
 });

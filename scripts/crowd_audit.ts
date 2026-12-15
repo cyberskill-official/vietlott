@@ -4,7 +4,7 @@
 //   npm run audit:crowd
 //   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/crowd_audit.ts [--dry-run | --write]
 import { evalCrowdModel, type PrizeDraw } from '../lib/methods.ts';
-import { requireSupaEnv } from './env.ts';
+import { fetchWithRetry, patchLatestSyncRun, requireSupaEnv } from './env.ts';
 
 const shouldWrite = process.argv.includes('--write');
 const supa = requireSupaEnv('npm run audit:crowd', {
@@ -18,7 +18,7 @@ const headers = {
 };
 
 async function get(path: string) {
-  const r = await fetch(url + path, { headers });
+  const r = await fetchWithRetry(url + path, { headers });
   if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
   return r.json();
 }
@@ -78,26 +78,50 @@ for (const f of report.features) {
 console.log('calibrated crowdWeights:', JSON.stringify(report.weights));
 
 if (shouldWrite) {
-  const [last] = await get(
+  const rows = (await get(
     'vietlott_sync_runs?select=id,summary&order=id.desc&limit=1',
-  );
+  )) as { id: number; summary?: Record<string, unknown> }[];
+  const last = rows[0];
   if (last) {
-    const nextSummary = {
-      ...last.summary,
-      methods: { ...(last.summary?.methods ?? {}), crowd: report },
-      signal: {
-        ...(last.summary?.signal ?? {}),
-        ...(report.calibrated ? { crowdWeights: report.weights } : {}),
+    const mergedId = await patchLatestSyncRun(
+      supa.url,
+      supa.key,
+      {
+        methods: {
+          ...((last.summary?.methods as Record<string, unknown>) ?? {}),
+          crowd: report,
+        },
       },
-    };
-    const r = await fetch(`${url}vietlott_sync_runs?id=eq.${last.id}`, {
-      method: 'PATCH',
-      headers: { ...headers, Prefer: 'return=minimal' },
-      body: JSON.stringify({ summary: nextSummary }),
-    });
-    if (!r.ok)
-      throw new Error(`sync_runs patch: ${r.status} ${await r.text()}`);
-    console.log(`merged crowd audit into sync_runs #${last.id}`);
+      {
+        signalPatch: report.calibrated
+          ? { crowdWeights: report.weights }
+          : null,
+        signalStrip: report.calibrated ? null : ['crowdWeights'],
+        applyToSummary: (prev) => {
+          const nextSig: Record<string, unknown> = {
+            ...((prev.signal as Record<string, unknown>) ?? {}),
+          };
+          if (report.calibrated) {
+            nextSig.crowdWeights = report.weights;
+          } else {
+            delete nextSig.crowdWeights;
+          }
+          return {
+            ...prev,
+            methods: {
+              ...((prev.methods as Record<string, unknown>) ?? {}),
+              crowd: report,
+            },
+            signal: nextSig,
+          };
+        },
+      },
+    );
+    if (mergedId != null) {
+      console.log(`merged crowd audit into sync_runs #${mergedId}`);
+    } else {
+      console.log('no sync_runs row yet; skipping patch');
+    }
   } else {
     console.log('no sync_runs row yet; skipping patch');
   }

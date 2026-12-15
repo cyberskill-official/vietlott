@@ -3,28 +3,56 @@
   python crawler/maintain.py watchdog        exit 1 (and email) when the last successful crawl is older than 36 h
   python crawler/maintain.py backup TARGET   dump data that cannot be re-crawled, compress and encrypt with AES-256-GCM to TARGET/*.tar.gz.enc
   python crawler/maintain.py restore SRC     decrypt and upsert those files back (service key: bypasses RLS, so past tickets restore too)
+  python crawler/maintain.py prune-runs      prune stale vietlott_sync_runs (>30d) and vietlott_alert_log (>90d) rows
   python crawler/maintain.py crawl-failed RUN_URL LOG...   email the end of each log (crawl.yml runs it when a step fails)
   python crawler/maintain.py deploy-check SITE SHA COMMITTED_AT   email when SITE/version is not main's head an hour after its commit
   python crawler/maintain.py resettle-max3d  re-settle all historical max3d/max3dplus/max3dpro tickets (including > 14 days old)
   python crawler/maintain.py --selftest      run offline unit tests for backup encryption, decryption, and integrity checks
 Draws are not backed up: crawler/backfill.py + crawl.py rebuild them from the online web sources."""
 
-import base64, collections, datetime, glob, hashlib, hmac, io, json, os, sys, tarfile, tempfile
-import requests
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from crawl import Supa, VN, after_tax, require_supa_env, settle
+import base64
+import collections
+import datetime
+import glob
+import hashlib
+import hmac
+import io
+import json
+import os
+import sys
+import tarfile
+import tempfile
+import urllib.error
+import urllib.request
 
-STALE_HOURS = 36  # crawls run 3x/day; 36 h = ~4 missed runs in a row, caught by the daily watchdog within ~2 days
+try:
+    import requests
+except ImportError:
+    requests = None
+
+_CRAWL_HELPERS = None
+
+
+def _crawl():
+    global _CRAWL_HELPERS
+    if _CRAWL_HELPERS is None:
+        from crawl import Supa, VN, after_tax, require_supa_env, settle
+
+        _CRAWL_HELPERS = (Supa, VN, after_tax, require_supa_env, settle)
+    return _CRAWL_HELPERS
+
+
+STALE_HOURS = 36  # crawls run 6x/day; 36 h catches prolonged outages
 TABLES = {  # file -> (table, filters, order, on_conflict); restore order matters (settlements reference tickets)
+    "members": ("members", {}, "email", "email"),
     "settings": ("settings", {}, "owner", "owner"),
     "settings_history": ("settings_history", {}, "owner,effective_from", "owner,effective_from"),
     "tickets": ("tickets", {}, "id", "id"),
     "settlements": ("settlements", {}, "ticket_id", "ticket_id"),
-    # nicknames, 🎉
+    # nicknames, reactions
     "profiles": ("profiles", {}, "owner", "owner"),
     "reactions": ("reactions", {}, "key,owner", "key,owner"),
-    "favorite_picks": ("favorite_picks", {}, "owner,created_at", "id"),
+    "favorite_picks": ("favorite_picks", {}, "id", "id"),
     "manual_sources": (
         "draw_sources",
         {"source": "in.(official:vietlott.vn,official:vietlott-sms,manual,press)"},
@@ -33,7 +61,9 @@ TABLES = {  # file -> (table, filters, order, on_conflict); restore order matter
     ),  # html:* rows are re-crawlable (backfill.py)
 }
 
-ENC_MAGIC = b"VTLOTT_ENC_GCM_1"
+ENC_MAGIC_V1 = b"VTLOTT_ENC_GCM_1"
+ENC_MAGIC_V2 = b"VTLOTT_ENC_GCM_2"
+ENC_MAGIC = ENC_MAGIC_V2
 DEFAULT_ARCHIVE_NAME = "backup.tar.gz.enc"
 
 # Columns dropped since older backups were taken (Hội, the fee and cap settings): left out on restore, or the upsert fails.
@@ -45,9 +75,8 @@ def derive_fallback_backup_key(service_key: str) -> bytes:
     return hmac.new(service_key.strip().encode("utf-8"), b"vietlott-backup-aes256gcm-v1", hashlib.sha256).digest()
 
 
-def get_backup_key(key=None) -> bytes:
-    """Load and parse the 256-bit encryption key from parameter or BACKUP_ENCRYPTION_KEY env var.
-    Falls back to domain-separated HMAC-SHA256(SUPABASE_SERVICE_KEY) when BACKUP_ENCRYPTION_KEY is unset in CI."""
+def _parse_key_material(key=None) -> tuple[bytes, bool]:
+    """Return (raw_material_bytes, is_raw_32byte_key)."""
     key_val = key if key is not None else os.environ.get("BACKUP_ENCRYPTION_KEY")
     if key is None and (not key_val or (isinstance(key_val, str) and not key_val.strip())):
         svc = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
@@ -55,31 +84,39 @@ def get_backup_key(key=None) -> bytes:
             print(
                 "WARNING: BACKUP_ENCRYPTION_KEY is unset; deriving AES-256-GCM backup key via HMAC-SHA256 from SUPABASE_SERVICE_KEY"
             )
-            return derive_fallback_backup_key(svc)
+            return derive_fallback_backup_key(svc), True
     if not key_val:
         raise ValueError("BACKUP_ENCRYPTION_KEY is required but unset")
     if isinstance(key_val, bytes):
         if len(key_val) == 32:
-            return key_val
+            return key_val, True
         key_val = key_val.decode("utf-8", errors="replace")
     key_val = key_val.strip()
     if not key_val:
         raise ValueError("BACKUP_ENCRYPTION_KEY cannot be empty")
     if len(key_val) == 64:
         try:
-            return bytes.fromhex(key_val)
+            return bytes.fromhex(key_val), True
         except ValueError:
             pass
     try:
-        decoded = base64.b64decode(key_val)
+        decoded = base64.b64decode(key_val, validate=True)
         if len(decoded) == 32:
-            return decoded
+            return decoded, True
     except Exception:
         pass
     raw = key_val.encode("utf-8")
-    if len(raw) == 32:
-        return raw
-    return hashlib.sha256(raw).digest()
+    return raw, len(raw) == 32
+
+
+def get_backup_key(key=None) -> bytes:
+    """Load and normalize a 32-byte key for v1 backward compatibility; new v2 backups derive via per-archive scrypt salt."""
+    mat, is_32 = _parse_key_material(key)
+    return mat if is_32 else hashlib.sha256(mat).digest()
+
+
+def _scrypt_key(material: bytes, salt: bytes) -> bytes:
+    return hashlib.scrypt(material, salt=salt, n=16384, r=8, p=1, dklen=32, maxmem=32 * 1024 * 1024)
 
 
 def create_archive(tables_data: dict) -> bytes:
@@ -90,7 +127,7 @@ def create_archive(tables_data: dict) -> bytes:
             payload = json.dumps(rows, ensure_ascii=False, indent=1, sort_keys=True).encode("utf-8")
             ti = tarfile.TarInfo(name=f"{name}.json")
             ti.size = len(payload)
-            ti.mtime = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+            ti.mtime = 0
             tar.addfile(ti, io.BytesIO(payload))
     return buf.getvalue()
 
@@ -110,19 +147,43 @@ def extract_archive(tar_gz_bytes: bytes) -> dict:
 
 
 def encrypt_archive(plain_data: bytes, key: bytes) -> bytes:
-    """Encrypt compressed archive with authenticated AES-256-GCM.
-    Prepends magic header and 12-byte random nonce to ciphertext (with 16-byte tag)."""
+    """Encrypt compressed archive with V2 scrypt-salted AES-256-GCM + AAD (binds header & salt to ciphertext)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    salt = os.urandom(16)
     nonce = os.urandom(12)
-    aesgcm = AESGCM(key)
-    ciphertext = aesgcm.encrypt(nonce, plain_data, None)
-    return ENC_MAGIC + nonce + ciphertext
+    derived = _scrypt_key(key, salt)
+    aad = ENC_MAGIC_V2 + salt
+    ciphertext = AESGCM(derived).encrypt(nonce, plain_data, aad)
+    return ENC_MAGIC_V2 + salt + nonce + ciphertext
 
 
-def decrypt_archive(encrypted_blob: bytes, key: bytes) -> bytes:
-    """Decrypt and verify authenticated AES-256-GCM archive blob.
+def decrypt_archive(encrypted_blob: bytes, key: bytes, raw_material: bytes | None = None) -> bytes:
+    """Decrypt and verify AES-256-GCM archive blob (supports both V2 scrypt+AAD and V1/raw legacy formats).
     Raises ValueError on invalid key or corrupted ciphertext."""
-    if encrypted_blob.startswith(ENC_MAGIC):
-        header_len = len(ENC_MAGIC)
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if encrypted_blob.startswith(ENC_MAGIC_V2):
+        header_len = len(ENC_MAGIC_V2)
+        if len(encrypted_blob) < header_len + 16 + 12 + 16:
+            raise ValueError("Corrupted backup archive: payload too short")
+        salt = encrypted_blob[header_len : header_len + 16]
+        nonce = encrypted_blob[header_len + 16 : header_len + 28]
+        ciphertext = encrypted_blob[header_len + 28 :]
+        aad = ENC_MAGIC_V2 + salt
+        candidates = [_scrypt_key(raw_material or key, salt)]
+        if raw_material and raw_material != key:
+            candidates.append(_scrypt_key(key, salt))
+        for cand_key in candidates:
+            try:
+                return AESGCM(cand_key).decrypt(nonce, ciphertext, aad)
+            except InvalidTag:
+                continue
+        raise ValueError("Decryption failed: invalid key or corrupted ciphertext")
+
+    if encrypted_blob.startswith(ENC_MAGIC_V1):
+        header_len = len(ENC_MAGIC_V1)
         if len(encrypted_blob) < header_len + 12 + 16:
             raise ValueError("Corrupted backup archive: payload too short")
         nonce = encrypted_blob[header_len : header_len + 12]
@@ -133,9 +194,8 @@ def decrypt_archive(encrypted_blob: bytes, key: bytes) -> bytes:
     else:
         raise ValueError("Corrupted backup archive: payload too short")
 
-    aesgcm = AESGCM(key)
     try:
-        return aesgcm.decrypt(nonce, ciphertext, None)
+        return AESGCM(key).decrypt(nonce, ciphertext, None)
     except InvalidTag as e:
         raise ValueError("Decryption failed: invalid key or corrupted ciphertext") from e
 
@@ -144,18 +204,32 @@ def email(subject, body):
     key, to = os.environ.get("RESEND_API_KEY"), os.environ.get("NOTIFY_EMAIL")
     if not (key and to):
         return print("email skipped (no RESEND_API_KEY/NOTIFY_EMAIL)")
-    r = requests.post(
-        "https://api.resend.com/emails",
-        timeout=30,
-        headers={"Authorization": f"Bearer {key}"},
-        json={
+    payload = json.dumps(
+        {
             "from": os.environ.get("RESEND_FROM") or "Vietlott Fortune <onboarding@resend.dev>",
             "to": [to],
             "subject": subject,
             "text": body,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "vietlott-maintain/1.0",
         },
+        method="POST",
     )
-    print(f"email {r.status_code} {r.text[:200]}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            print(f"email {r.status} {r.read().decode('utf-8', errors='replace')[:200]}")
+    except urllib.error.HTTPError as exc:
+        err_txt = exc.read().decode("utf-8", errors="replace")[:200]
+        print(f"email {exc.code} {err_txt}")
+    except Exception as exc:
+        print(f"email failed ({exc})")
 
 
 def watchdog(db, now=None):
@@ -166,7 +240,7 @@ def watchdog(db, now=None):
     print(f"last sync {last} ({age:.1f} h ago)")
     if age <= STALE_HOURS:
         return True
-    since = last.astimezone(VN).strftime("%d/%m %H:%M") if last else "chưa bao giờ"
+    since = last.astimezone(_crawl()[1]).strftime("%d/%m %H:%M") if last else "chưa bao giờ"
     email(
         "Vietlott Fortune: crawler không chạy được",
         f"Lần đồng bộ thành công gần nhất: {since} ({age:.0f} giờ trước).\n"
@@ -177,16 +251,25 @@ def watchdog(db, now=None):
 
 def crawl_failed(run_url, logs):
     """A failed crawl means tickets are not settled: say so the same evening, not when the 36 h watchdog trips.
-    Mails the last 25 lines of each log, with the secrets in the environment masked (a file written by tee is not masked)."""
+    Mails the last 25 lines of each log, with secrets in the environment masked (a file written by tee is not masked)."""
     parts = []
     for p in logs:
         if os.path.exists(p):
             with open(p, errors="replace") as f:
                 parts.append(f"--- {os.path.basename(p)}\n" + "\n".join(f.read().splitlines()[-25:]))
     text = "\n\n".join(parts) or "(không có log: lỗi xảy ra trước bước crawl)"
-    for k in ("SUPABASE_SERVICE_KEY", "RESEND_API_KEY", "SUPABASE_URL"):
-        if os.environ.get(k):
-            text = text.replace(os.environ[k], f"<{k}>")
+    for k in (
+        "SUPABASE_SERVICE_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "RESEND_API_KEY",
+        "SUPABASE_URL",
+        "VAPID_PRIVATE_KEY",
+        "BACKUP_ENCRYPTION_KEY",
+        "SNOOZE_SECRET",
+    ):
+        val = os.environ.get(k)
+        if val:
+            text = text.replace(val, f"<{k}>")
     body = f"Lần chạy: {run_url}\nVé đã quay chưa được tính kết quả cho tới khi lỗi được sửa; lần chạy kế tiếp sẽ thử lại.\n\n{text}"
     email("Vietlott Fortune: lần cập nhật kết quả bị lỗi", body)
     return body
@@ -199,7 +282,21 @@ def deploy_check(site, sha, committed_at, now=None, fetch=None):
     if now - committed_at < 3600:
         print("main is under 1 h old: the deploy may still be running")
         return True
-    live = (fetch or (lambda u: requests.get(u, timeout=30).json()))(site.rstrip("/") + "/version").get("commit")
+    try:
+        if fetch:
+            data = fetch(site.rstrip("/") + "/version")
+        else:
+            req = urllib.request.Request(site.rstrip("/") + "/version", headers={"User-Agent": "vietlott-maintain/1.0"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"WARNING: deploy-check failed to reach {site.rstrip('/')}/version: {exc}", flush=True)
+        email(
+            "Vietlott Fortune: không kiểm tra được bản deploy Vercel",
+            f"Lỗi khi gọi {site.rstrip('/')}/version ({exc}) dù main đã ở commit {sha[:7]} hơn 1 giờ.",
+        )
+        return False
+    live = (data or {}).get("commit")
     print(f"live {live}, main {sha}")
     if not live:
         print("the site reports no commit (VERCEL_GIT_COMMIT_SHA unset): cannot check")
@@ -215,25 +312,53 @@ def deploy_check(site, sha, committed_at, now=None, fetch=None):
     return False
 
 
-OPTIONAL_TABLES = {"favorite_picks"}
+OPTIONAL_TABLES = {"favorite_picks", "members"}
+
+
+def _upsert_resilient(db, table, rows, conflict):
+    """Upsert rows; on foreign-key violation (23503 for orphaned Auth owners), retry per-row and skip orphans."""
+    if not rows:
+        return 0
+    try:
+        db.upsert(table, rows, conflict)
+        return len(rows)
+    except RuntimeError as exc:
+        if "23503" not in str(exc):
+            raise
+        ok = 0
+        skipped = 0
+        for row in rows:
+            try:
+                db.upsert(table, [row], conflict)
+                ok += 1
+            except RuntimeError as row_exc:
+                if "23503" in str(row_exc):
+                    skipped += 1
+                else:
+                    raise
+        if skipped:
+            print(f"WARNING: {table}: skipped {skipped} orphan row(s) missing referenced auth.users/ticket", flush=True)
+        return ok
 
 
 def backup(db, out, key=None):
-    key_bytes = get_backup_key(key)
+    raw_mat, is_32 = _parse_key_material(key)
     tables_data = {}
     for name, (table, flt, order, _) in TABLES.items():
         try:
             rows = db.get_all(table, {"select": "*", **flt}, order)
-        except requests.HTTPError as e:
-            if name in OPTIONAL_TABLES and e.response is not None and e.response.status_code == 404:
+        except Exception as e:
+            resp = getattr(e, "response", None)
+            if name in OPTIONAL_TABLES and resp is not None and resp.status_code == 404:
                 print(f"{name}: table missing in PostgREST (404), skipped")
                 continue
             raise
         tables_data[name] = rows
         print(f"{name}: {len(rows)} rows")
 
-    tar_gz = create_archive(tables_data)
-    encrypted_blob = encrypt_archive(tar_gz, key_bytes)
+    manifest_hash = hashlib.sha256(
+        json.dumps(tables_data, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
 
     if out.endswith(".tar.gz.enc"):
         dest_dir = os.path.dirname(out)
@@ -244,8 +369,23 @@ def backup(db, out, key=None):
         os.makedirs(out, exist_ok=True)
         dest_file = os.path.join(out, DEFAULT_ARCHIVE_NAME)
 
+    hash_file = dest_file + ".sha256"
+    if os.path.exists(dest_file) and os.path.exists(hash_file):
+        try:
+            with open(hash_file, encoding="utf-8") as hf:
+                if hf.read().strip() == manifest_hash:
+                    print(f"Backup unchanged (plaintext sha256 {manifest_hash[:12]}), keeping {dest_file}")
+                    return dest_file
+        except OSError:
+            pass
+
+    tar_gz = create_archive(tables_data)
+    encrypted_blob = encrypt_archive(tar_gz, raw_mat)
+
     with open(dest_file, "wb") as f:
         f.write(encrypted_blob)
+    with open(hash_file, "w", encoding="utf-8") as hf:
+        hf.write(manifest_hash + "\n")
     print(f"Encrypted backup written to {dest_file} ({len(encrypted_blob)} bytes)")
     return dest_file
 
@@ -264,25 +404,33 @@ def restore(db, src, key=None):
                 archive_path = enc_files[0]
 
     if archive_path:
-        key_bytes = get_backup_key(key)
+        raw_mat, is_32 = _parse_key_material(key)
+        key_bytes = raw_mat if is_32 else hashlib.sha256(raw_mat).digest()
         with open(archive_path, "rb") as f:
             blob = f.read()
         try:
-            tar_gz = decrypt_archive(blob, key_bytes)
+            tar_gz = decrypt_archive(blob, key_bytes, raw_material=raw_mat)
         except ValueError:
             svc = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
             if key is None and os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip() and svc:
-                tar_gz = decrypt_archive(blob, derive_fallback_backup_key(svc))
+                fb = derive_fallback_backup_key(svc)
+                tar_gz = decrypt_archive(blob, fb, raw_material=fb)
             else:
                 raise
         tables_data = extract_archive(tar_gz)
+        ticket_ids = {t.get("id") for t in tables_data.get("tickets", []) if t.get("id")}
         for name, (table, _, _, conflict) in TABLES.items():
             if name not in tables_data:
                 print(f"{name}: no file (older backup), skipped")
                 continue
             rows = [{k: v for k, v in r.items() if k not in GONE.get(name, ())} for r in tables_data[name]]
-            db.upsert(table, rows, conflict)
-            print(f"{name}: {len(rows)} rows upserted")
+            if name == "settlements" and "tickets" in tables_data:
+                before = len(rows)
+                rows = [r for r in rows if r.get("ticket_id") in ticket_ids]
+                if len(rows) < before:
+                    print(f"WARNING: settlements: skipped {before - len(rows)} orphan settlement(s)", flush=True)
+            cnt = _upsert_resilient(db, table, rows, conflict)
+            print(f"{name}: {cnt} rows upserted")
         return
 
     # Fallback to legacy unencrypted directory
@@ -294,11 +442,29 @@ def restore(db, src, key=None):
                 continue
             with open(path) as f:
                 rows = [{k: v for k, v in r.items() if k not in GONE.get(name, ())} for r in json.load(f)]
-            db.upsert(table, rows, conflict)
-            print(f"{name}: {len(rows)} rows upserted")
+            cnt = _upsert_resilient(db, table, rows, conflict)
+            print(f"{name}: {cnt} rows upserted")
         return
 
     raise FileNotFoundError(f"Backup archive or directory not found: {src}")
+
+
+def prune_sync_runs(db, now=None, keep_days=30, alert_keep_days=90):
+    """Prune stale vietlott_sync_runs older than `keep_days` (preserving the latest row) and vietlott_alert_log > `alert_keep_days`."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    cutoff = (now - datetime.timedelta(days=keep_days)).isoformat()
+    latest = db.get("sync_runs", {"select": "id,ran_at", "order": "id.desc", "limit": 1})
+    latest_id = latest[0]["id"] if latest and latest[0].get("id") is not None else None
+    params = {"ran_at": f"lt.{cutoff}"}
+    if latest_id is not None:
+        params["id"] = f"neq.{latest_id}"
+    db.delete("sync_runs", params)
+    alert_cutoff = (now - datetime.timedelta(days=alert_keep_days)).isoformat()
+    try:
+        db.delete("alert_log", {"created_at": f"lt.{alert_cutoff}"})
+    except Exception as exc:
+        print(f"alert_log prune skipped ({exc})", flush=True)
+    print(f"pruned sync_runs < {cutoff} and alert_log < {alert_cutoff}")
 
 
 MAX3D_GAMES = ("max3d", "max3dplus", "max3dpro")
@@ -356,6 +522,7 @@ def resettle_max3d(db):
                 "draw_status": "conflict",
             }
         else:
+            _, _, after_tax, _, settle = _crawl()
             label, amt = settle(game, t["pick"], d["numbers"], t.get("stake", 10000))
             row = {
                 "ticket_id": t["id"],
@@ -624,8 +791,84 @@ def selftest():
     assert (
         by_id["old_m3pro"]["prize_label"] == "Giải Đặc biệt (+3 giải)"
         and by_id["old_m3pro"]["prize_rule"] == 2_001_200_000
-        and by_id["old_m3pro"]["prize_after_tax"] == after_tax(2_001_200_000, "2026-01-20")
+        and by_id["old_m3pro"]["prize_after_tax"] == _crawl()[2](2_001_200_000, "2026-01-20")
     )
+
+    # V2 scrypt header check, unchanged hash skip, strict base64 rejection, deploy_check error safety, prune_sync_runs, and secret masking
+    assert blob.startswith(ENC_MAGIC_V2)
+    with tempfile.TemporaryDirectory() as tmp2:
+        f1 = os.path.join(tmp2, "b.tar.gz.enc")
+        db_s2 = FakeDB(sample_data)
+        backup(db_s2, f1, key="my-human-passphrase")
+        mtime1 = os.path.getmtime(f1)
+        backup(db_s2, f1, key="my-human-passphrase")
+        assert os.path.getmtime(f1) == mtime1, "Unchanged data must not rewrite backup file"
+        # Wrong passphrase raises ValueError
+        try:
+            restore(FakeDB({}), f1, key="wrong-passphrase")
+            raise AssertionError("Wrong passphrase should raise")
+        except ValueError:
+            pass
+    # Base64 validation: non-base64 string is treated as passphrase (raw material)
+    assert get_backup_key("not!!base64!!") != hashlib.sha256(b"notbase64").digest()
+    # V1 archive backward-compatible decryption
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    v1_key = bytes.fromhex(test_key)
+    v1_nonce = os.urandom(12)
+    v1_blob = ENC_MAGIC_V1 + v1_nonce + AESGCM(v1_key).encrypt(v1_nonce, b"v1-payload", None)
+    assert decrypt_archive(v1_blob, v1_key) == b"v1-payload"
+    # deploy_check handles unreachable network safely without unhandled traceback
+    assert (
+        deploy_check(
+            "https://example.invalid",
+            "abcdef1234567",
+            1000,
+            now=999999,
+            fetch=lambda _: (_ for _ in ()).throw(OSError("timeout")),
+        )
+        is False
+    )
+    # prune_sync_runs deletes old runs/alerts while preserving the latest sync_run
+    deleted_calls = []
+
+    class FakePruneDB:
+        def get(self, table, params):
+            return [{"id": 99, "ran_at": "2026-12-15T00:00:00+00:00"}]
+
+        def delete(self, table, params):
+            deleted_calls.append((table, params))
+
+    prune_sync_runs(FakePruneDB(), now=datetime.datetime(2026, 12, 15, tzinfo=datetime.timezone.utc))
+    assert any(t == "sync_runs" and p.get("id") == "neq.99" for t, p in deleted_calls), deleted_calls
+    assert any(t == "alert_log" for t, _ in deleted_calls), deleted_calls
+    # crawl_failed masks VAPID_PRIVATE_KEY & BACKUP_ENCRYPTION_KEY
+    old_vapid = os.environ.get("VAPID_PRIVATE_KEY")
+    old_bk = os.environ.get("BACKUP_ENCRYPTION_KEY")
+    old_resend = os.environ.pop("RESEND_API_KEY", None)
+    os.environ["VAPID_PRIVATE_KEY"] = "secret-vapid-xyz"
+    os.environ["BACKUP_ENCRYPTION_KEY"] = "secret-bk-xyz"
+    try:
+        with tempfile.NamedTemporaryFile("w", delete=False) as tf:
+            tf.write("err secret-vapid-xyz and secret-bk-xyz\n")
+            log_path = tf.name
+        try:
+            masked_body = crawl_failed("https://ci/run/1", [log_path])
+            assert "secret-vapid-xyz" not in masked_body and "<VAPID_PRIVATE_KEY>" in masked_body
+            assert "secret-bk-xyz" not in masked_body and "<BACKUP_ENCRYPTION_KEY>" in masked_body
+        finally:
+            os.unlink(log_path)
+    finally:
+        if old_vapid is not None:
+            os.environ["VAPID_PRIVATE_KEY"] = old_vapid
+        else:
+            os.environ.pop("VAPID_PRIVATE_KEY", None)
+        if old_bk is not None:
+            os.environ["BACKUP_ENCRYPTION_KEY"] = old_bk
+        else:
+            os.environ.pop("BACKUP_ENCRYPTION_KEY", None)
+        if old_resend is not None:
+            os.environ["RESEND_API_KEY"] = old_resend
 
     print("maintain selftest OK")
 
@@ -641,12 +884,15 @@ if __name__ == "__main__":
     if cmd == "deploy-check":
         deploy_check(sys.argv[2], sys.argv[3], int(sys.argv[4]))
         sys.exit(0)  # it emails; the crawl run stays green
-    if cmd not in ("watchdog", "backup", "restore", "resettle-max3d"):
+    if cmd not in ("watchdog", "backup", "restore", "resettle-max3d", "prune-runs"):
         sys.exit(__doc__)
+    Supa, _, _, require_supa_env, _ = _crawl()
     supa_url, supa_key = require_supa_env(f"python crawler/maintain.py {cmd}")
     db = Supa(supa_url, supa_key)
     if cmd == "watchdog":
         sys.exit(0 if watchdog(db) else 1)
+    elif cmd == "prune-runs":
+        prune_sync_runs(db)
     elif cmd == "resettle-max3d":
         resettle_max3d(db)
     elif cmd == "backup":

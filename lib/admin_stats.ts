@@ -9,8 +9,6 @@ import {
 } from './planner.ts';
 import { addDays, GAME_ORDER, pad, vnDate } from './schedule.ts';
 
-/** Default access code for /thong-ke when ADMIN_STATS_PASSWORD env var is unset. */
-export const DEFAULT_ADMIN_STATS_PASSWORD = '170971';
 export const ADMIN_STATS_COOKIE = 'vf_admin_stats';
 export const ADMIN_SESSION_TTL_SEC = 12 * 3600;
 
@@ -166,24 +164,26 @@ export type AdminStatsPayload = {
   accounts: AdminAccountStat[];
 };
 
-/** Resolves the expected password for /thong-ke (defaults to 170971). */
+/** Resolves the expected password for /thong-ke (empty string when unset = password unlock disabled). */
 export function getExpectedAdminPassword(
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return (env.ADMIN_STATS_PASSWORD || DEFAULT_ADMIN_STATS_PASSWORD).trim();
+  return (env.ADMIN_STATS_PASSWORD || '').trim();
 }
 
-/** Resolves the HMAC signing secret for the /api/admin-stats session cookie. */
+/** Resolves a domain-separated HMAC signing secret for /api/admin-stats session cookies (fails closed if unconfigured). */
 export function getAdminSigningSecret(
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return (
+  const raw = (
     env.ADMIN_STATS_SECRET ||
     env.SNOOZE_SECRET ||
     env.SUPABASE_SERVICE_ROLE_KEY ||
     env.SUPABASE_SERVICE_KEY ||
-    `vf-admin-stats-${getExpectedAdminPassword(env)}`
-  );
+    ''
+  ).trim();
+  if (!raw) return '';
+  return createHmac('sha256', raw).update('vf-admin-stats-v1').digest('hex');
 }
 
 /** Constant-time password comparison hashed via SHA-256 so input lengths never leak timing. */

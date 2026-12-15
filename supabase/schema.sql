@@ -103,13 +103,21 @@ alter table vietlott_members enable row level security;   -- no policies: read o
 create or replace function vietlott_is_member() returns boolean language sql stable security definer set search_path = '' as
 $$ select coalesce((auth.jwt() ->> 'email_verified')::boolean, false) = true and exists (select 1 from public.vietlott_members where email = coalesce(auth.jwt() ->> 'email', '')) $$;
 
--- Administrative owner view: joins auth.users with vietlott_members on lower-case email addresses
--- to expose verified user identifiers so callers can check administrative membership directly.
-create or replace view vietlott_admin_owners as
-select u.id as owner, coalesce(u.email, m.email) as email
-from public.vietlott_members m
-left join auth.users u on lower(u.email) = lower(m.email);
-grant select on vietlott_admin_owners to authenticated, service_role;
+-- Administrative owner lookup RPC (service_role only): joins auth.users with vietlott_members
+-- requiring verified Auth email (email_confirmed_at is not null).
+drop view if exists public.vietlott_admin_owners;
+create or replace function public.vietlott_get_admin_owners()
+returns table (owner uuid, email text)
+language sql stable security definer set search_path = '' as
+$$
+  select u.id as owner, coalesce(u.email, m.email)::text as email
+  from public.vietlott_members m
+  left join auth.users u
+    on lower(u.email) = lower(m.email)
+   and u.email_confirmed_at is not null
+$$;
+revoke all on function public.vietlott_get_admin_owners() from public, anon, authenticated;
+grant execute on function public.vietlott_get_admin_owners() to service_role;
 
 -- Row-level security. The crawler uses the service-role key (bypasses RLS) from CI only.
 alter table vietlott_draws enable row level security;
@@ -606,5 +614,161 @@ alter table public.vietlott_profiles drop constraint if exists vietlott_profiles
 alter table public.vietlott_profiles
   add constraint vietlott_profiles_name_len
   check (nickname is null or char_length(btrim(nickname)) between 1 and 50);
-update public.vietlott_profiles set share_wins = false where share_wins is true;
+-- ==== Security, Privacy & Hardening (applied 2026-12-15) ====
+-- Private alert log (no anon/authenticated access), crawl lock, atomic sync_runs patch RPC, CHECK constraints,
+-- owner-scoped ticket ID insert policy, immutable search_path fixes, and FK indexes.
+create table if not exists public.vietlott_alert_log (
+  id         bigserial primary key,
+  created_at timestamptz not null default now(),
+  kind       text not null default 'crawl' check (kind in ('crawl', 'remind')),
+  alerts     jsonb not null default '{}'::jsonb
+);
+create index if not exists vietlott_alert_log_kind_id_idx on public.vietlott_alert_log (kind, id desc);
+alter table public.vietlott_alert_log enable row level security;
+revoke all on public.vietlott_alert_log from public, anon, authenticated;
+grant all on public.vietlott_alert_log to service_role;
+revoke all on sequence public.vietlott_alert_log_id_seq from public, anon, authenticated;
+grant usage, select on sequence public.vietlott_alert_log_id_seq to service_role;
+
+update public.vietlott_sync_runs set summary = summary - 'alerts' where summary ? 'alerts';
+
+create table if not exists public.vietlott_crawl_lock (
+  name         text primary key,
+  holder       text not null,
+  locked_until timestamptz not null
+);
+alter table public.vietlott_crawl_lock enable row level security;
+revoke all on public.vietlott_crawl_lock from public, anon, authenticated;
+grant all on public.vietlott_crawl_lock to service_role;
+
+create or replace function public.vietlott_acquire_crawl_lock(
+  p_name text,
+  p_holder text,
+  p_ttl_sec integer default 600
+) returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_holder text;
+  v_ttl integer := greatest(30, least(coalesce(p_ttl_sec, 600), 3600));
+begin
+  insert into public.vietlott_crawl_lock (name, holder, locked_until)
+  values (p_name, p_holder, now() + make_interval(secs => v_ttl))
+  on conflict (name) do update
+    set holder = excluded.holder,
+        locked_until = excluded.locked_until
+    where public.vietlott_crawl_lock.locked_until < now()
+       or public.vietlott_crawl_lock.holder = excluded.holder
+  returning holder into v_holder;
+  return coalesce(v_holder = p_holder, false);
+end $$;
+
+create or replace function public.vietlott_release_crawl_lock(
+  p_name text,
+  p_holder text
+) returns void
+language sql security definer set search_path = ''
+as $$
+  delete from public.vietlott_crawl_lock
+  where name = p_name and holder = p_holder;
+$$;
+
+create or replace function public.vietlott_patch_latest_sync_run(
+  p_patch jsonb default '{}'::jsonb,
+  p_signal_patch jsonb default null,
+  p_signal_strip text[] default null
+) returns bigint
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id bigint;
+  v_sig jsonb;
+begin
+  select id, coalesce(summary->'signal', '{}'::jsonb)
+  into v_id, v_sig
+  from public.vietlott_sync_runs
+  order by id desc
+  limit 1
+  for update;
+
+  if v_id is null then
+    return null;
+  end if;
+
+  if p_signal_strip is not null then
+    for i in coalesce(array_lower(p_signal_strip, 1), 1)..coalesce(array_upper(p_signal_strip, 1), 0) loop
+      v_sig := v_sig - p_signal_strip[i];
+    end loop;
+  end if;
+  if p_signal_patch is not null then
+    v_sig := v_sig || p_signal_patch;
+  end if;
+
+  update public.vietlott_sync_runs
+  set summary = (summary || coalesce(p_patch, '{}'::jsonb))
+    || case when p_signal_patch is not null or p_signal_strip is not null
+            then jsonb_build_object('signal', v_sig)
+            else '{}'::jsonb end
+  where id = v_id;
+
+  return v_id;
+end $$;
+
+revoke all on function public.vietlott_acquire_crawl_lock(text, text, integer) from public, anon, authenticated;
+grant execute on function public.vietlott_acquire_crawl_lock(text, text, integer) to service_role;
+revoke all on function public.vietlott_release_crawl_lock(text, text) from public, anon, authenticated;
+grant execute on function public.vietlott_release_crawl_lock(text, text) to service_role;
+revoke all on function public.vietlott_patch_latest_sync_run(jsonb, jsonb, text[]) from public, anon, authenticated;
+grant execute on function public.vietlott_patch_latest_sync_run(jsonb, jsonb, text[]) to service_role;
+
+create or replace function public.vietlott_close_at(g text, at timestamptz) returns timestamptz
+language sql immutable set search_path = '' as
+$$ select at - case g when 'lotto535' then interval '30 minutes' when 'bingo18' then interval '1 minute' else interval '15 minutes' end $$;
+
+create or replace function public.vietlott_got(s public.vietlott_settlements, t public.vietlott_tickets) returns bigint
+language sql immutable set search_path = '' as
+$$ select case when s.status in ('settled','provisional') then
+     case when s.prize_rule is null then coalesce(t.actual_won, 0) else coalesce(t.actual_won, s.prize_after_tax, 0) end else 0 end $$;
+
+revoke execute on function public.vietlott_is_member() from public, anon;
+grant execute on function public.vietlott_is_member() to authenticated, service_role;
+revoke execute on function public.vietlott_ticket_edit_guard() from public, anon, authenticated;
+
+create index if not exists vietlott_push_owner_idx on public.vietlott_push (owner);
+create index if not exists vietlott_reactions_owner_idx on public.vietlott_reactions (owner);
+
+alter table public.vietlott_tickets drop constraint if exists vietlott_tickets_game_check;
+alter table public.vietlott_tickets
+  add constraint vietlott_tickets_game_check
+  check (game in ('power655','mega645','lotto535','max3d','max3dplus','max3dpro','bingo18'));
+
+alter table public.vietlott_tickets drop constraint if exists vietlott_tickets_draw_ti_check;
+alter table public.vietlott_tickets
+  add constraint vietlott_tickets_draw_ti_check
+  check (draw_ti >= 0);
+
+alter table public.vietlott_settings drop constraint if exists vietlott_settings_reminder_min_check;
+alter table public.vietlott_settings
+  add constraint vietlott_settings_reminder_min_check
+  check (reminder_min between 0 and 1440);
+
+alter table public.vietlott_settings drop constraint if exists vietlott_settings_budget_check;
+alter table public.vietlott_settings
+  add constraint vietlott_settings_budget_check
+  check (budget between 0 and 1000000000);
+
+alter table public.vietlott_push drop constraint if exists vietlott_push_keys_len_check;
+alter table public.vietlott_push
+  add constraint vietlott_push_keys_len_check
+  check (length(p256dh) between 20 and 200 and length(auth) between 10 and 100);
+
+drop policy if exists "vietlott tickets buy" on public.vietlott_tickets;
+create policy "vietlott tickets buy" on public.vietlott_tickets for insert to authenticated
+  with check (
+    owner = (select auth.uid())
+    and right(id, length((select auth.uid())::text) + 1) = '_' || (select auth.uid())::text
+    and draw_at > now() - interval '30 days'
+    and draw_at < now() + interval '45 days'
+  );
+
 

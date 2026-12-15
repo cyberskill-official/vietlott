@@ -891,13 +891,12 @@ test.describe('Round 2: signing out wipes cached tickets', () => {
     const cached = () =>
       page.evaluate(async () => ({
         ls: localStorage.getItem('vf_sove_cache_v1') !== null,
-        mine: localStorage.getItem('vf_mine_cache_v1') !== null,
         sove: !!(await caches.match('/__vf-sove')),
         shell: !!(await (await caches.open('vf-shell-v1')).match('/so-ve')),
       }));
     await expect
       .poll(cached, { timeout: 15_000 })
-      .toEqual({ ls: true, mine: true, sove: true, shell: true });
+      .toEqual({ ls: true, sove: true, shell: true });
 
     // Thiết lập → Tài khoản → Đăng xuất works on every viewport (the header link is hidden on phones)
     await page.goto('/thiet-lap');
@@ -914,9 +913,7 @@ test.describe('Round 2: signing out wipes cached tickets', () => {
     await expect(
       page.getByRole('button', { name: 'Đăng nhập', exact: true }).first(),
     ).toBeVisible();
-    await expect
-      .poll(cached)
-      .toEqual({ ls: false, mine: false, sove: false, shell: false });
+    await expect.poll(cached).toEqual({ ls: false, sove: false, shell: false });
 
     await page.context().setOffline(true);
     await page.goto('/so-ve');

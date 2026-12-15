@@ -26,6 +26,7 @@ import {
   hasResult,
   howToSteps,
   isMobileAppDevice,
+  isNetworkError,
   isPaused,
   isWrongDefaultDrawWindow,
   jackpotsAt,
@@ -41,6 +42,7 @@ import {
   restoreDeletedTicket,
   resultOf,
   type SlotState,
+  signOutSafely,
   slotDrawId,
   slotState,
   slotTimingNotice,
@@ -65,8 +67,8 @@ import {
 } from '@/lib/focus';
 import {
   enqueueOutbox,
-  getOutbox,
   getOutboxTickets,
+  OFFLINE_CACHE_NAME,
   registerOutboxAutoFlush,
 } from '@/lib/outbox';
 import type { GameCode, Pick } from '@/lib/picks';
@@ -142,6 +144,7 @@ export type OptimisticUpdate = {
   source: FocusSource;
   action: FocusActionType;
   announcement?: string;
+  allowOfflineOptimistic?: boolean;
 };
 export type Act = (
   id: string,
@@ -567,18 +570,39 @@ function LiveJackpotStrip({
  * handleAppLaunch's 2.5 s store fallback had its chance), show a hint. */
 function useLaunchHint() {
   const [stuck, setStuck] = useState(false);
-  const arm = () => {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const visListenerRef = useRef<(() => void) | null>(null);
+
+  const clear = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (visListenerRef.current && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', visListenerRef.current);
+      visListenerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clear, [clear]);
+
+  const arm = useCallback(() => {
+    clear();
     setStuck(false);
-    const t = setTimeout(() => setStuck(!document.hidden), 3000);
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        clearTimeout(t);
-        setStuck(false);
-      },
-      { once: true },
-    );
-  };
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      setStuck(typeof document === 'undefined' ? false : !document.hidden);
+    }, 3000);
+    const onVis = () => {
+      clear();
+      setStuck(false);
+    };
+    visListenerRef.current = onVis;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVis, { once: true });
+    }
+  }, [clear]);
+
   return [stuck, arm] as const;
 }
 
@@ -703,9 +727,8 @@ function QuickBuyBar({
     if (!userId) return;
     let enqueued = false;
     const enqueueCurrentTicket = () => {
-      if (enqueued) return;
-      enqueued = true;
-      enqueueOutbox({
+      if (enqueued) return true;
+      const ok = enqueueOutbox({
         id: newTicket.id,
         type: 'buy',
         userId,
@@ -725,11 +748,13 @@ function QuickBuyBar({
         },
         createdAt: Date.now(),
       });
+      if (ok) enqueued = true;
+      return ok;
     };
     const isOffline =
       typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (isOffline) {
-      enqueueCurrentTicket();
+    if (isOffline && !enqueueCurrentTicket()) {
+      return;
     }
     act(
       slotId,
@@ -737,15 +762,12 @@ function QuickBuyBar({
         try {
           await buy(userId, { game, slot, pick, method, stake }, () => paidFee);
         } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          const errName = err instanceof Error ? err.name : '';
-          if (
-            errName === 'AbortError' ||
-            /failed to fetch|network|offline|abort|connection|timeout/i.test(
-              errMsg,
-            )
-          ) {
-            enqueueCurrentTicket();
+          if (isNetworkError(err)) {
+            if (!enqueueCurrentTicket()) {
+              throw new Error(
+                'Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.',
+              );
+            }
           }
           throw err;
         }
@@ -756,6 +778,7 @@ function QuickBuyBar({
         source: primary ? 'next' : 'row',
         action: 'buy',
         announcement: `Đã ghi nhận mua vé ${GAMES[game].name}`,
+        allowOfflineOptimistic: true,
       },
     );
   }
@@ -1326,19 +1349,14 @@ export default function Plan() {
 
   const effectiveCtx = useMemo(() => {
     if (!ctx) return null;
-    const isOffline =
-      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
-      ctx.isOffline;
     let baseTickets = optimisticTickets ?? ctx.tickets;
-    if (isOffline) {
-      const outboxTickets = getOutboxTickets();
-      if (outboxTickets.length > 0) {
-        const existingIds = new Set(baseTickets.map((t) => t.id));
-        baseTickets = [
-          ...outboxTickets.filter((t) => !existingIds.has(t.id)),
-          ...baseTickets,
-        ];
-      }
+    const outboxTickets = ctx.user ? getOutboxTickets(ctx.user.id) : [];
+    if (outboxTickets.length > 0) {
+      const existingIds = new Set(baseTickets.map((t) => t.id));
+      baseTickets = [
+        ...outboxTickets.filter((t) => !existingIds.has(t.id)),
+        ...baseTickets,
+      ];
     }
     return { ...ctx, tickets: baseTickets };
   }, [ctx, optimisticTickets]);
@@ -1489,7 +1507,7 @@ export default function Plan() {
                 type="button"
                 onClick={() => {
                   setDismissedExpiredBanner(true);
-                  void supabase.auth.signOut({ scope: 'local' });
+                  void signOutSafely();
                 }}
               >
                 Dùng tạm trên máy
@@ -1580,21 +1598,26 @@ export default function Plan() {
     }
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        throw new Error('Failed to fetch (offline network error)');
+        const offlineErr = new Error(
+          'Failed to fetch (offline network error)',
+        ) as Error & { isNetwork?: boolean };
+        offlineErr.isNetwork = true;
+        throw offlineErr;
       }
       await f();
       await reload();
       setOptimisticTickets(null);
     } catch (e) {
-      const errMsg = (e as Error).message;
       const isNet =
         (typeof navigator !== 'undefined' && navigator.onLine === false) ||
-        /failed to fetch|network|offline|abort|connection/i.test(errMsg);
-      if (isNet) {
-        // In offline mode: preserve optimistic mutation in state
+        isNetworkError(e);
+      if (isNet && opt?.allowOfflineOptimistic) {
+        // Offline buy backed by localStorage outbox: preserve optimistic ticket
         setActErr('');
       } else {
-        const friendly = translateApiError(e);
+        const friendly = isNet
+          ? 'Đang ngoại tuyến — thao tác này cần kết nối mạng để thực hiện.'
+          : translateApiError(e);
         setOptimisticTickets(null);
         setBought(null);
         setActErr(friendly);
@@ -1751,7 +1774,7 @@ export default function Plan() {
               type="button"
               onClick={() => {
                 setDismissedExpiredBanner(true);
-                void supabase.auth.signOut({ scope: 'local' });
+                void signOutSafely();
               }}
             >
               Dùng tạm trên máy
@@ -2961,7 +2984,7 @@ function SaveOffline({
     lastJsonRef.current = json;
     const nowTime = Date.now();
     caches
-      .open('vf-offline')
+      .open(OFFLINE_CACHE_NAME)
       .then((c) =>
         c.put(
           '/__vf-today',
@@ -3359,7 +3382,10 @@ function Day({
             const st = slotState(r, now, pausedUntil),
               closed = now >= r.slot.closeAt,
               t = r.ticket;
-            const isOutbox = t ? getOutbox().some((o) => o.id === t.id) : false;
+            const outboxIds = new Set(
+              getOutboxTickets(ctx.user?.id).map((ot) => ot.id),
+            );
+            const isOutbox = t ? outboxIds.has(t.id) : false;
             const slotId = `${r.game}_${r.slot.key}`;
             const candIdx = selCand[slotId] ?? 0;
             const activeCand = r.candidates?.[candIdx];
@@ -3516,13 +3542,17 @@ function Day({
                               onClick={async (e) => {
                                 e.stopPropagation();
                                 if (!ctx.user) return;
-                                await toggleFavoritePick(
-                                  ctx.user.id,
-                                  ctx.favorites,
-                                  r.game,
-                                  t.pick,
-                                );
-                                reload();
+                                try {
+                                  await toggleFavoritePick(
+                                    ctx.user.id,
+                                    ctx.favorites,
+                                    r.game,
+                                    t.pick,
+                                  );
+                                  reload();
+                                } catch {
+                                  // Avoid unhandled rejection; user can retry
+                                }
                               }}
                             >
                               <Icon
@@ -3548,7 +3578,10 @@ function Day({
                                   tickets.filter(
                                     (x) =>
                                       x.id !== t.id &&
-                                      x.draw_key !== r.slot.key,
+                                      !(
+                                        x.game === r.game &&
+                                        x.draw_key === r.slot.key
+                                      ),
                                   ),
                                 slotId,
                                 source: 'row',
@@ -3602,15 +3635,21 @@ function Day({
                           disabled={busy}
                           onClick={() => {
                             if (setActiveSlot) setActiveSlot(slotId);
-                            onDeletedTicket?.(t);
-                            act(t.id, () => undo(t.id), {
-                              apply: (tickets) =>
-                                tickets.filter((x) => x.id !== t.id),
-                              slotId,
-                              source: 'row',
-                              action: 'undo',
-                              announcement: `Đã xóa vé ghi bù ${GAMES[r.game].name}`,
-                            });
+                            act(
+                              t.id,
+                              async () => {
+                                await undo(t.id);
+                                onDeletedTicket?.(t);
+                              },
+                              {
+                                apply: (tickets) =>
+                                  tickets.filter((x) => x.id !== t.id),
+                                slotId,
+                                source: 'row',
+                                action: 'undo',
+                                announcement: `Đã xóa vé ghi bù ${GAMES[r.game].name}`,
+                              },
+                            );
                           }}
                         >
                           Xóa vé
@@ -4224,12 +4263,7 @@ function SplitCard({
     setBad('');
     if (setActiveSlot) setActiveSlot('split');
     const boughtKeySet = new Set(buyItems.map((r) => r.slot.key));
-    if (!overrideItems && useBatchScope) {
-      const nextGi = groups.findIndex((grp) =>
-        grp.some((r) => !r.ticket && !boughtKeySet.has(r.slot.key)),
-      );
-      if (nextGi >= 0) setGroupIdx(nextGi);
-    }
+    const nowIso = new Date().toISOString();
     const newSplitTickets: Ticket[] = buyItems.map((r) => ({
       id: `lotto535_${r.slot.key}_${userId}`,
       game: 'lotto535',
@@ -4242,29 +4276,77 @@ function SplitCard({
       method: r.method,
       stake: GAMES.lotto535.stake,
       fee: each,
-      confirmed_at: new Date().toISOString(),
+      confirmed_at: nowIso,
       actual_won: null,
       note: null,
     }));
+    let enqueued = false;
+    const enqueueSplit = () => {
+      if (enqueued) return true;
+      const ok = enqueueOutbox({
+        id: `split_${s.key}_${userId}_${Date.now()}`,
+        type: 'buyMany',
+        userId,
+        payload: newSplitTickets.map((nt) => ({
+          id: nt.id,
+          game: nt.game,
+          draw_key: nt.draw_key,
+          draw_date: nt.draw_date,
+          draw_ti: nt.draw_ti,
+          draw_id: nt.draw_id,
+          draw_at: nt.draw_at,
+          pick: nt.pick,
+          method: nt.method,
+          stake: nt.stake,
+          fee: nt.fee,
+          note: nt.note,
+        })),
+        createdAt: Date.now(),
+      });
+      if (ok) enqueued = true;
+      return ok;
+    };
+    const isOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline && !enqueueSplit()) {
+      return setBad('Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.');
+    }
+    if (!overrideItems && useBatchScope) {
+      const nextGi = groups.findIndex((grp) =>
+        grp.some((r) => !r.ticket && !boughtKeySet.has(r.slot.key)),
+      );
+      if (nextGi >= 0) setGroupIdx(nextGi);
+    }
     act(
       'split',
-      () =>
-        buyMany(
-          userId,
-          buyItems.map((r) => ({
-            game: r.game,
-            slot: r.slot,
-            pick: r.pick,
-            method: r.method,
-          })),
-          () => each,
-        ),
+      async () => {
+        try {
+          await buyMany(
+            userId,
+            buyItems.map((r) => ({
+              game: r.game,
+              slot: r.slot,
+              pick: r.pick,
+              method: r.method,
+            })),
+            () => each,
+          );
+        } catch (err: unknown) {
+          if (isNetworkError(err) && !enqueueSplit()) {
+            throw new Error(
+              'Bộ nhớ trình duyệt đã đầy, không thể lưu vé ngoại tuyến.',
+            );
+          }
+          throw err;
+        }
+      },
       {
         apply: (tickets) => [...newSplitTickets, ...tickets],
         slotId: 'split',
         source: 'split',
         action: 'buy',
         announcement: `Đã ghi nhận mua ${buyItems.length} vé Lotto 5/35`,
+        allowOfflineOptimistic: true,
       },
     );
   }

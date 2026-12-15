@@ -54,7 +54,10 @@ export function LiveCameraGuide({
 
   const handleClose = () => {
     stopStream();
-    dialogRef.current?.close();
+    if (dialogRef.current?.open) {
+      dialogRef.current.close();
+      return;
+    }
     onClose();
   };
 
@@ -144,10 +147,10 @@ export function LiveCameraGuide({
 
   const handleCapture = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
-    const vw = video.videoWidth || 640;
-    const vh = video.videoHeight || 480;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
     const stageRect = stageRef.current?.getBoundingClientRect();
     const guideRect = guideRef.current?.getBoundingClientRect();
     const guideRel =
@@ -272,7 +275,11 @@ export function LiveCameraGuide({
                   e.currentTarget.value = '';
                   if (!file) return;
                   stopStream();
-                  onClose();
+                  if (dialogRef.current?.open) {
+                    dialogRef.current.close();
+                  } else {
+                    onClose();
+                  }
                   onSelectFile(file);
                 }}
               />

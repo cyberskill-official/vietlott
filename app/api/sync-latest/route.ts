@@ -1,10 +1,18 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import type { DataGame } from '@/lib/app';
-import { bingoSlotById, pad, vnDate, vnParts, weekday } from '@/lib/schedule';
+import {
+  bingoSlotById,
+  pad,
+  setBingoRefs,
+  vnDate,
+  vnParts,
+  weekday,
+} from '@/lib/schedule';
 import {
   canonNumbers,
   filterCorruptDrawIds,
+  mayWriteSyncLatestDraw,
   mergeSafeLiveObs,
   type SyncObs,
   slotKeyStr,
@@ -281,18 +289,32 @@ function computeConsensus(
   };
 }
 
-type DrawStatus = 'official' | 'verified' | 'single' | 'conflict';
-
-/** Whether the route may write a draw with status `next` over a row whose status is `prev` (undefined: no row yet). */
-function mayWriteDraw(prev: string | undefined, next: DrawStatus): boolean {
-  if (next === 'conflict' || next === 'official') return false;
-  if (prev === undefined || prev === 'unverified') return true;
-  if (prev === 'single') return true;
-  if (prev === 'conflict') return next === 'verified';
-  return false; // verified / official / anything else stays as the crawler left it
+function noStoreSyncJson(body: unknown, status = 200) {
+  return NextResponse.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }
 
-export async function POST() {
+function isSameOriginPost(req: Request): boolean {
+  const sfs = req.headers.get('sec-fetch-site');
+  if (sfs === 'cross-site') return false;
+  const origin = req.headers.get('origin');
+  if (origin) {
+    try {
+      if (new URL(origin).origin !== new URL(req.url).origin) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export async function POST(req: Request) {
+  if (!isSameOriginPost(req)) {
+    return noStoreSyncJson({ ok: false, error: 'forbidden' }, 403);
+  }
+
   const url =
     process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const serviceKey =
@@ -301,7 +323,7 @@ export async function POST() {
     '';
 
   if (!url || !serviceKey) {
-    return NextResponse.json({
+    return noStoreSyncJson({
       ok: true,
       synced: false,
       mode: 'client-only',
@@ -310,7 +332,7 @@ export async function POST() {
 
   const now = Date.now();
   if (now - lastSyncAt < COOLDOWN_MS) {
-    return NextResponse.json({
+    return noStoreSyncJson({
       ok: true,
       synced: false,
       throttled: true,
@@ -321,6 +343,22 @@ export async function POST() {
   const admin = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  // Load latest verified bingo_ref before bingoSlotById computes Bingo18 draw times
+  const { data: syncRefRow } = await admin
+    .from('vietlott_sync_runs')
+    .select('summary')
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const bref = (
+    syncRefRow?.summary as {
+      bingo_ref?: { date?: string; first_id?: number };
+    } | null
+  )?.bingo_ref;
+  if (bref?.date && typeof bref.first_id === 'number') {
+    setBingoRefs([{ date: bref.date, firstId: bref.first_id }]);
+  }
 
   const today = vnDate(now);
   const parts = vnParts(now);
@@ -461,13 +499,20 @@ export async function POST() {
     }
 
     if (sourceRows.length > 0) {
-      await admin
+      const { error: srcErr } = await admin
         .from('vietlott_draw_sources')
         .upsert(sourceRows, { onConflict: 'game,draw_id,source' });
+      if (srcErr) {
+        console.error(
+          'sync-latest: draw_sources upsert failed',
+          game,
+          srcErr.message,
+        );
+        continue;
+      }
     }
     // This route runs right at draw time, when pages are still being typed in or served from a stale cache, so one bad
-    // read must not override the crawler: never write 'conflict' (keep the source rows; the crawler re-reads conflicts),
-    // and never downgrade an existing row. Only fill a gap, or upgrade single -> verified / conflict -> verified.
+    // read must not override the crawler: never write 'conflict' and never clear a stored 'conflict' via unconfirmed scrapers.
     const { data: existing, error: readErr } = await admin
       .from('vietlott_draws')
       .select('draw_id,status')
@@ -482,7 +527,7 @@ export async function POST() {
       (existing ?? []).map((r) => [r.draw_id as number, String(r.status)]),
     );
     const writable = drawRows.filter((r) =>
-      mayWriteDraw(prev.get(r.draw_id), r.status),
+      mayWriteSyncLatestDraw(prev.get(r.draw_id), r.status),
     );
     if (writable.length > 0) {
       const { error } = await admin
@@ -494,7 +539,7 @@ export async function POST() {
     }
   }
 
-  return NextResponse.json({
+  return noStoreSyncJson({
     ok: true,
     synced: true,
     updated,

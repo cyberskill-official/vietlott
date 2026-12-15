@@ -122,15 +122,15 @@ export function PwaPromptCard({ ctx, now }: { ctx: Ctx | null; now: number }) {
   };
 
   const handleInstall = async () => {
-    const e = (
-      window as unknown as {
-        __vfInstall?: {
-          prompt: () => void;
-          userChoice: Promise<{ outcome: string }>;
-        };
-      }
-    ).__vfInstall;
+    const win = window as unknown as {
+      __vfInstall?: {
+        prompt: () => void;
+        userChoice: Promise<{ outcome: string }>;
+      } | null;
+    };
+    const e = win.__vfInstall;
     if (e) {
+      win.__vfInstall = null;
       e.prompt();
       try {
         const { outcome } = await e.userChoice;

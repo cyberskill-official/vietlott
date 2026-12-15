@@ -8,22 +8,45 @@
 // (lib/outbox.ts saveSoveCache) are shown as a plain page.
 const SHELL_CACHE = 'vf-shell-v1';
 self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil((async () => {
-  try {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k.startsWith('vf-shell-') && k !== SHELL_CACHE).map((k) => caches.delete(k)));
-  } catch {}
-  await self.clients.claim();
-})()));
+self.addEventListener('activate', (e) =>
+  e.waitUntil(
+    (async () => {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => k.startsWith('vf-shell-') && k !== SHELL_CACHE)
+            .map((k) => caches.delete(k)),
+        );
+      } catch {}
+      await self.clients.claim();
+    })(),
+  ),
+);
 
 self.addEventListener('push', (e) => {
-  const d = e.data ? e.data.json() : {};
-  e.waitUntil(self.registration.showNotification(d.title || 'Vietlott Fortune', {
-    body: d.body || '', icon: '/icons/192', badge: '/icon',
-    vibrate: d.win ? [180, 80, 180, 80, 320] : undefined,
-    actions: Array.isArray(d.actions) ? d.actions : undefined,
-    data: { url: d.url || '/', snoozeUrls: d.snoozeUrls || null },
-  }));
+  let d = {};
+  if (e.data) {
+    try {
+      d = e.data.json();
+    } catch {
+      try {
+        d = { body: e.data.text() };
+      } catch {
+        d = {};
+      }
+    }
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.title || 'Vietlott Fortune', {
+      body: d.body || '',
+      icon: '/icons/192',
+      badge: '/icon',
+      vibrate: d.win ? [180, 80, 180, 80, 320] : undefined,
+      actions: Array.isArray(d.actions) ? d.actions : undefined,
+      data: { url: d.url || '/', snoozeUrls: d.snoozeUrls || null },
+    }),
+  );
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
@@ -34,48 +57,93 @@ self.addEventListener('notificationclick', (e) => {
       action === 'snooze_7d' ? '/?quick_pause=7d' : '/?quick_pause=1d',
       self.location.origin,
     ).href;
-    e.waitUntil((async () => {
-      if (snoozeHref) {
-        try {
-          const target = new URL(snoozeHref, self.location.origin).href;
-          const res = await fetch(target, { method: 'POST' });
-          if (res.ok) {
-            const out = await res.json().catch(() => ({}));
-            await self.registration.showNotification('Đã tạm ngưng nhắc mua vé', {
-              body: out.kept
-                ? 'Bạn đang tạm nghỉ dài hơn, lịch nghỉ hiện tại được giữ nguyên.'
-                : action === 'snooze_7d'
-                  ? 'Nghỉ nhắc 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
-                  : 'Đã bỏ qua lời nhắc hôm nay.',
-              icon: '/icons/192',
-              badge: '/icon',
-              tag: 'vf-snooze-ack',
-              silent: true,
-              data: { url: '/' },
-            });
-            return;
-          }
-        } catch {}
-      }
-      const ws = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const w = ws.find((x) => x.url.startsWith(self.location.origin));
-      return w ? w.navigate(fallbackUrl).then((x) => (x || w).focus()) : self.clients.openWindow(fallbackUrl);
-    })());
+    e.waitUntil(
+      (async () => {
+        if (snoozeHref) {
+          try {
+            const targetUrl = new URL(snoozeHref, self.location.origin);
+            if (targetUrl.origin === self.location.origin) {
+              const token = targetUrl.searchParams.get('token');
+              const res =
+                token && targetUrl.pathname === '/api/snooze'
+                  ? await fetch('/api/snooze', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ token }),
+                    })
+                  : await fetch(targetUrl.href, { method: 'POST' });
+              if (res.ok) {
+                const out = await res.json().catch(() => ({}));
+                await self.registration.showNotification(
+                  'Đã tạm ngưng nhắc mua vé',
+                  {
+                    body: out.kept
+                      ? 'Bạn đang tạm nghỉ dài hơn, lịch nghỉ hiện tại được giữ nguyên.'
+                      : action === 'snooze_7d'
+                        ? 'Nghỉ nhắc 1 tuần. Khi bạn ghi vé mới, lịch nhắc sẽ tự bật lại.'
+                        : 'Đã bỏ qua lời nhắc hôm nay.',
+                    icon: '/icons/192',
+                    badge: '/icon',
+                    tag: 'vf-snooze-ack',
+                    silent: true,
+                    data: { url: '/' },
+                  },
+                );
+                return;
+              }
+            }
+          } catch {}
+        }
+        const ws = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        const w = ws.find((x) => x.url.startsWith(self.location.origin));
+        return w
+          ? w.navigate(fallbackUrl).then((x) => (x || w).focus())
+          : self.clients.openWindow(fallbackUrl);
+      })(),
+    );
     return;
   }
-  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
-    const w = ws.find((x) => x.url.startsWith(self.location.origin));
-    return w ? w.navigate(url).then((x) => (x || w).focus()) : self.clients.openWindow(url);
-  }));
+  const safeTarget = (() => {
+    try {
+      const parsed = new URL(
+        e.notification.data?.url || '/',
+        self.location.origin,
+      );
+      return parsed.origin === self.location.origin
+        ? parsed.href
+        : new URL('/', self.location.origin).href;
+    } catch {
+      return new URL('/', self.location.origin).href;
+    }
+  })();
+  e.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((ws) => {
+        const w = ws.find((x) => x.url.startsWith(self.location.origin));
+        return w
+          ? w.navigate(safeTarget).then((x) => (x || w).focus())
+          : self.clients.openWindow(safeTarget);
+      }),
+  );
 });
 
 self.addEventListener('fetch', (e) => {
   const reqUrl = new URL(e.request.url);
-  if (e.request.method === 'POST' && reqUrl.pathname === '/share-target') {
+  if (
+    e.request.method === 'POST' &&
+    reqUrl.origin === self.location.origin &&
+    reqUrl.pathname === '/share-target'
+  ) {
     e.respondWith(
       (async () => {
-        const redirectUrl = new URL('/ket-qua?shared=1#check-h', self.location.origin).href;
+        const redirectUrl = new URL(
+          '/ket-qua?shared=1#check-h',
+          self.location.origin,
+        ).href;
         try {
           const form = await e.request.formData();
           const parts = ['title', 'text', 'url']
@@ -121,60 +189,123 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  if (e.request.method !== 'GET' || reqUrl.origin !== self.location.origin) return;
+  if (e.request.method !== 'GET' || reqUrl.origin !== self.location.origin)
+    return;
   if (reqUrl.pathname.startsWith('/_next/static/')) {
     // Network-first (fresh chunks under `next dev`, whose chunk URLs don't change between edits), cache fallback offline.
-    e.respondWith(fetch(e.request).then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(SHELL_CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
-      }
-      return res;
-    }).catch(async () => {
-      const hit = await caches.open(SHELL_CACHE).then((c) => c.match(e.request)).catch(() => null);
-      return hit || (await caches.match(e.request).catch(() => null)) || Response.error();
-    }));
+    e.respondWith(
+      fetch(e.request)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches
+              .open(SHELL_CACHE)
+              .then((c) => c.put(e.request, copy))
+              .catch(() => {});
+          }
+          return res;
+        })
+        .catch(async () => {
+          const hit = await caches
+            .open(SHELL_CACHE)
+            .then((c) => c.match(e.request))
+            .catch(() => null);
+          return (
+            hit ||
+            (await caches.match(e.request).catch(() => null)) ||
+            Response.error()
+          );
+        }),
+    );
     return;
   }
   // Next.js RSC fetches (client navigation / router refresh): network only, but answer an offline failure with an
   // empty error response instead of an unhandled rejection; the router then falls back to a hard navigation.
   if (e.request.mode !== 'navigate') {
-    if (reqUrl.searchParams.has('_rsc') || e.request.headers.get('RSC') === '1') {
-      e.respondWith(fetch(e.request).catch(() => new Response('', { status: 503, statusText: 'Offline' })));
+    if (
+      reqUrl.searchParams.has('_rsc') ||
+      e.request.headers.get('RSC') === '1'
+    ) {
+      e.respondWith(
+        fetch(e.request).catch(
+          () => new Response('', { status: 503, statusText: 'Offline' }),
+        ),
+      );
     }
     return;
   }
-  e.respondWith(fetch(e.request).then((res) => {
-    if (res.ok && !reqUrl.searchParams.has('_rsc') && (res.headers.get('content-type') || '').includes('text/html')) {
-      const copy = res.clone();
-      caches.open(SHELL_CACHE).then((c) => c.put(reqUrl.pathname, copy)).catch(() => {});
-    }
-    return res;
-  }).catch(async () => {
-    const savedSove = await caches.match('/__vf-sove').catch(() => null);
-    const sove = savedSove ? await savedSove.json().catch(() => null) : null;
-    const hasSove = Boolean(sove && Array.isArray(sove.tickets) && sove.tickets.length > 0);
-    if (reqUrl.pathname === '/so-ve') {
-      const shell = await caches.open(SHELL_CACHE).then((c) => c.match('/so-ve')).catch(() => null);
-      if (shell) return shell;
-      if (hasSove) {
-        return new Response(offlineSovePage(sove), { headers: { 'content-type': 'text/html; charset=utf-8' } });
-      }
-    } else if (reqUrl.pathname !== '/') {
-      const cachedPage = await caches.open(SHELL_CACHE).then((c) => c.match(reqUrl.pathname)).catch(() => null);
-      if (cachedPage) return cachedPage;
-    }
-    const saved = await caches.match('/__vf-today'), s = saved ? await saved.json() : null;
-    return new Response(offlinePage(s, hasSove), { headers: { 'content-type': 'text/html; charset=utf-8' } });
-  }));
+  e.respondWith(
+    fetch(e.request)
+      .then((res) => {
+        if (
+          res.ok &&
+          reqUrl.pathname !== '/' &&
+          !reqUrl.searchParams.has('_rsc') &&
+          (res.headers.get('content-type') || '').includes('text/html')
+        ) {
+          const copy = res.clone();
+          caches
+            .open(SHELL_CACHE)
+            .then((c) => c.put(reqUrl.pathname, copy))
+            .catch(() => {});
+        }
+        return res;
+      })
+      .catch(async () => {
+        const savedSove = await caches.match('/__vf-sove').catch(() => null);
+        const sove = savedSove
+          ? await savedSove.json().catch(() => null)
+          : null;
+        const hasSove = Boolean(
+          sove && Array.isArray(sove.tickets) && sove.tickets.length > 0,
+        );
+        if (reqUrl.pathname === '/so-ve') {
+          const shell = await caches
+            .open(SHELL_CACHE)
+            .then((c) => c.match('/so-ve'))
+            .catch(() => null);
+          if (shell) return shell;
+          if (hasSove) {
+            return new Response(offlineSovePage(sove), {
+              headers: { 'content-type': 'text/html; charset=utf-8' },
+            });
+          }
+        } else if (reqUrl.pathname !== '/') {
+          const cachedPage = await caches
+            .open(SHELL_CACHE)
+            .then((c) => c.match(reqUrl.pathname))
+            .catch(() => null);
+          if (cachedPage) return cachedPage;
+        }
+        const saved = await caches.match('/__vf-today').catch(() => null);
+        const s = saved ? await saved.json().catch(() => null) : null;
+        return new Response(offlinePage(s, hasSove), {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      }),
+  );
 });
 
-const GAME_NAMES = { mega645: 'Mega 6/45', power655: 'Power 6/55', lotto535: 'Lotto 5/35', max3d: 'Max 3D', max3dplus: 'Max 3D+', max3dpro: 'Max 3D Pro', bingo18: 'Bingo18', keno: 'Keno' };
-const pad2 = (n) => (typeof n === 'number' ? String(n).padStart(2, '0') : String(n ?? ''));
+const GAME_NAMES = {
+  mega645: 'Mega 6/45',
+  power655: 'Power 6/55',
+  lotto535: 'Lotto 5/35',
+  max3d: 'Max 3D',
+  max3dplus: 'Max 3D+',
+  max3dpro: 'Max 3D Pro',
+  bingo18: 'Bingo18',
+  keno: 'Keno',
+};
+const pad2 = (n) =>
+  typeof n === 'number' ? String(n).padStart(2, '0') : String(n ?? '');
 // Fallbacks for tickets saved without precomputed `numbers`/`raw` (lib/outbox.ts saveSoveCache without a formatter):
 // ports of pickText / bingoBetText / pickToInputText in lib/app.ts.
 function pickSpecials(p) {
-  return Array.isArray(p.specials) && p.specials.length > 0 ? p.specials : p.special != null ? [p.special] : [];
+  return Array.isArray(p.specials) && p.specials.length > 0
+    ? p.specials
+    : p.special != null
+      ? [p.special]
+      : [];
 }
 function bingoBetText(b) {
   if (!b || typeof b !== 'object') return '';
@@ -183,15 +314,29 @@ function bingoBetText(b) {
   if (b.type === 'three') return `3 số trùng: ${b.num}${b.num}${b.num}`;
   if (b.type === 'triple_any') return '3 số trùng bất kỳ';
   if (b.type === 'sum') return `Cộng tổng: ${b.total}`;
-  return b.size === 'small' ? 'Nhỏ (3–9)' : b.size === 'draw' ? 'Hòa (10–11)' : 'Lớn (12–18)';
+  return b.size === 'small'
+    ? 'Nhỏ (3–9)'
+    : b.size === 'draw'
+      ? 'Hòa (10–11)'
+      : 'Lớn (12–18)';
 }
 function pickText(p) {
   if (!p || typeof p !== 'object') return '';
   if (Array.isArray(p.nums)) {
-    const sps = pickSpecials(p), n = p.nums.length;
-    const prefix = p.bao === 5 && n === 5 ? 'Bao 5: '
-      : sps.length > 0 && (n > 5 || sps.length > 1) ? (n === 5 ? 'Bao ĐB: ' : sps.length === 1 ? `Bao ${n}: ` : `Bao ${n}×${sps.length} ĐB: `)
-      : sps.length === 0 && n > 6 ? `Bao ${n}: ` : '';
+    const sps = pickSpecials(p),
+      n = p.nums.length;
+    const prefix =
+      p.bao === 5 && n === 5
+        ? 'Bao 5: '
+        : sps.length > 0 && (n > 5 || sps.length > 1)
+          ? n === 5
+            ? 'Bao ĐB: '
+            : sps.length === 1
+              ? `Bao ${n}: `
+              : `Bao ${n}×${sps.length} ĐB: `
+          : sps.length === 0 && n > 6
+            ? `Bao ${n}: `
+            : '';
     return `${prefix}${p.nums.map(pad2).join(' ')}${sps.length > 0 ? ` ĐB ${sps.map(pad2).join(' ')}` : ''}`;
   }
   if (p.num != null) return String(p.num);
@@ -201,7 +346,8 @@ function pickText(p) {
 function pickToInputText(p) {
   if (!p || typeof p !== 'object') return '';
   if (Array.isArray(p.nums)) {
-    const sps = pickSpecials(p), s = p.nums.map(pad2).join(' ');
+    const sps = pickSpecials(p),
+      s = p.nums.map(pad2).join(' ');
     return sps.length > 0 ? `${s} ĐB ${sps.map(pad2).join(' ')}` : s;
   }
   if (p.num != null) return String(p.num);
@@ -217,18 +363,42 @@ function pickToInputText(p) {
 }
 const THEME_SCRIPT = `<script>try{var t=localStorage.getItem('theme')||localStorage.getItem('vf_theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}}catch(e){}</script>`;
 function offlineNav(activeHref) {
-  const link = (href, label) => `<a href="${href}"${activeHref === href ? ' aria-current="page"' : ''}>${label}</a>`;
+  const link = (href, label) =>
+    `<a href="${href}"${activeHref === href ? ' aria-current="page"' : ''}>${label}</a>`;
   return `<nav class="off-tabs" aria-label="Khu vực ngoại tuyến">${link('/', 'Hôm nay')}${link('/so-ve', 'Sổ vé')}${link('/ket-qua', 'Kết quả')}<button type="button" onclick="location.reload()">Thử lại</button></nav>`;
 }
 function offlineSovePage(sove) {
-  const at = sove.cachedAt ? new Date(sove.cachedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
-  const items = sove.tickets.slice(0, 50).map((t) => {
-    const numbers = typeof t?.numbers === 'string' && t.numbers ? t.numbers : pickText(t?.pick);
-    const raw = typeof t?.raw === 'string' && t.raw ? t.raw : pickToInputText(t?.pick) || numbers;
-    const id = t?.draw_id ? (t.game === 'bingo18' ? '#' + t.draw_id : '#' + String(t.draw_id).padStart(5, '0')) : '';
-    const when = [t?.draw_date, id ? 'kỳ ' + id : ''].filter(Boolean).join(', ');
-    return `<li class="tk" data-game="${esc(t?.game)}"><div class="top"><b>${esc(GAME_NAMES[t?.game] || t?.game)}</b><span>${esc(when)}</span></div><div class="row"><div class="num">${esc(numbers)}</div><button type="button" class="cp" data-copy="${esc(raw)}">Chép số</button></div>${t?.note ? `<p class="note">${esc(t.note)}</p>` : ''}</li>`;
-  }).join('');
+  const at = sove.cachedAt
+    ? new Date(sove.cachedAt).toLocaleString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+      })
+    : '';
+  const items = sove.tickets
+    .slice(0, 50)
+    .map((t) => {
+      const numbers =
+        typeof t?.numbers === 'string' && t.numbers
+          ? t.numbers
+          : pickText(t?.pick);
+      const raw =
+        typeof t?.raw === 'string' && t.raw
+          ? t.raw
+          : pickToInputText(t?.pick) || numbers;
+      const id = t?.draw_id
+        ? t.game === 'bingo18'
+          ? `#${t.draw_id}`
+          : `#${String(t.draw_id).padStart(5, '0')}`
+        : '';
+      const when = [t?.draw_date, id ? `kỳ ${id}` : '']
+        .filter(Boolean)
+        .join(', ');
+      return `<li class="tk" data-game="${esc(t?.game)}"><div class="top"><b>${esc(GAME_NAMES[t?.game] || t?.game)}</b><span>${esc(when)}</span></div><div class="row"><div class="num">${esc(numbers)}</div><button type="button" class="cp" data-copy="${esc(raw)}">Chép số</button></div>${t?.note ? `<p class="note">${esc(t.note)}</p>` : ''}</li>`;
+    })
+    .join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sổ vé (ngoại tuyến)</title>
 ${THEME_SCRIPT}
 <style>${OFFLINE_CSS}.offline-banner{margin:8px 0 12px;padding:10px 12px;border-radius:12px;font-weight:600;background:light-dark(#fff2dd,#34210b);border:1.5px solid light-dark(#9a4d00,#ffb347)}.note{margin-top:4px}</style></head>
@@ -236,28 +406,64 @@ ${THEME_SCRIPT}
 ${offlineNav('/so-ve')}${COPY_SCRIPT}</body></html>`;
 }
 
-const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (v) =>
+  String(v ?? '').replace(
+    /[&<>"]/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
+  );
 function renderSplitBlock(d) {
   if (Array.isArray(d.splitGroups) && d.splitGroups.length > 0) {
-    return d.splitGroups.map((g) => {
-      const lines = (g.lines ?? []).map((l) =>
-        `<div class="sline"><b>${esc(l.label)}</b><span class="num snum">${esc(l.numbers)}</span><em>${esc(l.status)}</em></div>`
-      ).join('');
-      return `<li><div class="top"><b>Lotto 5/35 chia giải</b><span>${esc(g.time)}${g.id ? ', kỳ ' + esc(g.id) : ''}, lần đặt ${esc(g.index)}</span><button type="button" class="cp" data-copy="${esc(g.copyBlock)}">Chép cụm</button></div><div class="slines">${lines}</div></li>`;
-    }).join('');
+    return d.splitGroups
+      .map((g) => {
+        const lines = (g.lines ?? [])
+          .map(
+            (l) =>
+              `<div class="sline"><b>${esc(l.label)}</b><span class="num snum">${esc(l.numbers)}</span><em>${esc(l.status)}</em></div>`,
+          )
+          .join('');
+        return `<li><div class="top"><b>Lotto 5/35 chia giải</b><span>${esc(g.time)}${g.id ? `, kỳ ${esc(g.id)}` : ''}, lần đặt ${esc(g.index)}</span><button type="button" class="cp" data-copy="${esc(g.copyBlock)}">Chép cụm</button></div><div class="slines">${lines}</div></li>`;
+      })
+      .join('');
   }
-  return d.split ? `<li><div class="top"><b>Lotto 5/35</b><span>21:00, ngày chia giải</span></div><div>${d.split} vé: xem bộ số khi có mạng.</div></li>` : '';
+  return d.split
+    ? `<li><div class="top"><b>Lotto 5/35</b><span>21:00, ngày chia giải</span></div><div>${esc(d.split)} vé: xem bộ số khi có mạng.</div></li>`
+    : '';
 }
 function offlinePage(s, hasSove) {
-  const at = s ? new Date(s.savedAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '';
-  const days = (s?.days ?? []).map((d) => `<h2>${esc(d.label)}</h2>` + (d.items.length || d.split ? '<ul>' + d.items.map((i) =>
-    `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? ', kỳ ' + esc(i.id) : ''}</span><em>${esc(i.status)}</em></div><div class="row"><div class="num">${esc(i.numbers)}</div><button type="button" class="cp" data-copy="${esc(i.raw || i.numbers)}">Chép số</button></div></li>`).join('')
-    + renderSplitBlock(d) + '</ul>' : '<p>Không có vé nào.</p>')).join('');
+  const at = s
+    ? new Date(s.savedAt).toLocaleString('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+      })
+    : '';
+  const days = (s?.days ?? [])
+    .map(
+      (d) =>
+        `<h2>${esc(d.label)}</h2>` +
+        (d.items.length || d.split
+          ? '<ul>' +
+            d.items
+              .map(
+                (i) =>
+                  `<li><div class="top"><b>${esc(i.game)}</b><span>${esc(i.time)}${i.id ? `, kỳ ${esc(i.id)}` : ''}</span><em>${esc(i.status)}</em></div><div class="row"><div class="num">${esc(i.numbers)}</div><button type="button" class="cp" data-copy="${esc(i.raw || i.numbers)}">Chép số</button></div></li>`,
+              )
+              .join('') +
+            renderSplitBlock(d) +
+            '</ul>'
+          : '<p>Không có vé nào.</p>'),
+    )
+    .join('');
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Không có mạng</title>
 ${THEME_SCRIPT}
 <style>${OFFLINE_CSS}.acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:16px}.acts .retry{margin-top:0}.sove-link{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid light-dark(#6b665d,#838b9e);background:light-dark(#f1ece3,#242937);color:inherit;font-weight:600;text-decoration:none}</style></head>
-<body><header class="off-top"><a class="off-brand" href="/">Vietlott Fortune</a><span class="off-pill">Ngoại tuyến</span></header><h1>Không có mạng</h1>${s ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
-    : '<p>Hãy kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại.</p>'}<div class="acts"><button class="retry" onclick="location.reload()">Thử lại</button>${hasSove ? '<a class="sove-link" href="/so-ve">Mở Sổ vé đã lưu</a>' : ''}</div>
+<body><header class="off-top"><a class="off-brand" href="/">Vietlott Fortune</a><span class="off-pill">Ngoại tuyến</span></header><h1>Không có mạng</h1>${
+    s
+      ? `<p>Vé đã lưu trên máy lúc ${esc(at)}. Có mạng lại thì mở ứng dụng để bấm “Tôi đã mua”.</p>${days}`
+      : '<p>Hãy kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại.</p>'
+  }<div class="acts"><button class="retry" onclick="location.reload()">Thử lại</button>${hasSove ? '<a class="sove-link" href="/so-ve">Mở Sổ vé đã lưu</a>' : ''}</div>
 ${offlineNav('/')}${COPY_SCRIPT}</body></html>`;
 }
 

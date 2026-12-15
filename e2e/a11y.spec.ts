@@ -29,9 +29,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     expect(boxAfter?.width).toBeGreaterThan(50);
     expect(boxAfter?.height).toBeGreaterThan(20);
 
-    // Capture screenshot of the revealed skip link for verification
-    await page.screenshot({ path: '/tmp/skip_navigation_link.png' });
-
     // Activating skip link via Enter routes browser focus directly to #main-content
     await page.keyboard.press('Enter');
     const mainContent = page.locator('#main-content');
@@ -196,12 +193,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(hist).toContainText('chi');
     await expect(hist).toContainText('nhận');
     await expect(hist).toContainText('Chọn bừa 20 bộ số');
-
-    // Capture screenshot for PR artifact
-    await page.screenshot({
-      path: '/tmp/backtest_live_region.png',
-      fullPage: true,
-    });
   });
 
   test('Max 3D: stubs announce prize tier status', async ({ page }) => {
@@ -305,12 +296,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await expect(
       page.getByRole('button', { name: 'Khoe vé trúng' }),
     ).toHaveCount(0);
-
-    // Capture screenshot for PR artifact
-    await page.screenshot({
-      path: '/tmp/celebration_replay_button.png',
-      fullPage: true,
-    });
   });
 
   test('MyStats: spending scale decoupled from large returns, budget threshold marker on over-budget months, and visible legend on mobile', async ({
@@ -557,12 +542,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
       await expect(novMarker).toBeVisible();
       const novMarkerStyle = await novMarker.getAttribute('style');
       expect(novMarkerStyle).toMatch(/83\.33/); // 1,000,000 / 1,200,000 * 100%
-
-      // 4. Capture screenshot
-      await page.screenshot({
-        path: '/tmp/budget_threshold_marker_legend.png',
-        fullPage: true,
-      });
     } finally {
       await page.evaluate(() => localStorage.clear());
       await page.unrouteAll();
@@ -634,13 +613,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
       await expect(bingoRowHeaders.nth(i)).toHaveAttribute('scope', 'row');
       await expect(bingoRowHeaders.nth(i)).toHaveClass(/full/);
     }
-
-    // Capture screenshot for PR artifact
-    const isMobile = (page.viewportSize()?.width ?? 1280) < 768;
-    const screenshotPath = isMobile
-      ? '/tmp/table_header_scopes_mobile.png'
-      : '/tmp/table_header_scopes.png';
-    await page.screenshot({ path: screenshotPath, fullPage: true });
   });
 
   test('Theme toggle: announces active mode and exposes aria-pressed state transitions', async ({
@@ -707,10 +679,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     // Toggle back to dark to capture screenshot in dark mode
     await toggleBtn.click();
     await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
-    await page.screenshot({
-      path: '/tmp/theme_toggle_a11y.png',
-      fullPage: true,
-    });
   });
 
   test('TextSize: accessible name contains visible label AA (WCAG 2.2 SC 2.5.3 Label in Name)', async ({
@@ -747,9 +715,6 @@ test.describe('Accessibility: ARIA Labels & Live Region', () => {
     await textSizeBtn.click();
     await expect(textSizeBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(textSizeBtn).toHaveAttribute('title', 'AA, chữ to');
-
-    // Capture screenshot for PR artifact
-    await page.screenshot({ path: '/tmp/text_size_button.png' });
   });
 });
 
@@ -890,8 +855,6 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
       .withRules(['page-has-heading-one'])
       .analyze();
     expect(accessibilityScanResults.violations).toEqual([]);
-
-    await page.screenshot({ path: '/tmp/page_header_home_authenticated.png' });
   });
 
   test('Primary views maintain hierarchical heading outline without skipping levels', async ({
@@ -923,24 +886,20 @@ test.describe('Accessibility: Semantic Visible Page Headers (WCAG 2.2 SC 1.3.1, 
     }
   });
 
-  test('Capture visual screenshots of all primary view page headers', async ({
+  test('Primary view page headers render cleanly across public routes', async ({
     page,
   }) => {
     await page.goto('/');
-    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-    await page.screenshot({ path: '/tmp/page_header_home_guest.png' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     await page.goto('/ket-qua');
-    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-    await page.screenshot({ path: '/tmp/page_header_results.png' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     await page.goto('/phuong-phap');
-    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-    await page.screenshot({ path: '/tmp/page_header_methods.png' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
     await page.goto('/thiet-lap');
-    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-    await page.screenshot({ path: '/tmp/page_header_settings.png' });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
 });
 
@@ -1001,12 +960,6 @@ test.describe('Accessibility: Auth Modal Focus Restoration (WCAG 2.4.3)', () => 
     const dlg = page.locator('dialog.modal');
     await expect(dlg).toHaveAttribute('open', '');
 
-    // Capture screenshot of auth modal dialog for PR artifact
-    await page.screenshot({
-      path: '/tmp/auth_modal_dialog.png',
-      fullPage: true,
-    });
-
     // Unmount/detach the invoking button while modal is open
     await page.evaluate(() => {
       const btn = document.querySelector('.topbar__user button.btn');
@@ -1020,11 +973,5 @@ test.describe('Accessibility: Auth Modal Focus Restoration (WCAG 2.4.3)', () => 
     // Focus falls back to the topbar wordmark link (.wordmark)
     const wordmark = page.locator('header.topbar .wordmark');
     await expect(wordmark).toBeFocused();
-
-    // Capture screenshot of wordmark focus fallback
-    await page.screenshot({
-      path: '/tmp/auth_modal_wordmark_fallback.png',
-      fullPage: true,
-    });
   });
 });

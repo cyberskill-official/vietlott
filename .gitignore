@@ -17,6 +17,9 @@ playwright-report/
 
 # Local agent scratch
 .agents/
+.remember/
+audit-output/
+draft/
 
 # Auto-evolve loop: repro scripts (never committed)
 .evolve/repro/
