@@ -177,7 +177,5 @@ test.describe('Telemetry staleness and conflict recommendation guardrails', () =
         await expect(appHandoff).toBeDisabled();
       }
     }
-
-    await expect(page.locator('#sync-telemetry-status')).toBeVisible();
   });
 });

@@ -3088,7 +3088,7 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
             body: JSON.stringify(capturedPayload),
           });
         } else {
-          await route.continue();
+          await route.fallback();
         }
       });
       await page.goto('/ket-qua#check-h');
@@ -3101,8 +3101,10 @@ test.describe('Tier 2: Boundary & Corner Cases (BC-F1 to BC-F15)', () => {
       await expect(saveBtn).toBeVisible();
       await saveBtn.click();
       await expect.poll(() => capturedPayload.length).toBeGreaterThan(1);
-      const keys = capturedPayload.map((p) => p.draw_ti ?? p.id);
-      expect(new Set(keys).size).toBe(keys.length);
+      const ids = capturedPayload.map((p) => p.id ?? p.draw_key);
+      expect(new Set(ids).size).toBe(ids.length);
+      const drawKeys = capturedPayload.map((p) => p.draw_key);
+      expect(new Set(drawKeys).size).toBe(drawKeys.length);
     });
   });
 

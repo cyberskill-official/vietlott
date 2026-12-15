@@ -251,9 +251,7 @@ export const openAuth = (triggerOrOpts?: unknown) => {
 };
 
 export function useNow(interval = 60_000) {
-  const [now, setNow] = useState(
-    () => Math.floor(Date.now() / interval) * interval,
-  );
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let id: ReturnType<typeof setInterval> | null = null;

@@ -2820,6 +2820,7 @@ test.describe('Tier 4 - Real-World Application Workflows', () => {
       source: 'plan',
       note: 'v75 test',
       bought_at: '2026-11-10T09:00:00Z',
+      confirmed_at: '2026-11-10T12:00:00.000Z',
     };
     const ticketsStore = [settledTicket];
     await installV7Mocks(page, { signedIn: true, tickets: ticketsStore });
