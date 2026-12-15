@@ -1376,16 +1376,16 @@ def _run_locked(db, games=None, sync_run_id=None, _track_run_id=None):
                         top_id = max(s_got)
                         top_jp = s_got[top_id].get("jackpot")
                         prev_jp = s_got.get(top_id - 1, {}).get("jackpot")
-                        if top_jp is not None and prev_jp is not None and prev_jp > top_jp and s_cur == prev_jp:
+                        stale_prev = (
+                            top_jp is not None and prev_jp is not None and prev_jp != top_jp and s_cur == prev_jp
+                        )
+                        stale_below = top_jp is not None and top_jp <= 12_000_000_000 and s_cur < top_jp
+                        if stale_prev or stale_below:
                             print(
-                                f"WARNING: ignoring stale {src.removeprefix('html:')} lotto535 banner jackpot {s_cur:,} (matches #{top_id - 1} > #{top_id} {top_jp:,})",
+                                f"WARNING: ignoring stale {src.removeprefix('html:')} lotto535 banner jackpot {s_cur:,} (latest #{top_id} is {top_jp:,})",
                                 flush=True,
                             )
-                            if src == "html:xskt" or top_jp is not None:
-                                jk_obs[src] = top_jp
-                            else:
-                                jk_obs.pop(src, None)
-                                jk_did.pop(src, None)
+                            jk_obs[src] = top_jp
             if jk_did:
                 top_did = max(jk_did.values())
                 jk_obs = {s: v for s, v in jk_obs.items() if jk_did.get(s) == top_did}
@@ -3188,6 +3188,49 @@ def selftest_split_brain_and_flap():
         assert res_ll["jackpots"]["lotto535"]["jackpot"] == 6_347_140_000
         assert res_ll["jackpots"]["lotto535"]["status"] == "single_source"
         assert res_ll["jackpots"]["lotto535"]["sources"] == ["html:xskt"]
+
+        # 5c. Rollover stale-banner guard on Lotto 5/35 (#1069 6.15B -> #1070 6.34B while header banner caches 6.15B)
+        def fake_fetch_lotto_rollover_stale(src, g, *args, **kwargs):
+            if g == "lotto535":
+                if src == "html:xskt":
+                    return {
+                        1069: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [1, 5, 10, 14, 35, 9],
+                            "jackpot": 6_153_140_000,
+                        },
+                        1070: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [5, 7, 26, 28, 35, 2],
+                            "jackpot": 6_347_140_000,
+                        },
+                    }, 6_153_140_000
+                if src == "html:kqdt":
+                    return {
+                        1070: {
+                            "date": datetime.date(2026, 12, 15),
+                            "numbers": [5, 7, 26, 28, 35, 2],
+                            "jackpot": 6_347_140_000,
+                        }
+                    }, 6_347_140_000
+            return {}, None
+
+        fetch_web = fake_fetch_lotto_rollover_stale
+        db_lrs = FakeDB(
+            {
+                "draw_sources": [],
+                "draws": [],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        res_lrs = run(db_lrs, games=("lotto535",))
+        assert res_lrs["jackpots"]["lotto535"]["jackpot"] == 6_347_140_000
+        assert res_lrs["jackpots"]["lotto535"]["status"] == "verified"
+        assert res_lrs["jackpots"]["lotto535"]["sources"] == ["html:kqdt", "html:xskt"]
 
         # 6. notify() flap protection via private alert_log (and 404 fallback to legacy sync_runs)
         pushed_capture = []
