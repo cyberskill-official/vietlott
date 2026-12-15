@@ -106,6 +106,142 @@ def canon(game, nums):
     return db + sorted(nums[2:6]) + sorted(nums[6:12]) + sorted(nums[12:20])
 
 
+def _slot_key(game, did, date):
+    """Unique (date, time) slot for non-Bingo18 games so duplicate/shifted draw IDs on the same page can be detected."""
+    if game == "bingo18":
+        return None
+    if game == "lotto535":
+        return (date, draw_time("lotto535", did, date))
+    return (date, "")
+
+
+def filter_corrupt_draw_ids(game, entries):
+    """Reject corrupt/shifted/duplicated draw_id mappings from a scraped page while keeping legitimate clean pages intact.
+    entries: list of (draw_id, obs_dict) in page order -> {draw_id: obs_dict}."""
+    if not entries:
+        return {}
+    uniq = []
+    seen = set()
+    for did, obs in entries:
+        key = (did, obs["date"], json.dumps(canon(game, obs["numbers"])))
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append((len(uniq), did, obs))
+
+    by_did = collections.defaultdict(list)
+    for idx, did, obs in uniq:
+        by_did[did].append((idx, obs))
+    bad_dids = {did for did, items in by_did.items() if len(items) > 1}
+    bad_slots = set()
+
+    if game == "bingo18":
+        days = collections.defaultdict(list)
+        for _, did, obs in uniq:
+            days[obs["date"]].append(did)
+        sorted_days = sorted(days)
+        prev_max = None
+        for d in sorted_days:
+            if prev_max is not None:
+                for did in days[d]:
+                    if did <= prev_max:
+                        bad_dids.add(did)
+            day_max = max(days[d])
+            prev_max = day_max if prev_max is None else max(prev_max, day_max)
+        next_min = None
+        for d in reversed(sorted_days):
+            if next_min is not None:
+                for did in days[d]:
+                    if did >= next_min:
+                        bad_dids.add(did)
+            day_min = min(days[d])
+            next_min = day_min if next_min is None else min(next_min, day_min)
+        if not bad_dids:
+            return {did: obs for _, did, obs in uniq}
+        if len(uniq) < 5:
+            print(
+                f"WARNING: dropping corrupt {game} page with only {len(uniq)} draws (bad_dids={sorted(bad_dids)})",
+                flush=True,
+            )
+            return {}
+        kept = {did: obs for _, did, obs in uniq if did not in bad_dids}
+        print(
+            f"WARNING: dropped {len(uniq) - len(kept)} corrupt {game} draw(s) (bad_dids={sorted(bad_dids)})",
+            flush=True,
+        )
+        return kept
+
+    by_slot = collections.defaultdict(list)
+    for _, did, obs in uniq:
+        by_slot[_slot_key(game, did, obs["date"])].append(did)
+    for slot, dids in by_slot.items():
+        if len(dids) > 1:
+            bad_slots.add(slot)
+            bad_dids.update(dids)
+
+    sorted_uniq = sorted(uniq, key=lambda x: (_slot_key(game, x[1], x[2]["date"]), x[1], -x[0]))
+    slots_grouped = []
+    for idx, did, obs in sorted_uniq:
+        slot = _slot_key(game, did, obs["date"])
+        if not slots_grouped or slots_grouped[-1][0] != slot:
+            slots_grouped.append((slot, [(idx, did, obs)]))
+        else:
+            slots_grouped[-1][1].append((idx, did, obs))
+
+    prev_max = None
+    for slot, items in slots_grouped:
+        if prev_max is not None:
+            for _, did, _ in items:
+                if did <= prev_max:
+                    bad_dids.add(did)
+                    bad_slots.add(slot)
+        slot_max = max(did for _, did, _ in items)
+        prev_max = slot_max if prev_max is None else max(prev_max, slot_max)
+
+    next_min = None
+    for slot, items in reversed(slots_grouped):
+        if next_min is not None:
+            for _, did, _ in items:
+                if did >= next_min:
+                    bad_dids.add(did)
+                    bad_slots.add(slot)
+        slot_min = min(did for _, did, _ in items)
+        next_min = slot_min if next_min is None else min(next_min, slot_min)
+
+    if not bad_dids and not bad_slots:
+        return {did: obs for _, did, obs in uniq}
+
+    if len(sorted_uniq) < 5:
+        print(
+            f"WARNING: dropping corrupt {game} page with only {len(sorted_uniq)} draws (bad_dids={sorted(bad_dids)})",
+            flush=True,
+        )
+        return {}
+
+    offsets = [did - rank for rank, (_, did, _) in enumerate(sorted_uniq)]
+    mode_off, mode_count = collections.Counter(offsets).most_common(1)[0]
+    if mode_count * 5 < len(sorted_uniq) * 3:
+        print(
+            f"WARNING: dropping corrupt {game} page without clear majority offset ({mode_count}/{len(sorted_uniq)}, bad_dids={sorted(bad_dids)})",
+            flush=True,
+        )
+        return {}
+
+    kept = {}
+    dropped_dids = set(bad_dids)
+    for rank, (_, did, obs) in enumerate(sorted_uniq):
+        slot = _slot_key(game, did, obs["date"])
+        if did in bad_dids or slot in bad_slots or (did - rank) != mode_off:
+            dropped_dids.add(did)
+            continue
+        kept[did] = obs
+    print(
+        f"WARNING: dropped {len(sorted_uniq) - len(kept)} corrupt {game} draw(s) (bad_dids={sorted(dropped_dids)})",
+        flush=True,
+    )
+    return kept
+
+
 def consensus(observations, game=None):
     """observations: {source: {'date','numbers'}} -> (status, winning_obs, note).
     'verified' needs >= 2 agreeing independent sources; a single source gives 'single' (provisional)."""
@@ -213,7 +349,7 @@ def _vnd(x):
 def parse_xskt(game, page):
     """-> ({draw_id: {'date','numbers','prizes'?, 'jackpot'?}}, current_jackpot or None). Malformed blocks are dropped, never fixed.
     Works for the 30-day pages and the per-date pages (one 'Kỳ mở thưởng' block per draw; a Lotto date holds two)."""
-    out = {}
+    entries = []
     for block in page.split('class="kmt"')[1:]:
         m = re.match(r'[^#]*?/ngay-(\d{1,2})-(\d{1,2})-(\d{4})"[^#]*#0*(\d+)', block)
         if not m:
@@ -229,7 +365,7 @@ def parse_xskt(game, page):
             nums = [x for p in pairs for x in p]
             if len(nums) != 20:
                 continue
-            out[did] = {"date": date, "numbers": nums}
+            entries.append((did, {"date": date, "numbers": nums}))
             continue
         r = re.search(r"<em>([\d ]+?)(?: ?<span>(\d+)</span>)?</em>", block)
         if not r:
@@ -255,21 +391,27 @@ def parse_xskt(game, page):
         )
         prizes = [{"tier": t, "winners": _vnd(w), "value": _vnd(v)} for t, w, v in tiers]
         # the J.pot cell is the pot only when nobody won it (otherwise the per-winner share); kqdt states the pot explicitly
-        out[did] = {
-            "date": date,
-            "numbers": nums,
-            "prizes": prizes or None,
-            "jackpot": prizes[0]["value"]
-            if prizes and prizes[0]["tier"] == "J.pot" and prizes[0]["winners"] == 0
-            else None,
-        }
+        entries.append(
+            (
+                did,
+                {
+                    "date": date,
+                    "numbers": nums,
+                    "prizes": prizes or None,
+                    "jackpot": prizes[0]["value"]
+                    if prizes and prizes[0]["tier"] == "J.pot" and prizes[0]["winners"] == 0
+                    else None,
+                },
+            )
+        )
+    out = filter_corrupt_draw_ids(game, entries)
     cur = re.search(r"Jackpot [^<]*? hiện tại: <strong>([\d,]+)", page)
     return out, (_vnd(cur[1]) if cur else None)
 
 
 def parse_kqdt(game, page):
     """-> {draw_id: {'date','numbers','prizes'?, 'jackpot'?}} for every 'Kỳ vé' block on a ketquadientoan.com page. Malformed blocks are dropped."""
-    out = {}
+    entries = []
     for block in page.split("Kỳ vé #")[1:]:
         h = re.match(r"0*(\d+) \|[^<]*?(\d{2})/(\d{2})/(\d{4})(?: - (\d{2})H)?", block)
         if not h:
@@ -289,7 +431,7 @@ def parse_kqdt(game, page):
             nums = [x for g in groups for x in g]
             if len(groups) != 4 or len(nums) != 20 or not all(len(x) == 3 for x in nums):
                 continue
-            out[did] = {"date": date, "numbers": nums}
+            entries.append((did, {"date": date, "numbers": nums}))
             continue
         balls = [int(x) for x in re.findall(r'<span class="ball [^"]*">(\d+)</span>', block)]
         if len(balls) != {"power655": 7, "mega645": 6, "lotto535": 6}[game]:
@@ -317,14 +459,14 @@ def parse_kqdt(game, page):
                 for m in rows
                 if m and m[1] in KQDT_TIERS
             ] or None  # row-scoped: a malformed row is dropped, never merged into the next
-        out[did] = o
-    return out
+        entries.append((did, o))
+    return filter_corrupt_draw_ids(game, entries)
 
 
 def parse_minhngoc(game, page):
     """-> {draw_id: {'date', 'numbers'}} for every draw card on an xosominhngoc.net.vn page (all 6 games).
     Checks Lotto 5/35's hour against draw_id parity and Bingo18's printed sum against the 3 dice; malformed cards are dropped."""
-    out = {}
+    entries = []
     for block in page.split('<article class="vk ')[1:]:
         h = re.search(r"Mở thưởng (?:(\d+) giờ, )?[^<]*?ngày (\d{2})/(\d{2})/(\d{4})</p>.*?#0*(\d+)</b>", block, re.S)
         if not h:
@@ -334,7 +476,7 @@ def parse_minhngoc(game, page):
             tb = re.search(r'<table class="vk-bo">.*?<tbody>(.*?)</tbody>', block, re.S)
             nums = re.findall(r"<span>(\d{3})</span>", tb[1]) if tb else []
             if len(nums) == 20:
-                out[did] = {"date": date, "numbers": nums}
+                entries.append((did, {"date": date, "numbers": nums}))
             continue
         ul = re.search(r'<ul class="vk-bong">(.*?)</ul>', block, re.S)
         balls = [int(x) for x in re.findall(r"<li[^>]*>(\d+)</li>", ul[1])] if ul else []
@@ -347,14 +489,14 @@ def parse_minhngoc(game, page):
             sm = re.search(r"Tổng 3 số:\s*(\d+)", block)
             if not sm or sum(nums) != int(sm[1]):
                 continue
-        out[did] = {"date": date, "numbers": nums}
-    return out
+        entries.append((did, {"date": date, "numbers": nums}))
+    return filter_corrupt_draw_ids(game, entries)
 
 
 def parse_minhchinh_bingo(page):
     """-> {draw_id: {'date', 'numbers'}} for every Bingo18 block on a minhchinh.com page (date page: 15 latest draws;
     ajax page: 10 draws/page; per-draw page /kqxs-bingo18-ky-<id>). Checks the printed sum against the 3 dice."""
-    out = {}
+    entries = []
     for block in page.split('class="keno_header"')[1:]:
         m = re.search(
             r'class="kq_ky"[^>]*>#0*(\d+)</a>.*?<span class="kq_ngay">(\d{2})/(\d{2})/(\d{4})</span>.*?id="ball_1">(\d+)</span><span class="keno_ball" id="ball_2">(\d+)</span><span class="keno_ball" id="ball_3">(\d+)</span>.*?TỔNG\s*(\d+)',
@@ -366,8 +508,8 @@ def parse_minhchinh_bingo(page):
         nums = normalise("bingo18", {"result": [int(m[5]), int(m[6]), int(m[7])]})
         if nums is None or sum(nums) != int(m[8]):
             continue
-        out[int(m[1])] = {"date": datetime.date(int(m[4]), int(m[3]), int(m[2])), "numbers": nums}
-    return out
+        entries.append((int(m[1]), {"date": datetime.date(int(m[4]), int(m[3]), int(m[2])), "numbers": nums}))
+    return filter_corrupt_draw_ids("bingo18", entries)
 
 
 def extract_kqdt_cur(game, page, out):
@@ -918,6 +1060,66 @@ def consensus_jackpot(obs, game=None):
     return fallback, "conflict", sources, note
 
 
+def prune_slot_collisions(game, obs):
+    """Remove single-source mis-numbered observations whose (date, time) slot is anchored by another draw_id."""
+    if game == "bingo18":
+        return []
+    slot_claims = collections.defaultdict(set)
+    for did, src_map in obs.items():
+        if not src_map:
+            continue
+        votes = collections.defaultdict(int)
+        for src, o in src_map.items():
+            if src.startswith("official:"):
+                slot_claims[_slot_key(game, did, o["date"])].add(did)
+            votes[(json.dumps(canon(game, o["numbers"])), o["date"])] += 1
+        for (_, d_v), cnt in votes.items():
+            if cnt >= 2:
+                slot_claims[_slot_key(game, did, d_v)].add(did)
+    anchored_slot = {slot: next(iter(dids)) for slot, dids in slot_claims.items() if len(dids) == 1}
+    pruned = []
+    for did in sorted(list(obs)):
+        src_map = obs[did]
+        vote_counts = collections.Counter((json.dumps(canon(game, o["numbers"])), o["date"]) for o in src_map.values())
+        for src in list(src_map):
+            if src.startswith("official:"):
+                continue
+            o = src_map[src]
+            key = (json.dumps(canon(game, o["numbers"])), o["date"])
+            slot = _slot_key(game, did, o["date"])
+            if slot in anchored_slot and anchored_slot[slot] != did and vote_counts[key] == 1:
+                print(
+                    f"WARNING: pruning slot-colliding {src} {game} #{did} ({o['date']}, slot belongs to #{anchored_slot[slot]})",
+                    flush=True,
+                )
+                del src_map[src]
+                pruned.append((did, src))
+        if not src_map:
+            del obs[did]
+    return pruned
+
+
+def _accept_live_obs(game, did, src, o, stored_verified, stored_anchored_slots):
+    """Reject a live observation if it contradicts an already-verified/official observation from the same source
+    or collides with an anchored (date, time) slot owned by a different draw_id."""
+    if did in stored_verified and src in stored_verified[did][3]:
+        if (o["date"], canon(game, o["numbers"])) != (stored_verified[did][1], stored_verified[did][2]):
+            print(
+                f"WARNING: ignoring {src} {game} #{did} regression ({o['date']} vs verified {stored_verified[did][1]})",
+                flush=True,
+            )
+            return False
+    if game != "bingo18":
+        slot = _slot_key(game, did, o["date"])
+        if slot in stored_anchored_slots and stored_anchored_slots[slot] != did:
+            print(
+                f"WARNING: ignoring slot-colliding {src} {game} #{did} ({o['date']}, slot belongs to #{stored_anchored_slots[slot]})",
+                flush=True,
+            )
+            return False
+    return True
+
+
 def run(db, games=None):
     target_games = tuple(g for g in GAMES if games is None or g in games)
     summary = {
@@ -934,6 +1136,7 @@ def run(db, games=None):
         # Re-read recent ids too (200 for Bingo18 = over a full day of 159 draws), so second sources upgrade 'single' -> 'verified'.
         window = max(0, since - int(os.environ.get("REREAD", 200 if game == "bingo18" else 60)))
         obs = collections.defaultdict(dict)
+        stored_keys = set()
         if db:  # stored observations still vote, so a re-read never downgrades a draw verified by an older source
             stored = db.get_all(
                 "draw_sources",
@@ -964,11 +1167,22 @@ def run(db, games=None):
                     },
                 )
             for r in stored:
+                stored_keys.add((r["draw_id"], r["source"]))
                 obs[r["draw_id"]][r["source"]] = {
                     "date": datetime.date.fromisoformat(r["draw_date"]),
                     "numbers": r["numbers"],
                 }
+        stored_verified = {}
+        slot_claims = collections.defaultdict(set)
+        for did, src_map in obs.items():
+            st_s, best_s, _ = consensus(src_map, game)
+            if st_s in ("verified", "official"):
+                stored_verified[did] = (st_s, best_s["date"], best_s["numbers"], frozenset(src_map))
+                if game != "bingo18":
+                    slot_claims[_slot_key(game, did, best_s["date"])].add(did)
+        stored_anchored_slots = {slot: next(iter(dids)) for slot, dids in slot_claims.items() if len(dids) == 1}
         extra = {}
+        extra_by_src = collections.defaultdict(dict)
         if game in XSKT:
             jk_obs, jk_did = {}, {}
             sources = ("html:minhngoc", "html:kqdt", "html:xskt")
@@ -984,16 +1198,35 @@ def run(db, games=None):
                         results[src] = ({}, None)
             for src in sources:  # xskt last: its Lotto prize table wins in `extra`
                 got, cur = results.get(src, ({}, None))
-                if cur is not None and got:
-                    jk_obs[src] = cur
-                    jk_did[src] = max(got)
+                accepted_got = {}
                 for did, o in got.items():
+                    if did > window and not _accept_live_obs(game, did, src, o, stored_verified, stored_anchored_slots):
+                        continue
+                    accepted_got[did] = o
                     if did > window:
                         obs[did][src] = {"date": o["date"], "numbers": o["numbers"]}
+                    ex_o = {k: o[k] for k in ("prizes", "jackpot") if o.get(k) is not None}
+                    if ex_o:
+                        extra_by_src[did][src] = ex_o
                     extra[did] = {**extra.get(did, {}), **{k: v for k, v in o.items() if v is not None}}
+                if cur is not None and accepted_got:
+                    jk_obs[src] = cur
+                    jk_did[src] = max(accepted_got)
             if game == "lotto535" and "html:xskt" in jk_obs:
+                x_got, x_cur = results.get("html:xskt", ({}, None))
+                val_x = jk_obs["html:xskt"]
+                if x_got and x_cur is not None:
+                    top_id = max(x_got)
+                    top_jp = x_got[top_id].get("jackpot")
+                    prev_jp = x_got.get(top_id - 1, {}).get("jackpot")
+                    if top_jp is not None and prev_jp is not None and prev_jp > top_jp and x_cur == prev_jp:
+                        print(
+                            f"WARNING: ignoring stale xskt lotto535 banner jackpot {x_cur:,} (matches #{top_id - 1} > #{top_id} {top_jp:,})",
+                            flush=True,
+                        )
+                        val_x = top_jp
                 jk_obs = {
-                    "html:xskt": jk_obs["html:xskt"]
+                    "html:xskt": val_x
                 }  # only xskt prints the live upcoming Lotto pot (especially after split draws)
             elif jk_did:
                 top_did = max(jk_did.values())
@@ -1032,7 +1265,9 @@ def run(db, games=None):
                 }
             ):
                 for did, o in fetch_web("html:minhngoc", game, d)[0].items():
-                    if did > window:
+                    if did > window and _accept_live_obs(
+                        game, did, "html:minhngoc", o, stored_verified, stored_anchored_slots
+                    ):
                         obs[did]["html:minhngoc"] = o
         if (
             game == "power655" and extra
@@ -1047,10 +1282,14 @@ def run(db, games=None):
             today = datetime.datetime.now(VN).date()
             for d in (today - datetime.timedelta(days=1), today):
                 for did, o in fetch_web("html:minhngoc", game, d)[0].items():
-                    if did > window:
+                    if did > window and _accept_live_obs(
+                        game, did, "html:minhngoc", o, stored_verified, stored_anchored_slots
+                    ):
                         obs[did]["html:minhngoc"] = o
             for did, o in fetch_web("html:minhchinh", game, today)[0].items():
-                if did > window:
+                if did > window and _accept_live_obs(
+                    game, did, "html:minhchinh", o, stored_verified, stored_anchored_slots
+                ):
                     obs[did]["html:minhchinh"] = o
             for p in range(2, 22):  # 10 draws/page: walk back until every recent draw in window has html:minhchinh
                 need_mc = [k for k, v in obs.items() if k > window and "html:minhchinh" not in v]
@@ -1058,7 +1297,9 @@ def run(db, games=None):
                     break
                 got = fetch_web("html:minhchinh", game, page=p)[0]
                 for did, o in got.items():
-                    if did > window:
+                    if did > window and _accept_live_obs(
+                        game, did, "html:minhchinh", o, stored_verified, stored_anchored_slots
+                    ):
                         obs[did]["html:minhchinh"] = o
                 if not got or min(got) <= min(need_mc):
                     break
@@ -1070,7 +1311,9 @@ def run(db, games=None):
                 }
                 for did in sorted(need - {k for k, v in obs.items() if "html:minhchinh" in v}):
                     for k, o in fetch_web("html:minhchinh", game, draw_id=did)[0].items():
-                        if k > window:
+                        if k > window and _accept_live_obs(
+                            game, k, "html:minhchinh", o, stored_verified, stored_anchored_slots
+                        ):
                             obs[k]["html:minhchinh"] = o
             seen = [
                 {"draw_id": did, "draw_date": next(iter(o.values()))["date"].isoformat()} for did, o in obs.items() if o
@@ -1091,6 +1334,11 @@ def run(db, games=None):
                     "date": bref[0],
                     "first_id": bref[1],
                 }  # read by the app's Bingo18 ids (setBingoRefs)
+        pruned = prune_slot_collisions(game, obs)
+        if db and pruned:
+            for did, src in pruned:
+                if (did, src) in stored_keys:
+                    db.delete("draw_sources", {"game": f"eq.{game}", "draw_id": f"eq.{did}", "source": f"eq.{src}"})
         draws, sources = [], []
         st = collections.Counter()
         for did in sorted(obs):
@@ -1100,11 +1348,16 @@ def run(db, games=None):
             draw_at = datetime.datetime.combine(best["date"], datetime.time.fromisoformat(t), VN)
             # Actual prize table / jackpot (Lotto split draws, Power/Mega pots), merged into the full draw row because
             # Postgres INSERT ... ON CONFLICT checks NOT NULL columns (draw_date, draw_time, draw_at, numbers) before conflict.
-            ex = (
-                {k: extra[did][k] for k in ("prizes", "jackpot") if extra[did].get(k)}
-                if did > window and did in extra
-                else {}
-            )
+            ex = {}
+            if did > window:
+                for src_ex in ("html:minhngoc", "html:kqdt", "html:xskt"):
+                    o_src = obs[did].get(src_ex)
+                    if not o_src:
+                        continue
+                    if o_src["date"] == best["date"] and canon(game, o_src["numbers"]) == best["numbers"]:
+                        for k in ("prizes", "jackpot"):
+                            if extra_by_src.get(did, {}).get(src_ex, {}).get(k):
+                                ex[k] = extra_by_src[did][src_ex][k]
             draws.append(
                 {
                     "game": game,
@@ -1753,12 +2006,20 @@ def notify(db, jp=None, split=None, jackpots=None):
     alerts = per_user(wins, shared, emails, ops, admins)
     for o in paused & alerts.keys():
         alerts[o] = {k: v for k, v in alerts[o].items() if k not in shared}
-    prev = (last[0].get("alerts") if last else None) or {}
-    if isinstance(prev, list):
-        prev = {o: prev for o in alerts}  # runs before per-user alerts stored one flat list (sent to the owner)
+    recent_alert_runs = db.get("sync_runs", {"select": "summary->alerts", "order": "id.desc", "limit": 200})
+    seen_by_owner = collections.defaultdict(set)
+    for row in recent_alert_runs:
+        row_alerts = (row or {}).get("alerts")
+        if isinstance(row_alerts, list):
+            for o in alerts:
+                seen_by_owner[o].update(row_alerts)
+        elif isinstance(row_alerts, dict):
+            for o, ks in row_alerts.items():
+                if isinstance(ks, list):
+                    seen_by_owner[o].update(ks)
     key, out, pushed = os.environ.get("RESEND_API_KEY"), {}, {}
     for o, a in alerts.items():
-        new = sorted(set(a) - set(prev.get(o) or []))
+        new = sorted(set(a) - seen_by_owner.get(o, set()))
         out[o] = sorted(a)
         pushed[o] = [a[k] for k in new]
         print(f"alerts {emails[o] or o}: {len(a)} current, {len(new)} new")
@@ -1862,10 +2123,9 @@ class FakeDB(Supa):
 
     def delete(self, table, params):
         rows = list(self.t.get(table, []))
-        for k, v in params.items():
-            if isinstance(v, str) and v.startswith("eq."):
-                val = v.split(".", 1)[1]
-                rows = [r for r in rows if str(r.get(k)) != val]
+        eqs = [(k, v.split(".", 1)[1]) for k, v in params.items() if isinstance(v, str) and v.startswith("eq.")]
+        if eqs:
+            rows = [r for r in rows if not all(str(r.get(k)) == val for k, val in eqs)]
         self.t[table] = rows
         self.deleted[table].append(params)
 
@@ -2200,6 +2460,283 @@ def selftest_concurrency():
             os.environ["RESEND_API_KEY"] = saved_resend
 
 
+def selftest_split_brain_and_flap():
+    """Verify split-brain corrupt draw_id filtering, slot-collision pruning, verified-draw regression guard,
+    stale Lotto 5/35 banner guard, genuine same-date conflict preservation, and multi-run alert dedup."""
+    global fetch_web, push
+    # 1. Synthetic 30-draw xskt sg corruption for mega645 (#1572..#1596 clean, 04/12 #1598, 06/12 #1599, 09/12 #1600, 11/12 #1600, 13/12 #1601)
+    dates_back = []
+    cur_d = datetime.date(2026, 12, 2)
+    while len(dates_back) < 25:
+        if cur_d.weekday() in WEEKDAYS["mega645"]:
+            dates_back.append(cur_d)
+        cur_d -= datetime.timedelta(days=1)
+    clean_entries = list(zip(range(1596, 1571, -1), dates_back))  # newest first
+    sg_rows = [
+        (1601, datetime.date(2026, 12, 13), "15 29 33 37 42 43"),
+        (1600, datetime.date(2026, 12, 11), "03 08 09 13 15 38"),
+        (1600, datetime.date(2026, 12, 9), "20 22 30 33 34 44"),
+        (1599, datetime.date(2026, 12, 6), "14 26 27 29 30 39"),
+        (1598, datetime.date(2026, 12, 4), "13 23 30 32 33 40"),
+    ] + [(did, d, "01 02 03 04 05 06") for did, d in clean_entries]
+    sg_html = "".join(
+        f'<div class="kmt"><a href="/xsmega645/ngay-{d.day}-{d.month}-{d.year}"><b>#{did:05d}</b></a><em>{nums}</em></div>'
+        for did, d, nums in sg_rows
+    )
+    parsed_sg, _ = parse_xskt("mega645", sg_html)
+    assert 1601 in parsed_sg and 1598 not in parsed_sg and 1599 not in parsed_sg and 1600 not in parsed_sg, sorted(
+        parsed_sg
+    )
+    assert all(did in parsed_sg for did in range(1572, 1597)), sorted(parsed_sg)
+
+    # 2. Short (<5 draws) corrupt page with duplicate draw_id -> dropped completely
+    short_corrupt_html = "".join(
+        f'<div class="kmt"><a href="/xsmega645/ngay-{d.day}-{d.month}-{d.year}"><b>#{did:05d}</b></a><em>{nums}</em></div>'
+        for did, d, nums in [
+            (1600, datetime.date(2026, 12, 11), "03 08 09 13 15 38"),
+            (1600, datetime.date(2026, 12, 9), "20 22 30 33 34 44"),
+            (1599, datetime.date(2026, 12, 6), "14 26 27 29 30 39"),
+        ]
+    )
+    assert parse_xskt("mega645", short_corrupt_html)[0] == {}
+
+    # 3. Clean page with a legitimate missing draw gap (no duplicate/inversion) -> all kept
+    gap_html = "".join(
+        f'<div class="kmt"><a href="/xsmega645/ngay-{d.day}-{d.month}-{d.year}"><b>#{did:05d}</b></a><em>01 02 03 04 05 06</em></div>'
+        for did, d in [
+            (1599, datetime.date(2026, 12, 9)),
+            (1598, datetime.date(2026, 12, 6)),
+            (1596, datetime.date(2026, 12, 2)),
+            (1595, datetime.date(2026, 11, 29)),
+        ]
+    )
+    assert sorted(parse_xskt("mega645", gap_html)[0]) == [1595, 1596, 1598, 1599]
+
+    # 4. FakeDB.delete multi-key AND semantics
+    del_db = FakeDB(
+        {
+            "draw_sources": [
+                {"game": "mega645", "draw_id": 1598, "source": "html:xskt"},
+                {"game": "mega645", "draw_id": 1598, "source": "html:kqdt"},
+                {"game": "mega645", "draw_id": 1599, "source": "html:xskt"},
+            ]
+        }
+    )
+    del_db.delete("draw_sources", {"game": "eq.mega645", "draw_id": "eq.1598", "source": "eq.html:xskt"})
+    assert [(r["draw_id"], r["source"]) for r in del_db.t["draw_sources"]] == [
+        (1598, "html:kqdt"),
+        (1599, "html:xskt"),
+    ]
+
+    # 5. End-to-end run(db): verified regression guard + stored ghost pruning + genuine conflict + stale lotto535 banner
+    saved_fetch_web = fetch_web
+    saved_push = push
+    saved_resend = os.environ.pop("RESEND_API_KEY", None)
+    try:
+        # 5a & 5b: Verified draw #1597 ignores regression; stored ghost html:xskt #1598..#1600 pruned to verified;
+        # and #1601 has a genuine same-date number disagreement (2 vs 1 on 2026-12-13) -> conflict!
+        n97 = [13, 23, 30, 32, 33, 40]
+        n98 = [14, 26, 27, 29, 30, 39]
+        n99 = [20, 22, 30, 33, 34, 44]
+        n00 = [3, 8, 9, 13, 15, 38]
+        n01 = [15, 29, 33, 37, 42, 43]
+        n01_bad = [15, 29, 33, 37, 42, 44]
+
+        def fake_fetch_sb(src, g, *args, **kwargs):
+            if g == "mega645":
+                if src == "html:xskt":
+                    return {
+                        1597: {"date": datetime.date(2026, 12, 2), "numbers": [4, 15, 29, 36, 39, 40], "jackpot": 1},
+                        1601: {"date": datetime.date(2026, 12, 13), "numbers": n01_bad, "jackpot": 999},
+                    }, 12_000_000_000
+                if src == "html:kqdt":
+                    return {
+                        1597: {"date": datetime.date(2026, 12, 4), "numbers": n97, "jackpot": 31_440_357_500},
+                        1601: {"date": datetime.date(2026, 12, 13), "numbers": n01, "jackpot": 52_140_259_500},
+                    }, 12_000_000_000
+                if src == "html:minhngoc":
+                    return {
+                        1601: {"date": datetime.date(2026, 12, 13), "numbers": n01},
+                    }, None
+            if g == "lotto535" and src == "html:xskt":
+                return {
+                    1068: {
+                        "date": datetime.date(2026, 12, 14),
+                        "numbers": [2, 3, 14, 25, 27, 11],
+                        "jackpot": 22_782_032_500,
+                    },
+                    1069: {
+                        "date": datetime.date(2026, 12, 15),
+                        "numbers": [1, 5, 10, 14, 35, 9],
+                        "jackpot": 6_153_140_000,
+                    },
+                }, 22_782_032_500  # stale banner matching #1068
+            return {}, None
+
+        fetch_web = fake_fetch_sb
+        push = lambda *a, **kw: None
+        db_sb = FakeDB(
+            {
+                "draw_sources": [
+                    {
+                        "game": "mega645",
+                        "draw_id": 1597,
+                        "source": "html:kqdt",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1597,
+                        "source": "html:minhngoc",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1597,
+                        "source": "html:xskt",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1598,
+                        "source": "html:kqdt",
+                        "numbers": n98,
+                        "draw_date": "2026-12-06",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1598,
+                        "source": "html:minhngoc",
+                        "numbers": n98,
+                        "draw_date": "2026-12-06",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1598,
+                        "source": "html:xskt",
+                        "numbers": n97,
+                        "draw_date": "2026-12-04",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1599,
+                        "source": "html:kqdt",
+                        "numbers": n99,
+                        "draw_date": "2026-12-09",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1599,
+                        "source": "html:minhngoc",
+                        "numbers": n99,
+                        "draw_date": "2026-12-09",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1599,
+                        "source": "html:xskt",
+                        "numbers": n98,
+                        "draw_date": "2026-12-06",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1600,
+                        "source": "html:kqdt",
+                        "numbers": n00,
+                        "draw_date": "2026-12-11",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1600,
+                        "source": "html:minhngoc",
+                        "numbers": n00,
+                        "draw_date": "2026-12-11",
+                    },
+                    {
+                        "game": "mega645",
+                        "draw_id": 1600,
+                        "source": "html:xskt",
+                        "numbers": n99,
+                        "draw_date": "2026-12-09",
+                    },
+                ],
+                "draws": [
+                    {
+                        "game": "mega645",
+                        "draw_id": 1600,
+                        "draw_date": "2026-12-11",
+                        "draw_time": "18:00:00",
+                        "draw_at": "2026-12-11T18:00:00+07:00",
+                        "status": "conflict",
+                        "note": "old conflict",
+                    },
+                    {
+                        "game": "lotto535",
+                        "draw_id": 1069,
+                        "draw_date": "2026-12-15",
+                        "draw_time": "13:00:00",
+                        "draw_at": "2026-12-15T13:00:00+07:00",
+                        "status": "verified",
+                    },
+                ],
+                "tickets": [],
+                "settings": [],
+                "sync_runs": [],
+                "admin_owners": [],
+                "members": [],
+            }
+        )
+        res_sb = run(db_sb, games=("mega645", "lotto535"))
+        by_id = {r["draw_id"]: r for r in db_sb.posted["draws"] if r["game"] == "mega645"}
+        assert by_id[1597]["status"] == "verified" and by_id[1597]["numbers"] == n97
+        assert by_id[1597]["jackpot"] == 31_440_357_500  # contradicting xskt extra blocked
+        assert by_id[1598]["status"] == "verified"
+        assert by_id[1599]["status"] == "verified"
+        assert by_id[1600]["status"] == "verified"
+        assert by_id[1601]["status"] == "conflict"  # genuine same-date disagreement preserved
+        assert "jackpot" not in by_id[1601] or by_id[1601]["jackpot"] != 999  # dissenting xskt extra excluded
+        assert len(db_sb.deleted["draw_sources"]) == 3  # 1598, 1599, 1600 html:xskt ghosts deleted
+        assert res_sb["jackpots"]["lotto535"]["jackpot"] == 6_153_140_000, res_sb["jackpots"]["lotto535"]
+        assert res_sb["jackpots"]["lotto535"]["split_next"] is False
+
+        # 6. notify() flap protection across recent sync_runs
+        pushed_capture = []
+        push = lambda db_arg, pushed_arg, **kw: pushed_capture.append(pushed_arg)
+        db_flap = FakeDB(
+            {
+                "tickets": [],
+                "settings": [{"owner": "a", "email": None}],
+                "admin_owners": [{"owner": "a", "email": "a@x"}],
+                "draws": [
+                    {
+                        "game": "mega645",
+                        "draw_id": 1586,
+                        "draw_date": "2026-11-08",
+                        "draw_at": "2026-11-08T18:00:00+07:00",
+                        "numbers": [1, 2, 3, 4, 5, 6],
+                        "status": "conflict",
+                        "note": "same-date mismatch",
+                    }
+                ],
+                "sync_runs": [
+                    {"id": 3, "alerts": {}},
+                    {"id": 2, "alerts": {"a": ["conflict:mega645:1586"]}},
+                ],
+            }
+        )
+        out_flap = notify(db_flap)
+        assert "conflict:mega645:1586" in out_flap["a"], out_flap
+        assert pushed_capture == [{"a": []}], pushed_capture
+    finally:
+        fetch_web = saved_fetch_web
+        push = saved_push
+        if saved_resend:
+            os.environ["RESEND_API_KEY"] = saved_resend
+
+
 def selftest():
     assert normalise("power655", {"result": [20, 6, 34, 41, 49, 52, 36]}) == [6, 20, 34, 41, 49, 52, 36]
     assert normalise("power655", {"result": [1, 12, 21, 28, 30, 44]}) is None  # the known 6-number mis-crawl
@@ -2345,6 +2882,7 @@ def selftest():
     ]
     selftest_settle_notify()
     selftest_concurrency()
+    selftest_split_brain_and_flap()
     fdb = FakeDB(
         {
             "tickets": [
