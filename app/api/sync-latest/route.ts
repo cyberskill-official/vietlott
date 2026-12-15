@@ -2,6 +2,13 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import type { DataGame } from '@/lib/app';
 import { bingoSlotById, pad, vnDate, vnParts, weekday } from '@/lib/schedule';
+import {
+  canonNumbers,
+  filterCorruptDrawIds,
+  mergeSafeLiveObs,
+  type SyncObs,
+  slotKeyStr,
+} from '@/lib/sync_guard';
 
 const COOLDOWN_MS = 20_000;
 let lastSyncAt = 0;
@@ -35,7 +42,7 @@ const JS_WEEKDAYS: Record<Exclude<DataGame, 'bingo18'>, number[]> = {
   lotto535: [0, 1, 2, 3, 4, 5, 6],
 };
 
-type Obs = { date: string; numbers: (number | string)[] };
+type Obs = SyncObs;
 
 function normaliseNumbers(
   game: DataGame,
@@ -83,22 +90,6 @@ function normaliseNumbers(
   return null;
 }
 
-function canonNumbers(
-  game: DataGame,
-  nums: (number | string)[],
-): (number | string)[] {
-  if ((game !== 'max3d' && game !== 'max3dpro') || nums.length !== 20)
-    return nums;
-  const s = nums.map(String);
-  const db = game === 'max3d' ? s.slice(0, 2).sort() : s.slice(0, 2);
-  return [
-    ...db,
-    ...s.slice(2, 6).sort(),
-    ...s.slice(6, 12).sort(),
-    ...s.slice(12, 20).sort(),
-  ];
-}
-
 function drawTimeOf(game: DataGame, drawId: number): string {
   if (game === 'lotto535') return drawId % 2 === 1 ? '13:00' : '21:00';
   if (game === 'bingo18') {
@@ -110,7 +101,7 @@ function drawTimeOf(game: DataGame, drawId: number): string {
 }
 
 function parseMinhNgoc(game: DataGame, html: string): Map<number, Obs> {
-  const out = new Map<number, Obs>();
+  const entries: [number, Obs][] = [];
   for (const block of html.split('<article class="vk ').slice(1)) {
     const h = block.match(
       /Mở thưởng (?:(\d+) giờ, )?[^<]*?ngày (\d{2})\/(\d{2})\/(\d{4})<\/p>[\s\S]*?#0*(\d+)<\/b>/,
@@ -128,7 +119,7 @@ function parseMinhNgoc(game: DataGame, html: string): Map<number, Obs> {
         ? [...tb[1].matchAll(/<span>(\d{3})<\/span>/g)].map((m) => m[1])
         : [];
       const norm = normaliseNumbers(game, nums);
-      if (norm) out.set(drawId, { date, numbers: norm });
+      if (norm) entries.push([drawId, { date, numbers: norm }]);
       continue;
     }
     const ul = block.match(/<ul class="vk-bong">([\s\S]*?)<\/ul>/);
@@ -146,13 +137,13 @@ function parseMinhNgoc(game: DataGame, html: string): Map<number, Obs> {
       const total = (norm as number[]).reduce((a, b) => a + b, 0);
       if (!sm || total !== Number(sm[1])) continue;
     }
-    out.set(drawId, { date, numbers: norm });
+    entries.push([drawId, { date, numbers: norm }]);
   }
-  return out;
+  return filterCorruptDrawIds(game, entries);
 }
 
 function parseMinhChinhBingo(html: string): Map<number, Obs> {
-  const out = new Map<number, Obs>();
+  const entries: [number, Obs][] = [];
   for (const block of html.split('class="keno_header"').slice(1)) {
     const m = block.match(
       /class="kq_ky"[^>]*>#0*(\d+)<\/a>[\s\S]*?<span class="kq_ngay">(\d{2})\/(\d{2})\/(\d{4})<\/span>[\s\S]*?id="ball_1">(\d+)<\/span><span class="keno_ball" id="ball_2">(\d+)<\/span><span class="keno_ball" id="ball_3">(\d+)<\/span>[\s\S]*?TỔNG\s*(\d+)/,
@@ -166,19 +157,22 @@ function parseMinhChinhBingo(html: string): Map<number, Obs> {
     if (!norm) continue;
     const total = (norm as number[]).reduce((a, b) => a + b, 0);
     if (total !== Number(m[8])) continue;
-    out.set(Number(m[1]), {
-      date: `${m[4]}-${m[3]}-${m[2]}`,
-      numbers: norm,
-    });
+    entries.push([
+      Number(m[1]),
+      {
+        date: `${m[4]}-${m[3]}-${m[2]}`,
+        numbers: norm,
+      },
+    ]);
   }
-  return out;
+  return filterCorruptDrawIds('bingo18', entries);
 }
 
 function parseXskt(
   game: Exclude<DataGame, 'bingo18'>,
   html: string,
 ): Map<number, Obs> {
-  const out = new Map<number, Obs>();
+  const entries: [number, Obs][] = [];
   for (const block of html.split('class="kmt"').slice(1)) {
     const m = block.match(
       /^[^#]*?\/ngay-(\d{1,2})-(\d{1,2})-(\d{4})"[^#]*#0*(\d+)/,
@@ -203,7 +197,7 @@ function parseXskt(
       }
       const nums = filtered.flat();
       const norm = normaliseNumbers(game, nums);
-      if (norm) out.set(drawId, { date, numbers: norm });
+      if (norm) entries.push([drawId, { date, numbers: norm }]);
       continue;
     }
     const r = block.match(/<em>([\d ]+?)(?: ?<span>(\d+)<\/span>)?<\/em>/);
@@ -223,9 +217,9 @@ function parseXskt(
       raw = main;
     }
     const norm = normaliseNumbers(game, raw);
-    if (norm) out.set(drawId, { date, numbers: norm });
+    if (norm) entries.push([drawId, { date, numbers: norm }]);
   }
-  return out;
+  return filterCorruptDrawIds(game, entries);
 }
 
 async function fetchPage(url: string): Promise<string | null> {
@@ -340,13 +334,13 @@ export async function POST() {
   let updated = 0;
 
   for (const game of dueGames) {
-    const byDraw = new Map<number, Record<string, Obs>>();
+    const liveByDraw = new Map<number, Record<string, Obs>>();
     const addMap = (src: string, m: Map<number, Obs>) => {
       for (const [id, obs] of m.entries()) {
         if (obs.date !== today) continue;
-        const cur = byDraw.get(id) ?? {};
+        const cur = liveByDraw.get(id) ?? {};
         cur[src] = obs;
-        byDraw.set(id, cur);
+        liveByDraw.set(id, cur);
       }
     };
 
@@ -370,29 +364,65 @@ export async function POST() {
       if (xsHtml) addMap('html:xskt', parseXskt(game, xsHtml));
     }
 
-    if (!byDraw.size) continue;
-    const ids = [...byDraw.keys()];
+    if (!liveByDraw.size) continue;
+    const ids = [...liveByDraw.keys()];
 
-    const { data: prevSources } = await admin
-      .from('vietlott_draw_sources')
-      .select('draw_id,source,numbers,draw_date')
-      .eq('game', game)
-      .in('draw_id', ids);
+    const [{ data: prevSources }, { data: verifiedDraws }] = await Promise.all([
+      admin
+        .from('vietlott_draw_sources')
+        .select('draw_id,source,numbers,draw_date')
+        .eq('game', game)
+        .in('draw_id', ids),
+      game === 'bingo18'
+        ? Promise.resolve({
+            data: [] as { draw_id: number; draw_date: string }[],
+          })
+        : admin
+            .from('vietlott_draws')
+            .select('draw_id,draw_date')
+            .eq('game', game)
+            .eq('draw_date', today)
+            .in('status', ['verified', 'official']),
+    ]);
 
+    const storedByDraw = new Map<number, Record<string, Obs>>();
     for (const row of prevSources ?? []) {
-      const cur = byDraw.get(row.draw_id);
-      if (cur && !cur[row.source]) {
-        cur[row.source] = {
-          date: String(row.draw_date),
-          numbers: row.numbers as (number | string)[],
-        };
+      const cur = storedByDraw.get(row.draw_id) ?? {};
+      cur[row.source] = {
+        date: String(row.draw_date),
+        numbers: row.numbers as (number | string)[],
+      };
+      storedByDraw.set(row.draw_id, cur);
+    }
+
+    const slotClaims = new Map<string, Set<number>>();
+    for (const row of verifiedDraws ?? []) {
+      const slot = slotKeyStr(game, row.draw_id, String(row.draw_date));
+      if (!slot) continue;
+      const set = slotClaims.get(slot) ?? new Set<number>();
+      set.add(row.draw_id);
+      slotClaims.set(slot, set);
+    }
+    const verifiedSlotToDrawId = new Map<string, number>();
+    for (const [slot, dids] of slotClaims.entries()) {
+      if (dids.size === 1) {
+        const [onlyId] = dids;
+        verifiedSlotToDrawId.set(slot, onlyId);
       }
     }
 
     const sourceRows = [];
     const drawRows = [];
-    for (const [drawId, obsMap] of byDraw.entries()) {
-      for (const [src, o] of Object.entries(obsMap)) {
+    for (const [drawId, liveObs] of liveByDraw.entries()) {
+      const { merged, acceptedLive } = mergeSafeLiveObs(
+        game,
+        drawId,
+        storedByDraw.get(drawId) ?? {},
+        liveObs,
+        verifiedSlotToDrawId,
+      );
+      if (Object.keys(acceptedLive).length === 0) continue;
+      for (const [src, o] of Object.entries(acceptedLive)) {
         if (src.startsWith('html:')) {
           sourceRows.push({
             game,
@@ -404,7 +434,7 @@ export async function POST() {
           });
         }
       }
-      const { status, best, note } = computeConsensus(game, obsMap);
+      const { status, best, note } = computeConsensus(game, merged);
       const drawTime = drawTimeOf(game, drawId);
       drawRows.push({
         game,
