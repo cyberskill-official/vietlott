@@ -1,4 +1,4 @@
-# DSAF Decision Queue — dsaf-wt-vietlott
+# DSAF Decision Queue — vietlott
 
 Ambiguous design-system choices, protected-file edits (`.dsaf/rules.json#protectedFiles`), and multi-track UI decisions are queued here before altering shared foundations (Principle C4).
 

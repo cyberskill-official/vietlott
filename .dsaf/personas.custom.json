@@ -1,0 +1,42 @@
+{
+  "personas": [
+    {
+      "name": "Mobile Draw-Night Ticket Checker",
+      "axis": "Quick Result Verification on Smartphone",
+      "basis": "Checks winning numbers on a 390px phone right after draw broadcast over congested mobile network",
+      "device": "Mobile 390x844",
+      "viewport": "390x844",
+      "network": "Slow 3G",
+      "assistive": "Touchscreen >= 44px",
+      "goal": "Select game/draw, compare ticket digits, and spot prize matches without mis-taps",
+      "expectations": [
+        "Tabular draw numbers",
+        ">= 44px number/filter controls",
+        "Zero horizontal table clip"
+      ],
+      "failureModes": [
+        "Number pills overlapping on 375px",
+        "Hard-to-read muted tier contrast"
+      ]
+    },
+    {
+      "name": "Historical Odds & Frequency Browser",
+      "axis": "Dense Results Table & Filter Persistence",
+      "basis": "Inspects historical draw tables and switches game modes across Next.js routes",
+      "device": "Desktop / Tablet Split",
+      "viewport": "768x1024",
+      "network": "Normal",
+      "assistive": "Keyboard + URL deep links",
+      "goal": "Compare multi-column frequency statistics and share filtered views reliably",
+      "expectations": [
+        "Accessible table semantics",
+        "URL-synced filters",
+        "Unclipped Vietnamese headers"
+      ],
+      "failureModes": [
+        "Right-edge table cutoff on tablet",
+        "Stale empty state on connection drop"
+      ]
+    }
+  ]
+}
